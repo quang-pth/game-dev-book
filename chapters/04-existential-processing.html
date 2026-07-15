@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Existential Processing — Chapter 4</title>
+<meta name="description" content="Chapter 4: Existential Processing — free online edition reader, EN/JA/VI.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Data-Oriented Design</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-chapter-label" href="#top">04 · Existential Processing</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+        <li><a href="#complexity">
+          <span data-lang="en" class="lang-active">Complexity</span><span data-lang="ja">複雑さ</span><span data-lang="vi">Độ phức tạp</span>
+        </a></li>
+        <li><a href="#debugging">
+          <span data-lang="en" class="lang-active">Debugging</span><span data-lang="ja">デバッグ</span><span data-lang="vi">Gỡ lỗi (Debugging)</span>
+        </a></li>
+        <li><a href="#why-use-an-if">
+          <span data-lang="en" class="lang-active">Why use an if</span><span data-lang="ja">なぜifを使うのか</span><span data-lang="vi">Vì sao lại dùng if</span>
+        </a></li>
+        <li><a href="#types-of-processing">
+          <span data-lang="en" class="lang-active">Types of processing</span><span data-lang="ja">処理の種類</span><span data-lang="vi">Các loại xử lý</span>
+        </a></li>
+        <li><a href="#dont-use-booleans">
+          <span data-lang="en" class="lang-active">Don't use booleans</span><span data-lang="ja">真偽値(boolean)を使わない</span><span data-lang="vi">Đừng dùng boolean</span>
+        </a></li>
+        <li><a href="#dont-use-enums-quite-as-much">
+          <span data-lang="en" class="lang-active">Don't use enums quite as much</span><span data-lang="ja">列挙型(enum)をそこまで使わない</span><span data-lang="vi">Đừng dùng enum nhiều đến vậy</span>
+        </a></li>
+        <li><a href="#prelude-to-polymorphism">
+          <span data-lang="en" class="lang-active">Prelude to polymorphism</span><span data-lang="ja">多態性への前奏</span><span data-lang="vi">Khúc dạo đầu cho tính đa hình</span>
+        </a></li>
+        <li><a href="#dynamic-runtime-polymorphism">
+          <span data-lang="en" class="lang-active">Dynamic runtime polymorphism</span><span data-lang="ja">動的実行時多態性</span><span data-lang="vi">Tính đa hình động tại runtime</span>
+        </a></li>
+        <li><a href="#event-handling">
+          <span data-lang="en" class="lang-active">Event handling</span><span data-lang="ja">イベント処理</span><span data-lang="vi">Xử lý sự kiện</span>
+        </a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker">Chapter 4</p>
+      <h1>
+        <span data-lang="en" class="lang-active">Existential Processing</span>
+        <span data-lang="ja">存在論的処理</span>
+        <span data-lang="vi">Xử lý hiện sinh</span>
+      </h1>
+
+      <div data-lang="en" class="lang-active">
+        <p>If you saw there weren't any apples in stock, would you still haggle over their price?</p>
+        <p>Existential processing attempts to provide a way to remove unnecessary querying about whether or not to process your data. In most software, there are checks for NULL and queries to make sure the objects are in a valid state before work is started. What if you could always guarantee your pointers were not null? What if you were able to trust that your objects were in a valid state, and should always be processed?</p>
+        <p>In this chapter, a dynamic runtime polymorphism technique is shown that can work with the data-oriented design methodology. It is not the only way to implement data-oriented design friendly runtime polymorphism, but was the first solution discovered by the author, and fits well with other game development technologies, such as components and compute shaders.</p>
+      </div>
+      <div data-lang="ja">
+        <p>もし店に林檎がまったく在庫していないと分かったなら、それでもあなたはその値段について値切ろうとするだろうか?</p>
+        <p>存在論的処理(existential processing)は、あるデータを処理すべきかどうかについての不必要な問い合わせを取り除く方法を提供しようとするものである。ほとんどのソフトウェアでは、作業を始める前に、NULLチェックや、オブジェクトが有効な状態にあることを確認するための問い合わせが行われる。もしポインタが決してnullにならないと常に保証できたとしたらどうだろうか? もしオブジェクトが常に有効な状態にあり、常に処理してよいものだと信頼できたとしたらどうだろうか?</p>
+        <p>本章では、データ指向設計の方法論と組み合わせて機能する、動的実行時多態性(dynamic runtime polymorphism)の一手法を示す。これはデータ指向設計に親和的な実行時多態性を実装する唯一の方法というわけではないが、著者が最初に発見した解法であり、コンポーネントやコンピュートシェーダーといった他のゲーム開発技術ともよく馴染む。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Nếu bạn thấy cửa hàng không còn quả táo nào trong kho, liệu bạn có còn kỳ kèo mặc cả về giá của chúng không?</p>
+        <p>Xử lý hiện sinh (existential processing) cố gắng cung cấp một cách để loại bỏ việc truy vấn không cần thiết về việc có nên xử lý dữ liệu của bạn hay không. Trong hầu hết phần mềm, đều có các bước kiểm tra NULL và truy vấn để đảm bảo các đối tượng đang ở trạng thái hợp lệ trước khi công việc bắt đầu. Sẽ ra sao nếu bạn luôn có thể đảm bảo rằng các con trỏ của mình không bao giờ là null? Sẽ ra sao nếu bạn có thể tin tưởng rằng các đối tượng của mình luôn ở trạng thái hợp lệ, và luôn nên được xử lý?</p>
+        <p>Trong chương này, một kỹ thuật đa hình động tại thời điểm chạy (dynamic runtime polymorphism) sẽ được trình bày, kỹ thuật này có thể hoạt động cùng với phương pháp luận thiết kế hướng dữ liệu. Đây không phải là cách duy nhất để hiện thực hóa tính đa hình runtime thân thiện với thiết kế hướng dữ liệu, nhưng đó là giải pháp đầu tiên mà tác giả tìm ra, và nó phù hợp tốt với các công nghệ phát triển game khác, chẳng hạn như component và compute shader.</p>
+      </div>
+
+      <section id="complexity">
+        <h2>
+          <span data-lang="en" class="lang-active">Complexity</span>
+          <span data-lang="ja">複雑さ</span>
+          <span data-lang="vi">Độ phức tạp</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>When studying software engineering you may find references to cyclomatic complexity or conditional complexity. This is a complexity metric providing a numeric representation of the complexity of programs and is used in analysing large-scale software projects. Cyclomatic complexity concerns itself only with flow control. The formula, summarised for our purposes, is one (1) plus the number of conditionals present in the system being analysed. That means for any system it starts at one, and for each if, while, for, and do-while, we add one. We also add one per path in a switch statement excluding the default case if present.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ソフトウェア工学を学んでいると、循環的複雑度(cyclomatic complexity)や条件複雑度(conditional complexity)への言及を目にすることがあるだろう。これは、プログラムの複雑さを数値で表す複雑度指標であり、大規模なソフトウェアプロジェクトの分析に用いられる。循環的複雑度が対象とするのは制御フロー(flow control)のみである。ここでの目的に沿って要約すると、計算式は「分析対象のシステムに含まれる条件分岐の数に1を加えたもの」である。つまりどのようなシステムでも1から始まり、if、while、for、do-whileのそれぞれについて1を加算する。また、switch文の各分岐についても、defaultの節を除いて1ずつ加算する。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi học về kỹ thuật phần mềm, bạn có thể bắt gặp các tham chiếu đến độ phức tạp chu trình (cyclomatic complexity) hay độ phức tạp điều kiện (conditional complexity). Đây là một độ đo phức tạp cung cấp một biểu diễn số cho độ phức tạp của chương trình, và được dùng để phân tích các dự án phần mềm quy mô lớn. Độ phức tạp chu trình chỉ quan tâm đến luồng điều khiển (flow control). Công thức, tóm gọn cho mục đích của chúng ta, là một (1) cộng với số điều kiện có mặt trong hệ thống đang phân tích. Nghĩa là với bất kỳ hệ thống nào, nó bắt đầu từ một, và với mỗi if, while, for, do-while, ta cộng thêm một. Ta cũng cộng thêm một cho mỗi nhánh trong câu lệnh switch, trừ nhánh default nếu có.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Under the hood, if we consider how a virtual call works, that is, a lookup in a function pointer table followed by a branch into the class method, we can see that a virtual call is effectively just as complex as a switch statement. Counting the flow control statements is more difficult in a virtual call because to know the complexity value, you have to know the number of possible methods that can fulfil the request. In the case of a virtual call, you have to count the number of overrides to a base virtual call. If the base is pure-virtual, then you may subtract one from the complexity. However, if you don't have access to all the code that is running, which can be possible in the case of dynamically loaded libraries, then the number of different potential code paths increases by an unknown amount. This hidden or obscured complexity is necessary to allow third party libraries to interface with the core process, but requires a level of trust that implies no single part of the process is ever going to be thoroughly tested.</p>
+        </div>
+        <div data-lang="ja">
+        <p>内部的な視点から見ると、仮想呼び出し(virtual call)がどのように機能するか、つまり関数ポインタテーブルへのルックアップの後にクラスメソッドへ分岐するという仕組みを考えれば、仮想呼び出しは実質的にswitch文とまったく同じくらい複雑であることが分かる。仮想呼び出しでは制御フロー文を数えるのがより難しい。なぜなら、複雑度の値を知るには、そのリクエストを満たしうるメソッドの数を知る必要があるからだ。仮想呼び出しの場合、基底の仮想呼び出しに対するオーバーライドの数を数えなければならない。もし基底がpure-virtualであれば、複雑度から1を引いてもよい。しかし、実行中のコードすべてにアクセスできない場合、例えば動的に読み込まれるライブラリではそれがあり得るが、そのときは可能なコードパスの数が未知の量だけ増加する。この隠れた、あるいは覆い隠された複雑さは、サードパーティのライブラリがコアプロセスとインターフェースすることを可能にするために必要なものだが、プロセスのどの部分も徹底的にはテストされないことを暗に意味する、一定レベルの信頼を要求する。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nhìn dưới lớp vỏ, nếu ta xem xét cách một lời gọi ảo (virtual call) hoạt động, tức là một lượt tra cứu trong bảng con trỏ hàm rồi rẽ nhánh vào phương thức của lớp, ta có thể thấy một lời gọi ảo về bản chất phức tạp ngang với một câu lệnh switch. Việc đếm các câu lệnh điều khiển luồng khó hơn trong trường hợp lời gọi ảo, vì để biết giá trị độ phức tạp, bạn phải biết số lượng phương thức khả dĩ có thể đáp ứng yêu cầu đó. Trong trường hợp lời gọi ảo, bạn phải đếm số lượng override đối với lời gọi ảo cơ sở (base). Nếu lớp cơ sở là pure-virtual, thì bạn có thể trừ đi một từ độ phức tạp. Tuy nhiên, nếu bạn không có quyền truy cập vào toàn bộ mã đang chạy, điều có thể xảy ra với các thư viện được nạp động, thì số lượng đường đi mã nguồn khả dĩ khác nhau sẽ tăng lên một lượng không xác định. Sự phức tạp ẩn giấu hoặc bị che khuất này là cần thiết để cho phép các thư viện bên thứ ba giao tiếp với tiến trình lõi, nhưng nó đòi hỏi một mức độ tin cậy nhất định, ngụ ý rằng sẽ không có phần riêng lẻ nào của tiến trình từng được kiểm thử một cách triệt để.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>This kind of complexity is commonly called control flow complexity. There is another form of complexity inherent in software, and that is the complexity of state. In the paper <em>Out of the Tar Pit</em><sup><a href="#fn1-en" id="fnref1-en" class="footnote-ref">1</a></sup>, it's concluded that the aspect of software which causes the most complexity is <em>state</em>. The paper continues and presents a solution which attempts to minimise what it calls accidental state, that is, state which is required by the software to do its job, but not directly required by the problem being solved. The solution also attempts to abolish any state introduced merely to support a programming style.</p>
+        </div>
+        <div data-lang="ja">
+        <p>この種の複雑さは、一般に制御フロー複雑度(control flow complexity)と呼ばれる。ソフトウェアに内在する複雑さにはもう一つの形態があり、それは状態(state)の複雑さである。論文『Out of the Tar Pit』<sup><a href="#fn1-ja" id="fnref1-ja" class="footnote-ref">1</a></sup>では、ソフトウェアにおいて最も複雑さを引き起こす側面は状態(state)であると結論づけられている。この論文はさらに、偶発的状態(accidental state)と呼ぶものを最小化しようとする解決策を提示している。偶発的状態とは、ソフトウェアがその仕事をこなすために必要ではあるが、解決しようとしている問題そのものには直接必要とされない状態のことである。この解決策はまた、単にプログラミングスタイルを支えるためだけに導入された状態を、すべて排除しようともしている。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Kiểu phức tạp này thường được gọi là độ phức tạp luồng điều khiển (control flow complexity). Có một dạng phức tạp khác vốn có trong phần mềm, đó là độ phức tạp của trạng thái (state). Trong bài báo <em>Out of the Tar Pit</em><sup><a href="#fn1-vi" id="fnref1-vi" class="footnote-ref">1</a></sup>, người ta kết luận rằng khía cạnh của phần mềm gây ra nhiều phức tạp nhất chính là trạng thái (state). Bài báo tiếp tục trình bày một giải pháp nhằm tối thiểu hóa cái mà nó gọi là trạng thái ngẫu nhiên (accidental state), tức là trạng thái mà phần mềm cần có để hoàn thành công việc của nó, nhưng lại không trực tiếp được yêu cầu bởi bài toán đang giải quyết. Giải pháp này cũng cố gắng loại bỏ mọi trạng thái được đưa vào chỉ nhằm hỗ trợ cho một phong cách lập trình nào đó.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>We use flow control to change state, and state changes what is executed in our programs. In most cases flow control is put in for one of two reasons: to solve the problem presented (which is equivalent to the essential state in <em>Out of the Tar Pit</em>), and to help with the implementation of the solution (which is equivalent to the accidental state).</p>
+        </div>
+        <div data-lang="ja">
+        <p>私たちは状態を変化させるために制御フローを用い、そして状態こそが私たちのプログラムで何が実行されるかを決める。ほとんどの場合、制御フローが組み込まれる理由は次の二つのうちどちらかである。すなわち、提示された問題を解決するため(これは『Out of the Tar Pit』でいう本質的状態(essential state)に相当する)と、その解決策の実装を助けるため(これは偶発的状態に相当する)である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ta sử dụng luồng điều khiển để thay đổi trạng thái, và trạng thái lại quyết định điều gì được thực thi trong chương trình của ta. Trong hầu hết trường hợp, luồng điều khiển được đưa vào vì một trong hai lý do: để giải quyết bài toán được đặt ra (tương đương với trạng thái thiết yếu (essential state) trong <em>Out of the Tar Pit</em>), và để hỗ trợ việc hiện thực hóa giải pháp (tương đương với trạng thái ngẫu nhiên).</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Essential control is when we need to implement the design, a gameplay feature which has to happen when some conditions are met, such as jumping when the jump button is pressed or autosaving at a save checkpoint when the savedata is dirty, or a timer has run out.</p>
+        </div>
+        <div data-lang="ja">
+        <p>本質的制御(essential control)とは、設計を実装する必要がある場合、つまり何らかの条件が満たされたときに発生しなければならないゲームプレイ上の機能のことである。例えば、ジャンプボタンが押されたときにジャンプする、セーブデータが変更された状態でセーブポイントに達したとき、あるいはタイマーが切れたときにオートセーブする、といったものである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Điều khiển thiết yếu (essential control) là khi ta cần hiện thực hóa thiết kế, một tính năng gameplay phải xảy ra khi một số điều kiện được đáp ứng, chẳng hạn như nhảy khi nút nhảy được nhấn, hoặc tự động lưu tại một điểm lưu khi dữ liệu lưu đã bị thay đổi (dirty), hoặc khi một bộ đếm thời gian đã hết.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Accidental control is non-essential to the program from the point of view of the person using it, but could be foundation work, making it critical for successful program creation. This type of control complexity is itself generally split into two forms. The first form is structural, such as to support a programming paradigm, to provide performance improvements, or to drive an algorithm. The second form is defensive programming or developer helpers such as reference counting or garbage collection. These techniques increase complexity where functions operating on the data aren't sure the data exists, or is making sure bounds are observed. In practice, you will find this kind of control complexity when using containers and other structures, control flow is going to be in the form of bounds checks and ensuring data has not gone out of scope. Garbage collection adds complexity. In many languages, there are few guarantees about how and when it will happen. This also means it can be hard to reason about object lifetimes. Because of a tendency to ignore memory allocations early in development when working with these languages, it can be very hard to fix memory leaks closer to shipping dates. Garbage collection in unmanaged languages is easier to handle, as reference counts can more easily be interrogated, but also due to the fact that unmanaged languages generally allocate less often in the first place.</p>
+        </div>
+        <div data-lang="ja">
+        <p>偶発的制御(accidental control)は、それを利用する人の視点からすればプログラムにとって本質的ではないが、基盤となる作業である可能性があり、プログラムを成功裡に作り上げる上で重要なものとなりうる。この種の制御複雑度は、一般に大きく二つの形態に分けられる。第一の形態は構造的なものであり、あるプログラミングパラダイムを支えるため、性能向上を提供するため、あるいはあるアルゴリズムを駆動するためのものである。第二の形態は防御的プログラミング(defensive programming)や、参照カウントやガベージコレクションのような開発者向けの補助機能である。こうした手法は、データを操作する関数がそのデータが存在するかどうか確信が持てない場合や、境界(bounds)が守られていることを確認しようとする場合に、複雑さを増大させる。実際には、コンテナやその他の構造を使うときにこの種の制御複雑度に出会うことになり、制御フローは境界チェックの形をとったり、データがスコープ外に出ていないことを保証する形をとったりする。ガベージコレクションは複雑さを増す。多くの言語では、それがいつ、どのように起こるかについての保証がほとんどない。これはまた、オブジェクトの寿命について推論するのが難しくなることを意味する。こうした言語で開発するとき、開発初期にメモリ確保を軽視しがちであるため、出荷日が近づいてからメモリリークを修正するのは非常に困難になりうる。管理されない(unmanaged)言語におけるガベージコレクションはより扱いやすい。参照カウントの方がより簡単に問い合わせできるうえ、そもそも管理されない言語は一般にメモリ確保の頻度自体が少ないからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Điều khiển ngẫu nhiên (accidental control) không thiết yếu đối với chương trình xét từ góc nhìn của người sử dụng nó, nhưng có thể là công việc nền tảng, khiến nó trở nên quan trọng đối với việc tạo ra một chương trình thành công. Kiểu phức tạp điều khiển này thường được chia thành hai dạng. Dạng thứ nhất mang tính cấu trúc, chẳng hạn để hỗ trợ một hệ hình lập trình, để mang lại cải thiện hiệu năng, hoặc để vận hành một thuật toán. Dạng thứ hai là lập trình phòng thủ (defensive programming) hoặc các công cụ hỗ trợ nhà phát triển như đếm tham chiếu (reference counting) hay thu gom rác (garbage collection). Những kỹ thuật này làm tăng độ phức tạp ở những nơi mà các hàm thao tác trên dữ liệu không chắc chắn dữ liệu có tồn tại hay không, hoặc đang phải đảm bảo các giới hạn (bounds) được tuân thủ. Trong thực tế, bạn sẽ gặp kiểu phức tạp điều khiển này khi sử dụng container và các cấu trúc khác, luồng điều khiển khi đó sẽ mang hình thức kiểm tra giới hạn và đảm bảo dữ liệu chưa vượt ra khỏi phạm vi (scope). Thu gom rác làm tăng thêm độ phức tạp. Trong nhiều ngôn ngữ, có rất ít đảm bảo về việc nó sẽ xảy ra như thế nào và khi nào. Điều này cũng có nghĩa là rất khó để suy luận về vòng đời của đối tượng. Do xu hướng bỏ qua việc cấp phát bộ nhớ ở giai đoạn đầu phát triển khi làm việc với các ngôn ngữ này, việc sửa rò rỉ bộ nhớ khi gần đến ngày phát hành có thể trở nên rất khó khăn. Thu gom rác trong các ngôn ngữ không được quản lý (unmanaged) dễ xử lý hơn, vì các bộ đếm tham chiếu có thể được truy vấn dễ dàng hơn, nhưng cũng vì thực tế là các ngôn ngữ không được quản lý nhìn chung cấp phát bộ nhớ ít thường xuyên hơn ngay từ đầu.</p>
+        </div>
+      </section>
+
+      <section id="debugging">
+        <h2>
+          <span data-lang="en" class="lang-active">Debugging</span>
+          <span data-lang="ja">デバッグ</span>
+          <span data-lang="vi">Gỡ lỗi (Debugging)</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>What classes of issues do we suffer with high complexity programs? Analysing the complexity of a system helps us understand how difficult it is to test, and in turn, how hard it is to debug. Some issues can be classified as being in an unexpected state, and then having no way forward. Others can be classified as having bad state, and then exhibiting unexpected behaviour due to reacting to this invalid data. Yet others can be classified as performance problems, not just correctness, and these issues, though somewhat disregarded by a large amount of academic literature, are costly in practice and usually come from complex dependencies of state.</p>
+        </div>
+        <div data-lang="ja">
+        <p>高い複雑度を持つプログラムでは、どのような種類の問題に悩まされるのだろうか? システムの複雑度を分析することは、それがどれほどテストしにくいか、ひいてはどれほどデバッグしにくいかを理解する助けになる。問題の中には、予期しない状態に陥り、その先に進む手立てがなくなってしまうものとして分類できるものがある。また、状態そのものが不正であり、その無効なデータに反応することで予期しない振る舞いを示すものとして分類できるものもある。さらに、単なる正しさの問題ではなく性能上の問題として分類できるものもあり、これらは学術文献の多くである程度軽視されがちだが、実務上はコストがかさみ、たいていは状態の複雑な依存関係に起因する。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Chúng ta gặp phải những loại vấn đề nào với các chương trình có độ phức tạp cao? Việc phân tích độ phức tạp của một hệ thống giúp ta hiểu được nó khó kiểm thử đến mức nào, và từ đó khó gỡ lỗi đến mức nào. Một số vấn đề có thể được phân loại là rơi vào trạng thái không mong đợi, rồi không còn cách nào để tiến tiếp. Một số khác có thể được phân loại là có trạng thái xấu, rồi biểu hiện hành vi không mong đợi do phản ứng với dữ liệu không hợp lệ này. Còn những vấn đề khác nữa có thể được phân loại là vấn đề hiệu năng, chứ không chỉ là tính đúng đắn, và những vấn đề này, dù phần lớn tài liệu học thuật có phần xem nhẹ, lại tốn kém trong thực tế và thường bắt nguồn từ những phụ thuộc phức tạp của trạng thái.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>For example, the complexity caused by performance techniques such as caching, are issues of complexity of state. The CPU cache is in a state, and not being aware of it, and not working with the expected state in mind, leads to issues of poor or inconsistent performance.</p>
+        </div>
+        <div data-lang="ja">
+        <p>例えば、キャッシュのような性能向上技術によって引き起こされる複雑さは、状態の複雑さの問題である。CPUキャッシュはある状態にあり、それを意識しないこと、そして期待される状態を念頭に置いて動作させないことが、性能の低下や不安定さといった問題につながる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ví dụ, độ phức tạp gây ra bởi các kỹ thuật cải thiện hiệu năng như bộ nhớ đệm (caching) là những vấn đề về độ phức tạp của trạng thái. Bộ nhớ đệm CPU đang ở một trạng thái nào đó, và việc không nhận thức được điều đó, cũng như không vận hành với trạng thái kỳ vọng trong đầu, dẫn đến các vấn đề về hiệu năng kém hoặc không nhất quán.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Much of the time, the difficulty we have in debugging comes from not fully observing all the flow control points, assuming one route has been taken when it hasn't. When programs do what they are told, and not what we mean, they will have entered into a state we had not expected or prepared for.</p>
+        </div>
+        <div data-lang="ja">
+        <p>多くの場合、デバッグの難しさは、すべての制御フローのポイントを完全には観察できていないこと、つまり実際には通っていない経路を通ったものと思い込んでしまうことから生じる。プログラムが、私たちの意図した通りではなく、指示された通りに動作するとき、それは私たちが予期も準備もしていなかった状態に陥っているのである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Phần lớn thời gian, khó khăn ta gặp phải khi gỡ lỗi đến từ việc không quan sát đầy đủ mọi điểm điều khiển luồng, cho rằng một hướng đi nào đó đã được thực hiện trong khi thực tế không phải vậy. Khi chương trình làm đúng những gì nó được bảo, chứ không phải những gì ta muốn nói, nó sẽ rơi vào một trạng thái mà ta đã không lường trước hay chuẩn bị cho.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>With runtime polymorphism using virtual calls, the likelihood of that happening can dramatically increase as we cannot be sure we know all the different ways the code can branch until we either litter the code with logging, or step through in a debugger to see where it goes at run-time.</p>
+        </div>
+        <div data-lang="ja">
+        <p>仮想呼び出し(virtual call)を用いた実行時多態性の場合、そうした事態が起こる可能性は劇的に高まる。なぜなら、コードにログ出力を散りばめるか、デバッガでステップ実行して実行時にどこへ進むのかを確認しない限り、コードが分岐しうるすべての経路を把握しているとは確信できないからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Với tính đa hình runtime sử dụng lời gọi ảo (virtual call), khả năng điều đó xảy ra có thể tăng lên đáng kể, vì ta không thể chắc chắn mình biết hết mọi cách mà đoạn mã có thể rẽ nhánh, trừ khi ta rải các câu lệnh ghi log khắp mã nguồn, hoặc chạy từng bước trong trình gỡ lỗi (debugger) để xem nó đi đến đâu tại thời điểm chạy.</p>
+        </div>
+      </section>
+
+      <section id="why-use-an-if">
+        <h2>
+          <span data-lang="en" class="lang-active">Why use an if</span>
+          <span data-lang="ja">なぜifを使うのか</span>
+          <span data-lang="vi">Vì sao lại dùng if</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>In real-world cases of game development, the most common use of an explicit flow control statement would appear to be in the non-essential set. Where defensive programming is being practiced, many of the flow control statements are just to stop crashes. There are fail-safes for out of bounds accesses, protection from pointers being NULL, and defenses against other exceptional cases that would bring the program to a halt. It's pleasing to note, GitHub contains plenty of high quality C++ source-code that bucks this trend, preferring to work with reference types, or with value types where possible. In game development, another common form of flow control is looping. Though these are numerous, most compilers can spot them, and have good optimisations for these and do a very good job of removing condition checks that aren't necessary. The final inessential but common flow control comes from polymorphic calls, which can be helpful in implementing some of the gameplay logic, but mostly are there to entertain the do-more-with-less-code development model partially enforced in the object-oriented approach to writing games.</p>
+        </div>
+        <div data-lang="ja">
+        <p>実際のゲーム開発の現場では、明示的な制御フロー文の最も一般的な用途は、非本質的(non-essential)な部類に属するように思われる。防御的プログラミングが実践されている場面では、制御フロー文の多くは単にクラッシュを止めるためのものにすぎない。境界外アクセスに対するフェイルセーフ、ポインタがNULLであることからの保護、そしてプログラムを停止させてしまうその他の例外的なケースに対する防御などである。GitHubには、この傾向に逆らい、参照型や、可能な場合には値型で作業することを好む、質の高いC++ソースコードが数多く存在することは喜ばしい点である。ゲーム開発においてもう一つよく見られる制御フローの形態はループである。ループは数多く存在するものの、たいていのコンパイラはそれを見抜くことができ、良好な最適化を備えており、不要な条件チェックを取り除く作業を非常にうまくこなす。最後の、非本質的だがよく見られる制御フローは、多態的な呼び出し(polymorphic call)から来るものであり、これはゲームプレイロジックの一部を実装する上で役立つこともあるが、たいていは、オブジェクト指向的なアプローチでゲームを書く際に部分的に強制される「より少ないコードでより多くをこなす(do-more-with-less-code)」という開発モデルを満足させるために存在しているに過ぎない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong các trường hợp thực tế của phát triển game, cách dùng phổ biến nhất của một câu lệnh điều khiển luồng tường minh dường như thuộc về nhóm không thiết yếu. Ở những nơi lập trình phòng thủ được thực hành, phần lớn các câu lệnh điều khiển luồng chỉ đơn thuần để ngăn crash. Có các cơ chế an toàn cho truy cập vượt giới hạn, bảo vệ khỏi con trỏ NULL, và phòng vệ trước các trường hợp ngoại lệ khác có thể khiến chương trình dừng lại. Thật đáng mừng khi lưu ý rằng GitHub chứa rất nhiều mã nguồn C++ chất lượng cao đi ngược lại xu hướng này, ưu tiên làm việc với kiểu tham chiếu (reference type), hoặc kiểu giá trị (value type) khi có thể. Trong phát triển game, một dạng điều khiển luồng phổ biến khác là vòng lặp. Dù chúng xuất hiện rất nhiều, hầu hết các trình biên dịch có thể nhận ra chúng, có những tối ưu hóa tốt cho chúng, và làm rất tốt việc loại bỏ các kiểm tra điều kiện không cần thiết. Điều khiển luồng không thiết yếu nhưng phổ biến cuối cùng đến từ các lời gọi đa hình (polymorphic call), thứ có thể hữu ích trong việc hiện thực hóa một phần logic gameplay, nhưng phần lớn chỉ tồn tại để phục vụ mô hình phát triển "làm được nhiều hơn với ít mã nguồn hơn" (do-more-with-less-code) vốn được áp đặt một phần bởi cách tiếp cận hướng đối tượng khi viết game.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Essential game design originating flow control doesn't appear very often in profiles as causes of branching, as all the supporting code is run far more frequently. This can lead to an underappreciation of the effect each conditional has on the performance of the software. Code that does use a conditional to implement AI or handle character movement, or decide on when to load a level, will be calling down into systems which are full of loops and tree traversals, or bounds checks on arrays they are accessing in order to return the data upon which the game is going to produce the boolean value to finally drive the side of the if to which it will fall through. That is, when the rest of your code-base is slow, it's hard to validate writing fast code for any one task. It's hard to tell what additional costs you're adding on.</p>
+        </div>
+        <div data-lang="ja">
+        <p>本質的なゲームデザインに由来する制御フローは、分岐の原因としてプロファイルにあまり現れない。なぜなら、それを支える周辺コードの方がはるかに頻繁に実行されるからである。これにより、各条件分岐がソフトウェアの性能に与える影響が過小評価されがちになる。AIを実装したり、キャラクターの移動を処理したり、レベルをいつ読み込むかを決定したりするために条件分岐を実際に使うコードは、ループやツリー探索(tree traversal)だらけのシステムや、アクセスする配列の境界チェックを何段も呼び出すことになる。そうしたシステムは、最終的にゲームが真偽値を生成し、その値によってifのどちら側に処理が流れ落ちるかを決めるためのデータを返すのである。つまり、コードベースの残りの部分が遅い場合、ある一つのタスクのために高速なコードを書くことの効果を検証するのは難しい。どれだけの追加コストを積み増しているのかを見極めるのは難しいのである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Điều khiển luồng bắt nguồn từ thiết kế gameplay thiết yếu không xuất hiện nhiều trong các bản phân tích hiệu năng (profile) như là nguyên nhân gây rẽ nhánh, vì tất cả mã hỗ trợ xung quanh nó được chạy thường xuyên hơn nhiều. Điều này có thể dẫn đến việc đánh giá thấp ảnh hưởng mà mỗi điều kiện có đối với hiệu năng của phần mềm. Đoạn mã thực sự dùng một điều kiện để hiện thực hóa AI, xử lý chuyển động của nhân vật, hoặc quyết định khi nào tải một level, sẽ gọi xuống các hệ thống chứa đầy vòng lặp và duyệt cây (tree traversal), hoặc các kiểm tra giới hạn trên mảng mà chúng truy cập nhằm trả về dữ liệu để cuối cùng trò chơi tạo ra giá trị boolean quyết định if sẽ rơi vào nhánh nào. Nghĩa là, khi phần còn lại của codebase chậm, rất khó để kiểm chứng việc viết mã nhanh cho riêng một tác vụ nào đó. Rất khó để biết bạn đang cộng thêm bao nhiêu chi phí phụ trội.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>If we decide the elimination of control flow is a goal worthy of consideration, then we must begin to understand what control flow operations we can eliminate. If we begin our attempt to eliminate control flow by looking at defensive programming, we can try to keep our working set of data as a collections of arrays. This way we can guarantee none of our data will be NULL. That one step alone may eliminate many of our flow control statements. It won't get rid of loops, but as long as they are loops over data running a pure functional style transform, then there are no side-effects to worry about, and it will be easier to reason about.</p>
+        </div>
+        <div data-lang="ja">
+        <p>制御フローの排除を検討する価値のある目標だと決めるなら、まず、どの制御フロー操作を排除できるのかを理解し始める必要がある。防御的プログラミングに目を向けることから制御フロー排除の試みを始めるなら、作業対象のデータ集合を配列の集まりとして保持することを試みればよい。こうすることで、私たちのデータが決してNULLにならないことを保証できる。この一手だけでも、多くの制御フロー文を排除できるかもしれない。ループがなくなるわけではないが、それが純粋関数的な変換を実行するデータに対するループである限り、心配すべき副作用は存在せず、推論しやすくなる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu ta quyết định rằng việc loại bỏ điều khiển luồng là một mục tiêu đáng để xem xét, thì ta phải bắt đầu hiểu xem có thể loại bỏ những phép toán điều khiển luồng nào. Nếu ta bắt đầu nỗ lực loại bỏ điều khiển luồng bằng cách nhìn vào lập trình phòng thủ, ta có thể cố gắng giữ tập dữ liệu làm việc của mình dưới dạng các tập hợp mảng (array). Bằng cách này ta có thể đảm bảo rằng không dữ liệu nào của ta sẽ là NULL. Chỉ riêng bước này thôi cũng có thể loại bỏ được nhiều câu lệnh điều khiển luồng. Nó sẽ không loại bỏ được vòng lặp, nhưng miễn là chúng là các vòng lặp trên dữ liệu thực hiện một phép biến đổi theo phong cách hàm thuần túy (pure functional), thì sẽ không có tác dụng phụ nào phải lo lắng, và sẽ dễ suy luận hơn.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>The inherent flow control in a virtual call is avoidable, as it is a fact that many programs were written in a non-object-oriented style. Without virtuals, we can rely on switch statements. Without those, we can rely on function pointer tables. Without those, we can have a long sequence of ifs. There are many ways to implement runtime polymorphism. It is also possible to maintain that if you don't have an explicit type, you don't need to switch on it, so if you can eradicate the object-oriented approach to solving the problem, those flow control statements go away completely.</p>
+        </div>
+        <div data-lang="ja">
+        <p>仮想呼び出しに内在する制御フローは回避可能である。実際、多くのプログラムがオブジェクト指向ではないスタイルで書かれてきたという事実があるからだ。仮想関数がなければ、switch文に頼ることができる。それすらなければ、関数ポインタテーブルに頼ることができる。それすらなければ、ifの長い連なりを持つこともできる。実行時多態性を実装する方法は数多く存在する。もし明示的な型を持たないのであれば、それに基づいてswitchする必要もない、と考えることもできる。したがって、問題を解決するためのオブジェクト指向的アプローチを排除できるなら、そうした制御フロー文は完全になくなるのである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Điều khiển luồng vốn có trong một lời gọi ảo là có thể tránh được, vì thực tế nhiều chương trình đã được viết theo phong cách không hướng đối tượng. Không có hàm ảo, ta có thể dựa vào câu lệnh switch. Không có cả những thứ đó, ta có thể dựa vào bảng con trỏ hàm. Không có cả những thứ đó, ta có thể có một chuỗi dài các câu lệnh if. Có nhiều cách để hiện thực hóa tính đa hình runtime. Cũng có thể lập luận rằng nếu bạn không có một kiểu tường minh, bạn không cần switch dựa trên nó, vì vậy nếu bạn có thể loại bỏ hoàn toàn cách tiếp cận hướng đối tượng để giải quyết vấn đề, thì những câu lệnh điều khiển luồng đó sẽ biến mất hoàn toàn.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>When we get to the control flow in gameplay logic, we find there is no simple way to eradicate it. This is not a terrible thing to worry about, as the gameplay logic is as close to essential complexity as we can get when it comes to game development.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ゲームプレイロジックにおける制御フローの話になると、それを取り除く簡単な方法はないことが分かる。しかし、これは深刻に心配すべきことではない。ゲームプレイロジックは、ゲーム開発において私たちが到達しうる本質的複雑さに最も近いものだからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi ta đi đến điều khiển luồng trong logic gameplay, ta thấy không có cách đơn giản nào để loại bỏ nó. Đây không phải là điều quá đáng lo, vì logic gameplay là thứ gần nhất với độ phức tạp thiết yếu mà ta có thể đạt được trong phát triển game.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Reducing the number of conditionals, and thus reducing the cyclomatic complexity on such a scale is a benefit which cannot be overlooked, but it is one that comes with a cost. The reason we are able to get rid of the check for NULL is that we will have our data in a format that doesn't allow for NULL at all. This inflexibility will prove to be a benefit, but it requires a new way of processing our entities.</p>
+        </div>
+        <div data-lang="ja">
+        <p>条件分岐の数を減らし、それによってこれほどの規模で循環的複雑度を減らすことは見過ごせない利点だが、それには代償も伴う。NULLチェックを取り除けるようになる理由は、私たちのデータをそもそもNULLを許さない形式にするからである。この融通の利かなさは利点となることが分かるが、それにはエンティティを処理する新しい方法が必要になる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Việc giảm số lượng điều kiện, và nhờ đó giảm độ phức tạp chu trình ở quy mô như vậy, là một lợi ích không thể bỏ qua, nhưng đó là lợi ích đi kèm với một cái giá. Lý do ta có thể loại bỏ việc kiểm tra NULL là vì dữ liệu của ta sẽ ở một định dạng hoàn toàn không cho phép NULL. Sự thiếu linh hoạt này sẽ chứng tỏ là một lợi ích, nhưng nó đòi hỏi một cách xử lý thực thể (entity) mới.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Where once we would have an object instance for an area in a game, and we would interrogate it for exits that take us to other areas, now we look into a structure that only contains links between areas, and filter by the area we are in. This reversal of ownership can be a massive benefit in debugging, but can sometimes appear backward when all you want to do is find out what exits are available to get out of an area.</p>
+        </div>
+        <div data-lang="ja">
+        <p>かつては、ゲーム内のあるエリアに対してオブジェクトのインスタンスを持ち、それに他のエリアへの出口を問い合わせていたところを、今では、エリア間のリンクだけを含む構造を見て、自分がいるエリアで絞り込むようにする。この所有権の逆転はデバッグにおいて非常に大きな利点となりうるが、あるエリアから出るためにどんな出口が使えるかを知りたいだけのときには、時に逆向きに感じられることもある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nơi mà trước đây ta từng có một instance đối tượng cho một khu vực trong game, và ta sẽ truy vấn nó để tìm các lối ra dẫn đến những khu vực khác, thì giờ đây ta nhìn vào một cấu trúc chỉ chứa các liên kết giữa các khu vực, rồi lọc theo khu vực mà ta đang ở. Sự đảo ngược quyền sở hữu này có thể là một lợi ích to lớn khi gỡ lỗi, nhưng đôi khi có thể có vẻ ngược đời khi tất cả những gì bạn muốn làm chỉ là tìm ra những lối ra khả dụng để thoát khỏi một khu vực.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>If you've ever worked with shopping lists or to-do lists, you'll know how much more efficient you can be when you have a definite list of things to purchase or complete. It's very easy to make a list, and adding to it is easy as well. If you're going shopping, it's very hard to think what might be missing from your house in order to get what you need. If you're the type that tries to plan meals, then a list is nigh on essential as you figure out ingredients and then tally up the number of tins of tomatoes, or other ingredients you need to last through all the meals you have planned. If you have a to-do list and a calendar, you know who is coming and what needs to be done to prepare for them. You know how many extra mouths need feeding, how much food and drink you need to buy, and how much laundry you need done to make enough beds for the visitors.</p>
+        </div>
+        <div data-lang="ja">
+        <p>買い物リストやto-doリストを扱ったことがあるなら、購入すべきもの、あるいはやるべきことの確定したリストがあるとき、どれほど効率的になれるかを知っているだろう。リストを作るのはとても簡単で、それに追加していくのも同じくらい簡単である。買い物に出かけるとき、必要なものを手に入れるために家に何が足りないかを考えるのは非常に難しい。もしあなたが食事の計画を立てようとするタイプなら、リストはほぼ必須と言ってよい。材料を洗い出し、計画したすべての食事をまかなうために必要なトマト缶の数やその他の材料の数を集計していくからである。to-doリストとカレンダーがあれば、誰が来るのか、そしてその人たちを迎える準備として何をすべきかが分かる。何人分多く食事を用意する必要があるか、どれだけの食料や飲み物を買う必要があるか、そして来客のために十分なベッドを用意するにはどれだけ洗濯をしておく必要があるかが分かるのである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu bạn từng làm việc với danh sách mua sắm hay danh sách việc cần làm (to-do list), bạn sẽ biết mình có thể hiệu quả hơn nhiều đến mức nào khi có một danh sách rõ ràng những thứ cần mua hoặc cần hoàn thành. Việc lập một danh sách rất dễ dàng, và việc thêm vào đó cũng dễ dàng không kém. Nếu bạn đang chuẩn bị đi mua sắm, rất khó để nghĩ xem nhà mình đang thiếu thứ gì để có được những gì bạn cần. Nếu bạn là kiểu người cố gắng lên kế hoạch bữa ăn, thì một danh sách gần như là thiết yếu khi bạn tính toán nguyên liệu rồi cộng dồn số lon cà chua, hay các nguyên liệu khác mà bạn cần để đủ dùng cho tất cả các bữa ăn đã lên kế hoạch. Nếu bạn có một danh sách việc cần làm và một cuốn lịch, bạn biết ai sẽ đến và cần chuẩn bị những gì cho họ. Bạn biết cần cho thêm bao nhiêu miệng ăn, cần mua bao nhiêu đồ ăn thức uống, và cần giặt giũ bao nhiêu để có đủ giường cho khách.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>To-do lists are great because you can set an end goal and then add in subtasks that make a large and long distant goal seem more doable. Adding in estimates can provide a little urgency that is usually missing when the deadline is so far away. Many companies use software to support tracking of tasks, and this software often comes with features allowing the producers to determine critical paths, expected developer hours required, and sometimes even the balance of skills required to complete a project. Not using this kind of software is often a sign that a company isn't overly concerned with efficiency, or waste. If you're concerned about efficiency and waste in your program, lists of tasks seem like a good way to start analysing where the costs are coming from. If you keep track of these lists by logging them, you can look at the data and see the general shape of the processing your software is performing. Without this, it can be difficult to tell where the real bottlenecks are, as it might not be the processing that is the problem, but the requirement to process data itself which has gotten out of hand.</p>
+        </div>
+        <div data-lang="ja">
+        <p>to-doリストが優れているのは、最終目標を設定し、それを達成しやすく見せるサブタスクを追加できるからである。大きくて遠い目標も、それによって達成しやすいものに見えてくる。見積もりを加えることで、締め切りが遠すぎるときに通常欠けてしまう、ちょっとした緊迫感を与えることができる。多くの企業はタスク管理を支援するソフトウェアを使っており、そうしたソフトウェアにはしばしば、クリティカルパスや必要となる開発者の想定作業時間、時にはプロジェクトを完了させるために必要なスキルのバランスまでプロデューサーが判断できるようにする機能が備わっている。この種のソフトウェアを使っていないことは、その企業が効率や無駄をそれほど気にしていないことの表れであることが多い。もしあなたが自分のプログラムにおける効率や無駄を気にかけているなら、タスクのリストは、コストがどこから来ているのかを分析し始めるのに良い方法に思える。もしこれらのリストをログとして記録して追跡するなら、そのデータを見て、ソフトウェアが行っている処理の大まかな形を把握することができる。これがなければ、本当のボトルネックがどこにあるのかを見極めるのは難しいことがある。なぜなら、問題なのは処理そのものではなく、手に負えなくなってしまったデータ処理という要求そのものかもしれないからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Danh sách việc cần làm rất tuyệt vì bạn có thể đặt một mục tiêu cuối cùng rồi thêm vào các tác vụ con khiến một mục tiêu lớn và xa xôi trông có vẻ khả thi hơn. Việc thêm vào các ước lượng thời gian có thể tạo ra một chút cấp bách vốn thường bị thiếu khi hạn chót còn quá xa. Nhiều công ty sử dụng phần mềm để hỗ trợ theo dõi tác vụ, và phần mềm này thường đi kèm các tính năng cho phép nhà sản xuất xác định đường găng (critical path), số giờ làm việc dự kiến của nhà phát triển, và đôi khi cả sự cân bằng về kỹ năng cần thiết để hoàn thành một dự án. Việc không sử dụng loại phần mềm này thường là dấu hiệu cho thấy một công ty không quá quan tâm đến hiệu quả, hay sự lãng phí. Nếu bạn quan tâm đến hiệu quả và sự lãng phí trong chương trình của mình, danh sách các tác vụ có vẻ là một cách tốt để bắt đầu phân tích xem chi phí đến từ đâu. Nếu bạn theo dõi các danh sách này bằng cách ghi log chúng, bạn có thể nhìn vào dữ liệu và thấy được hình dạng tổng quát của quá trình xử lý mà phần mềm của bạn đang thực hiện. Nếu không có điều này, sẽ khó để biết đâu là điểm nghẽn (bottleneck) thực sự, vì có thể vấn đề không nằm ở việc xử lý, mà ở chính yêu cầu xử lý dữ liệu đã vượt tầm kiểm soát.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>When your program is running, if you don't give it homogeneous lists to work with, but instead let it do whatever comes up next, it will be inefficient and have irregular or lumpy frame timings. Inefficiency of hardware utilisation often comes from unpredictable processing. In the case of large arrays of pointers to heterogeneous classes all being called with an <code>update()</code> function, you can hit high amounts of data dependency which leads to misses in both data and instruction caches. There is more detail on why this happens in a later chapter.</p>
+        </div>
+        <div data-lang="ja">
+        <p>プログラムが実行されているとき、それに扱わせるリストが均質(homogeneous)でなく、次に来たものを何でもそのまま処理させてしまうと、効率が悪くなり、フレーム時間が不規則にばらつくことになる。ハードウェア利用の非効率さは、多くの場合、予測不能な処理から生じる。異種混合のクラスへのポインタからなる大きな配列すべてに対して<code>update()</code>関数を呼び出すような場合、データ依存性が大量に発生し、データキャッシュと命令キャッシュの両方でミスが生じることになる。これがなぜ起こるのかについては、後の章でさらに詳しく述べる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi chương trình của bạn đang chạy, nếu bạn không cung cấp cho nó các danh sách đồng nhất (homogeneous) để xử lý, mà thay vào đó để nó xử lý bất cứ thứ gì xuất hiện tiếp theo, nó sẽ kém hiệu quả và có thời gian khung hình (frame timing) không đều hoặc gồ ghề. Sự kém hiệu quả trong việc sử dụng phần cứng thường đến từ việc xử lý khó đoán trước. Trong trường hợp có các mảng lớn chứa con trỏ đến các lớp không đồng nhất, tất cả đều được gọi bằng một hàm <code>update()</code>, bạn có thể gặp phải lượng phụ thuộc dữ liệu (data dependency) cao, dẫn đến việc trượt cache (cache miss) ở cả bộ nhớ đệm dữ liệu lẫn bộ nhớ đệm lệnh. Có thêm chi tiết về lý do tại sao điều này xảy ra ở một chương sau.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Slowness also comes from not being able to see how much work needs to be done, and therefore not being able to prioritise or scale the work to fit what is possible within the given time-frame. Without a to-do list, and an ability to estimate the amount of time each task will take, it is difficult to decide the best course of action to take in order to reduce overhead while maintaining feedback to the user.</p>
+        </div>
+        <div data-lang="ja">
+        <p>処理の遅さもまた、どれだけの作業をこなす必要があるかが見えないこと、そしてそれゆえに、与えられた時間枠の中で可能な範囲に合わせて作業に優先順位をつけたり規模を調整したりできないことから生じる。to-doリストと、各タスクにかかる時間を見積もる能力がなければ、ユーザーへのフィードバックを維持しながらオーバーヘッドを減らすために取るべき最善の行動を決めるのは難しい。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Sự chậm chạp cũng đến từ việc không thể thấy được có bao nhiêu công việc cần phải làm, và do đó không thể ưu tiên hay điều chỉnh quy mô công việc cho phù hợp với những gì khả thi trong khung thời gian cho phép. Nếu không có một danh sách việc cần làm, cùng khả năng ước lượng thời gian mỗi tác vụ sẽ mất, rất khó để quyết định hướng hành động tốt nhất nhằm giảm chi phí phụ trội trong khi vẫn duy trì phản hồi cho người dùng.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Object-oriented programming works very well when there are few patterns in the way the program runs. When either the program is working with only a small amount of data, or when the data is incredibly heterogeneous, to the point that there are as many classes of things as there are things.</p>
+        </div>
+        <div data-lang="ja">
+        <p>オブジェクト指向プログラミングは、プログラムの動き方に見られるパターンが少ない場合には非常にうまく機能する。すなわち、プログラムが扱うデータがごく少量である場合か、あるいはデータが極めて多様(heterogeneous)であり、モノの種類の数がモノそのものの数とほぼ同じになってしまうほどの場合である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Lập trình hướng đối tượng hoạt động rất tốt khi có ít khuôn mẫu (pattern) trong cách chương trình chạy. Khi chương trình chỉ làm việc với một lượng dữ liệu nhỏ, hoặc khi dữ liệu vô cùng không đồng nhất (heterogeneous), đến mức số lớp (class) của các thứ gần bằng số lượng các thứ đó.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Irregular frame timings can often be blamed on not being able to act on distant goals ahead of time. If you, as a developer, know you have to load the assets for a new island when a player ventures into the seas around it, the streaming system can be told to drag in any data necessary. This could also be for a room and the rooms beyond. It could be for a cave or dungeon when the player is within sight of the entrance. We consider this kind of preemptive streaming of data to be a special case and invent systems to provide this level of forethought. Relying on humans, or even level-designers, to link these together is prone to error. In many cases, there are chains of dependencies that can be missed without an automated check. The reason we cannot make systems self-aware enough to preload themselves is that we don't have a common language to describe temporal dependencies.</p>
+        </div>
+        <div data-lang="ja">
+        <p>フレーム時間の不規則さは、遠くの目標に対して事前に行動しておくことができないことに起因することが多い。開発者として、プレイヤーがある島の周囲の海域に踏み込んだときに新しい島のアセットを読み込まなければならないと分かっているなら、ストリーミングシステムに必要なデータを引き込むよう指示することができる。これは部屋やその先にある部屋についても同様である。洞窟やダンジョンについても、プレイヤーが入り口を視界に捉えたときに同様のことができる。私たちは、このような先読み型(preemptive)のデータストリーミングを特殊なケースとみなし、こうした見通しのレベルを提供するための専用システムを考案する。これらをつなぎ合わせる作業を人間、あるいはレベルデザイナーにさえ任せてしまうと、間違いが起こりやすい。多くの場合、自動チェックがなければ見落とされてしまうような依存関係の連鎖が存在する。システムが自らを事前読み込みできるほど自己認識的になれない理由は、時間的な依存関係を記述するための共通言語を私たちが持っていないからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Thời gian khung hình không đều thường có thể quy cho việc không thể hành động trước cho các mục tiêu ở xa. Nếu bạn, với tư cách một nhà phát triển, biết rằng mình phải tải các tài nguyên cho một hòn đảo mới khi người chơi mạo hiểm vào vùng biển xung quanh nó, hệ thống streaming có thể được yêu cầu kéo vào bất kỳ dữ liệu cần thiết nào. Điều này cũng có thể áp dụng cho một căn phòng và những căn phòng xa hơn. Nó cũng có thể áp dụng cho một hang động hay hầm ngục khi người chơi đã trong tầm nhìn của lối vào. Ta coi loại streaming dữ liệu mang tính chủ động (preemptive) này là một trường hợp đặc biệt và tạo ra các hệ thống để cung cấp mức độ tiên liệu này. Việc dựa vào con người, hay thậm chí các nhà thiết kế màn chơi (level designer), để liên kết những thứ này lại với nhau, dễ dẫn đến sai sót. Trong nhiều trường hợp, có những chuỗi phụ thuộc có thể bị bỏ sót nếu không có một kiểm tra tự động. Lý do ta không thể khiến hệ thống tự nhận thức đủ để tự tải trước là vì ta không có một ngôn ngữ chung để mô tả các phụ thuộc theo thời gian.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>In many games, we stream things in with explicit triggers, but there is often no such system for many of the other game elements. It's virtually unheard of for an AI to pathfind to some goal because there might soon be a need to head that way. The closest would be for the developer to pre-populate a navigation map so coarse grain pathing can be completed swiftly.</p>
+        </div>
+        <div data-lang="ja">
+        <p>多くのゲームでは、明示的なトリガーを使ってモノをストリーミングして読み込むが、他の多くのゲーム要素についてはそうしたシステムが存在しないことが多い。まもなくそちらへ向かう必要が生じるかもしれないという理由だけでAIが目標地点への経路探索(pathfind)を行うようなことは、事実上まず聞いたことがない。それに最も近いのは、開発者が粗い粒度の経路探索を素早く完了できるよう、あらかじめナビゲーションマップを用意しておくことだろう。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong nhiều game, ta stream các thứ vào bằng các trigger tường minh, nhưng thường không có hệ thống như vậy cho nhiều yếu tố khác của trò chơi. Gần như chưa từng nghe nói đến việc một AI tìm đường (pathfind) đến một mục tiêu nào đó chỉ vì có thể sắp cần phải đi theo hướng đó. Điều gần nhất có thể làm là nhà phát triển tạo sẵn một bản đồ điều hướng (navigation map) để việc tìm đường ở mức thô có thể được hoàn thành nhanh chóng.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>There's also the problem of depth of preemptive work. Consider the problem of a small room, built as a separate asset, a waiting room with two doors near each other, both leading to large, but different maps. When the player gets near the door to the waiting room in map A, that little room can be preemptively streamed in. However, in many engines, map B won't be streamed in, as the locality of map B to map A is hidden behind the logical layer of the waiting room.</p>
+        </div>
+        <div data-lang="ja">
+        <p>先読み作業の深さという問題もある。別個のアセットとして作られた小さな部屋の問題を考えてみよう。近くに二つの扉がある待合室で、それぞれが大きいが異なるマップへとつながっているとする。プレイヤーがマップAの待合室の扉に近づくと、その小さな部屋は先読みでストリーミングされることができる。しかし、多くのエンジンでは、マップBはストリーミングされない。マップBとマップAの近接性が、待合室という論理層の裏に隠れてしまっているからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Cũng có vấn đề về độ sâu của công việc chủ động (preemptive). Hãy xem xét vấn đề của một căn phòng nhỏ, được xây dựng như một asset riêng biệt, một phòng chờ có hai cánh cửa gần nhau, cả hai đều dẫn đến những bản đồ lớn nhưng khác nhau. Khi người chơi đến gần cánh cửa của phòng chờ ở bản đồ A, căn phòng nhỏ đó có thể được stream vào một cách chủ động. Tuy nhiên, ở nhiều engine, bản đồ B sẽ không được stream vào, vì tính cục bộ (locality) giữa bản đồ B và bản đồ A bị ẩn phía sau lớp logic của phòng chờ.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>It's also not commonplace to find a physics system doing look ahead to see if a collision has happened in the future in order to start doing further work. It might be possible to do a more complex breakup simulation if it were more aware.</p>
+        </div>
+        <div data-lang="ja">
+        <p>また、衝突が将来起こるかどうかを先読みして確認し、さらなる処理を開始するような物理システムも一般的ではない。もしもっと先の状況を把握できていれば、より複雑な破壊シミュレーションを行うことも可能かもしれない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Cũng không phổ biến việc thấy một hệ thống vật lý thực hiện nhìn trước (look ahead) để xem liệu một va chạm có xảy ra trong tương lai hay không, nhằm bắt đầu thực hiện thêm công việc. Có thể sẽ khả thi để thực hiện một mô phỏng vỡ vụn (breakup simulation) phức tạp hơn nếu nó nhận biết được nhiều hơn.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>If you let your game generate to-do lists, shopping lists, distant goals, and allow for preventative measures by forward-thinking, then you can simplify your task as a coder into prioritising goals and effects, or writing code that generates priorities at runtime. You can start to think about how to chain those dependencies to solve the waiting room problem. You can begin to preempt all types of processing.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ゲームにto-doリスト、買い物リスト、遠くの目標を生成させ、先を見越した対策を講じられるようにすれば、コーダーとしての自分のタスクを、目標や効果に優先順位をつけること、あるいは実行時に優先順位を生成するコードを書くことへと単純化できる。これらの依存関係をどう連鎖させれば待合室問題を解決できるかを考え始めることができる。あらゆる種類の処理を先読みし始めることができるのである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu bạn để trò chơi của mình tự sinh ra danh sách việc cần làm, danh sách mua sắm, các mục tiêu ở xa, và cho phép có các biện pháp phòng ngừa nhờ tư duy hướng về tương lai, thì bạn có thể đơn giản hóa công việc của mình với tư cách một lập trình viên thành việc ưu tiên các mục tiêu và hiệu ứng, hoặc viết mã sinh ra các mức ưu tiên tại thời điểm chạy. Bạn có thể bắt đầu nghĩ về cách kết chuỗi các phụ thuộc đó để giải quyết vấn đề phòng chờ. Bạn có thể bắt đầu tiên liệu (preempt) mọi loại xử lý.</p>
+        </div>
+      </section>
+
+      <section id="types-of-processing">
+        <h2>
+          <span data-lang="en" class="lang-active">Types of processing</span>
+          <span data-lang="ja">処理の種類</span>
+          <span data-lang="vi">Các loại xử lý</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Existential processing is related to to-do lists. When you process every element in a homogeneous set of data, you know you are processing every element the same way. You are running the same instructions for every element in that set. There is no definite requirement for the output in this specification, however, it usually comes down to one of three types of operation: a filter, a mutation, or an emission. A mutation is a one to one manipulation of the data, it takes incoming data and some constants that are set up before the transform, and produces one and only one element for each input element. A filter takes incoming data, again with some constants set up before the transform, and produces one element or zero elements for each input element. An emission is a manipulation of the incoming data that can produce multiple output elements. Just like the other two transforms, an emission can use constants, but there is no guaranteed size of the output table; it can produce anywhere between zero and infinity elements.</p>
+        </div>
+        <div data-lang="ja">
+        <p>存在論的処理はto-doリストと関連している。均質(homogeneous)なデータ集合の各要素を処理するとき、あなたはすべての要素を同じやり方で処理していることになる。その集合内のすべての要素に対して同じ命令を実行しているのである。この仕様には出力に関する明確な要件はないが、通常はフィルタ(filter)、変異(mutation)、放出(emission)という三種類の操作のいずれかに帰着する。変異とは、データを1対1で操作するものであり、入ってくるデータと変換前に設定されたいくつかの定数を受け取り、各入力要素に対してちょうど一つの要素を生成する。フィルタは、入ってくるデータを、同じく変換前に設定された定数とともに受け取り、各入力要素に対して一つの要素、あるいはゼロの要素を生成する。放出とは、入ってくるデータを操作して複数の出力要素を生成しうるものである。他の二つの変換と同様に、放出も定数を使うことができるが、出力テーブルのサイズは保証されておらず、ゼロから無限のあいだのどこにでもなりうる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Xử lý hiện sinh có liên quan đến danh sách việc cần làm. Khi bạn xử lý mọi phần tử trong một tập dữ liệu đồng nhất (homogeneous), bạn biết mình đang xử lý mọi phần tử theo cùng một cách. Bạn đang chạy cùng một tập chỉ thị cho mọi phần tử trong tập đó. Không có yêu cầu cụ thể nào về đầu ra trong đặc tả này, tuy nhiên, nó thường quy về một trong ba loại phép toán: lọc (filter), biến đổi (mutation), hoặc phát sinh (emission). Một phép biến đổi (mutation) là một phép thao tác một-một trên dữ liệu, nó nhận dữ liệu đầu vào cùng một số hằng số được thiết lập trước phép biến đổi, và tạo ra đúng một phần tử cho mỗi phần tử đầu vào. Một phép lọc (filter) nhận dữ liệu đầu vào, cũng cùng một số hằng số được thiết lập trước phép biến đổi, và tạo ra một phần tử hoặc không phần tử nào cho mỗi phần tử đầu vào. Một phép phát sinh (emission) là một phép thao tác trên dữ liệu đầu vào có thể tạo ra nhiều phần tử đầu ra. Cũng như hai phép biến đổi kia, phép phát sinh có thể dùng hằng số, nhưng không có kích thước đảm bảo nào cho bảng đầu ra; nó có thể tạo ra bất kỳ đâu từ không đến vô hạn phần tử.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>A fourth, and final form, is not really a manipulation of data, but is often part of a transform pipeline, and that is the generator. A generator takes no input data, but merely produces output based on the constants set up. When working with compute shaders, you might come across this as a function that merely clears out an array to zero, one, or an ascending sequence.</p>
+        </div>
+        <div data-lang="ja">
+        <p>四つ目の、そして最後の形態は、実際にはデータの操作ではないが、しばしば変換パイプラインの一部となるもので、それがジェネレーター(generator)である。ジェネレーターは入力データを一切受け取らず、設定された定数に基づいて出力を生成するだけである。コンピュートシェーダーを扱っていると、これは配列をゼロや1、あるいは昇順の数列で単に埋め尽くすだけの関数として目にすることがあるだろう。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Hình thức thứ tư, và cũng là cuối cùng, không thực sự là một phép thao tác trên dữ liệu, nhưng thường là một phần của pipeline biến đổi, đó là bộ sinh (generator). Bộ sinh không nhận dữ liệu đầu vào nào, mà chỉ đơn thuần tạo ra đầu ra dựa trên các hằng số đã thiết lập. Khi làm việc với compute shader, bạn có thể bắt gặp nó dưới dạng một hàm chỉ đơn thuần xóa một mảng về 0, 1, hoặc một dãy số tăng dần.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <div class="table-wrap">
+        <table>
+        <caption>Types of transform normally encountered</caption>
+        <thead><tr><th>Transform</th><th>Relationship</th></tr></thead>
+        <tbody>
+        <tr><td>Mutation</td><td><em>in</em> = <em>out</em></td></tr>
+        <tr><td>Filter</td><td><em>in</em> &ge; <em>out</em></td></tr>
+        <tr><td>Emission</td><td><em>out</em> = 0 if <em>in</em> = 0, otherwise <em>out</em> &ge; 0</td></tr>
+        <tr><td>Generation</td><td><em>in</em> = 0 &and; <em>out</em> &ge; 0</td></tr>
+        </tbody>
+        </table>
+        </div>
+        </div>
+        <div data-lang="ja">
+        <div class="table-wrap">
+        <table>
+        <caption>通常見られる変換の種類</caption>
+        <thead><tr><th>変換</th><th>関係</th></tr></thead>
+        <tbody>
+        <tr><td>変異(Mutation)</td><td><em>in</em> = <em>out</em></td></tr>
+        <tr><td>フィルタ(Filter)</td><td><em>in</em> &ge; <em>out</em></td></tr>
+        <tr><td>放出(Emission)</td><td><em>in</em> = 0 のとき <em>out</em> = 0、それ以外は <em>out</em> &ge; 0</td></tr>
+        <tr><td>生成(Generation)</td><td><em>in</em> = 0 かつ <em>out</em> &ge; 0</td></tr>
+        </tbody>
+        </table>
+        </div>
+        </div>
+        <div data-lang="vi">
+        <div class="table-wrap">
+        <table>
+        <caption>Các loại phép biến đổi thường gặp</caption>
+        <thead><tr><th>Phép biến đổi</th><th>Quan hệ</th></tr></thead>
+        <tbody>
+        <tr><td>Biến đổi (Mutation)</td><td><em>in</em> = <em>out</em></td></tr>
+        <tr><td>Lọc (Filter)</td><td><em>in</em> &ge; <em>out</em></td></tr>
+        <tr><td>Phát sinh (Emission)</td><td><em>out</em> = 0 nếu <em>in</em> = 0, ngược lại <em>out</em> &ge; 0</td></tr>
+        <tr><td>Sinh (Generation)</td><td><em>in</em> = 0 và <em>out</em> &ge; 0</td></tr>
+        </tbody>
+        </table>
+        </div>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>These categories can help you decide what data structure you will use to store the elements in your arrays, and whether you even need a structure, or you should instead pipe data from one stage to another without it touching down on an intermediate buffer.</p>
+        </div>
+        <div data-lang="ja">
+        <p>これらのカテゴリは、配列内の要素をどのようなデータ構造で保持するか、そもそも構造体が必要かどうか、あるいは中間バッファに落とし込むことなくデータをある段階から別の段階へパイプすべきかを判断する助けになる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Những phân loại này có thể giúp bạn quyết định sẽ dùng cấu trúc dữ liệu nào để lưu các phần tử trong mảng, và liệu bạn có thực sự cần một cấu trúc hay không, hay thay vào đó nên truyền (pipe) dữ liệu từ giai đoạn này sang giai đoạn khác mà không cần chạm xuống một bộ đệm trung gian.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Every CPU can efficiently handle running processing kernels over homogeneous sets of data, that is, doing the same operation over and over again over contiguous data. When there is no global state, no accumulator, it is proven to be parallelisable. Examples can be given from existing technologies such as map-reduce and simple compute shaders, as to how to go about building real work applications within these restrictions. Stateless transforms also commit no crimes that prevent them from being used within distributed processing technologies. Erlang relies on these guarantees of being side-effect free to enable not just thread safe processing or interprocess safe processing, but distributed computing safe processing. Stateless transforms of stateful data are highly robust and deeply parallelisable.</p>
+        </div>
+        <div data-lang="ja">
+        <p>すべてのCPUは、均質(homogeneous)なデータ集合に対して処理カーネルを実行することを効率的にこなすことができる。つまり、連続したデータに対して同じ操作を何度も繰り返し行うということである。大域的な状態(global state)がなく、アキュムレータもない場合、それは並列化可能であることが証明されている。map-reduceや単純なコンピュートシェーダーといった既存の技術から、こうした制約の中で実際に動作するアプリケーションをどう構築すればよいかの例を挙げることができる。状態を持たない変換(stateless transform)はまた、分散処理技術の中で利用することを妨げるような「罪」を犯さない。Erlangは、副作用がないというこうした保証に依拠することで、スレッドセーフな処理やプロセス間セーフな処理だけでなく、分散コンピューティングにおいてもセーフな処理を可能にしている。状態を持つデータに対する状態を持たない変換は、非常に堅牢であり、深く並列化可能である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Mọi CPU đều có thể xử lý hiệu quả các kernel xử lý chạy trên các tập dữ liệu đồng nhất (homogeneous), tức là thực hiện cùng một phép toán lặp đi lặp lại trên dữ liệu liên tục. Khi không có trạng thái toàn cục, không có bộ tích lũy (accumulator), điều đó đã được chứng minh là có thể song song hóa được. Có thể đưa ra các ví dụ từ những công nghệ hiện có như map-reduce và các compute shader đơn giản, về cách xây dựng những ứng dụng thực sự hoạt động được trong các giới hạn này. Các phép biến đổi không trạng thái (stateless) cũng không phạm phải "tội" nào ngăn cản chúng được sử dụng trong các công nghệ xử lý phân tán. Erlang dựa vào những đảm bảo không có tác dụng phụ này để cho phép không chỉ xử lý an toàn theo luồng (thread-safe) hay an toàn liên tiến trình, mà còn an toàn cho tính toán phân tán. Các phép biến đổi không trạng thái trên dữ liệu có trạng thái có tính bền vững cao và có thể song song hóa sâu.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Within the processing of each element, that is for each datum operated on by the transform kernel, it is fair to use control flow. Almost all compilers should be able to reduce simple local value branch instructions into a platform's preferred branch-free representation, such as a CMOV, or select function for a SIMD operation. When considering branches inside transforms, it's best to compare to existing implementations of stream processing such as graphics card shaders or compute kernels.</p>
+        </div>
+        <div data-lang="ja">
+        <p>各要素の処理の内部では、つまり変換カーネルによって操作される各データ項目に対しては、制御フローを使ってもかまわない。ほとんどすべてのコンパイラは、単純なローカル値による分岐命令を、CMOVや、SIMD演算向けのselect関数といった、そのプラットフォームが好む分岐なしの表現へと変換できるはずである。変換の内部にある分岐を検討する際には、グラフィックカードのシェーダーやコンピュートカーネルといった、既存のストリーム処理の実装と比較するのが最善である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong quá trình xử lý mỗi phần tử, tức là cho mỗi dữ liệu được kernel biến đổi thao tác, việc dùng điều khiển luồng là hợp lý. Hầu như mọi trình biên dịch đều có thể rút gọn các chỉ thị rẽ nhánh trên giá trị cục bộ đơn giản thành một biểu diễn không rẽ nhánh mà nền tảng đó ưa thích, chẳng hạn như CMOV, hoặc hàm select cho một phép toán SIMD. Khi xem xét các nhánh bên trong phép biến đổi, tốt nhất nên so sánh với các cách hiện thực có sẵn của xử lý luồng (stream processing) như shader của card đồ họa hay compute kernel.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>In predication, flow control statements are not ignored, but they are used instead as an indicator of how to merge two results. When the flow control is not based on a constant, a predicated if will generate code that will run both sides of the branch at the same time and discard one result based on the value of the condition. It manages this by selecting one of the results based on the condition. As mentioned before, in many CPUs there is an intrinsic for this, but all CPUs can use bit masking to effect this trick.</p>
+        </div>
+        <div data-lang="ja">
+        <p>述語化(predication)においては、制御フロー文は無視されるのではなく、代わりに二つの結果をどう統合するかを示す指標として用いられる。制御フローが定数に基づいていない場合、述語化されたifは、条件の値に基づいて分岐の両側を同時に実行し、一方の結果を破棄するコードを生成する。これは、条件に基づいて結果のどちらかを選択することで実現される。前述の通り、多くのCPUにはこのための組み込み命令(intrinsic)が存在するが、すべてのCPUはビットマスキングを使ってこのトリックを実現できる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong predication, các câu lệnh điều khiển luồng không bị bỏ qua, mà thay vào đó được dùng như một chỉ dấu cho cách hợp nhất hai kết quả. Khi điều khiển luồng không dựa trên một hằng số, một if được predicate hóa sẽ sinh ra mã chạy cả hai nhánh cùng lúc rồi loại bỏ một kết quả dựa trên giá trị của điều kiện. Nó thực hiện điều này bằng cách chọn một trong hai kết quả dựa trên điều kiện. Như đã đề cập trước đó, ở nhiều CPU có một chỉ thị nội tại (intrinsic) cho việc này, nhưng mọi CPU đều có thể dùng bit masking để thực hiện thủ thuật này.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>SIMD or single-instruction-multiple-data allows the parallel processing of data when the instructions are the same. The data is different but local. When there are no conditionals, SIMD operations are simple to implement on your transforms. In MIMD, that is multiple instructions, multiple data, every piece of data can be operated on by a different set of instructions. Each piece of data can take a different path. This is the simplest and most error-prone to code for because it's how most parallel programming is currently done. We add a thread and process some more data with a separate thread of execution. MIMD includes multi-core general purpose CPUs. It often allows shared memory access and all the synchronisation issues that come with it. It is by far the easiest to get up and running, but it is also the most prone to the kind of rare fatal error caused by complexity of state. Because the order of operations become non-deterministic, the number of different possible routes taken through the code explode super-exponentially.</p>
+        </div>
+        <div data-lang="ja">
+        <p>SIMD、すなわちsingle-instruction-multiple-dataは、命令が同じである場合にデータを並列処理することを可能にする。データは異なるが局所的である。条件分岐がない場合、SIMD演算は変換の中に実装するのが簡単である。MIMD、すなわちmultiple instructions, multiple dataでは、それぞれのデータが異なる命令セットによって操作されうる。各データは異なる経路をたどることができる。これはコーディングする上で最も単純だが最もエラーを起こしやすい。なぜなら、現在ほとんどの並列プログラミングがこの方式で行われているからである。スレッドを追加し、実行の別スレッドでさらにデータを処理する。MIMDにはマルチコアの汎用CPUが含まれる。多くの場合、共有メモリへのアクセスと、それに伴うあらゆる同期の問題を許してしまう。これは実行に至るまでが群を抜いて簡単だが、状態の複雑さに起因する、まれに起こる致命的なエラーを最も起こしやすいものでもある。操作の順序が非決定的になるため、コードを通る可能な経路の数は超指数関数的に爆発する。</p>
+        </div>
+        <div data-lang="vi">
+        <p>SIMD, hay single-instruction-multiple-data, cho phép xử lý song song dữ liệu khi các chỉ thị giống nhau. Dữ liệu khác nhau nhưng cục bộ. Khi không có điều kiện, các phép toán SIMD rất đơn giản để hiện thực trên các phép biến đổi của bạn. Trong MIMD, tức multiple instructions, multiple data, mỗi mẩu dữ liệu có thể được thao tác bởi một tập chỉ thị khác nhau. Mỗi mẩu dữ liệu có thể đi theo một đường khác nhau. Đây là cách đơn giản nhất nhưng cũng dễ gây lỗi nhất để viết mã, vì đó là cách mà hầu hết lập trình song song hiện nay được thực hiện. Ta thêm một luồng (thread) và xử lý thêm dữ liệu bằng một luồng thực thi riêng. MIMD bao gồm các CPU đa lõi đa dụng. Nó thường cho phép truy cập bộ nhớ dùng chung cùng mọi vấn đề đồng bộ hóa đi kèm. Đây là cách dễ dàng nhất để bắt đầu chạy được, nhưng cũng dễ gặp phải kiểu lỗi nghiêm trọng hiếm gặp do độ phức tạp của trạng thái gây ra nhất. Vì thứ tự các phép toán trở nên không xác định, số lượng các đường đi khả dĩ khác nhau xuyên qua đoạn mã sẽ bùng nổ theo cấp siêu mũ.</p>
+        </div>
+      </section>
+
+      <section id="dont-use-booleans">
+        <h2>
+          <span data-lang="en" class="lang-active">Don't use booleans</span>
+          <span data-lang="ja">真偽値(boolean)を使わない</span>
+          <span data-lang="vi">Đừng dùng boolean</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>When you study compression technology, one of the most important aspects you have to understand is the difference between data and information. There are many ways to store information in systems, from literal strings that can be parsed to declare something exists, right down to something simple like a single bit flag to show that a thing might have an attribute. Examples include the text that declares the existence of a local variable in a scripting language, or the bit field containing all the different collision types a physics mesh will respond to. Sometimes we can store even less information than a bit by using advanced algorithms such as arithmetic encoding, or by utilising domain knowledge. Domain knowledge normalisation applies in most game development, but it is increasingly infrequently applied, as many developers are falling foul to overzealous application of quoting premature optimisation. As information is encoded in data, and the amount of information encoded can be amplified by domain knowledge, it's important that we begin to see that the advice offered by compression techniques is: what we are really encoding is probabilities.</p>
+        </div>
+        <div data-lang="ja">
+        <p>圧縮技術を学ぶとき、理解しなければならない最も重要な側面の一つが、データと情報の違いである。システムの中で情報を保存する方法は数多くあり、何かが存在することを宣言するために解析されるリテラル文字列から、あるモノがある属性を持ちうることを示す単一のビットフラグのような単純なものまで幅がある。例としては、スクリプト言語においてローカル変数の存在を宣言するテキストや、物理メッシュが反応するさまざまな衝突タイプすべてを含むビットフィールドなどが挙げられる。時には、算術符号化(arithmetic encoding)のような高度なアルゴリズムを使ったり、ドメイン知識を活用したりすることで、1ビットよりもさらに少ない情報しか保存しないで済むこともある。ドメイン知識による正規化はほとんどのゲーム開発に当てはまるが、多くの開発者が「時期尚早な最適化」という言葉を過剰に振りかざしてしまう傾向のせいで、次第に適用されなくなってきている。情報はデータの中に符号化されており、符号化される情報量はドメイン知識によって増幅されうるため、圧縮技術が与えてくれる助言、すなわち「私たちが本当に符号化しているのは確率である」ということに、私たちは目を向け始める必要がある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi bạn nghiên cứu công nghệ nén (compression), một trong những khía cạnh quan trọng nhất bạn phải hiểu là sự khác biệt giữa dữ liệu (data) và thông tin (information). Có nhiều cách để lưu trữ thông tin trong hệ thống, từ các chuỗi ký tự nghĩa đen có thể được phân tích cú pháp để khai báo rằng thứ gì đó tồn tại, cho đến thứ đơn giản như một cờ (flag) một bit duy nhất để cho biết một thứ có thể có một thuộc tính nào đó. Ví dụ bao gồm đoạn văn bản khai báo sự tồn tại của một biến cục bộ trong ngôn ngữ kịch bản (scripting language), hay trường bit (bit field) chứa tất cả các loại va chạm khác nhau mà một mesh vật lý sẽ phản ứng lại. Đôi khi ta có thể lưu trữ lượng thông tin còn ít hơn cả một bit bằng cách dùng các thuật toán tiên tiến như mã hóa số học (arithmetic encoding), hoặc bằng cách tận dụng tri thức miền (domain knowledge). Việc chuẩn hóa dựa trên tri thức miền áp dụng được cho hầu hết việc phát triển game, nhưng nó ngày càng ít được áp dụng, vì nhiều nhà phát triển rơi vào cái bẫy của việc lạm dụng câu nói về tối ưu hóa sớm (premature optimisation). Vì thông tin được mã hóa trong dữ liệu, và lượng thông tin được mã hóa có thể được khuếch đại bởi tri thức miền, điều quan trọng là ta bắt đầu nhận ra rằng lời khuyên mà các kỹ thuật nén đưa ra là: thứ ta thực sự đang mã hóa chính là xác suất.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>If we take an example, a game where the entities have health, regenerate after a while of not taking damage, can die, can shoot each other, then let's see what domain knowledge can do to reduce processing.</p>
+        </div>
+        <div data-lang="ja">
+        <p>例を挙げよう。あるゲームにおいて、エンティティが体力(health)を持ち、ダメージを受けずにしばらく経つと回復し、死ぬこともあり、互いに撃ち合うことができるとする。そのとき、ドメイン知識が処理量を減らすためにどう役立つかを見てみよう。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Hãy lấy một ví dụ, một game trong đó các thực thể (entity) có máu (health), hồi phục sau một khoảng thời gian không bị gây sát thương, có thể chết, có thể bắn lẫn nhau, rồi hãy xem tri thức miền có thể làm gì để giảm bớt khối lượng xử lý.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>We assume the following domain knowledge:</p>
+        <ul>
+        <li>If you have full health, then you don't need to regenerate.</li>
+        <li>Once you have been shot, it takes some time until you begin regenerating.</li>
+        <li>Once you are dead, you cannot regenerate.</li>
+        <li>Once you are dead you have zero health.</li>
+        </ul>
+        </div>
+        <div data-lang="ja">
+        <p>私たちは次のようなドメイン知識を仮定する:</p>
+        <ul>
+        <li>体力が満タンなら、回復する必要はない。</li>
+        <li>一度撃たれると、回復し始めるまでにしばらく時間がかかる。</li>
+        <li>一度死ぬと、回復することはできない。</li>
+        <li>一度死ぬと、体力はゼロになる。</li>
+        </ul>
+        </div>
+        <div data-lang="vi">
+        <p>Ta giả định các tri thức miền sau:</p>
+        <ul>
+        <li>Nếu bạn có đầy đủ máu, thì bạn không cần hồi phục.</li>
+        <li>Một khi bạn đã bị bắn, phải mất một khoảng thời gian trước khi bạn bắt đầu hồi phục.</li>
+        <li>Một khi bạn đã chết, bạn không thể hồi phục.</li>
+        <li>Một khi bạn đã chết, bạn có máu bằng không.</li>
+        </ul>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img11.png" alt="C++ struct Entity with position info and, added in the middle, timeoflastdamage and health floats; list&lt;Entity&gt; entities." width="594" height="137" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 3.1: basic entity approach</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img11.png" alt="Entity構造体。位置情報に加え、中間にtimeoflastdamageとhealthのfloatが追加されている。list&lt;Entity&gt; entities。" width="594" height="137" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト3.1:基本的なエンティティのアプローチ</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img11.png" alt="struct Entity gồm thông tin vị trí, cùng hai trường float timeoflastdamage và health được thêm ở giữa; list&lt;Entity&gt; entities." width="594" height="137" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 3.1: cách tiếp cận entity cơ bản</figcaption>
+        </figure>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>If we have a list for the entities such as the one shown above, then we see the normal problem of data potentially causing cache line utilisation issues. But aside from that, we can see how you might run an update function over the list, such as in the listing shown below, which will run for every entity in the game, every update.</p>
+        </div>
+        <div data-lang="ja">
+        <p>上に示したようなエンティティのリストがあるとすると、データがキャッシュラインの利用効率に問題を引き起こす可能性があるという通常の問題が見えてくる。しかしそれ以外の点では、以下に示すリストのような更新関数をそのリストに対して実行する様子を見ることができ、それはゲーム内のすべてのエンティティに対して、更新のたびに実行されることになる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu ta có một danh sách các entity như danh sách ở trên, ta sẽ thấy vấn đề thông thường là dữ liệu có thể gây ra các vấn đề về hiệu quả sử dụng cache line. Nhưng ngoài điều đó ra, ta có thể thấy cách bạn có thể chạy một hàm cập nhật trên danh sách đó, chẳng hạn như trong listing dưới đây, hàm này sẽ chạy cho mọi entity trong game, ở mỗi lượt cập nhật.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img12.png" alt="UpdateHealth(Entity*) computing isHurt, isDead and regenCanStart from the entity's health and time since last damage, then regenerating health if alive, hurt, and enough time has passed." width="594" height="136" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 3.2: simple health regen</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img12.png" alt="UpdateHealth(Entity*)。体力と最後にダメージを受けてからの時間からisHurt、isDead、regenCanStartを計算し、生存中かつ負傷中かつ十分な時間が経過していれば体力を回復する。" width="594" height="136" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト3.2:単純な体力回復</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img12.png" alt="UpdateHealth(Entity*) tính isHurt, isDead và regenCanStart từ máu và thời gian kể từ lần gây sát thương cuối, rồi hồi phục máu nếu còn sống, đang bị thương, và đã đủ thời gian." width="594" height="136" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 3.2: hồi phục máu đơn giản</figcaption>
+        </figure>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>We can make this better by looking at the flow control statement. The function won't run if health is at max. It won't run if the entity is dead. The regenerate function only needs to run if it has been long enough since the last damage dealt. All these things considered, regeneration isn't the common case. We should try to organise the data layout for the common case.</p>
+        </div>
+        <div data-lang="ja">
+        <p>制御フロー文に着目することで、これをより良くすることができる。体力が最大なら、この関数は実行されない。エンティティが死んでいれば、実行されない。回復関数は、最後にダメージを受けてから十分な時間が経った場合にのみ実行される必要がある。これらすべてを考慮すると、回復は一般的なケースではない。一般的なケースに合わせてデータレイアウトを構成するようにすべきである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ta có thể cải thiện điều này bằng cách xem xét câu lệnh điều khiển luồng. Hàm này sẽ không chạy nếu máu đã đầy. Nó sẽ không chạy nếu entity đã chết. Hàm hồi phục chỉ cần chạy nếu đã đủ lâu kể từ lần gây sát thương cuối cùng. Xét tất cả những điều này, việc hồi phục không phải trường hợp thường gặp. Ta nên cố gắng tổ chức bố cục dữ liệu cho trường hợp thường gặp.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img13.png" alt="Entity kept minimal; a separate Entitydamage struct (timeoflastdamage, health) lives in a map&lt;EntityRef,Entitydamage&gt; keyed off the entity list." width="594" height="147" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 3.3: existential processing style health</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img13.png" alt="Entityは最小限に保ち、timeoflastdamageとhealthを持つ別のEntitydamage構造体をmap&lt;EntityRef,Entitydamage&gt;で管理する。" width="594" height="147" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト3.3:存在論的処理スタイルの体力</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img13.png" alt="Entity được giữ tối giản; một struct Entitydamage riêng (timeoflastdamage, health) nằm trong map&lt;EntityRef,Entitydamage&gt; ứng với danh sách entity." width="594" height="147" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 3.3: máu theo phong cách xử lý hiện sinh</figcaption>
+        </figure>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Let's change the structures to those shown above, and then we can run the update function over the health table rather than the entities. This means we already know, as soon as we are in this function, that the entity is not dead, and they are hurt.</p>
+        </div>
+        <div data-lang="ja">
+        <p>上に示した構造体へ変更しよう。そうすれば、エンティティそのものではなく、体力テーブルに対して更新関数を実行できるようになる。これはつまり、この関数の中にいる時点で、そのエンティティは死んでおらず、負傷しているということがすでに分かっているということである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Hãy đổi các cấu trúc sang những cấu trúc đã trình bày ở trên, rồi ta có thể chạy hàm cập nhật trên bảng máu thay vì trên các entity. Điều này có nghĩa là ta đã biết ngay khi ở trong hàm này rằng entity đó chưa chết, và đang bị thương.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img14.png" alt="UpdateHealth() iterating entityDamages: entities at zero or less health move to deadEntities and are discarded, others regenerate over time and are discarded once back at max health." width="595" height="241" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 3.4: every entity health regen</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img14.png" alt="UpdateHealth()がentityDamagesを走査し、体力が0以下のエンティティをdeadEntitiesへ移して破棄し、それ以外は時間とともに回復させ、最大体力に戻った時点で破棄する。" width="595" height="241" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト3.4:すべてのエンティティの体力回復</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../assets/images/chapter4/img14.png" alt="UpdateHealth() duyệt entityDamages: entity có máu bằng 0 trở xuống được chuyển vào deadEntities và bị loại bỏ, các entity khác hồi phục theo thời gian và bị loại bỏ khi trở lại máu tối đa." width="595" height="241" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 3.4: hồi phục máu cho mọi entity</figcaption>
+        </figure>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>We only add a new entityhealth element when an entity takes damage. If an entity takes damage when it already has an entityhealth element, then it can update the health rather than create a new row, also updating the time damage was last dealt. If you want to find out someone's health, then you only need to look and see if they have an entityhealth row, or if they have a row in deadEntities table. The reason this works is, an entity has an implicit boolean hidden in the row existing in the table. For the entityDamages table, that implicit boolean is the isHurt variable from the first function. For the deadEntities table, the boolean of isDead is now implicit, and also implies a health value of 0, which can reduce processing for many other systems. If you don't have to load a float and check it is less than 0, then you're saving a floating point comparison or conversion to boolean.</p>
+        </div>
+        <div data-lang="ja">
+        <p>エンティティがダメージを受けたときにのみ、新しいentityhealth要素を追加する。エンティティがすでにentityhealth要素を持っている状態でダメージを受けた場合は、新しい行を作るのではなく体力を更新すればよく、その際、最後にダメージを受けた時刻も併せて更新する。誰かの体力を知りたければ、entityhealth行を持っているか、あるいはdeadEntitiesテーブルに行を持っているかを見るだけでよい。これがうまくいく理由は、エンティティがテーブルに行として存在すること自体が、暗黙のブール値を隠し持っているからである。entityDamagesテーブルについては、その暗黙のブール値は最初の関数にあったisHurt変数に相当する。deadEntitiesテーブルについては、isDeadというブール値が今や暗黙のものとなり、同時に体力の値が0であることも暗に示すため、他の多くのシステムにとって処理を減らすことができる。floatを読み込んで0未満かどうかをチェックする必要がなければ、浮動小数点比較やブール値への変換を一回節約できることになる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ta chỉ thêm một phần tử entityhealth mới khi một entity nhận sát thương. Nếu một entity nhận sát thương khi nó đã có sẵn một phần tử entityhealth, thì nó có thể cập nhật máu thay vì tạo một hàng mới, đồng thời cập nhật luôn thời điểm gây sát thương gần nhất. Nếu bạn muốn biết máu của ai đó, bạn chỉ cần xem họ có một hàng entityhealth hay không, hoặc có một hàng trong bảng deadEntities hay không. Lý do cách này hoạt động là vì một entity có một boolean ngầm ẩn trong việc hàng đó tồn tại trong bảng. Đối với bảng entityDamages, boolean ngầm đó chính là biến isHurt từ hàm đầu tiên. Đối với bảng deadEntities, boolean isDead giờ đây trở thành ngầm định, đồng thời cũng ngầm ý một giá trị máu bằng 0, điều này có thể giảm bớt xử lý cho nhiều hệ thống khác. Nếu bạn không phải nạp một số float rồi kiểm tra xem nó có nhỏ hơn 0 hay không, thì bạn đang tiết kiệm được một phép so sánh dấu phẩy động hoặc một phép chuyển đổi sang boolean.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>This eradication of booleans is nothing new, because every time you have a pointer to something you introduce a boolean of having a non-NULL value. It's the fact that we don't want to check for NULL which pushes us towards finding a different representation for the lack of existence of an object to process.</p>
+        </div>
+        <div data-lang="ja">
+        <p>このブール値の排除は、まったく新しいものではない。何かへのポインタを持つたびに、それが非NULLの値を持つかどうかというブール値を暗に導入していることになるからである。NULLをチェックしたくないという事実こそが、処理すべきオブジェクトが存在しないことを表す別の表現方法を見つけようとする方向へ私たちを押し進めるのである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Việc loại bỏ boolean này không phải điều gì mới, vì mỗi khi bạn có một con trỏ đến thứ gì đó, bạn đã ngầm đưa vào một boolean cho việc giá trị đó không phải NULL. Chính việc ta không muốn kiểm tra NULL đã thúc đẩy ta đi tìm một cách biểu diễn khác cho sự không tồn tại của một đối tượng cần xử lý.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Other similar cases include weapon reloading, oxygen levels when swimming, anything which has a value that runs out, has a maximum, or has a minimum. Even things like driving speeds of cars. If they are traffic, then they will spend most of their time driving at <em>traffic speed</em> not some speed they need to calculate. If you have a group of people all heading in the same direction, then someone joining the group can be <em>intercepting</em> until they manage to, at which point they can give up their independence, and become controlled by the group. There is more on this point in a later chapter.</p>
+        </div>
+        <div data-lang="ja">
+        <p>他にも似たようなケースには、武器のリロード、水泳中の酸素レベルなど、尽きる値、最大値、あるいは最小値を持つあらゆるものが含まれる。車の走行速度のようなものさえも当てはまる。それが交通の流れの中にあるなら、その車はほとんどの時間を、計算する必要のあるどこかの速度ではなく交通速度(<em>traffic speed</em>)で走ることに費やすだろう。もし同じ方向へ向かう一団の人々がいるなら、そのグループに加わろうとする者は、加わりきるまでの間<em>intercepting</em>(合流中)の状態でいることができ、その時点で自らの独立性を手放し、グループに制御されるようになる。この点については後の章でさらに述べる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Các trường hợp tương tự khác gồm nạp đạn vũ khí, mức oxy khi bơi, bất cứ thứ gì có một giá trị có thể cạn kiệt, có mức tối đa, hoặc có mức tối thiểu. Thậm chí cả tốc độ lái xe của ô tô. Nếu chúng đang trong dòng giao thông, phần lớn thời gian chúng sẽ chạy ở tốc độ giao thông (<em>traffic speed</em>) chứ không phải một tốc độ nào đó cần tính toán. Nếu bạn có một nhóm người cùng hướng về một phía, thì ai đó gia nhập nhóm có thể đang trong trạng thái <em>intercepting</em> (đang tiếp cận) cho đến khi họ hòa nhập được, lúc đó họ có thể từ bỏ tính độc lập của mình và trở nên bị điều khiển bởi nhóm. Có thêm chi tiết về điểm này ở một chương sau.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>By moving to keeping lists of attribute state, you can introduce even more performance improvements. The first thing you can do for attributes that are linked to time is to put them in a sorted list, sorted by time of when they should be acted upon. You could put the regeneration times in a sorted list and pop entityDamage elements until you reach one that can't be moved to the active list, then run through all the active list in one go, knowing they have some damage, aren't dead, and can regen as it's been long enough.</p>
+        </div>
+        <div data-lang="ja">
+        <p>属性の状態をリストとして保持する方向に移行することで、さらなる性能向上を導入することができる。時間に紐づいた属性についてまずできることは、それらを、いつ処理されるべきかという時刻でソートされたリストに入れることである。回復時刻をソート済みリストに入れておき、アクティブリストへ移せない要素に行き着くまでentityDamage要素をポップしていき、その後、アクティブリスト全体を一気に走査すればよい。それらにはダメージがあり、死んでおらず、十分な時間が経っているため回復できることが分かっているからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bằng cách chuyển sang việc giữ các danh sách trạng thái thuộc tính, bạn có thể đưa vào thêm nhiều cải thiện hiệu năng hơn nữa. Điều đầu tiên bạn có thể làm với các thuộc tính gắn với thời gian là đặt chúng vào một danh sách đã sắp xếp, sắp theo thời điểm chúng cần được xử lý. Bạn có thể đặt các thời điểm hồi phục vào một danh sách đã sắp xếp và pop các phần tử entityDamage cho đến khi gặp một phần tử không thể chuyển sang danh sách active, rồi duyệt qua toàn bộ danh sách active một lượt, vì đã biết chúng có sát thương, chưa chết, và có thể hồi phục vì đã đủ lâu.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Another aspect is updating certain attributes at different time intervals. Animals and plants react to their environment through different mechanisms. There are the very fast mechanisms such as reactions to protect us from danger. Pulling your hand away from hot things, for example. There are the slower systems too, like the rationalising parts of the brain. Some, apparently quick enough that we think of them as real-time, are the quick thinking and acting processes we consider to be the actions taken by our brains when we don't have time to think about things in detail, such as catching a ball or balancing a bicycle. There is an even slower part of the brain, the part that isn't so much reading this book, but is consuming the words, and making a model of what they mean so as to digest them. There is also the even slower systems, the ones which react to stress, chemical levels spread through the body as hormones, or just the amount of sugar you have available, or current level of hydration. An AI which can think and react on multiple time-scales is more likely to waste fewer resources, but also much less likely to act oddly, or flip-flop between their decisions. Committing to doing an update of every system every frame could land you in an impossible situation. Splitting the workload into different update rates can still be regular, but offers a chance to balance the work over multiple frames.</p>
+        </div>
+        <div data-lang="ja">
+        <p>もう一つの側面は、特定の属性を異なる時間間隔で更新することである。動物や植物は、異なるメカニズムを通じて環境に反応する。危険から身を守るための反応のような、非常に速いメカニズムがある。例えば、熱いものから手を引っ込めることである。脳の理性的な部分のような、もっと遅いシステムも存在する。見た目には十分に速く、私たちがリアルタイムだと感じてしまうものの中には、ボールをキャッチしたりバランスを取りながら自転車に乗ったりするときのように、物事を詳細に考える時間がないときに私たちの脳が取る行動だと考えられている、素早い思考と行動のプロセスがある。脳にはさらに遅い部分もある。それは、この本を読んでいるというよりは、言葉を取り込み、それが何を意味するかのモデルを作ることでそれらを消化している部分である。さらに遅いシステムもある。ストレスに反応するもの、体内にホルモンとして広がる化学物質レベルに反応するもの、あるいは単に利用可能な糖分の量や現在の水分補給レベルに反応するものなどである。複数の時間スケールで考え、反応できるAIは、リソースの浪費が少なくなる可能性が高いだけでなく、奇妙な行動を取ったり、決定を二転三転させたりする可能性もはるかに低くなる。すべてのシステムを毎フレーム更新することにこだわると、不可能な状況に陥りかねない。作業負荷を異なる更新頻度に分割することは、依然として規則的でありながら、作業を複数フレームにわたってバランスさせる機会を提供する。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Một khía cạnh khác là việc cập nhật một số thuộc tính nhất định theo các khoảng thời gian khác nhau. Động vật và thực vật phản ứng với môi trường của chúng thông qua các cơ chế khác nhau. Có những cơ chế rất nhanh, chẳng hạn phản ứng để bảo vệ ta khỏi nguy hiểm. Ví dụ, rụt tay lại khỏi vật nóng. Cũng có những hệ thống chậm hơn, như phần lý trí của não bộ. Một số, có vẻ đủ nhanh để ta coi là thời gian thực, là các quá trình suy nghĩ và hành động nhanh mà ta coi là những hành động mà não bộ thực hiện khi ta không có thời gian để suy nghĩ chi tiết, chẳng hạn như bắt một quả bóng hay giữ thăng bằng trên xe đạp. Có một phần não bộ thậm chí còn chậm hơn nữa, phần không hẳn là đang đọc cuốn sách này, mà là đang tiếp nhận các từ ngữ, và xây dựng một mô hình về ý nghĩa của chúng để tiêu hóa chúng. Cũng có những hệ thống còn chậm hơn nữa, những hệ thống phản ứng với căng thẳng, mức hóa chất lan tỏa khắp cơ thể dưới dạng hormone, hay đơn giản là lượng đường sẵn có, hoặc mức độ hydrat hóa hiện tại. Một AI có thể suy nghĩ và phản ứng trên nhiều thang thời gian khác nhau sẽ có nhiều khả năng lãng phí ít tài nguyên hơn, nhưng cũng ít khả năng hành xử kỳ lạ, hay đảo qua đảo lại giữa các quyết định hơn nhiều. Việc cam kết cập nhật mọi hệ thống ở mỗi khung hình có thể đẩy bạn vào một tình huống bất khả thi. Việc chia khối lượng công việc thành các tần suất cập nhật khác nhau vẫn có thể đều đặn, nhưng mang lại cơ hội cân bằng khối lượng công việc qua nhiều khung hình.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Another use is in state management. If an AI hears gunfire, then they can add a row to a table for when they last heard gunfire, and that can be used to determine whether they are in a heightened state of awareness. If an AI has been involved in a transaction with the player, it is important they remember what has happened as long as the player is likely to remember it. If the player has just sold an AI their +5 longsword, it's very important the shopkeeper AI still have it in stock if the player just pops out of the shop for a moment. Some games don't even keep inventory between transactions, and that can become a sore point if they accidentally sell something they need and then save their progress.</p>
+        </div>
+        <div data-lang="ja">
+        <p>もう一つの用途は状態管理である。AIが銃声を聞いたなら、最後に銃声を聞いた時刻をテーブルに行として追加することができ、それを使って警戒度が高まった状態にあるかどうかを判断できる。AIがプレイヤーと取引をしたことがあるなら、プレイヤーがそれを覚えていそうな間は、AIも何が起きたかを覚えていることが重要である。プレイヤーがAIに自分の+5ロングソードを売ったばかりなら、プレイヤーがちょっと店を出てまた戻ってきたときに、その店主AIがまだそれを在庫として持っていることが非常に重要である。ゲームによっては取引の間で在庫すら保持しないものもあり、必要なものを誤って売ってしまい、その後進行状況を保存してしまうと、それが痛い問題になりかねない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Một công dụng khác là trong quản lý trạng thái. Nếu một AI nghe thấy tiếng súng, nó có thể thêm một hàng vào bảng ghi lại thời điểm nó nghe thấy tiếng súng lần cuối, và điều đó có thể được dùng để xác định liệu nó có đang ở trạng thái cảnh giác cao hay không. Nếu một AI đã từng thực hiện một giao dịch với người chơi, điều quan trọng là nó phải nhớ những gì đã xảy ra chừng nào người chơi còn có khả năng nhớ điều đó. Nếu người chơi vừa bán cho một AI thanh trường kiếm +5 của mình, điều rất quan trọng là AI chủ cửa hàng vẫn còn nó trong kho nếu người chơi chỉ vừa bước ra khỏi cửa hàng trong chốc lát. Một số game thậm chí không giữ kho đồ giữa các giao dịch, và điều đó có thể trở thành một vấn đề khó chịu nếu họ vô tình bán thứ họ cần rồi lưu lại tiến trình chơi.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>From a gameplay point of view, these extra bits of information are all about how the world and player interact. In some games, you can leave your stuff lying around forever, and it will always remain just how you left it. It's quite a feat that all the things you have dumped in the caves of some open-world role-playing games, are still hanging around precisely where you left them hours and hours ago.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ゲームプレイの観点から見ると、こうした余分な情報はすべて、世界とプレイヤーがどう相互作用するかに関わるものである。ゲームによっては、自分の持ち物を永遠にそこらに置きっぱなしにでき、それは常に自分が置いた通りのままであり続ける。オープンワールドのロールプレイングゲームの中には、あなたが洞窟に投げ捨てたあらゆるものが、何時間も前にあなたがそれを置いた場所にまさにそのまま残っているというのは、なかなかすごい離れ業である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Từ góc độ gameplay, những mẩu thông tin bổ sung này đều xoay quanh cách thế giới và người chơi tương tác với nhau. Trong một số game, bạn có thể để đồ đạc của mình nằm lại đó mãi mãi, và nó sẽ luôn ở nguyên như cách bạn đã để lại. Thật là một kỳ công khi tất cả những thứ bạn đã vứt trong các hang động của một số game nhập vai thế giới mở, vẫn còn nằm nguyên đúng chỗ bạn đã để lại chúng từ nhiều giờ trước.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>The general concept of tacking on data, or patching loaded data with dynamic additional attributes, has been around for quite a while. Save games often encode the state of a dynamic world as a delta from the base state, and one of the first major uses was in fully dynamic environments, where a world is loaded, but can be destroyed or altered later. Some world generators took a procedural landscape and allowed their content creators to add patches of extra information, villages, forts, outposts, or even break out landscaping tools to drastically adjust the generated data.</p>
+        </div>
+        <div data-lang="ja">
+        <p>データを後付けする、つまり動的な追加属性で読み込み済みのデータにパッチを当てるという一般的な発想は、かなり以前から存在している。セーブデータはしばしば、動的な世界の状態を基本状態からの差分(delta)として符号化しており、その最初期の主要な用途の一つが、世界が読み込まれた後で破壊されたり変更されたりしうる、完全に動的な環境においてであった。プロシージャルな地形を生成する世界ジェネレーターの中には、コンテンツ制作者が村や砦、前哨基地といった追加情報のパッチを加えたり、あるいは生成されたデータを大幅に調整するための地形編集ツールを使わせたりすることを可能にしたものもある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khái niệm chung về việc gắn thêm dữ liệu, hay vá dữ liệu đã tải bằng các thuộc tính bổ sung động, đã tồn tại từ khá lâu. Các file lưu game thường mã hóa trạng thái của một thế giới động dưới dạng một delta so với trạng thái gốc, và một trong những cách dùng lớn đầu tiên là trong các môi trường hoàn toàn động, nơi một thế giới được tải, nhưng có thể bị phá hủy hoặc thay đổi sau đó. Một số bộ sinh thế giới (world generator) tạo ra địa hình theo thủ tục (procedural) và cho phép người tạo nội dung thêm các mảng vá thông tin bổ sung, làng mạc, pháo đài, tiền đồn, hoặc thậm chí sử dụng các công cụ chỉnh sửa địa hình để điều chỉnh mạnh mẽ dữ liệu đã sinh ra.</p>
+        </div>
+      </section>
+
+      <section id="dont-use-enums-quite-as-much">
+        <h2>
+          <span data-lang="en" class="lang-active">Don't use enums quite as much</span>
+          <span data-lang="ja">列挙型(enum)をそこまで使わない</span>
+          <span data-lang="vi">Đừng dùng enum nhiều đến vậy</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Enumerations are used to define sets of states. We could have had a state variable for the regenerating entity, one that had infullhealth, ishurt, isdead as its three states. We could have had a team index variable for the avoidance entity enumerating all the available teams. Instead, we used tables to provide all the information we needed, as there were only two teams. Any enum can be emulated with a variety of tables. All you need is one table per enumerable value. Setting the enumeration is an insert into a table or a migration from one table to another.</p>
+        </div>
+        <div data-lang="ja">
+        <p>列挙型(enumeration)は状態の集合を定義するために使われる。回復中のエンティティ用に、infullhealth、ishurt、isdeadという三つの状態を持つ状態変数を用意することもできただろう。回避エンティティ用に、利用可能なすべてのチームを列挙するチームインデックス変数を用意することもできただろう。その代わりに、チームは二つしかなかったので、必要な情報をすべて提供するためにテーブルを使った。どんな列挙型も、さまざまなテーブルによってエミュレートできる。必要なのは、列挙可能な値ごとに一つのテーブルだけである。列挙値を設定するとは、あるテーブルへの挿入か、あるテーブルから別のテーブルへの移行のことである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Kiểu liệt kê (enumeration) được dùng để định nghĩa các tập trạng thái. Ta có thể có một biến trạng thái cho entity đang hồi phục, với ba trạng thái là infullhealth, ishurt, isdead. Ta có thể có một biến chỉ số đội (team index) cho entity né tránh, liệt kê tất cả các đội khả dụng. Thay vào đó, ta đã dùng các bảng để cung cấp mọi thông tin cần thiết, vì chỉ có hai đội. Bất kỳ enum nào cũng có thể được mô phỏng bằng nhiều bảng khác nhau. Tất cả những gì bạn cần là một bảng cho mỗi giá trị có thể liệt kê. Việc thiết lập giá trị liệt kê là một phép chèn vào một bảng hoặc một phép di chuyển từ bảng này sang bảng khác.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>When using tables to replace enums, some things become more difficult: finding out the value of an enum in an entity is difficult as it requires checking all the tables which represent that state for the entity. However, the main reason for getting the value is either to do an operation based on an external state or to find out if an entity is in the right state to be considered for an operation. This is disallowed and unnecessary for the most part, as firstly, accessing external state is not valid in a pure function, and secondly, any dependent data should already be part of the table element.</p>
+        </div>
+        <div data-lang="ja">
+        <p>enumの代わりにテーブルを使う場合、いくつかの点がより難しくなる。あるエンティティにおけるenumの値を知ることは、そのエンティティのその状態を表すすべてのテーブルをチェックする必要があるため、難しくなる。しかし、値を取得する主な理由は、外部状態に基づいた操作を行うか、あるエンティティが操作の対象として適切な状態にあるかを調べるかのいずれかである。これは、ほとんどの場合において許されておらず、また不要でもある。第一に、外部状態へのアクセスは純粋関数では有効ではないからであり、第二に、依存するデータはすでにテーブル要素の一部になっているはずだからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi dùng bảng để thay thế enum, một số điều trở nên khó khăn hơn: việc tìm ra giá trị của một enum trong một entity trở nên khó vì nó đòi hỏi phải kiểm tra tất cả các bảng đại diện cho trạng thái đó của entity. Tuy nhiên, lý do chính để lấy giá trị đó là để thực hiện một thao tác dựa trên một trạng thái bên ngoài, hoặc để tìm xem một entity có đang ở đúng trạng thái để được xem xét cho một thao tác hay không. Điều này phần lớn là không được phép và không cần thiết, vì thứ nhất, việc truy cập trạng thái bên ngoài không hợp lệ trong một hàm thuần túy (pure function), và thứ hai, mọi dữ liệu phụ thuộc lẽ ra đã phải là một phần của phần tử bảng rồi.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>If the enum is a state or type enum previously handled by a switch or virtual call, then we don't need to look up the value, instead, we change the way we think about the problem. The solution is to run transforms taking the content of each of the switch cases or virtual methods as the operation to apply to the appropriate table, the table corresponding to the original enumeration value.</p>
+        </div>
+        <div data-lang="ja">
+        <p>その列挙型が、以前はswitchや仮想呼び出しによって処理されていた状態(state)または型(type)のenumである場合、値を調べる必要はなく、代わりに問題の考え方そのものを変える。その解決策は、各switchケースや各仮想メソッドの中身を、対応するテーブル(元の列挙値に対応するテーブル)に適用する操作として扱い、それらの変換を実行することである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu enum đó là một enum trạng thái hoặc kiểu vốn trước đây được xử lý bằng switch hoặc lời gọi ảo, thì ta không cần tra cứu giá trị đó, mà thay vào đó, ta thay đổi cách ta nghĩ về bài toán. Giải pháp là chạy các phép biến đổi, coi nội dung của mỗi case trong switch hay mỗi phương thức ảo là thao tác áp dụng lên bảng tương ứng, bảng ứng với giá trị enum ban đầu.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>If the enum is instead used to determine whether or not an entity can be operated upon, such as for reasons of compatibility, then consider an auxiliary table to represent being in a compatible state. If you're thinking about the case where you have an entity as the result of a query and need to know if it is in a certain state before deciding to commit some changes, consider that the compatibility you seek could have been part of the criteria for generating the output table in the first place, or a second filtering operation could be committed to create a table in the right form.</p>
+        </div>
+        <div data-lang="ja">
+        <p>一方、その列挙型が、互換性上の理由などで、あるエンティティを操作対象にできるかどうかを判断するために使われている場合は、互換性のある状態にあることを表す補助テーブルを検討するとよい。クエリの結果としてあるエンティティを得ており、何らかの変更を確定させる前にそれが特定の状態にあるかどうかを知る必要がある、という場合を考えているなら、あなたが求めている互換性は、そもそも出力テーブルを生成するための条件の一部にできたはずだ、あるいは、正しい形のテーブルを作るために二段階目のフィルタリング操作を行うこともできたはずだ、ということを考慮するとよい。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Còn nếu enum đó được dùng để xác định một entity có thể bị thao tác hay không, chẳng hạn vì lý do tương thích, thì hãy cân nhắc một bảng phụ trợ để đại diện cho việc đang ở trạng thái tương thích. Nếu bạn đang nghĩ đến trường hợp có một entity là kết quả của một truy vấn và cần biết nó có đang ở một trạng thái nhất định hay không trước khi quyết định thực hiện một số thay đổi, hãy cân nhắc rằng tính tương thích bạn tìm kiếm lẽ ra đã có thể là một phần của tiêu chí để sinh ra bảng đầu ra ngay từ đầu, hoặc một thao tác lọc thứ hai có thể được thực hiện để tạo ra một bảng ở đúng dạng.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>In conclusion, the reason why you would put an enum in table form, is to reduce control flow impact. Given this, it's when we aren't using the enumerations to control instruction flow that it's fine to leave them alone. Another possibility is when the value of the enum changes with great frequency, as moving objects from table to table has a cost too.</p>
+        </div>
+        <div data-lang="ja">
+        <p>結論として、列挙型をテーブル形式にする理由は、制御フローへの影響を減らすためである。このことを踏まえると、列挙型を命令フローの制御に使っていないのであれば、そのままにしておいてかまわない。もう一つの可能性は、その列挙型の値が非常に高い頻度で変化する場合である。オブジェクトをテーブルからテーブルへ移動させることにもコストがかかるからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Tóm lại, lý do bạn đưa một enum vào dạng bảng là để giảm tác động lên luồng điều khiển. Với điều đó, chỉ khi ta không dùng các giá trị liệt kê để điều khiển luồng chỉ thị thì mới nên để chúng như cũ. Một khả năng khác là khi giá trị của enum thay đổi với tần suất rất cao, vì việc di chuyển đối tượng từ bảng này sang bảng khác cũng có chi phí.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Examples of enumerations that make sense are keybindings, enumerations of colours, or good names for small finite sets of values. Functions that return enums, such as collision responses (none, penetrating, through). Any kind of enumeration which is actually a lookup into data of another form is good, where the enum is being used to rationalise the access to those larger or harder to remember data tables. There is also a benefit to some enums in that they will help you trap unhandled cases in switches, and to some extent, they are a self-documenting feature in most languages.</p>
+        </div>
+        <div data-lang="ja">
+        <p>意味のある列挙型の例としては、キーバインディング、色の列挙、あるいは小さな有限集合の値に対する良い名前などがある。衝突応答(none、penetrating、through)のようにenumを返す関数もそうである。ある種の列挙型で、実際には別の形のデータへのルックアップになっているものは良いものであり、そこではenumが、より大きい、あるいは覚えにくいデータテーブルへのアクセスを合理化するために使われている。一部のenumには、switch文の中で処理されていないケースを検出する助けになるという利点もあり、また、ある程度まで、多くの言語においてそれは自己文書化(self-documenting)の機能でもある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ví dụ về các enum hợp lý là các keybinding (ánh xạ phím), liệt kê các màu sắc, hoặc những cái tên tốt cho các tập giá trị hữu hạn nhỏ. Các hàm trả về enum, chẳng hạn phản hồi va chạm (none, penetrating, through). Bất kỳ loại enum nào thực chất là một phép tra cứu vào dữ liệu ở dạng khác đều tốt, nơi enum được dùng để hợp lý hóa việc truy cập vào những bảng dữ liệu lớn hơn hoặc khó nhớ hơn. Một số enum cũng có lợi ích ở chỗ chúng giúp bạn bẫy được các trường hợp chưa được xử lý trong switch, và ở một mức độ nào đó, chúng là một tính năng tự ghi chú (self-documenting) trong hầu hết các ngôn ngữ.</p>
+        </div>
+      </section>
+
+      <section id="prelude-to-polymorphism">
+        <h2>
+          <span data-lang="en" class="lang-active">Prelude to polymorphism</span>
+          <span data-lang="ja">多態性への前奏</span>
+          <span data-lang="vi">Khúc dạo đầu cho tính đa hình</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Let's consider now how we implement polymorphism. We know we don't have to use a virtual table pointer; we could use an enum as a type variable. That variable, the member of the structure that defines at runtime what that structure should be capable of and how it is meant to react. That variable will be used to direct the choice of functions called when methods are called on the object.</p>
+        </div>
+        <div data-lang="ja">
+        <p>では今度は、多態性(polymorphism)をどのように実装するかを考えてみよう。仮想テーブルポインタを使う必要はなく、型変数としてenumを使うこともできることは分かっている。その変数、すなわち構造体のメンバーは、実行時にその構造体が何をできるべきか、そしてどう反応するべきかを定義する。その変数は、オブジェクトに対してメソッドが呼び出されたときに呼ばれる関数の選択を導くために使われる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Giờ hãy xem xét cách ta hiện thực hóa tính đa hình (polymorphism). Ta biết mình không nhất thiết phải dùng con trỏ bảng ảo (virtual table pointer); ta có thể dùng một enum làm biến kiểu. Biến đó, thành viên của struct, định nghĩa tại thời điểm chạy struct đó phải có khả năng làm gì và phải phản ứng như thế nào. Biến đó sẽ được dùng để định hướng việc lựa chọn hàm nào được gọi khi các phương thức được gọi trên đối tượng.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>When your type is defined by a member type variable, it's usual to implement virtual functions as switches based on that type, or as an array of functions. If we want to allow for runtime loaded libraries, then we would need a system to update which functions are called. The humble switch is unable to accommodate this, but the array of functions could be modified at runtime.</p>
+        </div>
+        <div data-lang="ja">
+        <p>型がメンバー型変数によって定義される場合、通常はその型に基づくswitch文として仮想関数を実装するか、関数の配列として実装する。実行時に読み込まれるライブラリに対応したいのであれば、どの関数が呼び出されるかを更新できる仕組みが必要になる。ありふれたswitch文ではこれに対応できないが、関数の配列であれば実行時に変更することができる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi kiểu của bạn được định nghĩa bởi một biến kiểu thành viên, thông thường ta hiện thực các hàm ảo dưới dạng các câu lệnh switch dựa trên kiểu đó, hoặc dưới dạng một mảng hàm. Nếu ta muốn hỗ trợ các thư viện được nạp tại thời điểm chạy, thì ta cần một hệ thống để cập nhật hàm nào sẽ được gọi. Câu lệnh switch khiêm tốn không thể đáp ứng điều này, nhưng mảng hàm thì có thể được sửa đổi tại thời điểm chạy.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>We have a solution, but it's not elegant, or efficient. The data is still in charge of the instructions, and we suffer the same instruction cache misses and branch mispredictions as whenever a virtual function is unexpected. However, when we don't really use enums, but instead tables that represent each possible value of an enum, it is still possible to keep compatible with dynamic library loading the same as with pointer based polymorphism, but we also gain the efficiency of a data-flow processing approach to processing heterogeneous types.</p>
+        </div>
+        <div data-lang="ja">
+        <p>解決策はあるが、それは洗練されたものでも効率的なものでもない。データは依然として命令を支配しており、仮想関数の呼び出し先が予測を外れるたびに起こるのと同じ、命令キャッシュミスや分岐予測ミスに悩まされる。しかし、enumを実際には使わず、代わりにenumの取りうる値それぞれを表すテーブルを使う場合でも、ポインタベースの多態性と同じように動的ライブラリ読み込みとの互換性を保つことは依然として可能であり、その上、異種混合の型を処理するデータフロー処理アプローチの効率性も得られる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ta có một giải pháp, nhưng nó không tinh tế, cũng không hiệu quả. Dữ liệu vẫn đang chi phối các chỉ thị, và ta vẫn gặp phải các lỗi trượt cache chỉ thị và dự đoán nhánh sai giống hệt như mỗi khi một hàm ảo đi đến nơi không mong đợi. Tuy nhiên, khi ta không thực sự dùng enum, mà thay vào đó dùng các bảng đại diện cho mỗi giá trị khả dĩ của một enum, ta vẫn có thể giữ được khả năng tương thích với việc nạp thư viện động giống như với tính đa hình dựa trên con trỏ, nhưng đồng thời ta cũng có được hiệu quả của một cách tiếp cận xử lý luồng dữ liệu (data-flow) để xử lý các kiểu không đồng nhất.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>For each class, instead of a class declaration, we have a factory that produces the correct selection of table insert calls. Instead of a polymorphic method call, we utilise existential processing. Our elements in tables allow the characteristics of the class to be implicit. Creating your classes with factories can easily be extended by runtime loaded libraries. Registering a new factory should be simple as long as there is a data-driven factory method. The processing of the tables and their <code>update()</code> functions would also be added to the main loop.</p>
+        </div>
+        <div data-lang="ja">
+        <p>各クラスについて、クラス宣言の代わりに、正しいテーブル挿入呼び出しの組み合わせを生成するファクトリを用意する。多態的なメソッド呼び出しの代わりに、存在論的処理を利用する。テーブル内の要素は、そのクラスの特性を暗黙的なものにすることを可能にする。ファクトリを使ってクラスを作成することで、実行時に読み込まれるライブラリによって簡単に拡張できるようになる。データ駆動のファクトリメソッドさえあれば、新しいファクトリを登録するのは簡単なはずである。テーブルとその<code>update()</code>関数の処理も、メインループに追加されることになる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đối với mỗi lớp, thay vì một khai báo class, ta có một factory tạo ra lựa chọn đúng đắn các lệnh chèn vào bảng. Thay vì một lời gọi phương thức đa hình, ta tận dụng xử lý hiện sinh. Các phần tử của ta trong bảng cho phép các đặc điểm của lớp trở nên ngầm định. Việc tạo các lớp bằng factory có thể dễ dàng được mở rộng bởi các thư viện nạp tại thời điểm chạy. Việc đăng ký một factory mới sẽ đơn giản miễn là có một phương thức factory hướng dữ liệu (data-driven). Việc xử lý các bảng và các hàm <code>update()</code> của chúng cũng sẽ được thêm vào vòng lặp chính.</p>
+        </div>
+      </section>
+
+      <section id="dynamic-runtime-polymorphism">
+        <h2>
+          <span data-lang="en" class="lang-active">Dynamic runtime polymorphism</span>
+          <span data-lang="ja">動的実行時多態性</span>
+          <span data-lang="vi">Tính đa hình động tại runtime</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>If you create your classes by composition, and you allow the state to change by inserting and removing from tables, then you also allow yourself access to dynamic runtime polymorphism. This is a feature normally only available when dynamically responding via a switch.</p>
+        </div>
+        <div data-lang="ja">
+        <p>クラスをコンポジション(composition)によって作成し、テーブルへの挿入と削除によって状態を変化させられるようにするなら、動的実行時多態性(dynamic runtime polymorphism)へのアクセスも自分に許すことになる。これは通常、switchによって動的に応答する場合にのみ利用可能な機能である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu bạn tạo các lớp của mình bằng composition, và cho phép trạng thái thay đổi bằng cách chèn vào và xóa khỏi các bảng, thì bạn cũng đang tự cho phép mình truy cập vào tính đa hình động tại thời điểm chạy (dynamic runtime polymorphism). Đây là một tính năng thường chỉ khả dụng khi phản hồi động thông qua một switch.</p>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>Polymorphism is the ability for an instance in a program to react to a common entry point in different ways due only to the nature of the instance. In C++, compile-time polymorphism can be implemented through templates and overloading. Runtime polymorphism is the ability for a class to provide a different implementation for a common base operation with the class type unknown at compile-time. C++ handles this through virtual tables, calling the right function at runtime based on the type hidden in the virtual table pointer at the start of the memory pointed to by the <code>this</code> pointer. Dynamic runtime polymorphism is when a class can react to a common call signature in different ways based on its type, but its type can change at runtime. C++ doesn't implement this explicitly, but if a class allows the use of an internal state variable or variables, it can provide differing reactions based on the state as well as the core language runtime virtual table lookup. Other languages which define their classes more fluidly, such as Python, allow each instance to update how it responds to messages, but most of these languages have very poor general performance as the dispatch mechanism has been built on top of dynamic lookup.</p>
+        </div>
+        <div data-lang="ja">
+        <p>多態性(polymorphism)とは、プログラム内のインスタンスが、そのインスタンスの性質だけによって、共通のエントリポイントに異なる方法で反応できる能力のことである。C++では、コンパイル時多態性はテンプレートとオーバーロードによって実装できる。実行時多態性とは、共通の基底操作に対して異なる実装を提供する能力のことであり、そのクラスの型はコンパイル時には分からない。</p>
+        </div>
+      </section>
+
+      <div class="footnotes" data-lang="en" class="lang-active">
+        <ol>
+          <li id="fn1-en">Ben Moseley, Peter Marks, "Out of the Tar Pit", <em>Software Practice Advancement (SPA)</em>, 2006. <a href="#fnref1-en">↩</a></li>
+        </ol>
+      </div>
+      <div class="footnotes" data-lang="ja">
+        <ol>
+          <li id="fn1-ja">Ben Moseley, Peter Marks, "Out of the Tar Pit", <em>Software Practice Advancement (SPA)</em>, 2006. <a href="#fnref1-ja">↩</a></li>
+        </ol>
+      </div>
+      <div class="footnotes" data-lang="vi">
+        <ol>
+          <li id="fn1-vi">Ben Moseley, Peter Marks, "Out of the Tar Pit", <em>Software Practice Advancement (SPA)</em>, 2006. <a href="#fnref1-vi">↩</a></li>
+        </ol>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="03-relational-databases.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span data-lang="en" class="lang-active">Relational Databases</span>
+          <span data-lang="ja">リレーショナルデータベース</span>
+          <span data-lang="vi">Cơ Sở Dữ Liệu Quan Hệ</span>
+        </a>
+        <a class="pager-disabled" href="#" aria-disabled="true">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span data-lang="en" class="lang-active">Component Based Objects (coming soon)</span>
+          <span data-lang="ja">コンポーネントベースオブジェクト (準備中)</span>
+          <span data-lang="vi">Đối Tượng Dựa Trên Component (sắp có)</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-i18n="footer.notice">Unofficial reader edition notice.</p>
+    <p>
+      <a href="https://github.com/raspofabs/dodbooksourcecode/" target="_blank" rel="noopener" data-i18n="footer.sourcecode">Reference source code on GitHub</a>
+      &nbsp;·&nbsp;
+      <a href="https://www.amazon.com/dp/1916478700" target="_blank" rel="noopener" data-i18n="footer.buy">Buy the paper book on Amazon</a>
+      &nbsp;·&nbsp;
+      <a href="mailto:support@dataorienteddesign.com" data-i18n="footer.contact">Send feedback</a>
+      &nbsp;·&nbsp;
+      <a href="https://www.dataorienteddesign.com/dodbook/node4.html" target="_blank" rel="noopener" data-i18n="footer.original">Original online edition</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../assets/js/i18n.js"></script>
+<script src="../assets/js/nav.js"></script>
+</body>
+</html>
