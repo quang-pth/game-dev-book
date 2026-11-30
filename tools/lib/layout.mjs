@@ -269,6 +269,15 @@ export function renderBlocks(blocks) {
         const cap = b.caption ? `\n  <figcaption class="figure-caption">${rewrite(b.caption)}</figcaption>` : '';
         const label = b.label ? `\n  <div class="figure-label">${esc(b.label)}</div>` : '';
         const cls = b.math ? 'table-wrap figure-math' : 'table-wrap figure-img';
+        if (b.panels?.length) {
+          // a figure of several panels side by side, one caption for all of them
+          const panel = (p) => {
+            const d = p.width && p.height ? ` width="${p.width}" height="${p.height}"` : '';
+            // (panels share the row in proportion to their own widths: a two-graph panel stays twice as wide)
+            return `${p.newRow ? '\n    <div class="figure-row-break"></div>' : ''}\n    <div class="figure-panel"${p.width ? ` style="flex-grow:${p.width}"` : ''}><img src="../images/${esc(p.file)}" alt="${esc(p.alt || b.alt || '')}"${d} loading="lazy">${p.label ? `<div class="figure-label">${esc(p.label)}</div>` : ''}</div>`;
+          };
+          return `<figure class="${cls} figure-group">\n  <div class="figure-panels">${[...b.panels, b].map(panel).join('')}\n  </div>${cap}\n</figure>`;
+        }
         return `<figure class="${cls}">\n  <img src="../images/${esc(b.file)}" alt="${esc(b.alt || '')}"${dims} loading="lazy">${label}${cap}\n</figure>`;
       }
       case 'html':
@@ -276,7 +285,7 @@ export function renderBlocks(blocks) {
       case 'math':
         return `<div class="math-display" role="math" aria-label="${esc(b.alt || '')}">${b.html}</div>`;
       case 'toc':
-        return `<ul class="toc-list">\n${b.entries.map((e) => `  <li class="toc-l${e.level || 1}">${esc(e.text)}</li>`).join('\n')}\n</ul>`;
+        return `<ul class="toc-list">\n${b.entries.map((e) => `  <li class="toc-l${e.level || 1}">${e.href ? `<a href="${esc(e.href)}">${esc(e.text)}</a>` : esc(e.text)}</li>`).join('\n')}\n</ul>`;
       case 'footnotes':
         return `<div class="footnotes">\n${b.items
           .map((f) => `  <p id="${esc(f.id)}"><sup>${esc(f.n)}</sup> ${rewrite(f.html)}${f.referenced ? ` <a class="footnote-back" href="#ref-${esc(f.id)}" aria-label="Back to text">↩</a>` : ''}</p>`)
@@ -286,6 +295,49 @@ export function renderBlocks(blocks) {
     }
   });
   return { html: out.filter(Boolean).join('\n'), toc };
+}
+
+/**
+ * Link the entries of a printed table of contents to the chapter pages and section headings
+ * they name. `chapters` are the IR chapters, `entries` their {file} in the same order (files are
+ * "chapters/NN-x.html", so links between chapter pages are sibling links). Heading ids are made
+ * exactly as renderBlocks makes them. Mutates the toc blocks (entry.href).
+ */
+export function resolveTocLinks(chapters, entries) {
+  const norm = (s) => String(s).toLowerCase().replace(/&/g, 'and').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const NUM = /^\s*(?:chapter\s+|appendix\s+)?(\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)(?=[\s.:])\.?\s*/i;
+  const num = (s) => (String(s).match(NUM) || [])[1] || null;
+  const rest = (s) => norm(String(s).replace(NUM, ''));
+  const byNum = new Map();
+  const byTitle = new Map();
+  const add = (map, key, target) => key && !map.has(key) && map.set(key, target);
+  chapters.forEach((c, i) => {
+    const file = entries[i].file.split('/').pop();
+    const target = { chapter: i, file, id: null, title: rest(c.title) };
+    add(byTitle, rest(c.title), target);
+    add(byNum, num(c.title), target);
+    const ids = new Set();
+    for (const b of c.blocks) {
+      if (b.type !== 'heading') continue;
+      const t = { chapter: i, file, id: uniqueId(slugify(b.text, 'section'), ids), title: rest(b.text) };
+      add(byNum, num(b.text), t);
+      add(byTitle, rest(b.text), t);
+    }
+  });
+  chapters.forEach((c, i) => {
+    for (const b of c.blocks) {
+      if (b.type !== 'toc') continue;
+      for (const e of b.entries) {
+        const n = num(e.text);
+        const r = rest(e.text);
+        const byN = n ? byNum.get(n) : null;
+        // (appendices are lettered in the contents, "A License", but not in their own title)
+        const t = (byN && byN.title === r ? byN : null) || byTitle.get(r) || byN || byTitle.get(rest(e.text.replace(/^\s*[A-Z]\s+(?=\p{Lu})/u, '')));
+        if (!t) continue;
+        e.href = (t.chapter === i ? '' : t.file) + (t.id ? '#' + t.id : t.chapter === i ? '#top' : '');
+      }
+    }
+  });
 }
 
 function renderToc(toc) {

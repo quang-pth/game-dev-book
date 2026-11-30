@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SUPPORTED_EXTENSIONS, attachCaptions, extractorFor } from './extractors/index.mjs';
-import { bookIndexPage, chapterPage, libraryPage, plain } from './layout.mjs';
+import { bookIndexPage, chapterPage, libraryPage, plain, resolveTocLinks } from './layout.mjs';
 import { readJson, sha256, slugify, uniqueId, writeFile, writeJson } from './util.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -77,6 +77,8 @@ async function ingest(bookDir, slug, sourceFile, meta, log) {
     chapters: entries,
   };
   const book = { slug, ...effective(nextMeta) };
+  // a printed table of contents links to the chapters and sections it lists
+  resolveTocLinks(result.chapters, entries);
 
   result.chapters.forEach((chapter, i) => {
     writeFile(path.join(bookDir, entries[i].file), chapterPage(book, chapter, entries[i], entries[i - 1], entries[i + 1]));

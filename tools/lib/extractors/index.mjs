@@ -57,7 +57,41 @@ const textOf = (html) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const isCaption = (b) => b?.type === 'paragraph' && CAPTION_RE.test(textOf(b.html)) && textOf(b.html).length <= 300;
+// A caption names the figure and goes on with a capitalised description ("Figure 3.7 A scene
+// graph …", "Figure 8.5 (a) A tetrahedron. (b) …", "Figure 4: …"); running text that opens with
+// a figure reference goes on with a verb ("Figure 2.1 is quite deceptive", "Figure 2.4 (b) is …").
+const isCaption = (b) => {
+  if (b?.type !== 'paragraph') return false;
+  const t = textOf(b.html);
+  const m = t.match(CAPTION_RE);
+  if (!m || t.length > 1500) return false;
+  const after = t.slice(m[0].length).replace(/^\((?:[a-h]|[ivx]{1,4})\)\s*/, '');
+  if (/^\p{Ll}/u.test(after)) return false;
+  return t.length <= 300 || /[:：]\s*$/.test(m[0]) || /^[\p{Lu}\d(“"]/u.test(after);
+};
+
+// the text of a short row of sub-figure labels printed between a picture and its caption
+// ("(a) Object in model space   (b) Object in world space", "Directional light  Point light",
+// "L = 0   L = 1"); not a sentence
+const labelText = (b) => {
+  if (!b) return null;
+  let t = null;
+  if (b.type === 'paragraph') t = textOf(b.html);
+  else if (b.type === 'math') t = (b.alt || '').trim();
+  else if (b.type === 'list' && b.items.length <= 6)
+    // (the row "(c) Open, nonuniform, closed  (d) Open, …" was read as a list item: its own letter
+    // is gone, but it is the one before the next label in the row)
+    t = b.items
+      .map((it, k) => {
+        const s = textOf(it);
+        const nextLabel = s.match(/\(([b-h])\)/);
+        const letter = nextLabel ? String.fromCharCode(nextLabel[1].charCodeAt(0) - 1) : String.fromCharCode(97 + k);
+        return (b.ordered ? `(${letter}) ` : '') + s;
+      })
+      .join('   ');
+  if (!t || t.length > 160 || /\b[a-z]+\s+[a-z]+\s+[a-z]+\s+[a-z]+\s+[a-z]+\b/.test(t) || /[.!?]\s*$/.test(t)) return null;
+  return t;
+};
 
 /**
  * Move "Figure N: …" / "Table N: …" paragraphs that sit right after (else right
@@ -83,11 +117,50 @@ export function attachCaptions(blocks) {
     if (b.type !== 'image' || b.caption) return;
     const next = blocks[i + 1];
     const prev = blocks[i - 1];
+    // a row of sub-figure labels between the picture and its caption becomes the picture's label
+    if (!b.label && !isCaption(next) && isCaption(blocks[i + 2]) && !drop.has(blocks[i + 2]) && labelText(next)) {
+      b.label = labelText(next);
+      drop.add(next);
+      b.caption = blocks[i + 2].html;
+      if (!b.alt) b.alt = textOf(b.caption);
+      drop.add(blocks[i + 2]);
+      b.captionBelow = true;
+      return;
+    }
     const cap = isCaption(next) && !drop.has(next) ? next : isCaption(prev) && !drop.has(prev) && blocks[i - 2]?.type !== 'image' ? prev : null;
     if (!cap) return;
     b.caption = cap.html;
     if (!b.alt) b.alt = textOf(cap.html);
+    b.captionBelow = cap === next;
     drop.add(cap);
   });
+  blocks = blocks.filter((b) => !drop.has(b));
+  // Panels (a), (b), … of one figure are separate pictures with one caption under the last:
+  // the uncaptioned pictures right before a captioned one join it, so the caption covers all.
+  drop.clear();
+  blocks.forEach((b, i) => {
+    if (b.type !== 'image' || !b.caption || !b.captionBelow || b.math) return;
+    const free = (p) => p?.type === 'image' && !p.caption && !p.math && !drop.has(p);
+    const panels = [];
+    for (let j = i - 1; j >= 0; j--) {
+      if (free(blocks[j])) panels.unshift(blocks[j]);
+      // (a row of labels printed under a panel, between it and the next: "(a) Clamp mode (b) Repeat mode")
+      else if (labelText(blocks[j]) && free(blocks[j - 1]) && !blocks[j - 1].label) {
+        blocks[j - 1].label = labelText(blocks[j]);
+        drop.add(blocks[j]);
+      } else break;
+    }
+    if (!panels.length) return;
+    // a panel printed below the one before it (not beside it) starts a new row
+    const all = [...panels, b];
+    const newRow = (p, k) => k > 0 && !!p.pos && !!all[k - 1].pos && (p.pos.page !== all[k - 1].pos.page || p.pos.y1 < all[k - 1].pos.y0 || p.pos.y0 > all[k - 1].pos.y1);
+    b.panels = panels.map((p, k) => ({ file: p.file, width: p.width, height: p.height, alt: p.alt || textOf(b.caption), label: p.label, ...(newRow(p, k) ? { newRow: true } : {}) }));
+    if (newRow(b, all.length - 1)) b.newRow = true;
+    panels.forEach((p) => drop.add(p));
+  });
+  for (const b of blocks) {
+    delete b.captionBelow;
+    delete b.pos;
+  }
   return blocks.filter((b) => !drop.has(b));
 }

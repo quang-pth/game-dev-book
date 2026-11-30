@@ -97,7 +97,12 @@ and alt text (all formats). Prose such as "Figure 1.2 shows…" is left alone.
 are kept; **footnotes** (small type at the page bottom starting with a raised
 number) are lifted out of the flow and listed at the end of the chapter, linked
 both ways; a printed **table of contents** becomes a clean list (dot leaders and
-page numbers dropped); drop caps are re-attached to their word; multi-line
+page numbers dropped) whose entries link to the chapter page and section they name; pictures
+set side by side with their captions side by side each get their own caption (two plots that
+ran together into one drawing are cut apart at the gap between their captions, and vertical
+axis titles stay in the picture); panels (a), (b), … of one figure are shown together, side by
+side or stacked as printed, under their one caption; a row of panel labels between a picture
+and its caption becomes the picture's label; drop caps are re-attached to their word; multi-line
 headings are merged; chapter-opener artwork stays with its chapter; **display formulas** are rebuilt as HTML text from the glyph positions — fraction bars become stacked fractions, bracket pieces become matrices / cases, radical overbars become square roots, small raised/lowered glyphs become superscripts/subscripts, accents and big-operator limits are attached, equation numbers are right-aligned; multi-line derivations are aligned on their
 "=" signs; TeX/MathTime math fonts are recognised (math italic, and extension-font
 ∑ ∫ ( { glyphs that hang below their baseline; symbols MathTime keeps in control-code slots —

@@ -701,6 +701,7 @@ async function readPage(page, pageIndex, ctx) {
   const monoFixed = fixMonoFromOps(page, ops, tc.items, (name) => fontOf(name).mono);
   fixMathTimeCodes(page, ops, tc.items);
   let frags = [];
+  const rotated = []; // boxes of rotated text (axis titles of plots): kept out of the flow
   for (let ii = 0; ii < tc.items.length; ii++) {
     let it = tc.items[ii];
     if (it.str === ' ' && it.transform) {
@@ -720,7 +721,15 @@ async function readPage(page, pageIndex, ctx) {
     if (!it.str || !it.str.trim()) continue;
     const t = it.transform;
     const size = Math.hypot(t[2], t[3]) || it.height || 1;
-    if (Math.abs(t[1]) > 0.2 * size) continue; // rotated text: watermarks, margin stamps
+    if (Math.abs(t[1]) > 0.2 * size) {
+      // rotated text: watermarks, margin stamps, the vertical title of a plot axis
+      const len = Math.hypot(t[0], t[1]) || 1;
+      const [dx, dy, ux, uy] = [(t[0] / len) * it.width, (t[1] / len) * it.width, (t[2] / size) * size, (t[3] / size) * size];
+      const xs = [0, dx, ux, dx + ux].map((v) => t[4] - view[0] + v);
+      const ys = [0, dy, uy, dy + uy].map((v) => t[5] - view[1] + v);
+      rotated.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+      continue;
+    }
     if (!fontCache.has(it.fontName)) fontCache.set(it.fontName, fontInfoFor(page, it.fontName, tc.styles[it.fontName]));
     const info = fontCache.get(it.fontName);
     frags.push({
@@ -786,7 +795,7 @@ async function readPage(page, pageIndex, ctx) {
   let tables = [];
   if (ops) {
     const boxes = collectPathBoxes(ops, view);
-    const figRegions = ctx.vectorEnabled ? findFigureRegions(boxes, width, height, lines) : [];
+    const figRegions = ctx.vectorEnabled ? findFigureRegions(boxes, width, height, lines, rotated) : [];
     const pictures = figRegions.filter((r) => !r.math && !r.tableCandidate);
     const tableCands = figRegions.filter((r) => r.tableCandidate);
     const inPicture = (l) => [...pictures, ...tableCands].some((r) => (l.x0 + l.x1) / 2 >= r.x0 && (l.x0 + l.x1) / 2 <= r.x1 && l.y >= r.y0 && l.y <= r.y1);
@@ -1187,11 +1196,13 @@ function findTables(lines, boxes, pageIndex, occupied) {
  * picture 1, caption 1, picture 2, caption 2 (so each caption lands on its own figure).
  */
 function splitSideBySideCaptions(lines, images, pageIndex) {
-  const pics = images.filter((i) => i.region).sort((a, b) => a.region.x0 - b.region.x0);
+  // (drawings carry their region, embedded bitmaps their placement box)
+  const at0 = (i) => i.region || i.box;
+  const pics = images.filter(at0).sort((a, b) => at0(a).x0 - at0(b).x0);
   for (let i = 0; i < pics.length; i++) {
     for (let j = i + 1; j < pics.length; j++) {
-      const a = pics[i].region;
-      const b = pics[j].region;
+      const a = at0(pics[i]);
+      const b = at0(pics[j]);
       if (Math.abs(a.y0 - b.y0) > 15 || a.x1 > b.x0) continue;
       const split = (a.x1 + b.x0) / 2;
       const below = Math.min(a.y0, b.y0);
@@ -1199,6 +1210,8 @@ function splitSideBySideCaptions(lines, images, pageIndex) {
       if (!across.length || !CAPTION_START_RE.test(across[0].text)) continue;
       const left = across.flatMap((l) => buildLines(l.frags.filter((f) => f.x + f.w / 2 < split), pageIndex, l.col));
       const right = across.flatMap((l) => buildLines(l.frags.filter((f) => f.x + f.w / 2 >= split), pageIndex, l.col));
+      // (one caption centred under both pictures is not two: the right half must name its figure too)
+      if (!right.length || !CAPTION_START_RE.test(right[0].text)) continue;
       const lowY = Math.min(...left.map((l) => l.y));
       right.forEach((l, k) => (l.y = l.top = lowY - 2 - 0.01 * k));
       pics[j].y = pics[j].top = lowY - 0.5; // after caption 1, before caption 2 (flow tolerance is 1pt)
@@ -2103,7 +2116,7 @@ function growToLabels(start, lines) {
 }
 
 /** Cluster nearby path boxes; keep the clusters that look like a figure. */
-function findFigureRegions(boxes, pageW, pageH, lines) {
+function findFigureRegions(boxes, pageW, pageH, lines, rotated = []) {
   if (boxes.length < 3 || boxes.length > 4000) return [];
   const GAP = 6;
   const usable = boxes.filter((b) => {
@@ -2277,6 +2290,26 @@ function findFigureRegions(boxes, pageW, pageH, lines) {
         }
       }
     }
+    // ...nor through a row of labels at its top or bottom edge (padding included): a label
+    // row "(a) Clamp mode   (b) Repeat mode" half inside the picture is taken whole
+    // (a label row: short and within the picture's width; never a line of the text around it)
+    for (const l of lines) {
+      if (l.x0 < box.x0 - 10 || l.x1 > box.x1 + 10 || l.text.trim().length > 60 || (l.text.match(/\b[a-z]{3,}\b/g) || []).length >= 4 || /[⎛-⎯√∑∏∫]/.test(l.text)) continue;
+      // (the stray subscripts "max  min  max" of a sentence just above or below are no label row)
+      if (lines.some((m) => m !== l && Math.abs(m.y - l.y) < 1.2 * Math.max(m.size, l.size) && (m.text.match(/\b[a-z]{3,}\b/g) || []).length >= 4)) continue;
+      const lo = l.y - 0.3 * l.size;
+      const hi = l.y + 0.8 * l.size;
+      if (lo < box.y0 - 6 && hi > box.y0 - 6) box.y0 = lo;
+      if (lo < box.y1 + 6 && hi > box.y1 + 6) box.y1 = hi;
+    }
+    // the vertical title of an axis ("Size (MB)") stands just left of the tick labels
+    for (const r of rotated) {
+      if (r.y1 < box.y0 || r.y0 > box.y1 || r.x1 < box.x0 - 25 || r.x0 > box.x1 + 25) continue;
+      box.x0 = Math.max(0, Math.min(box.x0, r.x0));
+      box.x1 = Math.min(pageW, Math.max(box.x1, r.x1));
+      box.y0 = Math.min(box.y0, r.y0);
+      box.y1 = Math.max(box.y1, r.y1);
+    }
     const pad = 6;
     // only horizontal bars (fraction lines, overbars) + formula text = a formula, not a diagram
     const bars = items.every((b) => b.y1 - b.y0 < 2);
@@ -2297,6 +2330,21 @@ function findFigureRegions(boxes, pageW, pageH, lines) {
     const inner = lines.filter((l) => l.y < top.y0 && l.y > bot.y0 && l.x0 >= top.x0 - 5 && l.x1 <= top.x1 + 5);
     if (inner.some((l) => l.text.trim().length > 40 && (l.text.match(/\b[a-z]{3,}\b/g) || []).length >= 4)) continue;
     const covered = (l) => regions.some((r) => !r.math && (l.x0 + l.x1) / 2 >= r.x0 && (l.x0 + l.x1) / 2 <= r.x1 && l.y >= r.y0 && l.y <= r.y1);
+    // (a line drawing of one or two paths and no labels — a wireframe tetrahedron — is too
+    // small a cluster to pass for a figure by itself: the frame and caption say it is one)
+    const drawn = boxes.filter((b) => b !== top && b !== bot && b.y0 > bot.y0 + 1 && b.y1 < top.y0 - 1 && b.x0 >= top.x0 - 5 && b.x1 <= top.x1 + 5 && (b.x1 - b.x0 > 10 || b.y1 - b.y0 > 10));
+    const drawnFree = drawn.length && !regions.some((r) => drawn.some((b) => b.x0 < r.x1 && b.x1 > r.x0 && b.y0 < r.y1 && b.y1 > r.y0));
+    // (also with a label or two under it: "L = 0   L = 1" under two subdivided squares)
+    if (drawnFree && inner.length <= 3) {
+      const pad = 6;
+      regions.push({
+        x0: Math.min(...drawn.map((b) => b.x0), ...inner.map((l) => l.x0)) - pad,
+        y0: Math.min(...drawn.map((b) => b.y0), ...inner.map((l) => l.y - 0.3 * l.size)) - pad,
+        x1: Math.max(...drawn.map((b) => b.x1), ...inner.map((l) => l.x1)) + pad,
+        y1: Math.max(...drawn.map((b) => b.y1), ...inner.map((l) => l.y + l.size)) + pad,
+      });
+      continue;
+    }
     if (inner.filter((l) => !covered(l)).length < 2) continue;
     regions.push({ x0: top.x0, y0: bot.y0 + 1, x1: top.x1, y1: top.y0 - 1 });
   }
@@ -2317,7 +2365,34 @@ function findFigureRegions(boxes, pageW, pageH, lines) {
       }
     }
   }
-  return regions;
+  // Two figures set side by side whose drawings ran together into one region: the captions
+  // under it ("Figure 11: …      Figure 12: …") say where one ends and the next begins.
+  const out = [];
+  for (const r of regions) {
+    if (r.math || r.tableCandidate) {
+      out.push(r);
+      continue;
+    }
+    const band = lines.filter((l) => l.y < r.y0 && r.y0 - l.y < 45 && l.x1 > r.x0 && l.x0 < r.x1);
+    const starts = band
+      .flatMap((l) => l.frags.filter((f, k) => /^\s*(figure|fig\.?)\s*\d/i.test(f.str) && (k === 0 || f.x - (l.frags[k - 1].x + l.frags[k - 1].w) > 1.5 * l.size)).map((f) => f.x))
+      .sort((a, b) => a - b);
+    const cols = starts.filter((x, i) => i === 0 || x - starts[i - 1] > 0.25 * (r.x1 - r.x0));
+    if (cols.length < 2) {
+      out.push(r);
+      continue;
+    }
+    const frags = band.flatMap((l) => l.frags);
+    let x0 = r.x0;
+    for (const x of cols.slice(1)) {
+      const ends = frags.filter((f) => f.x + f.w <= x - 1).map((f) => f.x + f.w);
+      const cut = (Math.max(x0, ends.length ? Math.max(...ends) : x - 10) + x) / 2;
+      out.push({ ...r, x0, x1: cut });
+      x0 = cut;
+    }
+    out.push({ ...r, x0, x1: r.x1 });
+  }
+  return out;
 }
 
 // CSS px per PDF point for rendered figures/formulas, so their text matches the body text size
@@ -3031,7 +3106,9 @@ function buildBlocks(items, body, ctx) {
     if (it.kind === 'image') {
       flushAll();
       const name = ctx.registerImage(it);
-      if (name) blocks.push({ type: 'image', file: name, width: it.width, height: it.height, alt: it.alt || '', ...(it.math ? { math: true } : {}) });
+      // (where it sat on the page: panels of one figure side by side or stacked keep that layout)
+      const at = it.region || it.box;
+      if (name) blocks.push({ type: 'image', file: name, width: it.width, height: it.height, alt: it.alt || '', ...(it.math ? { math: true } : {}), ...(at ? { pos: { page: it.page, y0: at.y0, y1: at.y1 } } : {}) });
       prev = null;
       continue;
     }
