@@ -1596,11 +1596,17 @@ function rowsHtml(units, med) {
   const spans = (o, y) => o.items.some((it) => it.u.compound && it.u.top - it.u.bottom > 1.5 * med && y > it.u.bottom && y < it.u.top);
   // "ī =" / "σ =" printed at the middle of a tall matrix or cases block beside it: same row
   for (const r of [...rows]) {
-    if (r.items.some((it) => it.u.compound && it.u.top - it.u.bottom > 1.5 * med)) continue;
+    if (!rows.includes(r)) continue;
+    // (a row with a tall block of its own joins only beside a block of about the same height:
+    // "V = { … } = { … }", the two braces' rows a little apart)
+    const ownTall = r.items.filter((it) => it.u.compound && it.u.top - it.u.bottom > 1.5 * med);
     const target = rows.find((o) => {
       if (o === r) return false;
       const tall = o.items.find((it) => it.u.compound && it.u.top - it.u.bottom > 1.5 * med && r.y + 0.25 * med > it.u.bottom + 0.2 * med && r.y + 0.25 * med < it.u.top - 0.2 * med);
-      return tall && r.items.every((it) => it.u.x1 <= tall.u.x0 + 1 || it.u.x0 >= tall.u.x1 - 1);
+      if (!tall) return false;
+      const overlap = (a) => Math.min(a.top, tall.u.top) - Math.max(a.bottom, tall.u.bottom) >= 0.6 * Math.min(a.top - a.bottom, tall.u.top - tall.u.bottom);
+      if (ownTall.some((it) => !overlap(it.u))) return false;
+      return r.items.every((it) => it.u.x1 <= tall.u.x0 + 1 || it.u.x0 >= tall.u.x1 - 1);
     });
     if (!target) continue;
     target.items.push(...r.items);
@@ -1615,8 +1621,8 @@ function rowsHtml(units, med) {
     target.items.push(...r.items);
     rows.splice(rows.indexOf(r), 1);
   }
-  for (const u of units) {
-    if (main.includes(u)) continue;
+  // (left to right, so a script run can carry on from its own previous glyph)
+  for (const u of units.filter((v) => !main.includes(v)).sort((a, b) => a.x0 - b.x0)) {
     let best = null;
     for (const r of rows) if (!best || Math.abs(r.y - u.y) < Math.abs(best.y - u.y)) best = r;
     if (!best || Math.abs(best.y - u.y) > 1.3 * med) {
@@ -1632,6 +1638,13 @@ function rowsHtml(units, med) {
     // raised/lowered relative to the letter the script is attached to (the row's reference may be
     // a taller neighbour: a fraction or bracket centred on the axis), else to the row
     const base = best.items.filter((it) => !it.role && !it.u.compound && it.u.x1 <= u.x0 + 0.3 * med && u.x0 - it.u.x1 < 1.5 * med).sort((a, b) => b.u.x1 - a.u.x1)[0];
+    // (a long script runs on past the reach of its letter: "2^{L/2−1}" — the "1" goes on from the
+    // "−" right before it, at the same height)
+    const run = best.items.filter((it) => it.role && Math.abs(it.u.y - u.y) < 0.15 * med && u.x0 - it.u.x1 > -0.3 * med && u.x0 - it.u.x1 < 0.3 * med).sort((a, b) => b.u.x1 - a.u.x1)[0];
+    if (run && (!base || run.u.x1 > base.u.x1)) {
+      best.items.push({ u, role: run.role });
+      continue;
+    }
     const refY = base ? base.u.y : best.y;
     const role = u.y > refY + 0.18 * med ? 'sup' : u.y < refY - 0.12 * med ? 'sub' : '';
     best.items.push({ u, role });
@@ -1760,9 +1773,25 @@ function mathToHtml(region, lines, boxes) {
   // their real (taller) extent, so limits above/below can be found and no phantom row appears.
   for (const op of units) {
     if (!BIG_OPS.test(op.text.trim())) continue;
-    const right = units
-      .filter((u) => u !== op && !BIG_OPS.test(u.text.trim()) && u.size >= med * 0.85 && u.x0 >= op.x1 - 1 && u.x0 - op.x1 < 1.5 * med && op.y - u.y > 0.3 * med && op.y - u.y < 2 * med)
+    // (a text-size "∑" carries its limits as scripts right of it: its operand comes after them)
+    let reach = op.x1;
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const s of units) {
+        if (s === op || s.size >= 0.85 * med || s.x0 < op.x1 - 1 || s.x0 > reach + 0.3 * med || s.x1 <= reach || s.y > op.y + 1.2 * med || s.y < op.y - 2.5 * med) continue;
+        reach = s.x1;
+        grew = true;
+      }
+    }
+    let right = units
+      .filter((u) => u !== op && !BIG_OPS.test(u.text.trim()) && u.size >= med * 0.85 && u.x0 >= op.x1 - 1 && u.x0 - reach < 1.5 * med && op.y - u.y > 0.3 * med && op.y - u.y < 2 * med)
       .sort((a, b) => a.x0 - b.x0)[0];
+    // (an operand that is a fraction: the row runs through its bar, not its denominator —
+    // "∑ (a − xᵢ)/Lᵢ")
+    const bar = boxes
+      .filter((b) => b.y1 - b.y0 < 2 && b.x1 - b.x0 > 3 && inR((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2) && b.x0 >= op.x1 - 1 && b.x0 - reach < 1.5 * med && op.y - (b.y0 + b.y1) / 2 > 0 && op.y - (b.y0 + b.y1) / 2 < 1.5 * med)
+      .sort((a, b) => a.x0 - b.x0)[0];
+    if (bar && (!right || bar.x0 <= right.x0 + 1)) right = { y: (bar.y0 + bar.y1) / 2 - 0.28 * med };
     if (!right) continue;
     const axis = right.y + 0.25 * med;
     op.oy = op.y;
@@ -1807,6 +1836,32 @@ function mathToHtml(region, lines, boxes) {
     take(stack);
     units.push({ x0: a.x0, x1: Math.max(...stack.map((u) => u.x1)), y: (top + bottom) / 2 - 0.25 * med, top, bottom, size: med, text: a.text.trim() === '‖' ? '‖' : '|', html: a.text.trim() === '‖' ? '‖' : '|', compound: true });
   }
+  // the baseline of the next hanging bracket under this one, beside it: what this one encloses
+  // lies above it ("= 0.5 ( … )" line after line, each line its own pair; "(2ᴸᐟ² + 1)(2ᴸᐟ²⁻¹ + 1)"
+  // over "(2⁽ᴸ⁻¹⁾ᐟ² + 1)²")
+  // (a brace is left alone: its rows each have their own brackets; a pair nested inside this
+  // one's pair, "( ∑ [ … ] )", is part of what it encloses; and a smaller bracket beside it on the
+  // same line, "((1 − u″)/2) ((1 − p_b)H)", hangs only a little lower — a line is over 1.2 em)
+  // Pairs first: an opening and a closing extension-font bracket on one baseline, same size.
+  const PAIR = { '(': ')', '[': ']', '{': '}', '⌈': '⌉', '⌊': '⌋' };
+  {
+    const hung = units.filter((u) => u.hang && /^[()[\]{}⌈⌉⌊⌋]$/.test(u.text.trim()));
+    const used = new Set();
+    for (const o of hung.filter((u) => PAIR[u.text.trim()]).sort((a, b) => b.x0 - a.x0)) {
+      const c = hung.filter((u) => !used.has(u) && u.text.trim() === PAIR[o.text.trim()] && u.x0 > o.x1 && Math.abs(u.y - o.y) < 0.5 && Math.abs(u.size - o.size) < 0.5).sort((a, b) => a.x0 - b.x0)[0];
+      if (!c) continue;
+      used.add(c);
+      o.mate = c;
+      c.mate = o;
+    }
+  }
+  const span = (u) => (u.mate ? [Math.min(u.x0, u.mate.x0), Math.max(u.x1, u.mate.x1)] : null);
+  const floorOf = (d) => {
+    if (!/^[()[\]]$/.test(d.text.trim())) return -Infinity;
+    const own = span(d);
+    const nested = (v) => own && v.mate && Math.min(v.x0, v.mate.x0) > own[0] + 1 && Math.max(v.x1, v.mate.x1) < own[1] - 1;
+    return Math.max(-Infinity, ...units.filter((v) => v !== d && v.hang && /^[()[\]]$/.test(v.text.trim()) && (v.x0 + v.x1) / 2 > d.x0 - 2.5 * med && (v.x0 + v.x1) / 2 < d.x1 + 2.5 * med && (v.gy ?? v.y) < (d.gy ?? d.y) - 1.2 * med && !nested(v)).map((v) => v.gy ?? v.y));
+  };
   for (const d of units) {
     if (!/^[()[\]{}|⌈⌉⌊⌋]$/.test(d.text.trim()) || d.compound) continue;
     d.gy = d.y;
@@ -1846,7 +1901,8 @@ function mathToHtml(region, lines, boxes) {
       const closing = /[)\]}⌉⌋]/.test(d.text.trim());
       const adjacent = (u) => (closing ? u.x1 <= d.x0 + 1 && d.x0 - u.x1 < 2.5 * med : u.x0 >= d.x1 - 1 && u.x0 - d.x1 < 2.5 * med);
       // (a radical sign sits high on its own baseline: it says nothing about the axis)
-      const first = units.filter((u) => u !== d && !/^[()[\]{}|⌈⌉⌊⌋⎛-⎯]+$/.test(u.text.trim()) && !BIG_OPS.test(u.text.trim()) && u.text.trim() !== "√" && adjacent(u) && d.y - u.y > -0.5 * med && d.y - u.y < 3.5 * med);
+      const floor = floorOf(d);
+      const first = units.filter((u) => u !== d && !/^[()[\]{}|⌈⌉⌊⌋⎛-⎯]+$/.test(u.text.trim()) && !BIG_OPS.test(u.text.trim()) && u.text.trim() !== "√" && adjacent(u) && d.y - u.y > -0.5 * med && d.y - u.y < 3.5 * med && u.y > floor);
       const rowsY = [];
       for (const y of first.map((u) => u.y).sort((a, b) => b - a)) {
         const r = rowsY[rowsY.length - 1];
@@ -1869,18 +1925,12 @@ function mathToHtml(region, lines, boxes) {
   // glyph size: centre both on the columns next to them, together (each one alone can be pulled
   // off by a radical sign, a script or the next line, and come out a different size)
   {
-    const PAIR = { '(': ')', '[': ']', '{': '}', '⌈': '⌉', '⌊': '⌋' };
     const hung = units.filter((u) => u.hang && u.gy != null && /^[()[\]{}⌈⌉⌊⌋]$/.test(u.text.trim()));
-    const used = new Set();
-    for (const o of hung.filter((u) => PAIR[u.text.trim()]).sort((a, b) => b.x0 - a.x0)) {
-      const c = hung
-        .filter((u) => !used.has(u) && u.text.trim() === PAIR[o.text.trim()] && u.x0 > o.x1 && Math.abs(u.gy - o.gy) < 0.5 && Math.abs(u.size - o.size) < 0.5)
-        .sort((a, b) => a.x0 - b.x0)[0];
-      if (!c) continue;
-      used.add(c);
+    for (const o of hung.filter((u) => PAIR[u.text.trim()] && u.mate && u.mate.gy != null)) {
+      const c = o.mate;
       // (when their own estimates agree, they stand)
       if (o.compound && c.compound && Math.abs(o.top - o.bottom - (c.top - c.bottom)) < 0.3 * med) continue;
-      const inside = units.filter((u) => u !== o && u !== c && !/^[()[\]{}|⌈⌉⌊⌋⎛-⎯√]+$/.test(u.text.trim()) && !BIG_OPS.test(u.text.trim()) && u.x0 >= o.x1 - 1 && u.x1 <= c.x0 + 1 && (u.x0 - o.x1 < 2.5 * med || c.x0 - u.x1 < 2.5 * med) && o.gy - u.y > -0.5 * med && o.gy - u.y < 2.4 * med);
+      const inside = units.filter((u) => u !== o && u !== c && !/^[()[\]{}|⌈⌉⌊⌋⎛-⎯√]+$/.test(u.text.trim()) && !BIG_OPS.test(u.text.trim()) && u.x0 >= o.x1 - 1 && u.x1 <= c.x0 + 1 && (u.x0 - o.x1 < 2.5 * med || c.x0 - u.x1 < 2.5 * med) && o.gy - u.y > -0.5 * med && o.gy - u.y < 2.4 * med && u.y > Math.max(floorOf(o), floorOf(c)));
       const rowsY = [];
       for (const y of inside.map((u) => u.y).sort((a, b) => b - a)) {
         const r = rowsY[rowsY.length - 1];
@@ -1891,6 +1941,25 @@ function mathToHtml(region, lines, boxes) {
       const axis = rowsY.reduce((s, r) => s + median(r), 0) / rowsY.length + 0.25 * med;
       const top = o.gy + 0.25 * med;
       for (const d of [o, c]) Object.assign(d, { top, bottom: 2 * axis - top, y: axis - 0.25 * med, compound: true });
+    }
+    // a "(" or "[" with no partner on its baseline opens a sum broken over lines (its ")" ends the
+    // next line): it encloses the one row next to it, not that row and the next one averaged
+    const OPEN = { ')': '(', ']': '[' };
+    for (const d of hung) {
+      if (d.mate || !/^[()[\]]$/.test(d.text.trim())) continue;
+      const closing = /[)\]]/.test(d.text.trim());
+      // (only when its partner really is on another line, a line lower / higher)
+      const other = hung.find((v) => !v.mate && (closing ? v.text.trim() === OPEN[d.text.trim()] && v.x0 < d.x0 && v.gy > d.gy + med : v.text.trim() === PAIR[d.text.trim()] && v.x0 > d.x0 && v.gy < d.gy - med));
+      if (!other) continue;
+      const floor = floorOf(d);
+      const near = units.filter((u) => u !== d && (u.size >= 0.85 * med || u.compound) && !/^[()[\]{}|⌈⌉⌊⌋⎛-⎯√]+$/.test(u.text.trim()) && !BIG_OPS.test(u.text.trim()) && (closing ? u.x1 <= d.x0 + 1 && d.x0 - u.x1 < 2.5 * med : u.x0 >= d.x1 - 1 && u.x0 - d.x1 < 2.5 * med) && d.gy - u.y > -0.5 * med && d.gy - u.y < 2.4 * med && u.y > floor);
+      if (!near.length) continue;
+      const hi = Math.max(...near.map((u) => u.y));
+      // (next to a fraction it is centred on the bar: "(r₂/w₂ − r₀/w₀))", not on the numerators)
+      const fbar = boxes.find((b) => b.y1 - b.y0 < 2 && b.x1 - b.x0 > 3 && inR((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2) && (closing ? d.x0 - b.x1 > -1 && d.x0 - b.x1 < 2.5 * med : b.x0 - d.x1 > -1 && b.x0 - d.x1 < 2.5 * med) && d.gy - (b.y0 + b.y1) / 2 > 0 && d.gy - (b.y0 + b.y1) / 2 < 2.4 * med);
+      const axis = fbar ? (fbar.y0 + fbar.y1) / 2 : median(near.filter((u) => hi - u.y <= 0.5 * med).map((u) => u.y)) + 0.25 * med;
+      const top = d.gy + 0.25 * med;
+      Object.assign(d, { top, bottom: 2 * axis - top, y: axis - 0.25 * med, compound: true });
     }
   }
 
@@ -2000,8 +2069,31 @@ function mathToHtml(region, lines, boxes) {
     // (integral limits sit slanted to the right of the sign)
     const reach = /[∫∮∬]/.test(op.text) ? 0.8 * med : 3;
     const near = (u) => u !== op && units.includes(u) && u.size < med * 0.9 && !u.compound && !BIG_OPS.test(u.text.trim()) && (u.x0 + u.x1) / 2 >= op.x0 - 3 && (u.x0 + u.x1) / 2 <= op.x1 + reach && !scriptOf(u);
-    const low = units.filter((u) => near(u) && u.top <= op.bottom + 0.4 * med && op.bottom - u.top < 1.6 * med);
-    const high = units.filter((u) => near(u) && u.bottom >= op.top - 0.4 * med && u.bottom - op.top < 1.6 * med);
+    let low = units.filter((u) => near(u) && u.top <= op.bottom + 0.4 * med && op.bottom - u.top < 1.6 * med);
+    let high = units.filter((u) => near(u) && u.bottom >= op.top - 0.4 * med && u.bottom - op.top < 1.6 * med);
+    // (one line of limits, the one next to the sign: not the upper limit "n₀" of the "∑" under it)
+    if (low.length) {
+      const t = Math.max(...low.map((u) => u.top));
+      low = low.filter((u) => t - u.top < 0.6 * med);
+    }
+    if (high.length) {
+      const b = Math.min(...high.map((u) => u.bottom));
+      high = high.filter((u) => u.bottom - b < 0.6 * med);
+    }
+    // (a limit wider than the sign runs on past it at both ends: "|I| = n + 1")
+    for (const list of [low, high]) {
+      for (let grew = list.length > 0; grew; ) {
+        grew = false;
+        for (const u of units) {
+          if (list.includes(u) || u === op || !units.includes(u) || u.size >= med * 0.9 || u.compound || BIG_OPS.test(u.text.trim())) continue;
+          // (never into the limits of the next sign: "∑∑" with "i₀=0" and "i₁=0" nearly touching)
+          if (units.some((o) => o !== op && BIG_OPS.test(o.text.trim()) && (u.x0 + u.x1) / 2 >= o.x0 - 3 && (u.x0 + u.x1) / 2 <= o.x1 + 3)) continue;
+          if (!list.some((v) => Math.abs(v.y - u.y) < 0.15 * med && Math.max(u.x0 - v.x1, v.x0 - u.x1) < 0.3 * med)) continue;
+          list.push(u);
+          grew = true;
+        }
+      }
+    }
     if (!low.length && !high.length) continue;
     // (a text-size ∑ carries its limits as scripts set right of it, "∑ᵢ₌₁ᵐ", not centred over and
     // under it: those stay sub/superscripts)
@@ -2029,6 +2121,8 @@ function mathToHtml(region, lines, boxes) {
       const g = groups.find((gr) => {
         if (Math.abs(gr.x0 - u.x0) >= 3) return false;
         const last = gr.items[gr.items.length - 1];
+        // (each with its own closing bracket on its own line: "0.5 (X(s₀) + X(s₁))" row under row)
+        if (u.mate && last.mate) return false;
         return u.hang && last.hang ? last.y - u.y <= 2.2 * med : u.top >= gr.lo - 0.6 * med;
       });
       if (g) {
@@ -2048,10 +2142,14 @@ function mathToHtml(region, lines, boxes) {
   };
   const lefts = pieceGroups(LEFT_PIECES).filter((g) => g.hi - g.lo > 1.5 * med);
   const rights = pieceGroups(RIGHT_PIECES).filter((g) => g.hi - g.lo > 1.5 * med);
+  // (two whole extension-font brackets, not stacked pieces, frame one matrix only from the same
+  // baseline: the "(" opening a sum broken over two lines and its ")" on the next line do not)
+  const whole = (g) => g.items.length === 1 && g.items[0].hang && g.items[0].gy != null && !/[⎛-⎯]/.test(g.items[0].text);
+  const sameLevel = (L, r) => !(whole(L) && whole(r)) || Math.abs(L.items[0].gy - r.items[0].gy) < 0.5;
   // the x-extent between each bracket pair (a row may run on through the matrices beside it)
   const pairSpans = lefts
     .map((L) => {
-      const R = rights.filter((r) => r.x0 > L.x1 && r.lo < L.hi && r.hi > L.lo).sort((a, b) => a.x0 - b.x0)[0];
+      const R = rights.filter((r) => r.x0 > L.x1 && r.lo < L.hi && r.hi > L.lo && sameLevel(L, r)).sort((a, b) => a.x0 - b.x0)[0];
       return R ? { L, a: L.x1, b: R.x0 } : null;
     })
     .filter(Boolean);
@@ -2067,8 +2165,19 @@ function mathToHtml(region, lines, boxes) {
       return side === 'L' && c === '⎪' ? 'c' : 'v';
     };
     const fam = family(L, 'L');
-    const R = rights.filter((r) => r.x0 > L.x1 && r.lo < L.hi && r.hi > L.lo && !r.used && family(r, 'R') === fam).sort((a, b) => a.x0 - b.x0)[0];
-    const xEnd = R ? R.x0 : Infinity;
+    const R = rights.filter((r) => r.x0 > L.x1 && r.lo < L.hi && r.hi > L.lo && !r.used && family(r, 'R') === fam && sameLevel(L, r)).sort((a, b) => a.x0 - b.x0)[0];
+    // (an open "(" or "[" with no closing one beside it is no matrix: only a "cases" brace is open)
+    if (!R && (fam === 'p' || fam === 'b') && whole(L)) continue;
+    let xEnd = R ? R.x0 : Infinity;
+    // (an open "cases" brace ends at a relation sign set at its middle, with nothing before it on
+    // that line inside the brace: "V = { … , L even / … , L odd  = { …": the second "=")
+    if (!R) {
+      const ax = (L.lo + L.hi) / 2 - 0.25 * med;
+      const rel = units
+        .filter((u) => u.x0 > L.x1 && u.size >= 0.85 * med && /^[=<>≤≥≈≠]$/.test(u.text.trim()) && Math.abs(u.y - ax) < 0.5 * med && !units.some((v) => v !== u && !v.compound && Math.abs(v.y - u.y) < 0.3 * med && v.x0 > L.x1 && v.x1 < u.x0))
+        .sort((a, b) => a.x0 - b.x0)[0];
+      if (rel) xEnd = rel.x0 - 1;
+    }
     // bracket pieces are measured from their font size, which undershoots the drawn glyph:
     // grow the span to the entries that sit between the brackets just above/below it
     // (an open-ended "cases" brace has no right side: the equation number is not one of its entries)
@@ -2288,7 +2397,17 @@ function findFigureRegions(boxes, pageW, pageH, lines, rotated = []) {
         const sameBand = Math.abs(a.y0 - b.y0) < 4 && Math.abs(a.y1 - b.y1) < 4;
         const [l, r] = a.x1 < b.x0 ? [a, b] : [b, a];
         const bridged = sameBand && r.x0 > l.x1 && lines.some((ln) => ln.y >= l.y0 - 2 && ln.y <= l.y1 + 2 && ln.x0 - l.x1 < 14 && r.x0 - ln.x1 < 14 && ln.x1 - ln.x0 > 0.4 * (r.x0 - l.x1));
-        if (bridged || (a.x0 - 20 <= b.x1 && b.x0 - 20 <= a.x1 && a.y0 - 20 <= b.y1 && b.y0 - 20 <= a.y1)) {
+        // (or a panel drawn as a single stroke, "(a)" the curve beside "(b)" the surface swept
+        // from it: in the drawing's band, not far off, no text in between)
+        const ov = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+        const panel =
+          small.items.length < 3 &&
+          small.items.every((it) => it.x1 - it.x0 >= 15 && it.y1 - it.y0 >= 15) &&
+          ov >= 0.6 * (small.y1 - small.y0) &&
+          r.x0 > l.x1 &&
+          r.x0 - l.x1 < 120 &&
+          !lines.some((ln) => ln.y > Math.max(a.y0, b.y0) && ln.y < Math.min(a.y1, b.y1) && ln.x1 > l.x1 + 2 && ln.x0 < r.x0 - 2);
+        if (bridged || panel || (a.x0 - 20 <= b.x1 && b.x0 - 20 <= a.x1 && a.y0 - 20 <= b.y1 && b.y0 - 20 <= a.y1)) {
           clusters[i] = { items: [...a.items, ...b.items], x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
           clusters.splice(j, 1);
           changed = true;

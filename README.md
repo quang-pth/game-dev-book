@@ -122,7 +122,12 @@ section heading; TeX spacing accents are put back on their letter ("B´ezier" �
 of several panels that ran together are cut apart at their row of labels "(a) (b) (c)", and one
 row of labels under side-by-side panels is shared out, one label per panel; a table header
 centred over its column ("Coefficients" over "a₀ = …  a₁ = …") keeps those cells in that column,
-and a cell's second line stays in its row; a double sum "∑∑" stays on one line; a 2×2 block
+and a cell's second line stays in its row; a double sum "∑∑" stays on one line, a "∑" carries
+limits wider than itself and limits set to its right, and one before a fraction sits on its bar;
+big brackets on consecutive lines ("= 0.5 ( … )" row under row) stay one pair per line, a sum
+broken over two lines keeps its "(" and ")" on their own lines, and two "cases" braces side by
+side ("V = { … } = { … }") stay on one row; a panel drawn as a single stroke beside the
+others ("(a)" the curve, "(b)" the surface) is kept; a 2×2 block
 matrix "[M | B] / [0ᵀ | 1]" keeps both its partition rules. Formulas wider than the text column
 are set smaller to fit (down to 70%, then they scroll).
 
