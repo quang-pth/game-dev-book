@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SUPPORTED_EXTENSIONS, attachCaptions, extractorFor } from './extractors/index.mjs';
+import { SUPPORTED_EXTENSIONS, attachCaptions, extractorFor, normalizeCallouts } from './extractors/index.mjs';
 import { bookIndexPage, chapterPage, libraryPage, plain, resolveTocLinks } from './layout.mjs';
 import { readJson, sha256, slugify, uniqueId, writeFile, writeJson } from './util.mjs';
 
@@ -48,7 +48,7 @@ async function ingest(bookDir, slug, sourceFile, meta, log) {
   const extractor = extractorFor(sourceFile);
   log(`ingesting ${posix(path.relative(ROOT, sourceFile))}`);
   const result = await extractor.extract(sourceFile, { log, lang: meta.lang });
-  for (const c of result.chapters) c.blocks = attachCaptions(c.blocks);
+  for (const c of result.chapters) c.blocks = normalizeCallouts(attachCaptions(c.blocks));
   if (!result.chapters.length) throw new Error(`No readable text found in ${path.basename(sourceFile)}`);
 
   // Generated output is owned by the tool: wipe the previous run before writing the new one.

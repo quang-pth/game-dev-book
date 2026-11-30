@@ -40,24 +40,10 @@
     <nav>
       <ul>
 <li><a href="#2-1-initial-client-setup">2.1 Initial client setup</a></li>
-<li><a href="#what-revision-should-i-use">What revision should I use?</a></li>
-<li><a href="#important">Important</a></li>
-<li><a href="#cmake-fetchcontent">CMake FetchContent</a></li>
-<li><a href="#caveats">Caveats</a></li>
-<li><a href="#keep-everything-consistent">Keep everything consistent</a></li>
-<li><a href="#important-2">Important</a></li>
-<li><a href="#important-3">Important</a></li>
 <li><a href="#2-2-check-your-environment">2.2 Check your environment</a></li>
-<li><a href="#debugger-in-visual-studio">Debugger in Visual Studio</a></li>
 <li><a href="#2-3-building-the-server">2.3 Building the server</a></li>
-<li><a href="#how-to-use-cmake">How to use CMake</a></li>
-<li><a href="#caveats-2">Caveats</a></li>
-<li><a href="#important-4">Important</a></li>
-<li><a href="#linux-distributions">Linux distributions</a></li>
-<li><a href="#window-decorations">Window decorations</a></li>
 <li><a href="#2-4-naming-threads">2.4 Naming threads</a></li>
 <li><a href="#2-5-crash-handling">2.5 Crash handling</a></li>
-<li><a href="#caveats-3">Caveats</a></li>
 <li><a href="#2-6-feature-support-matrix">2.6 Feature support matrix</a></li>
 </ul>
     </nav>
@@ -90,20 +76,24 @@
 <p>You may also try your luck with Mingw, but don’t get your hopes too high. This platform was usable some time ago, but nobody is actively working on resolving any issues you might encounter with it.</p>
 <h2 id="2-1-initial-client-setup">2.1 Initial client setup</h2>
 <p>The recommended way to integrate Tracy into an application is to create a git submodule in the repository (assuming that you use git for version control). This way, it is straightforward to update Tracy to newly released versions. If that’s not an option, all the files required to integrate your application with Tracy are contained in the <code>public</code> directory.</p>
-<h2 id="what-revision-should-i-use">What revision should I use?</h2>
+<aside class="callout callout-note">
+<p class="callout-title">What revision should I use?</p>
 <p>You have two options when deciding on the Tracy Profiler version you want to use. Take into consideration the following pros and cons:</p>
 <ul>
   <li>Using the last-version-tagged revision will give you a stable platform to work with. You won’t experience any breakages, major UI overhauls, or network protocol changes. Unfortunately, you also won’t be getting any bug fixes.</li>
   <li>Working with the bleeding edge <code>master</code> development branch will give you access to all the new improvements and features added to the profiler. While it is generally expected that <code>master</code> should always be usable, <strong>there are no guarantees that it will be so.</strong></li>
 </ul>
 <p>Do note that all bug fixes and pull requests are made against the <code>master</code> branch.</p>
+</aside>
 <p>With the source code included in your project, add the <code>public/TracyClient.cpp</code> source file to the IDE project or makefile. You’re done. Tracy is now integrated into the application.</p>
 <p>In the default configuration, Tracy is disabled. This way, you don’t have to worry that the production builds will collect profiling data. To enable profiling, you will probably want to create a separate build configuration, with the <code>TRACY_ENABLE</code> define.</p>
-<h2 id="important">Important</h2>
+<aside class="callout callout-warning">
+<p class="callout-title">Important</p>
 <ul>
   <li>Double-check that the define name is entered correctly (as <code>TRACY_ENABLE</code>), don’t make a mistake of adding an additional <code>D</code> at the end. Make sure that this macro is defined for all files across your project (e.g. it should be specified in the <code>CFLAGS</code> variable, which is always passed to the compiler, or in an equivalent way), and <em>not</em> as a <code>#define</code> in just some of the source files.</li>
   <li>Tracy does not consider the value of the definition, only the fact if the macro is defined or not (unless specified otherwise). Be careful not to make the mistake of assigning numeric values to Tracy defines, which could lead you to be puzzled why constructs such as <code>TRACY_ENABLE=0</code> don’t work as you expect them to do.</li>
 </ul>
+</aside>
 <p>You should compile the application you want to profile with all the usual optimization options enabled (i.e. make a release build). Profiling debugging builds makes little sense, as the unoptimized code and additional checks (asserts, etc.) completely change how the program behaves. In addition, you should enable usage of the native architecture of your CPU (e.g. <code>-march=native</code>) to leverage the expanded instruction sets, which may not be available in the default baseline target configuration.</p>
 <p>Finally, on Unix, make sure that the application is linked with libraries <code>libpthread</code> and <code>libdl</code>. BSD systems will also need to be linked with <code>libexecinfo</code>.</p>
 <h4 id="2-1-1-static-library">2.1.1 Static library</h4>
@@ -121,7 +111,8 @@ add_subdirectory(3rdparty/tracy)  # target: TracyClient or alias Tracy::TracyCli
 <p>Note that <code>TRACY_ENABLE</code> defaults to <code>OFF</code>. You must explicitly set it to <code>ON</code> to enable profiling.</p>
 <p>Link <code>Tracy::TracyClient</code> to any target where you use Tracy for profiling:</p>
 <pre><code>target_link_libraries(&lt;TARGET&gt; PUBLIC Tracy::TracyClient)</code></pre>
-<h2 id="cmake-fetchcontent">CMake FetchContent</h2>
+<aside class="callout callout-note">
+<p class="callout-title">CMake FetchContent</p>
 <p>When using CMake 3.11 or newer, you can use Tracy via CMake FetchContent. In this case, you do not need to add a git submodule for Tracy manually. Add this to your CMakeLists.txt:</p>
 <pre><code>FetchContent_Declare(
     tracy
@@ -134,6 +125,7 @@ add_subdirectory(3rdparty/tracy)  # target: TracyClient or alias Tracy::TracyCli
 FetchContent_MakeAvailable(tracy)</code></pre>
 <p>Then add this to any target where you use tracy for profiling:</p>
 <pre><code>target_link_libraries(&lt;TARGET&gt; PUBLIC TracyClient)</code></pre>
+</aside>
 <p>While using <code>set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)</code> is a convenient way to enable Link-Time Optimization (LTO) for an entire project, there are situations in which this may not work due to excessive compilation times, linking issues, compiler bugs, or other reasons. For such cases, Tracy provides an option to enable Link-Time Optimization for itself using the <code>TRACY_LTO</code> variable during the CMake configuration stage.</p>
 <h4 id="2-1-3-build-options">2.1.3 Build options</h4>
 <p>Table 2 lists the options you may want to set in the program you are profiling. All of them are boolean switches defaulting to <code>OFF</code>, with three exceptions: <code>TRACY_STATIC</code>, which defaults to the opposite of <code>BUILD_SHARED_LIBS</code>, and <code>TRACY_CALLSTACK</code> and <code>TRACY_PLATFORM_HEADER</code>, which take a value instead of a boolean.</p>
@@ -163,8 +155,10 @@ endif</code></pre>
 <p>By default, Tracy will begin profiling even before the program enters the <code>main</code> function. However, suppose you don’t want to perform a full capture of the application lifetime. In that case, you may define the <code>TRACY_ON_DEMAND</code> macro, which will enable profiling only when there’s an established connection with the server.</p>
 <p>You should note that if on-demand profiling is <em>disabled</em> (which is the default), then the recorded events will be stored in the system memory until a server connection is made and the data can be uploaded<sup><a class="footnote-ref" id="ref-fn-18-12" href="#fn-18-12">12</a></sup>. Depending on the amount of the things profiled, the requirements for event storage can quickly grow up to a couple of gigabytes. Furthermore, since this data is no longer available after the initial connection, you won’t be able to perform a second connection to a client unless the on-demand mode is used.</p>
 <p>In on-demand mode, each connection to the server is a separate capture. A zone is included in a capture only if both its begin and end events occur during that connection: if the connection is lost and re-established while a zone is open, the end event is dropped and the zone remains unclosed in the previous capture. Zones that begin and end during a later connection, even while an older zone is still open, appear in the new capture as top-level zones.</p>
-<h2 id="caveats">Caveats</h2>
+<aside class="callout callout-note">
+<p class="callout-title">Caveats</p>
 <p>The client with on-demand profiling enabled needs to perform additional bookkeeping to present a coherent application state to the profiler. This incurs additional time costs for each profiling event.</p>
+</aside>
 <h4 id="2-1-7-client-discovery">2.1.7 Client discovery</h4>
 <p>By default, the Tracy client will announce its presence to the local network<sup><a class="footnote-ref" id="ref-fn-19-13" href="#fn-19-13">13</a></sup>. If you want to disable this feature, define the <code>TRACY_NO_BROADCAST</code> macro.</p>
 <p>The program name that is sent out in the broadcast messages can be customized by using the <code>TracySetProgramName(name)</code> macro.</p>
@@ -178,7 +172,8 @@ endif</code></pre>
 <p>If you are targeting Windows with Microsoft Visual Studio or MinGW, add the <code>TRACY_IMPORTS</code> define to your application.</p>
 <p>If you are experiencing crashes or freezes when manually loading/unloading a separate DLL with Tracy integration, you might want to try defining the <code>TRACY_MANUAL_LIFETIME</code> macro.</p>
 <p><code>TRACY_MANUAL_LIFETIME</code> provides the <code>StartupProfiler</code> and <code>ShutdownProfiler</code> functions that allow you to create and destroy the profiler data manually, letting you define an appropriate place to free the resources. Under <code>TRACY_MANUAL_LIFETIME</code> the profiler does not exist until <code>StartupProfiler()</code> is called and ceases to exist after <code>ShutdownProfiler()</code>. Using any instrumentation, zones, locks, plots, messages, and so on before startup or after shutdown is an error. Use <code>TracyIsStarted</code> to guard instrumentation that may run conditionally. If the profiler has been initialized, it must be shut down before the program exits.</p>
-<h2 id="keep-everything-consistent">Keep everything consistent</h2>
+<aside class="callout callout-note">
+<p class="callout-title">Keep everything consistent</p>
 <p>When working with multiple libraries, it is easy to make a mistake and use different sets of feature macros between any two compilation jobs. If you do so, Tracy will not be able to work correctly.</p>
 <p>Henceforth, you must make sure each shared object you want to link with, or load uses the same set of macro definitions.</p>
 <p>Tracy will attempt to detect such mismatches at link time. It does so by encoding the relevant build options into an internal function name, so a mismatch will produce a linker error such as (with MSVC):</p>
@@ -186,6 +181,7 @@ endif</code></pre>
     GetProfiler_CFG_E1_OD1_DI0_ML0_F0_DHT0_TF0(void) ...</code></pre>
 <p>The full list of abbreviations is defined in <code>public/client/TracyMangle.hpp</code>. Comparing the suffix against your build settings will tell you which define is wrong.</p>
 <p>Note that one case is undetectable: if your code omits <code>TRACY_ENABLE</code> but the library was built with it, the build will succeed yet Tracy will still start up and attempt to connect to a profiler.</p>
+</aside>
 <h4 id="2-1-10-problematic-platforms">2.1.10 Problematic platforms</h4>
 <p>In the case of some programming environments, you may need to take extra steps to ensure Tracy can work correctly.</p>
 <h4 id="2-1-10-1-microsoft-visual-studio">2.1.10.1 Microsoft Visual Studio</h4>
@@ -246,17 +242,21 @@ echo 0 &gt; /proc/sys/kernel/kptr_restrict</code></pre>
 </ul>
 <p>Template files are provided in the repository ( <code>examples/CustomPlatform/CustomPlatform(.h|.cpp)</code> ). See <code>CustomPlatform.h</code> for the contract each <code>Platform*</code> function must satisfy (return values, threading guarantees, and footguns to avoid). Copy these files into your project, fill in the bodies for the hooks you enable, and point Tracy at the header.</p>
 <p>These are the only categories currently exposed through the custom-platform mechanism. Other platformspecific subsystems (call stack collection, context switch capture, crash handling, system tracing, and so on) are not pluggable this way. If your platform cannot support one of them, disable it at build time using the corresponding <code>TRACY_NO_*</code> macros rather than trying to stub it out via the platform header.</p>
-<h2 id="important-2">Important</h2>
+<aside class="callout callout-warning">
+<p class="callout-title">Important</p>
 <p>The platform header is intended only for the <code>TRACY_HAS_CUSTOM_*</code> hooks and their matching function declarations. Do not use it to set unrelated <code>TRACY_*</code> options (such as <code>TRACY_ENABLE</code> or <code>TRACY_ON_DEMAND</code>).</p>
 <p>Some of those are checked in <code>Tracy.hpp</code> before the platform header is included, so the results would be inconsistent depending on which translation unit consults them. Set those options at the build system level instead, as described in section 2.1.</p>
+</aside>
 <h4 id="2-1-12-troubleshooting">2.1.12 Troubleshooting</h4>
 <p>By default, Tracy’s diagnostics will be sent as Message logs (section 3.8) to the server. Setting the <code>TRACY_NO_INTERNAL_MESSAGE</code> define will disable this feature, but setting the <code>TRACY_VERBOSE</code> will make the client print advanced information about the detected features to the standard error output. By matching those debug prints to the source code, you might be able to uncover why some of the features are missing on your platform.</p>
 <h4 id="2-1-13-changing-network-port">2.1.13 Changing network port</h4>
 <p>By default, the client and server communicate on the network using port 8086. The profiling session utilizes the TCP protocol, and the client sends presence announcement broadcasts over UDP.</p>
 <p>Suppose for some reason you want to use another port<sup><a class="footnote-ref" id="ref-fn-23-17" href="#fn-23-17">17</a></sup>. In that case, you can change it using the <code>TRACY_DATA_PORT</code> macro for the data connection and <code>TRACY_BROADCAST_PORT</code> macro for client broadcasts. Alternatively, you may change both ports at the same time by declaring the <code>TRACY_PORT</code> macro (specific macros listed before have higher priority). You may also change the data connection port without recompiling the client application by setting the <code>TRACY_PORT</code> environment variable.</p>
 <p>If a custom port is not specified and the default listening port is already occupied, the profiler will automatically try to listen on a number of other ports.</p>
-<h2 id="important-3">Important</h2>
+<aside class="callout callout-warning">
+<p class="callout-title">Important</p>
 <p>To enable network communication, Tracy needs to open a listening port. Make sure it is not blocked by an overzealous firewall or anti-virus program.</p>
+</aside>
 <h4 id="2-1-14-limitations">2.1.14 Limitations</h4>
 <p>When using Tracy Profiler, keep in mind the following requirements:</p>
 <ul>
@@ -279,8 +279,10 @@ echo 0 &gt; /proc/sys/kernel/kptr_restrict</code></pre>
 <p>In a multitasking operating system, applications compete for system resources with each other. This has a visible effect on the measurements performed by the profiler, which you may or may not accept.</p>
 <p>To get the most accurate profiling results, you should minimize interference caused by other programs running on the same machine. Before starting a profile session, close all web browsers, music players, instant messengers, and all other non-essential applications like Steam, Uplay, etc. Make sure you don’t have the debugger hooked into the profiled program, as it also impacts the timing results.</p>
 <p>Interference caused by other programs can be seen in the profiler if context switch capture (section 3.18.3) is enabled.</p>
-<h2 id="debugger-in-visual-studio">Debugger in Visual Studio</h2>
+<aside class="callout callout-note">
+<p class="callout-title">Debugger in Visual Studio</p>
 <p>In MSVC, you would typically run your program using the <em>Start Debugging</em> menu option, which is conveniently available as a F5 shortcut. You should instead use the <em>Start Without Debugging</em> option, available as Ctrl + F5 shortcut.</p>
+</aside>
 <h4 id="2-2-2-cpu-design">2.2.2 CPU design</h4>
 <p>Where to even begin here? Modern processors are such complex beasts that it’s almost impossible to say anything about how they will behave surely. Cache configuration, prefetcher logic, memory timings, branch predictor, execution unit counts are all the drivers of instructions-per-cycle uplift nowadays after the megahertz race had hit the wall. Not only is it challenging to reason about, but you also need to take into account how the CPU topology affects things, which is described in more detail in section 3.18.4.</p>
 <p>Nevertheless, let’s look at how we can try to stabilize the profiling data.</p>
@@ -328,36 +330,46 @@ echo 0 &gt; /proc/sys/kernel/kptr_restrict</code></pre>
 <p>If you prefer to inspect the data only after a trace has been performed, you may use the command-line utility in the <code>capture</code> directory. It will save a data dump that you may later open in the graphical viewer application.</p>
 <p>Ideally, it would be best to use the same version of the Tracy profiler on both client and server. The network protocol may change in-between releases, in which case you won’t be able to make a connection.</p>
 <p>See section 4 for more information about performing captures.</p>
-<h2 id="how-to-use-cmake">How to use CMake</h2>
+<aside class="callout callout-note">
+<p class="callout-title">How to use CMake</p>
 <p>The <code>CMakeLists.txt</code> file only contains the general definition of how the program should be built. To be able to actually compile the program, you must first create a build directory that takes into account the specific compiler you have on your system, the set of available libraries, the build options you specify, and so on. You can do this by issuing the following command, in this case for the <code>profiler</code> utility:</p>
 <pre><code>cmake -B profiler/build -S profiler -DCMAKE_BUILD_TYPE=Release</code></pre>
 <p>Now that you have a build directory, you can actually compile the program. For example, you could run the following command:</p>
 <pre><code>cmake --build profiler/build --config Release --parallel</code></pre>
 <p>The build directory can be reused if you want to compile the program in the future, for example if there have been some updates to the source code, and usually does not need to be regenerated. Note that all build artifacts are contained in the build directory.</p>
-<h2 id="caveats-2">Caveats</h2>
+</aside>
+<aside class="callout callout-note">
+<p class="callout-title">Caveats</p>
 <p>Tracy requires network connectivity and <code>git</code> to be available during the build configuration step in order to download the necessary libraries. By default, this is done for each build directory you configure with CMake. To make this requirement more reasonable, it is recommended to set a cache directory, for example:</p>
 <pre><code>export CPM_SOURCE_CACHE=~/.cache/cpm</code></pre>
 <p>With this environment variable set, the library download will be performed only once, and the cached checkouts will be used in all future CMake build directory setups, allowing offline builds. Access to the network will then only be needed if the cache directory is cleared, or if the requirements for the libraries change, for example after an upgrade to a different version of Tracy.</p>
-<h2 id="important-4">Important</h2>
+</aside>
+<aside class="callout callout-warning">
+<p class="callout-title">Important</p>
 <p>Due to the memory requirements for data storage, the Tracy server is only supposed to run on 64-bit platforms. While nothing prevents the program from building and executing in a 32-bit environment, doing so is not supported.</p>
+</aside>
 <h4 id="2-3-1-required-libraries">2.3.1 Required libraries</h4>
 <p>In most cases it is possible to build Tracy without manually installing additional libraries. All requirements are automatically downloaded by CMake.</p>
 <h4 id="2-3-1-1-unix">2.3.1.1 Unix</h4>
 <p>On Unix systems, such as Linux or macOS, it is possible to link with certain common system libraries to reduce build times and resource usage through shared objects. This is optional and will be done automatically if all requirements are met. If it’s not possible, there is no loss of functionality as Tracy will build and statically link these libraries anyway.</p>
 <p>You will need to install the <code>pkg-config</code> utility to provide information about libraries. Then you will need to install <code>freetype</code> and <code>glfw</code> libraries.</p>
 <p>Installation of the libraries on OSX can be facilitated using the <code>brew</code> package manager.</p>
-<h2 id="linux-distributions">Linux distributions</h2>
+<aside class="callout callout-note">
+<p class="callout-title">Linux distributions</p>
 <p>Some Linux distributions require you to add a <code>lib</code> prefix and a <code>-dev</code> or <code>-devel</code> postfix to library names.</p>
 <p>You may also need to add a seemingly random number to the library name (for example: <code>freetype2</code>, or <code>freetype6</code>).</p>
 <p>Some Linux distributions ship outdated versions of libraries that are too old for Tracy to build, and do not provide new versions by design. Please reconsider your choice of distribution in this case, as the only function of a Linux distribution is to provide packages, and the one you have chosen is clearly failing at this task.</p>
+</aside>
 <h4 id="2-3-1-2-linux">2.3.1.2 Linux</h4>
 <p>There are some Linux-specific libraries that you need to have installed on your system. These won’t be downloaded automatically.</p>
 <p>For XDG Portal support in the file selector, you need to install the <code>dbus</code> library (and a portal appropriate for your desktop environment). If you’re one of those weird people who doesn’t like modern things, you can install <code>gtk3</code> instead and force the GTK file selector with a build option.</p>
 <p>Linux builds of Tracy use the Wayland protocol by default, which allows proper support for Hi-DPI scaling, high-precision input devices such as touchpads, proper handling of mouse cursors, and so on. As such, the <code>glfw</code> library is no longer needed, but you will need to install <code>libxkbcommon</code>, <code>wayland</code>, <code>wayland-protocols</code>, <code>libglvnd</code> (or <code>libegl</code> on some distributions).</p>
 <p>If you want to use X11 instead, you can enable the <code>LEGACY</code> option in CMake build settings. Going this way is discouraged.</p>
-<h2 id="window-decorations">Window decorations</h2>
+<aside class="callout callout-note">
+<p class="callout-title">Window decorations</p>
 <p>Please don’t ask about window decorations in Gnome. The current behavior is the intended behavior.</p>
 <p>Gnome does not want windows to have decorations, and Tracy respects that choice. If you find this problematic, use a desktop environment that actually listens to its users.</p>
+</aside>
 <h4 id="2-3-2-windows-on-arm">2.3.2 Windows on ARM</h4>
 <p>Special considerations must be taken to run the Tracy server/profiler GUI on Windows on ARM.</p>
 <p>Ensure that the <strong>“OpenCL, OpenGL, and Vulkan Compatibility Pack”</strong> is installed (from the Microsoft Store), otherwise the GUI will fail to open.</p>
@@ -408,12 +420,14 @@ void Graphics::Render()
 <h2 id="2-5-crash-handling">2.5 Crash handling</h2>
 <p>On selected platforms (see section 2.6) Tracy will intercept application crashes<sup><a class="footnote-ref" id="ref-fn-30-28" href="#fn-30-28">28</a></sup>. This serves two purposes. First, the client application will be able to send the remaining profiling data to the server. Second, the server will receive a crash report with the crash reason, call stack at the time of the crash, etc.</p>
 <p>This is an automatic process, and it doesn’t require user interaction. If you are experiencing issues with crash handling you may want to try defining the <code>TRACY_NO_CRASH_HANDLER</code> macro to disable the built in crash handling.</p>
-<h2 id="caveats-3">Caveats</h2>
+<aside class="callout callout-note">
+<p class="callout-title">Caveats</p>
 <ul>
   <li>On MSVC the debugger has priority over the application in handling exceptions. If you want to finish the profiler data collection with the debugger hooked-up, select the <em>continue</em> option in the debugger pop-up dialog.</li>
   <li>On Linux, crashes are handled with signals. Tracy needs to have <code>SIGPWR</code> available, which is rather rarely used. Still, the program you are profiling may expect to employ it for its purposes, which would cause a conflict<sup><em>a</em></sup>. To workaround such cases, you may set the <code>TRACY_CRASH_SIGNAL</code> macro value to some other signal (see <code>man 7 signal</code> for a list of signals). Ensure that you avoid conflicts by selecting a signal that the application wouldn’t usually receive or emit.</li>
 </ul>
 <p><sup><em>a</em></sup> For example, Mono may use it to trigger garbage collection.</p>
+</aside>
 <h2 id="2-6-feature-support-matrix">2.6 Feature support matrix</h2>
 <p>Some features of the profiler are only available on selected platforms. Please refer to table 4 for details.</p>
 <div class="table-wrap"><table class="data-table"><caption><strong>Table 4:</strong> <em>Feature support matrix</em></caption><thead><tr><th><strong>Feature</strong></th><th><strong>Windows</strong></th><th><strong>Linux</strong></th><th><strong>Android</strong></th><th><strong>OSX</strong></th><th><strong>iOS</strong></th><th><strong>BSD</strong></th><th><strong>QNX</strong></th></tr></thead><tbody><tr><td>Profiling program init</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-8.png" alt=""></td><td><img class="inline-icon" src="../images/p031-9.png" alt=""></td><td>✓</td><td>✓</td></tr><tr><td>CPU zones</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr><tr><td>Locks</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr><tr><td>Plots</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr><tr><td>Messages</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr><tr><td>Memory</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-10.png" alt=""></td></tr><tr><td>GPU zones (OpenGL)</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-11.png" alt=""></td><td><img class="inline-icon" src="../images/p031-12.png" alt=""></td><td></td><td><img class="inline-icon" src="../images/p031-13.png" alt=""></td></tr><tr><td>GPU zones (Vulkan)</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td></td><td><img class="inline-icon" src="../images/p031-14.png" alt=""></td></tr><tr><td>GPU zones (Metal)</td><td><img class="inline-icon" src="../images/p031-15.png" alt=""></td><td><img class="inline-icon" src="../images/p031-16.png" alt=""></td><td><img class="inline-icon" src="../images/p031-17.png" alt=""></td><td>✓<sup><em>b</em></sup></td><td>✓<sup><em>b</em></sup></td><td><img class="inline-icon" src="../images/p031-18.png" alt=""></td><td><img class="inline-icon" src="../images/p031-14.png" alt=""></td></tr><tr><td>GPU zones (CUDA)</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-19.png" alt=""></td><td><img class="inline-icon" src="../images/p031-20.png" alt=""></td><td><img class="inline-icon" src="../images/p031-21.png" alt=""></td><td><img class="inline-icon" src="../images/p031-22.png" alt=""></td><td><img class="inline-icon" src="../images/p031-23.png" alt=""></td></tr><tr><td>GPU zones (WebGPU)</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-24.png" alt=""></td><td><img class="inline-icon" src="../images/p031-25.png" alt=""></td></tr><tr><td>Call stacks</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-14.png" alt=""></td></tr><tr><td>Symbol resolution</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr><tr><td>Crash handling</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-26.png" alt=""></td><td><img class="inline-icon" src="../images/p031-27.png" alt=""></td><td><img class="inline-icon" src="../images/p031-28.png" alt=""></td><td><img class="inline-icon" src="../images/p031-29.png" alt=""></td></tr><tr><td>CPU usage probing</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-30.png" alt=""></td></tr><tr><td>Context switches</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-31.png" alt=""></td><td><img class="inline-icon" src="../images/p031-32.png" alt=""></td><td><img class="inline-icon" src="../images/p031-33.png" alt=""></td><td><img class="inline-icon" src="../images/p031-34.png" alt=""></td></tr><tr><td>Wait stacks</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-26.png" alt=""></td><td><img class="inline-icon" src="../images/p031-35.png" alt=""></td><td><img class="inline-icon" src="../images/p031-28.png" alt=""></td><td><img class="inline-icon" src="../images/p031-29.png" alt=""></td></tr><tr><td>CPU topology information</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-36.png" alt=""></td><td><img class="inline-icon" src="../images/p031-37.png" alt=""></td><td><img class="inline-icon" src="../images/p031-38.png" alt=""></td><td><img class="inline-icon" src="../images/p031-39.png" alt=""></td></tr><tr><td>Call stack sampling</td><td>✓</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-40.png" alt=""></td><td><img class="inline-icon" src="../images/p031-32.png" alt=""></td><td><img class="inline-icon" src="../images/p031-41.png" alt=""></td><td><img class="inline-icon" src="../images/p031-42.png" alt=""></td></tr><tr><td>Hardware sampling</td><td>✓<sup><em>a</em></sup></td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-43.png" alt=""></td><td><img class="inline-icon" src="../images/p031-35.png" alt=""></td><td><img class="inline-icon" src="../images/p031-44.png" alt=""></td><td><img class="inline-icon" src="../images/p031-45.png" alt=""></td></tr><tr><td>VSync capture</td><td>✓</td><td>✓</td><td><img class="inline-icon" src="../images/p031-46.png" alt=""></td><td><img class="inline-icon" src="../images/p031-36.png" alt=""></td><td><img class="inline-icon" src="../images/p031-37.png" alt=""></td><td><img class="inline-icon" src="../images/p031-38.png" alt=""></td><td><img class="inline-icon" src="../images/p031-39.png" alt=""></td></tr></tbody></table></div>

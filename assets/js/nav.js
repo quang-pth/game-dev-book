@@ -58,8 +58,29 @@
     targets.forEach(function (target) { observer.observe(target); });
   }
 
+  // Display formulas wider than the text column: set them smaller to fit (down to 70%;
+  // past that they scroll sideways)
+  function fitFormulas() {
+    var els = document.querySelectorAll(".math-display");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      el.style.fontSize = "";
+      if (el.scrollWidth > el.clientWidth + 1) {
+        var k = Math.max(0.7, el.clientWidth / el.scrollWidth);
+        el.style.fontSize = Math.floor(k * 100) + "%";
+      }
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initSidebarToggle();
     initScrollSpy();
+    fitFormulas();
+  });
+  window.addEventListener("load", fitFormulas); // (again once the fonts are in)
+  var fitTimer = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(fitFormulas, 150);
   });
 })();

@@ -21,6 +21,8 @@
  *         | { type: 'html',      html }          // pre-sanitised block HTML (tables, quotes…)
  *         | { type: 'toc',       entries: [{ text, level }] }       // a printed table of contents (page numbers dropped)
  *         | { type: 'footnotes', items: [{ id, n, html, referenced }] } // rendered at the end of the chapter
+ *         | { type: 'callout-start', kind? } | { type: 'callout-title', text } | { type: 'callout-end' }
+ *                                                  // a boxed note around the blocks between (see callouts.mjs)
  *
  * To support a new format: add a module here that exports
  *   `extensions` (array like ['.epub']) and `async extract(file, opts)`,
@@ -29,6 +31,8 @@
 import path from 'node:path';
 import * as pdf from './pdf.mjs';
 import * as docx from './docx.mjs';
+
+export { normalizeCallouts } from './callouts.mjs';
 
 export const EXTRACTORS = [pdf, docx];
 
@@ -130,7 +134,18 @@ export function attachCaptions(blocks) {
     const cap = isCaption(next) && !drop.has(next) ? next : isCaption(prev) && !drop.has(prev) && blocks[i - 2]?.type !== 'image' ? prev : null;
     if (!cap) return;
     b.caption = cap.html;
-    if (!b.alt) b.alt = textOf(cap.html);
+    // (the caption's next part began a line with "(b)" and was read as a numbered list item:
+    // "Figure 2.2 (a) … right-handed …" + "1. A geometric illustration of the left-handed …")
+    const after = blocks[blocks.indexOf(cap) + 1];
+    const letters = textOf(cap.html).match(/\(([a-g])\)/g);
+    if (after?.type === 'list' && after.ordered && after.items.length <= 3 && letters?.length) {
+      let c = letters[letters.length - 1].charCodeAt(1);
+      if (after.items.every((it) => !/\([a-h]\)/.test(textOf(it)))) {
+        b.caption += after.items.map((it) => ` (${String.fromCharCode(++c)}) ${it}`).join('');
+        drop.add(after);
+      }
+    }
+    if (!b.alt) b.alt = textOf(b.caption);
     b.captionBelow = cap === next;
     drop.add(cap);
   });
@@ -153,6 +168,18 @@ export function attachCaptions(blocks) {
     if (!panels.length) return;
     // a panel printed below the one before it (not beside it) starts a new row
     const all = [...panels, b];
+    // one row of labels for all of them ("(a) Three supporting points (b) Two supporting
+    // points" under the last): each panel gets its own part
+    // (row by row: "(a) Open, uniform, closed (b) Open, uniform, not closed" under the second of
+    // a pair goes half to the first)
+    all.forEach((p, k) => {
+      if (!p.label) return;
+      const parts = p.label.split(/(?=\([a-h]\)\s*)/).map((s) => s.trim()).filter(Boolean);
+      if (parts.length < 2 || k + 1 < parts.length || !parts.every((s) => /^\([a-h]\)/.test(s))) return;
+      const group = all.slice(k + 1 - parts.length, k + 1);
+      if (group.slice(0, -1).some((g) => g.label)) return;
+      group.forEach((g, i) => (g.label = parts[i]));
+    });
     const newRow = (p, k) => k > 0 && !!p.pos && !!all[k - 1].pos && (p.pos.page !== all[k - 1].pos.page || p.pos.y1 < all[k - 1].pos.y0 || p.pos.y0 > all[k - 1].pos.y1);
     b.panels = panels.map((p, k) => ({ file: p.file, width: p.width, height: p.height, alt: p.alt || textOf(b.caption), label: p.label, ...(newRow(p, k) ? { newRow: true } : {}) }));
     if (newRow(b, all.length - 1)) b.newRow = true;

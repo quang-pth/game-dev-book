@@ -106,16 +106,25 @@ and its caption becomes the picture's label; drop caps are re-attached to their 
 headings are merged; chapter-opener artwork stays with its chapter; **display formulas** are rebuilt as HTML text from the glyph positions — fraction bars become stacked fractions, bracket pieces become matrices / cases, radical overbars become square roots, small raised/lowered glyphs become superscripts/subscripts, accents and big-operator limits are attached, equation numbers are right-aligned; multi-line derivations are aligned on their
 "=" signs; TeX/MathTime math fonts are recognised (math italic, and extension-font
 ∑ ∫ ( { glyphs that hang below their baseline; symbols MathTime keeps in control-code slots —
-Δ ℓ ϵ Θ ⌊ ⌋ ⌈ ⌉ ≪ ≠ — are restored, and text overprinted to fake bold is merged); block
+Δ ℓ ϵ Θ ⌊ ⌋ ⌈ ⌉ ≪ ≠ — are restored, and text overprinted to fake bold is merged; an opening and closing big bracket get one size); block
 matrices with drawn partition rules ("[M | B]") keep their "|"; a formula whose rebuild comes
-apart (brackets out of balance, a stray operator row) and a ruled table whose cells are
+apart (brackets out of balance or closed before they open, an empty "( )", a stray operator row) and a ruled table whose cells are
 stacked fractions are shown as pictures instead; inline square roots in prose become
 "√(…)"; text-size ∑ in a sentence keeps its limits as scripts ("∑ᵢ₌₀²"), "≐" is restored
 from its "=" and dot, and a sentence that only runs into a formula stays prose; a figure
 framed by rules whose content is several small ruled grids is one picture; sub-figure
 labels "(a)" "(b)" stay under their own picture; labels in the left margin
 ("Example 2.1") are lifted to the start of their paragraph; formulas inside sentences stay in the sentence with <sup>/<sub>; boxes/callouts
-around prose stay as text (only real drawings become pictures).
+around prose stay as text (only real drawings become pictures) and are shown as a highlighted
+**note box** — a shaded or framed panel ("Important", "Caveat emptor", a panel continued on the
+next page included) or a paragraph led by "Warning:", "Note:", "Hint:" — whose title is not a
+section heading; TeX spacing accents are put back on their letter ("B´ezier" → "Bézier"); drawings
+of several panels that ran together are cut apart at their row of labels "(a) (b) (c)", and one
+row of labels under side-by-side panels is shared out, one label per panel; a table header
+centred over its column ("Coefficients" over "a₀ = …  a₁ = …") keeps those cells in that column,
+and a cell's second line stays in its row; a double sum "∑∑" stays on one line; a 2×2 block
+matrix "[M | B] / [0ᵀ | 1]" keeps both its partition rules. Formulas wider than the text column
+are set smaller to fit (down to 70%, then they scroll).
 
 Not handled: margin notes (they can end up inside the neighbouring paragraph),
 tables without ruling lines, text drawn with icon/symbol fonts (comes out as

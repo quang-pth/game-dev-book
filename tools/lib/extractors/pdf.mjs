@@ -21,6 +21,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { encodePng } from '../png.mjs';
+import { normalizeCallouts } from './callouts.mjs';
 import { detectLang, foldLigatures, sha256, titleFromFilename } from '../util.mjs';
 
 export const extensions = ['.pdf'];
@@ -230,6 +231,15 @@ function fixMonoSpacing(frags) {
   }
 }
 
+// TeX sets "é" as a spacing accent before the letter ("B´ezier", and "B ´ezier" once a line
+// break put a space in): put the letter and its accent back together.
+const SPACING_ACCENT = { '´': '́', '`': '̀', '¨': '̈' };
+function composeAccents(s) {
+  return String(s)
+    .replace(/(\p{L}) ([´`¨])(?=\p{L})/gu, '$1$2')
+    .replace(/([´`¨])(\p{L})/gu, (m, acc, l) => (l + SPACING_ACCENT[acc]).normalize('NFC'));
+}
+
 /**
  * Large initial letter ("drop cap") that sits left of the first lines of a paragraph:
  * glue it back onto the front of the first line next to it.
@@ -253,7 +263,9 @@ function mergeDropCaps(frags) {
       )
       .sort((a, b) => b.y - a.y)[0];
     if (!target) continue;
-    target.str = cap.str + target.str;
+    // a one-letter word ("I use…") is set apart from the rest of the line
+    const gap = target.x - (cap.x + cap.w);
+    target.str = cap.str + (gap > cap.size * 0.05 && !/^\s/.test(target.str) ? ' ' : '') + target.str;
     target.w += target.x - cap.x;
     target.x = cap.x;
     gone.add(cap);
@@ -838,7 +850,16 @@ async function readPage(page, pageIndex, ctx) {
       const count = (re) => (plain.match(re) || []).length;
       const dP = count(/\(/g) - count(/\)/g);
       const dB = count(/\[/g) - count(/\]/g);
-      if (lastMathStray || /[⎛-⎯]/.test(plain) || Math.abs(dP) >= 2 || (dP !== 0 && dP + dB !== 0)) {
+      // (and a bracket closed before it was opened, or an empty "( )" whose content went to
+      // another row, means the rows were cut apart in the wrong places)
+      let depth = 0;
+      let early = false;
+      for (const ch of plain) {
+        if (ch === '(' || ch === '[') depth++;
+        else if (ch === ')' || ch === ']') early ||= --depth < 0;
+      }
+      if (/\(\s*\)/.test(plain)) early = true;
+      if (lastMathStray || early || /[⎛-⎯]/.test(plain) || Math.abs(dP) >= 2 || (dP !== 0 && dP + dB !== 0)) {
         // (inside a captioned ruled table, the whole table goes into the picture: its cells are
         // formulas too, and half a table as text above a picture of the rest reads as nonsense)
         const band = tableBands.find((t) => r.y0 < t.y1 && r.y1 > t.y0 && r.x0 < t.x1 && r.x1 > t.x0);
@@ -926,7 +947,8 @@ async function readPage(page, pageIndex, ctx) {
     }
   }
   lines = splitSideBySideCaptions(lines, images, pageIndex);
-  return { index: pageIndex, width, height, lines, images, maths, tables };
+  const callouts = ops ? findCallouts(collectPathBoxes(ops, view), lines, width, height, images, tables) : [];
+  return { index: pageIndex, width, height, lines, images, maths, tables, callouts };
 }
 
 /**
@@ -1092,9 +1114,21 @@ function findTables(lines, boxes, pageIndex, occupied) {
       edges = clusters.filter((c) => c.length >= 2).map((c) => c[0]);
     }
     if (edges.length < 2) continue;
+    // boundary before column i: halfway from the header before; but a header centred over its
+    // column ("Coefficients" over "a₀ = …  a₁ = …  a₂ = …") starts right of its first cells —
+    // those start past the end of the header before it, and belong to it
+    const bodyStarts = bodyLines.flatMap(cellsOf).map((c) => c.x0);
+    const bound = edges.map((x, i) => {
+      if (i === 0) return -Infinity;
+      if (headCells.length < 2) return x - 4;
+      const prev = headCells[i - 1];
+      const aligned = bodyStarts.some((s) => Math.abs(s - x) < 4);
+      const early = bodyStarts.filter((s) => s > prev.x1 + 2 && s < x - 4);
+      return !aligned && early.length >= 2 ? Math.min(...early) - 2 : (prev.x1 + x) / 2;
+    });
     const colOf = (c) => {
       let k = 0;
-      for (let i = 1; i < edges.length; i++) if (c.x0 >= (headCells.length >= 2 ? (headCells[i - 1].x1 + edges[i]) / 2 : edges[i] - 4)) k = i;
+      for (let i = 1; i < edges.length; i++) if (c.x0 >= bound[i]) k = i;
       return k;
     };
     const cellLines = (frags) => buildLines(frags, pageIndex, 0);
@@ -1672,6 +1706,27 @@ function mathToHtml(region, lines, boxes) {
     const n = [...f.str].length;
     return [...f.str].map((c, i) => ({ ...f, str: c, x: f.x + (i * f.w) / n, w: f.w / n })).filter((p) => p.str.trim());
   });
+  // an accent set in the same run as the sign before it ("− ˆ" then "U"): split it off, raised
+  // a little like the accents set on their own, so it lands on the letter after
+  const SPLIT_ACCENT = (c) => !!ACCENTS[c] && c !== '→' && c !== '^';
+  frags = frags.flatMap((f) => {
+    const chars = [...f.str];
+    if (chars.length < 2 || !chars.some(SPLIT_ACCENT) || chars.every((c) => SPLIT_ACCENT(c) || !c.trim())) return [f];
+    const n = chars.length;
+    const out = [];
+    let run = null;
+    chars.forEach((c, i) => {
+      const x = f.x + (i * f.w) / n;
+      if (SPLIT_ACCENT(c)) {
+        run = null;
+        out.push({ ...f, str: c, x, w: f.w / n, y: f.y + 0.2 * f.size });
+      } else if (run) {
+        run.str += c;
+        run.w += f.w / n;
+      } else out.push((run = { ...f, str: c, x, w: f.w / n }));
+    });
+    return out.filter((p) => p.str.trim());
+  });
   // the formula's body size: the largest size common enough to be the base line (subscripts can
   // outnumber the letters they hang from: "X_{i₀,i₁,i₂}"); delimiters and big operators aside
   const med = (() => {
@@ -1688,11 +1743,15 @@ function mathToHtml(region, lines, boxes) {
     const ch = a.str.trim();
     if (ch.length !== 1 || !ACCENTS[ch]) continue;
     const cx = a.x + a.w / 2;
-    const target = frags.filter((f) => f !== a && !f.used && f.x - 1 <= cx && f.x + f.w + 1 >= cx && f.y < a.y && a.y - f.y < med * 1.1).sort((p, q) => q.y - p.y)[0];
+    // (a hat over a bold or slanted capital can start a little left of the letter's box)
+    const target = frags.filter((f) => f !== a && !f.used && f.x - 0.3 * med <= cx && f.x + f.w + 1 >= cx && f.y < a.y && a.y - f.y < med * 1.1).sort((p, q) => q.y - p.y)[0];
     if (!target || !target.str.length) continue;
-    const n = target.str.length;
+    // letters of the run, each with the marks already put on it ("V̂V" + a second hat → "V̂V̂")
+    const letters = target.str.match(/\P{M}\p{M}*/gu) || [target.str];
+    const n = letters.length;
     const i = Math.min(n - 1, Math.max(0, Math.floor((cx - target.x) / (target.w / n || 1))));
-    target.str = target.str.slice(0, i + 1) + ACCENTS[ch] + target.str.slice(i + 1);
+    letters[i] += ACCENTS[ch];
+    target.str = letters.join('');
     a.used = true;
   }
   let units = frags.filter((f) => !f.used).map(unitOf);
@@ -1706,9 +1765,22 @@ function mathToHtml(region, lines, boxes) {
       .sort((a, b) => a.x0 - b.x0)[0];
     if (!right) continue;
     const axis = right.y + 0.25 * med;
+    op.oy = op.y;
     op.top = op.y + 0.1 * op.size;
     op.bottom = 2 * axis - op.top;
     op.y = right.y;
+  }
+  // (a double sum "∑∑ B P": the first operator's neighbour is the second one — it sits on the
+  // same row)
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const op of units) {
+      if (!BIG_OPS.test(op.text.trim()) || op.oy != null) continue;
+      const next = units.find((u) => u !== op && u.oy != null && BIG_OPS.test(u.text.trim()) && Math.abs(u.oy - op.y) < 0.5 && u.x0 >= op.x1 - 1 && u.x0 - op.x1 < 2.5 * med);
+      if (!next) continue;
+      Object.assign(op, { oy: op.y, top: next.top, bottom: next.bottom, y: next.y });
+      grew = true;
+    }
   }
   const take = (list) => {
     units = units.filter((u) => !list.includes(u));
@@ -1737,6 +1809,7 @@ function mathToHtml(region, lines, boxes) {
   }
   for (const d of units) {
     if (!/^[()[\]{}|⌈⌉⌊⌋]$/.test(d.text.trim()) || d.compound) continue;
+    d.gy = d.y;
     // (a bracket smaller than the body size — inside a small fraction — is never a big one)
     if (!d.hang && d.size < 0.85 * med) continue;
     // something else sits on the delimiter's own baseline -> it is an ordinary-size delimiter
@@ -1772,7 +1845,8 @@ function mathToHtml(region, lines, boxes) {
       // (a closing bracket looks at the last column, left of it)
       const closing = /[)\]}⌉⌋]/.test(d.text.trim());
       const adjacent = (u) => (closing ? u.x1 <= d.x0 + 1 && d.x0 - u.x1 < 2.5 * med : u.x0 >= d.x1 - 1 && u.x0 - d.x1 < 2.5 * med);
-      const first = units.filter((u) => u !== d && !/^[()[\]{}|⌈⌉⌊⌋⎛-⎯]+$/.test(u.text.trim()) && !BIG_OPS.test(u.text.trim()) && adjacent(u) && d.y - u.y > -0.5 * med && d.y - u.y < 3.5 * med);
+      // (a radical sign sits high on its own baseline: it says nothing about the axis)
+      const first = units.filter((u) => u !== d && !/^[()[\]{}|⌈⌉⌊⌋⎛-⎯]+$/.test(u.text.trim()) && !BIG_OPS.test(u.text.trim()) && u.text.trim() !== "√" && adjacent(u) && d.y - u.y > -0.5 * med && d.y - u.y < 3.5 * med);
       const rowsY = [];
       for (const y of first.map((u) => u.y).sort((a, b) => b - a)) {
         const r = rowsY[rowsY.length - 1];
@@ -1791,13 +1865,58 @@ function mathToHtml(region, lines, boxes) {
     d.y = axis - 0.25 * med;
     d.compound = true;
   }
+  // an opening and a closing extension-font bracket set on the same baseline are the same
+  // glyph size: centre both on the columns next to them, together (each one alone can be pulled
+  // off by a radical sign, a script or the next line, and come out a different size)
+  {
+    const PAIR = { '(': ')', '[': ']', '{': '}', '⌈': '⌉', '⌊': '⌋' };
+    const hung = units.filter((u) => u.hang && u.gy != null && /^[()[\]{}⌈⌉⌊⌋]$/.test(u.text.trim()));
+    const used = new Set();
+    for (const o of hung.filter((u) => PAIR[u.text.trim()]).sort((a, b) => b.x0 - a.x0)) {
+      const c = hung
+        .filter((u) => !used.has(u) && u.text.trim() === PAIR[o.text.trim()] && u.x0 > o.x1 && Math.abs(u.gy - o.gy) < 0.5 && Math.abs(u.size - o.size) < 0.5)
+        .sort((a, b) => a.x0 - b.x0)[0];
+      if (!c) continue;
+      used.add(c);
+      // (when their own estimates agree, they stand)
+      if (o.compound && c.compound && Math.abs(o.top - o.bottom - (c.top - c.bottom)) < 0.3 * med) continue;
+      const inside = units.filter((u) => u !== o && u !== c && !/^[()[\]{}|⌈⌉⌊⌋⎛-⎯√]+$/.test(u.text.trim()) && !BIG_OPS.test(u.text.trim()) && u.x0 >= o.x1 - 1 && u.x1 <= c.x0 + 1 && (u.x0 - o.x1 < 2.5 * med || c.x0 - u.x1 < 2.5 * med) && o.gy - u.y > -0.5 * med && o.gy - u.y < 2.4 * med);
+      const rowsY = [];
+      for (const y of inside.map((u) => u.y).sort((a, b) => b - a)) {
+        const r = rowsY[rowsY.length - 1];
+        if (r && r[r.length - 1] - y <= 0.5 * med) r.push(y);
+        else rowsY.push([y]);
+      }
+      if (!rowsY.length) continue;
+      const axis = rowsY.reduce((s, r) => s + median(r), 0) / rowsY.length + 0.25 * med;
+      const top = o.gy + 0.25 * med;
+      for (const d of [o, c]) Object.assign(d, { top, bottom: 2 * axis - top, y: axis - 0.25 * med, compound: true });
+    }
+  }
 
   // short vertical rules between the columns of a block matrix "[M | B]": one per row, they
   // become a "|" on the row they cross (taller rules are drawn delimiters, left alone)
   for (const b of boxes) {
     if (b.x1 - b.x0 >= 2 || b.y1 - b.y0 < 0.8 * med || b.y1 - b.y0 > 2.2 * med || !inR((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2)) continue;
-    const row = units.filter((u) => u.size >= 0.85 * med && !u.compound && u.y > b.y0 - 0.2 * med && u.y < b.y1 && Math.abs((u.x0 + u.x1) / 2 - b.x0) < 6 * med);
+    const row0 = units.filter((u) => u.size >= 0.85 * med && !u.compound && u.y > b.y0 - 0.2 * med && u.y < b.y1 && Math.abs((u.x0 + u.x1) / 2 - b.x0) < 6 * med);
+    // (the glyphs standing within the rule's own height, when there are: not the "(cos θ)"
+    // outside the brackets, centred between two matrix rows)
+    const inner = row0.filter((u) => u.y + 0.6 * med <= b.y1 + 0.2 * med);
+    const row = inner.length ? inner : row0;
     if (!row.length) continue;
+    // a horizontal rule running through it is the other partition ("[ −S² | 0 ] / [ 0ᵀ | 0 ]"):
+    // the rule stands on both rows, a "|" on each
+    // (or two halves of it, meeting at the rule)
+    const hz = boxes.filter((h) => h.y1 - h.y0 < 2 && h.x1 - h.x0 > 3 && (h.y0 + h.y1) / 2 > b.y0 + 2 && (h.y0 + h.y1) / 2 < b.y1 - 2);
+    const cross =
+      hz.find((h) => h.x0 < b.x0 - 2 && h.x1 > b.x1 + 2) ||
+      hz.find((l) => l.x0 < b.x0 - 2 && Math.abs(l.x1 - b.x0) < 2 && hz.some((r) => r.x1 > b.x1 + 2 && Math.abs(r.x0 - b.x1) < 2 && Math.abs(r.y0 - l.y0) < 1));
+    if (cross) {
+      const ys = [];
+      for (const y of row.map((u) => u.y).sort((p, q) => q - p)) if (!ys.some((v) => Math.abs(v - y) < 0.5 * med)) ys.push(y);
+      for (const y of ys) units.push({ x0: b.x0 - 0.5, x1: b.x1 + 0.5, y, top: y + 0.75 * med, bottom: y - 0.25 * med, size: med, text: '|', html: '<span class="vrule">|</span>' });
+      continue;
+    }
     // (on a row of fractions the rule stands at their axis, the bar crossing its middle)
     const fbar = boxes.find((h) => h.y1 - h.y0 < 2 && h.x1 - h.x0 > 3 && (h.y0 + h.y1) / 2 > b.y0 + 2 && (h.y0 + h.y1) / 2 < b.y1 - 2 && Math.min(Math.abs(h.x0 - b.x0), Math.abs(h.x1 - b.x0)) < 4 * med);
     const y = fbar ? (fbar.y0 + fbar.y1) / 2 - 0.28 * med : median(row.map((u) => u.y));
@@ -1819,6 +1938,10 @@ function mathToHtml(region, lines, boxes) {
     // a rule crossed by a long column rule is the partition of a block matrix, not a fraction
     // bar ("[ 2d/(r−r)  0  … | 0 ] / [ 0 0 1 | 0 ]")
     if (colRules.some((v) => v.x1 - v.x0 < 2 && v.y1 - v.y0 > 2.2 * med && v.x0 > bar.x0 + 1 && v.x0 < bar.x1 - 1 && v.y0 < by + 1.5 && v.y1 > by - 1.5)) continue;
+    // (or met by one, end on: the "┬ ┴" of "[ −S² | 0 ] / [ 0ᵀ | 0 ]", its halves drawn apart)
+    if (boxes.some((v) => v.x1 - v.x0 < 2 && v.y1 - v.y0 > 0.6 * med && v.x0 > bar.x0 + 2 && v.x0 < bar.x1 - 2 && (Math.abs(v.y0 - by) < 2 || Math.abs(v.y1 - by) < 2 || (v.y0 < by - 2 && v.y1 > by + 2)))) continue;
+    // (or half of one, the other half on the far side of a column rule through both rows)
+    if (boxes.some((v) => v.x1 - v.x0 < 2 && v.y0 < by - 2 && v.y1 > by + 2 && boxes.some((o) => o !== bar && o.y1 - o.y0 < 2 && Math.abs((o.y0 + o.y1) / 2 - by) < 1 && ((Math.abs(bar.x1 - v.x0) < 2 && Math.abs(o.x0 - v.x1) < 2) || (Math.abs(bar.x0 - v.x1) < 2 && Math.abs(o.x1 - v.x0) < 2))))) continue;
     const within = (u) => (u.x0 + u.x1) / 2 >= bar.x0 - 1 && (u.x0 + u.x1) / 2 <= bar.x1 + 1;
     const num0 = units.filter((u) => within(u) && u.bottom >= by - 1.5 && u.bottom - by < 0.9 * Math.min(u.size, med));
     // (the raised script of a numerator entry, "M⁻¹" over a bar, sits higher but still belongs)
@@ -1829,7 +1952,8 @@ function mathToHtml(region, lines, boxes) {
       for (const u of units) {
         if (num0.includes(u) || raised.includes(u) || !within(u) || u.size >= 0.85 * med || u.bottom < by - 1.5 || u.bottom - by >= 1.2 * med) continue;
         const base = [...num0.filter((v) => v.size >= 0.85 * med && u.y > v.y), ...raised.filter((v) => Math.abs(v.y - u.y) < 0.2 * med)];
-        if (base.some((v) => u.x0 - v.x1 > -0.5 && u.x0 - v.x1 < 0.3 * med)) {
+        // (glyph boxes of a script run overlap a little: the ")" of "(j+1)" starts inside the "1")
+        if (base.some((v) => u.x0 - v.x1 > -0.15 * med && u.x0 - v.x1 < 0.3 * med)) {
           raised.push(u);
           grew = true;
         }
@@ -1837,7 +1961,8 @@ function mathToHtml(region, lines, boxes) {
     }
     const num = [...num0, ...raised];
     const den = units.filter((u) => within(u) && u.top <= by + 1.5 && by - u.top < 0.9 * Math.min(u.size, med) && !num.includes(u));
-    const rad = units.find((u) => u.text.trim().endsWith('√') && Math.abs(u.x1 - bar.x0) < med * 0.6 && by >= u.y - 1);
+    // (the overbar can sit a little under the baseline of a tall extension-font radical sign)
+    const rad = units.find((u) => u.text.trim().endsWith('√') && Math.abs(u.x1 - bar.x0) < med * 0.6 && by >= u.y - Math.max(1, 0.25 * med));
     const under = rad ? units.filter((u) => u !== rad && within(u) && (u.top + u.bottom) / 2 < by && by - u.bottom < 4 * med) : [];
     if (rad && under.length) {
       den.length = 0;
@@ -2232,7 +2357,12 @@ function findFigureRegions(boxes, pageW, pageH, lines, rotated = []) {
       const noWords = (l) => !/\b[a-z]{3,}\b/.test(wordText(l).replace(/\b(min|max|sin|cos|tan|det|log|exp)\b/g, ''));
       // (only short blocks — a two-row block vector or matrix; a tall partitioned matrix of
       // fractions is beyond the rebuild and stays a picture)
-      if (ruleOnly && h < 45 && items.some((b) => b.x1 - b.x0 < 2) && items.length <= 12 && across.some((l) => isMathLine(l)) && across.every((l) => isMathLine(l) || noWords(l))) {
+      // (taller: only a run of 2×2 block matrices "[M | B] / [0ᵀ | 1]", each column rule meeting a
+      // row rule end on — a tall matrix with a lone partition stays a picture)
+      const vRules = items.filter((b) => b.x1 - b.x0 < 2);
+      const hRules = items.filter((b) => b.y1 - b.y0 < 2);
+      const blocky = vRules.length >= 2 && vRules.every((v) => hRules.some((r) => v.x0 > r.x0 + 2 && v.x0 < r.x1 - 2 && (Math.abs(v.y0 - r.y0) < 2 || Math.abs(v.y1 - r.y0) < 2)));
+      if (ruleOnly && (h < 45 || (blocky && h < 130)) && vRules.length && items.length <= (h < 45 ? 12 : 30) && across.some((l) => isMathLine(l)) && across.every((l) => isMathLine(l) || noWords(l))) {
         const fx0 = Math.min(x0, ...across.map((l) => l.x0));
         const fx1 = Math.max(x1, ...across.map((l) => l.x1));
         const fy0 = Math.min(y0, ...across.map((l) => l.y - 0.3 * l.size));
@@ -2259,7 +2389,7 @@ function findFigureRegions(boxes, pageW, pageH, lines, rotated = []) {
       verts.every((v) => Math.abs(v.y0 - verts[0].y0) < 3 && Math.abs(v.y1 - verts[0].y1) < 3) &&
       inside.filter((l) => verts.some((v) => l.frags.some((f) => f.x + f.w < v.x0) && l.frags.some((f) => f.x > v.x1))).length >= 2 &&
       // a table has words in it; a partitioned matrix has signs and symbols
-      /[A-Za-z][a-z]{3,}/.test(inside.map((l) => l.text).join(' ').replace(/(min|max|sin|cos|det)/g, '')) &&
+      /[A-Za-z][a-z]{3,}/.test(inside.map((l) => l.text).join(' ').replace(/b(min|max|sin|cos|det)b/g, '')) &&
       inside.filter((l) => /[−+=√∑∫·×]/.test(l.text) && !/[A-Za-z][a-z]{3,}/.test(l.text.replace(/min|max|sin|cos|det/g, ''))).length <= 0.2 * inside.length;
     if (columnRuled) {
       // left for findTables to rebuild as HTML; rendered as a picture only if that fails
@@ -2389,6 +2519,67 @@ function findFigureRegions(boxes, pageW, pageH, lines, rotated = []) {
       const cut = (Math.max(x0, ends.length ? Math.max(...ends) : x - 10) + x) / 2;
       out.push({ ...r, x0, x1: cut });
       x0 = cut;
+    }
+    out.push({ ...r, x0, x1: r.x1 });
+  }
+  return splitAtPanelLabels(out, boxes, lines);
+}
+
+/**
+ * Panels of one figure drawn close together ran into one region: a row of sub-figure labels
+ * "(a)  (b)  (c)" under it, one at the left of each panel, says where to cut — in the widest
+ * gap of the drawing between one label and the next (never through a shape).
+ */
+function splitAtPanelLabels(regions, boxes, lines) {
+  const out = [];
+  for (const r of regions) {
+    if (r.math || r.tableCandidate) {
+      out.push(r);
+      continue;
+    }
+    const band = lines.filter((l) => l.y < r.y0 + 25 && r.y0 - l.y < 30 && l.x1 > r.x0 - 5 && l.x0 < r.x1 + 5);
+    const starts = band
+      .flatMap((l) => l.frags.filter((f, k) => /^\s*\([a-h]\)/.test(f.str) && (k === 0 || f.x - (l.frags[k - 1].x + l.frags[k - 1].w) > 1.5 * l.size)).map((f) => f.x))
+      // (labels of panels that are pictures of their own, beside this one, are not this one's)
+      .filter((x) => x >= r.x0 - 5 && x < r.x1 - 20)
+      .sort((a, b) => a - b)
+      .filter((x, i, a) => i === 0 || x - a[i - 1] > 0.15 * (r.x1 - r.x0));
+    if (starts.length < 2) {
+      out.push(r);
+      continue;
+    }
+    // x-extents of the drawing inside the region
+    const spans = boxes
+      // (rules framing the whole figure cross every gap: left out)
+      .filter((b) => b.x1 > r.x0 && b.x0 < r.x1 && b.y1 > r.y0 && b.y0 < r.y1 && b.x1 - b.x0 < 0.6 * (r.x1 - r.x0))
+      .map((b) => [Math.max(r.x0, b.x0), Math.min(r.x1, b.x1)])
+      // (nor through a label of the drawing: "X = E + dD + uU + rR" running up to the gap)
+      .concat(lines.filter((l) => l.y > r.y0 && l.y < r.y1).flatMap((l) => l.frags.filter((f) => f.x + f.w > r.x0 && f.x < r.x1).map((f) => [f.x - 1, f.x + f.w + 1])))
+      .sort((a, b) => a[0] - b[0]);
+    const cuts = [];
+    for (let k = 1; k < starts.length; k++) {
+      const lo = starts[k - 1] + 10;
+      const hi = starts[k] + 2;
+      // the free gap of the drawing inside [lo, hi] nearest the label: right before its panel
+      let x = lo;
+      let best = null;
+      for (const [a, b] of spans) {
+        if (b <= x) continue;
+        if (a >= hi) break;
+        if (a - x >= 4) best = [x, a];
+        x = Math.max(x, b);
+      }
+      if (hi - x >= 4) best = [x, hi];
+      if (best && (best[0] + best[1]) / 2 < r.x1 - 10) cuts.push((best[0] + best[1]) / 2);
+    }
+    if (!cuts.length) {
+      out.push(r);
+      continue;
+    }
+    let x0 = r.x0;
+    for (const c of cuts) {
+      out.push({ ...r, x0, x1: c });
+      x0 = c;
     }
     out.push({ ...r, x0, x1: r.x1 });
   }
@@ -2590,17 +2781,83 @@ function stripFurniture(pages) {
 // 4. chapters
 // ---------------------------------------------------------------------------
 
+/**
+ * Boxed notes: a drawn box (filled panel or frame) around running prose — "Important",
+ * "Caveat emptor" panels — as opposed to figures, tables and code listings.
+ */
+function findCallouts(boxes, lines, pageW, pageH, images, tables) {
+  const found = [];
+  const prosey = (l) => !l.mono && l.text.trim().length > 40 && (l.text.match(/\b[a-z]{3,}\b/g) || []).length >= 4;
+  const big = boxes.filter((b) => b.x1 - b.x0 >= pageW * 0.4 && b.y1 - b.y0 >= 18 && !(b.x1 - b.x0 >= pageW * 0.85 && b.y1 - b.y0 >= pageH * 0.7)).sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0));
+  const within = (l, b) => l.x0 >= b.x0 - 2 && (l.mono ? (l.x0 + l.x1) / 2 : l.x1) <= b.x1 + 2 && l.y >= b.y0 - 2 && l.y <= b.y1 + 2;
+  const overlaps = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  for (const b of big) {
+    if (found.some((f) => overlaps(f, b))) continue;
+    const inside = lines.filter((l) => within(l, b));
+    // (mostly code inside: the rest of a note that began on the page before — kept only then;
+    // a code listing on a shaded panel of its own is no note)
+    const codeOnly = inside.length > 0 && inside.filter((l) => l.mono).length * 2 > inside.length;
+    if (!codeOnly && !inside.some(prosey)) continue;
+    // a ruled table (rules across it inside the box) or a picture is no note
+    const rules = boxes.filter((r) => r !== b && r.y1 - r.y0 < 2 && r.x1 - r.x0 > 0.5 * (b.x1 - b.x0) && r.y0 > b.y0 + 3 && r.y1 < b.y1 - 3 && r.x0 >= b.x0 - 2 && r.x1 <= b.x1 + 2);
+    if (rules.length >= 2) continue;
+    if ([...images.map((i) => i.region || i.box).filter(Boolean), ...tables.map((t) => t.box || t.region).filter(Boolean)].some((r) => overlaps(r, b))) continue;
+    // (prose running past the box edges means the box is behind something else)
+    if (lines.some((l) => !within(l, b) && l.y > b.y0 && l.y < b.y1 && l.x0 < b.x1 && l.x1 > b.x0)) continue;
+    found.push(codeOnly ? { ...b, codeOnly } : b);
+  }
+  return found;
+}
+
 function flattenFlow(pages) {
   const flow = [];
   for (const p of pages) {
     const items = [...p.lines];
     // insert images before the first line that sits below them (reading order within the page)
-    for (const img of [...p.images, ...(p.maths || []), ...(p.tables || [])]) {
+    // (pictures set side by side, one a little higher than the other, read left to right: they
+    // go in as one row, at the place of the highest)
+    const placed = [...p.images, ...(p.maths || []), ...(p.tables || [])];
+    const boxOf = (i) => i.region || i.box || null;
+    const sameRow = (a, b) => {
+      const ra = boxOf(a);
+      const rb = boxOf(b);
+      if (!ra || !rb || a.kind !== 'image' || b.kind !== 'image') return false;
+      const ov = Math.min(ra.y1, rb.y1) - Math.max(ra.y0, rb.y0);
+      return ov > 0.5 * Math.min(ra.y1 - ra.y0, rb.y1 - rb.y0) && (ra.x1 <= rb.x0 + 2 || rb.x1 <= ra.x0 + 2);
+    };
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        if (!sameRow(placed[i], placed[j])) continue;
+        const [l, r] = boxOf(placed[i]).x0 <= boxOf(placed[j]).x0 ? [placed[i], placed[j]] : [placed[j], placed[i]];
+        const top = Math.max(l.top, r.top);
+        l.top = r.top = top;
+        if (placed.indexOf(l) > placed.indexOf(r)) {
+          placed.splice(placed.indexOf(l), 1);
+          placed.splice(placed.indexOf(r), 0, l);
+        }
+      }
+    }
+    for (const img of placed) {
       // (also before an already placed picture lower down: two figures above one caption line
       // keep their top-to-bottom order)
       const at = items.findIndex((l) => (l.kind === 'line' ? l.y < img.top - 1 : l.top != null && l.top < img.top - 1));
       if (at === -1) items.push(img);
       else items.splice(at, 0, img);
+    }
+    // a boxed note ("Important", "Warning"): mark where its lines start and end
+    const prevNote = pages[pages.indexOf(p) - 1]?.callouts?.some((c) => !c.dropped && c.y0 < p.height * 0.2);
+    for (const c of p.callouts || []) {
+      if (c.codeOnly && !(prevNote && c.y1 > p.height * 0.75)) {
+        c.dropped = true;
+        continue;
+      }
+      const inBox = (it) => it.kind === 'line' && it.y >= c.y0 - 2 && it.y <= c.y1 + 2 && it.x0 >= c.x0 - 2 && (it.x0 + it.x1) / 2 <= c.x1 + 2;
+      const first = items.findIndex(inBox);
+      if (first === -1) continue;
+      let last = first;
+      for (let i = first; i < items.length; i++) if (inBox(items[i])) last = i;
+      items.splice(last + 1, 0, { kind: 'callout', edge: 'end', page: p.index, y: c.y0 });
+      items.splice(first, 0, { kind: 'callout', edge: 'start', page: p.index, y: c.y1 });
     }
     for (const n of p.footnotes || []) items.push({ kind: 'footnote', page: p.index, n: n.n, lines: n.lines, y: -1e9 });
     for (const it of items) flow.push(it);
@@ -2666,7 +2923,9 @@ function startIndexFor(flow, pageStarts, entry) {
     for (let i = pageFirst; i < end; i++) {
       if (flow[i].kind !== 'line') continue;
       const k = unnumber(cnorm(flow[i].text));
-      if (k && (titleKey.startsWith(k) || k.startsWith(titleKey) || titleKey.endsWith(k)) && k.length >= Math.min(3, titleKey.length)) {
+      // (a prose line that merely begins with the title words - "Physics itself is..." - is not the heading)
+      const headish = k.length <= titleKey.length * 1.3 + 4;
+      if (k && headish && (titleKey.startsWith(k) || k.startsWith(titleKey) || titleKey.endsWith(k)) && k.length >= Math.min(3, titleKey.length)) {
         idx = i;
         break;
       }
@@ -3091,6 +3350,12 @@ function buildBlocks(items, body, ctx) {
       continue;
     }
     flushToc();
+    if (it.kind === 'callout') {
+      flushAll();
+      blocks.push({ type: it.edge === 'start' ? 'callout-start' : 'callout-end' });
+      prev = null;
+      continue;
+    }
     if (it.kind === 'math') {
       flushAll();
       blocks.push({ type: 'math', html: it.html, alt: it.alt });
@@ -3384,6 +3649,8 @@ export async function extract(file, opts = {}) {
     const chapterTitle = b.title || FRONT;
     const ctxBlocks = { registerImage, marginOf: body.marginOf, fn: { keys: footnoteKeys, used: new Set() } };
     const { blocks } = buildBlocks(items, body, ctxBlocks);
+    // (a boxed note's title is no section heading: lift it before heading levels are ranked)
+    normalizeCallouts(blocks);
     // inline icon tokens -> <img>, registered like any other image (stripped from plain text)
     const TOKEN = /(\d+)/g;
     const icons = (s) =>
@@ -3393,12 +3660,12 @@ export async function extract(file, opts = {}) {
         return name ? `<img class="inline-icon" src="asset:${name}" alt="">` : '';
       });
     for (const b of blocks) {
-      if (b.html) b.html = icons(b.html);
-      if (b.items && b.type === 'list') b.items = b.items.map(icons);
-      if (b.items && b.type === 'footnotes') for (const f of b.items) f.html = icons(f.html);
-      if (b.text && b.type === 'heading') b.text = b.text.replace(TOKEN, '').replace(/\s+/g, ' ').trim();
+      if (b.html) b.html = b.type === 'math' ? icons(b.html) : composeAccents(icons(b.html));
+      if (b.items && b.type === 'list') b.items = b.items.map((x) => composeAccents(icons(x)));
+      if (b.items && b.type === 'footnotes') for (const f of b.items) f.html = composeAccents(icons(f.html));
+      if (b.text && b.type === 'heading') b.text = composeAccents(b.text.replace(TOKEN, '').replace(/\s+/g, ' ').trim());
       if (b.text && b.type === 'code') b.text = b.text.replace(TOKEN, '');
-      if (b.entries) for (const e of b.entries) e.text = e.text.replace(TOKEN, '').trim();
+      if (b.entries) for (const e of b.entries) e.text = composeAccents(e.text.replace(TOKEN, '').trim());
     }
     if (b.title) dropTitleHeadings(blocks, chapterTitle);
     const tk = cnorm(chapterTitle);

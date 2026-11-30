@@ -249,8 +249,21 @@ export function renderBlocks(blocks) {
   const ids = new Set();
   const toc = []; // {level, id, text}
   const rewrite = (html) => html.replace(/(["'])asset:/g, '$1../images/');
+  let inNote = false;
   const out = blocks.map((b) => {
     switch (b.type) {
+      // a boxed note ("Important", "Warning"): an aside around the blocks between the markers
+      case 'callout-start': {
+        const close = inNote ? '</aside>\n' : '';
+        inNote = true;
+        return `${close}<aside class="callout callout-${esc(b.kind || 'note')}">`;
+      }
+      case 'callout-title':
+        return `<p class="callout-title">${esc(b.text)}</p>`;
+      case 'callout-end':
+        if (!inNote) return '';
+        inNote = false;
+        return '</aside>';
       case 'heading': {
         const id = uniqueId(slugify(b.text, 'section'), ids);
         if (b.level <= 3) toc.push({ level: b.level, id, text: b.text });
@@ -294,6 +307,7 @@ export function renderBlocks(blocks) {
         return '';
     }
   });
+  if (inNote) out.push('</aside>');
   return { html: out.filter(Boolean).join('\n'), toc };
 }
 
