@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 9 Physics — 3D Game Engine Design</title>
+<meta name="description" content="Chapter 9 Physics — 3D Game Engine Design, Eberly, David H.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">3D Game Engine Design</a>
+    <a class="toc-chapter-label" href="#top">16 · Chapter 9 Physics</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#9-1-particle-systems">9.1 Particle Systems</a></li>
+<li><a href="#9-2-mass-spring-systems">9.2 Mass-Spring Systems</a>
+<ul>
+  <li><a href="#9-2-1-curve-masses">9.2.1 Curve Masses</a></li>
+  <li><a href="#9-2-2-surface-masses">9.2.2 Surface Masses</a></li>
+  <li><a href="#9-2-3-volume-masses">9.2.3 Volume Masses</a></li>
+  <li><a href="#9-2-4-arbitrary-configurations">9.2.4 Arbitrary Configurations</a></li>
+</ul></li>
+<li><a href="#9-3-deformable-bodies">9.3 Deformable Bodies</a></li>
+<li><a href="#9-4-rigid-bodies">9.4 Rigid Bodies</a>
+<ul>
+  <li><a href="#9-4-1-the-rigid-body-class">9.4.1 The Rigid Body Class</a></li>
+  <li><a href="#9-4-2-computing-the-inertia-tensor">9.4.2 Computing the Inertia Tensor</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">3D Game Engine Design</a> · 16</p>
+      <h1>Chapter 9 Physics</h1>
+
+      <div lang="en">
+<p>Physics itself is a very large topic, and the theory and implementation of physics is nontrivial. My goal in this book is to cover a wide range of topics regarding engines, so this chapter provides only a brief overview of some methods that are useful when incorporating physics into an application. These methods are not too difficult to implement. A full “black box” computational physics system that can handle arbitrary rigid bodies is a commercial venture these days. Iterative methods are employed for solving constrained optimizations that are inherent in rigid body physics. The mathematics behind these is quite advanced. For many more details, search online for recent research papers, and read my book [Ebe03].</p>
+<p>The equations of motion for a physical simulation can always be written as a system of nonlinear equations of the form</p>
+<div class="math-display" role="math" aria-label="d X = F(t, X), t ≥ 0, X(0) = X0 (9.1) dt"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><span class="frac"><span class="num"><i>d</i><b>X</b></span><span class="den"><i>dt</i></span></span> = <b>F</b><i>(t</i>, <b>X</b>), <span class="mgap"></span> <i>t</i> ≥ 0, <span class="mgap"></span> <b>X</b>(0) = <b>X</b><sub>0</sub></span><span class="mr-r"><span class="eqno">(9.1)</span></span></span></div>
+<p>The vector <strong>X</strong> represents the physical states of the simulation, typically including position, linear velocity, orientation, and angular velocity. The system is an initialvalue problem since the state vector is specified at the initial time <em>t</em> ≥ 0.</p>
+<p>The differential equations are almost never solvable in closed form, so numerical methods must be used for approximating the solution. The simplest method is <em>Euler’s</em> <em>method</em>. The idea is to replace the first derivative of Equation (9.1) by a forward difference approximation:</p>
+<div class="math-display" role="math" aria-label="X(t + h) − X(t) = F(t, X(t)) h"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><span class="frac"><span class="num"><b>X</b><i>(t</i> + <i>h)</i> − <b>X</b><i>(t)</i></span><span class="den"><i>h</i></span></span> = <b>F</b><i>(t</i>, <b>X</b><i>(t))</i></span><span class="mr-r"></span></span></div>
+<p>The value <em>h &gt;</em> 0 is the <em>step size</em> of the solver. Generally, the smaller the value of <em>h</em>, the less error you make in the approximation. This is solved for the term involving <em>t</em> + <em>h</em>:</p>
+<div class="math-display" role="math" aria-label="X(t + h) = X(t) + hF(t, X(t)) (9.2)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>X</b><i>(t</i> + <i>h)</i> = <b>X</b><i>(t)</i> + <i>h</i><b>F</b><i>(t</i>, <b>X</b><i>(t))</i></span><span class="mr-r"><span class="eqno">(9.2)</span></span></span></div>
+<p>At time step <em>t</em>, if the state <strong>X</strong><em>(t)</em> is known, then Euler’s method gives you an approximation of the state at time <em>t</em> + <em>h</em>, namely, <strong>X</strong><em>(t</em> + <em>h)</em>.</p>
+<p>Euler’s method is the prototype for a numerical solver for ordinary differential equations. The function <strong>F</strong> is a given. Knowing the input time <em>t</em>, a step size <em>h</em>, and an input state <strong>X</strong><em>(t)</em>, the method produces an output time <em>t</em> + <em>h</em> and a corresponding state <strong>X</strong><em>(t</em> + <em>h)</em>. The general concept is encapsulated by the abstract base class, <code>OdeSolver</code>, in the source code on the CD-ROM. Better methods than Euler’s method are used in physics engines, especially when you need numerical stability. The most common of these methods is discussed briefly in Section 16.7. Much more detail on these methods and others is found in [Ebe03] or in standard textbooks on numerical methods (e.g., [BF01]).</p>
+<h2 id="9-1-particle-systems">9.1 Particle Systems</h2>
+<p>The engine supports physical simulation of particle systems. The <em>n</em> particles are point sources with positions <strong>X</strong><sub><em>i</em></sub>, masses <em>mi</em>, and velocities <strong>V</strong><sub><em>i</em></sub>, for 0 ≤ <em>i &lt; n</em>. Forces <strong>F</strong><sub><em>i</em></sub> = <em>mi</em> <strong>A</strong><sub><em>i</em></sub> are applied to the particles, where <strong>A</strong><sub><em>i</em></sub> is the acceleration of the particle. The simulation is modeled using Newton’s equations of motion:</p>
+<div class="math-display" role="math" aria-label="X¨ i = Fi(t, Xi, X¨ i)/mi, 0 ≤ i &lt; n"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>Ẍ</b><sub><i>i</i></sub> = <b>F</b><sub><i>i</i></sub><i>(t</i>, <b>X</b><sub><i>i</i></sub>, <b>Ẍ</b><sub><i>i</i></sub><i>)/mi</i>, <span class="mgap"></span> 0 ≤ <i>i &lt; n</i></span><span class="mr-r"></span></span></div>
+<p>This is a second-order system of ordinary differential equations and is converted to a system of first-order equations:</p>
+<div class="math-display" role="math" aria-label="[ ] [ ] X˙ i Vi = (9.3) V˙ i Fi(t, Xi, Vi)/mi"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><span class="matrix bracket"><table><tr><td><b>Ẋ</b><sub><i>i</i></sub></td></tr><tr><td><b>V̇</b><sub><i>i</i></sub></td></tr></table></span> =</span><span class="mr-r"><span class="eqno">(9.3)</span></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c"><span class="matrix bracket"><table><tr><td><b>V</b><sub><i>i</i></sub></td></tr><tr><td><b>F</b><sub><i>i</i></sub><i>(t</i>, <b>X</b><sub><i>i</i></sub>, <b>V</b><sub><i>i</i></sub><i>)/mi</i></td></tr></table></span></span><span class="mr-r"></span></span></div>
+<p>The system is solved using the Runge-Kutta fourth-order method.</p>
+<p>The class that encapsulates the particle system is <code>ParticleSystem</code>. Its interface is listed next. The template parameters include <code>Real</code> for the floating-point type and <code>TVector</code>, which is either <code>Vector2</code> or <code>Vector3</code> to support 2D or 3D systems.</p>
+<pre><code>template &lt;class Real, class TVector&gt;
+class ParticleSystem
+{
+public:
+    ParticleSystem (int iNumParticles, Real fStep);
+    virtual ~ParticleSystem ();
+
+    int GetNumParticles () const;
+    void SetMass (int i, Real fMass);
+    Real GetMass (int i) const;
+    TVector* Positions () const;
+    TVector&amp; Position (int i);
+    TVector* Velocities () const;
+    TVector&amp; Velocity (int i);
+    void SetStep (Real fStep);
+    Real GetStep () const;
+
+    virtual TVector Acceleration (int i, Real fTime,
+        const TVector* akPosition,  const TVector* akVelocity) = 0;
+
+    virtual void Update (Real fTime);
+
+protected:
+    int m_iNumParticles;
+    Real* m_afMass;
+    Real* m_afInvMass;
+    TVector* m_akPosition;
+    TVector* m_akVelocity;
+    Real m_fStep, m_fHalfStep, m_fSixthStep;
+
+    // temporary storage for solver
+    typedef TVector* TVectorPtr;
+    TVectorPtr m_akPTmp, m_akDPTmp1, m_akDPTmp2;
+    TVectorPtr m_akDPTmp3, m_akDPTmp4;
+    TVectorPtr m_akVTmp, m_akDVTmp1, m_akDVTmp2;
+    TVectorPtr m_akDVTmp3, m_akDVTmp4;
+};</code></pre>
+<p>Many of the class member functions are accessors. The simulation is supported by the virtual functions <code>Acceleration</code> and <code>Update</code>. The right-hand side of Equation (9.3) has the force divided by mass, which is the acceleration of the particle. The member function <code>Acceleration</code> is what a derived class implements to represent <strong>F</strong><sub><em>i</em></sub><em>/mi</em> for each particle. The acceleration depends on the time <em>t</em>, the current particle position <strong>X</strong><sub><em>i</em></sub>, and the current particle velocity <strong>V</strong><sub><em>i</em></sub>.</p>
+<p>The update function is the call into the Runge-Kutta solver. A particle is immovable if it has infinite mass. Equivalently, the inverse of the mass is zero. Only particles with finite mass are affected by the applied forces. You might compare the Runge- Kutta solver in <code>ParticleSystem</code> to the generic one in class <code>OdeRungeKutta4</code>. The particle system solver iterates over the particles, applying the Runge-Kutta algorithm to each one, but ignoring those particles with infinite mass. Notice that each step involves updating two arrays named <code>m_akDPTmp*</code> and <code>m_akDVTmp*</code>. The first type of array corresponds to <strong>X</strong>˙ <sub><em>i</em></sub> = <strong>V</strong><sub><em>i</em></sub> in Equation (9.3), and the second type of array corresponds to <strong>V</strong>˙ <sub><em>i</em></sub> = <strong>F</strong><sub><em>i</em></sub><em>(t</em>, <strong>X</strong><sub><em>i</em></sub>, <strong>V</strong><sub><em>i</em></sub><em>)/mi</em> in Equation (9.3).</p>
+<p>You may derive classes from <code>ParticleSystem</code> to build your own customized particle systems. The next section describes a few such classes that represent mass-spring systems.</p>
+<h2 id="9-2-mass-spring-systems">9.2 Mass-Spring Systems</h2>
+<p>A popular choice for modeling deformable bodies is mass-spring systems, which I discussed in detail in [Ebe03]. This section contains a brief summary of the ideas, of which two are important for implementation purposes. First, the springs connecting the masses are modeled using Hooke’s law and lead to the equations of motion. I solve these numerically using Runge-Kutta fourth-order methods. Second, the topology of the connections of the masses by springs must be handled by an implementation. Curve masses are modeled as a 1D array of particles (e.g., hair or rope), surface masses as 2D arrays (e.g., cloth or water surface), and volume masses as 3D arrays (e.g., gelatinous blob or viscous material).</p>
+<h3 id="9-2-1-curve-masses">9.2.1 Curve Masses</h3>
+<p>A curve mass is represented as a polyline of vertices, open with two endpoints or closed with no endpoints. Each vertex of the polyline represents a mass. Each edge represents a spring connecting the two masses at the endpoints of the edge. Figure 9.1 shows two such configurations.</p>
+<p>The equations of motion for an open linear chain are as follows. The masses <em>mi</em> are located at positions <strong>X</strong><sub><em>i</em></sub> for 1≤ <em>i</em> ≤ <em>p</em>. The system has <em>p</em> − 1 springs connecting the masses; spring <em>i</em> connects <em>mi</em> and <em>mi</em> <sub>+1</sub>. At an interior point <em>i</em>, two spring forces are applied, one from the spring shared with point <em>i</em> − 1 and one from the spring shared with point <em>i</em> + 1. The spring connecting masses <em>mi</em> and <em>mi</em><sub>+1</sub> has spring constant <em>ci</em> and rest length <em>Li</em>. The differential equation for particle <em>i</em> is</p>
+<div class="math-display" role="math" aria-label="( ) xi−1 − xi ( ) xi+1 − xi mi x¨i = ci−1 |xi−1 − xi | − Li−1 + ci |xi+1 − xi | − Li + Fi |xi−1 − xi | |xi+1 − xi | (9.4)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>mi</i><b>x</b>¨<sub><i>i</i></sub> = <i>ci</i><sub>−1</sub><span class="delim" style="font-size:1.64em">(</span>|<b>x</b><sub><i>i</i>−1</sub>− <b>x</b><sub><i>i</i></sub>| − <i>Li</i><sub>−1</sub><span class="delim" style="font-size:1.28em">)</span> <span class="frac"><span class="num"><b>x</b><sub><i>i</i>−1</sub>− <b>x</b><sub><i>i</i></sub></span><span class="den">|<b>x</b><sub><i>i</i>−1</sub>− <b>x</b><sub><i>i</i></sub>|</span></span> + <i>ci</i> <span class="delim" style="font-size:1.64em">(</span>|<b>x</b><sub><i>i</i>+1</sub>− <b>x</b><sub><i>i</i></sub>| − <i>Li</i><span class="delim" style="font-size:1.28em">)</span> <span class="frac"><span class="num"><b>x</b><sub><i>i</i>+1</sub>− <b>x</b><sub><i>i</i></sub></span><span class="den">|<b>x</b><sub><i>i</i>+1</sub>− <b>x</b><sub><i>i</i></sub>|</span></span> (9.4)+ <b>F</b><sup><i>i</i></sup></span><span class="mr-r"></span></span></div>
+<figure class="table-wrap figure-img">
+  <img src="../images/p534-164.png" alt="Figure 9.1 Two curve mass objects represented as mass-spring systems." width="319" height="153" loading="lazy">
+  <figcaption class="figure-caption">Figure 9.1 Two curve mass objects represented as mass-spring systems.</figcaption>
+</figure>
+<p>where <strong>F</strong><sub><em>i</em></sub> represents other forces acting on particle <em>i</em>, such as gravitational or wind forces. With the proper definitions at the two boundary particles of <em>c</em><sub>0</sub>, <em>cp</em>, <em>L</em><sub>0</sub>, <em>Lp</em>, <strong>X</strong><sub>0</sub>, and <strong>X</strong><sub><em>p</em></sub><sub>+1</sub>, Equation (9.4) also handles fixed boundary points and closed loops.</p>
+<p>The class that implements a deformable curve mass is <code>MassSpringCurve</code> and is derived from <code>ParticleSystem</code>. The interface is</p>
+<pre><code>template &lt;class Real, class TVector&gt;
+class MassSpringCurve : public ParticleSystem&lt;Real,TVector&gt;
+{
+public:
+    MassSpringCurve (int iNumParticles, Real fStep);
+    virtual ~MassSpringCurve ();
+
+    int GetNumSprings () const;
+    Real&amp; Constant (int i);  // spring constant
+    Real&amp; Length (int i);  // spring resting length
+
+    virtual TVector Acceleration (int i, Real fTime,
+        const TVector* akPosition, const TVector* akVelocity);
+
+    virtual TVector ExternalAcceleration (int i, Real fTime,
+        const TVector* akPosition, const TVector* akVelocity);
+
+protected:
+    int m_iNumSprings;
+    Real* m_afConstant;
+    Real* m_afLength;
+};</code></pre>
+<p>The number of particles in the mass-spring system is passed to the constructor. The second parameter, <code>fStep</code>, is the step size used in the Runge-Kutta numerical solver. After construction, you must set the spring constants and spring resting lengths via the appropriate member functions.</p>
+<p>The <code>Acceleration</code> function is an override of the base class virtual function and is what is called by the Runge-Kutta numerical solver. This function handles the internal forces that the springs exert on the masses. The implementation is</p>
+<pre><code>template &lt;class Real, class TVector&gt;
+TVector MassSpringCurve&lt;Real,TVector&gt;::Acceleration (int i, Real fTime,
+    const TVector* akPosition, const TVector* akVelocity)
+{
+    TVector kAcceleration = ExternalAcceleration(i,fTime,
+        akPosition,akVelocity);
+
+    TVector kDiff, kForce;
+    Real fRatio;
+
+    if(i&gt;0)
+    {
+        int iM1 = i-1;
+        kDiff = akPosition[iM1] - akPosition[i];
+        fRatio = m_afLength[iM1]/kDiff.Length();
+        kForce = m_afConstant[iM1]*(((Real)1.0)-fRatio)*kDiff;
+        kAcceleration += m_afInvMass[i]*kForce;
+    }
+
+    int iP1 = i+1;
+    if ( iP1 &lt; m_iNumParticles )
+    {
+        kDiff = akPosition[iP1] - akPosition[i];
+        fRatio = m_afLength[i]/kDiff.Length();
+        kForce = m_afConstant[i]*(((Real)1.0)-fRatio)*kDiff;
+        kAcceleration += m_afInvMass[i]*kForce;
+    }
+
+    return kAcceleration;
+}</code></pre>
+<p>This is a straightforward implementation of the right-hand side of Equation (9.4). The endpoints of the curve of masses are handled separately since each has only one spring attached to it.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p536-165.png" alt="Figure 9.2 A surface mass represented as a mass-spring system with the masses organized as a 2D array." width="214" height="212" loading="lazy">
+  <figcaption class="figure-caption">Figure 9.2 A surface mass represented as a mass-spring system with the masses organized as a 2D array.</figcaption>
+</figure>
+<p>We must also allow for external forces such as gravity, wind, and friction. The function <code>ExternalAcceleration</code> supports these. Just as in the <code>ParticleSystem</code> class, the function represents the acceleration <strong>F</strong><sub><em>i</em></sub><em>/mi</em> for a force <strong>F</strong><sub><em>i</em></sub> exerted on the particle</p>
+<ol>
+  <li>Derived classes override this function, but the default implementation is for a zero external force. The sample application on the CD-ROM that illustrates the use of <code>MassSpring-Curve</code> is</li>
+</ol>
+<pre><code>GeometricTools/WildMagic4/SamplePhysics/Rope</code></pre>
+<p>The application models a rope as a deformable curve mass.</p>
+<h3 id="9-2-2-surface-masses">9.2.2 Surface Masses</h3>
+<p>A surface mass is represented as a collection of particles arranged as a 2D array. An interior particle has four neighbors, as shown in Figure 9.2. The masses are <em>mi</em><sub>0,</sub><sub><em>i</em></sub><sub>1</sub> and are located at <strong>X</strong><sub><em>i</em></sub><sub>0,</sub><sub><em>i</em></sub><sub>1</sub> for 0 ≤ <em>i</em><sub>0</sub> <em>&lt; n</em><sub>0</sub> and 0 ≤ <em>i</em><sub>1</sub> <em>&lt; n</em><sub>1</sub>. The spring to the right of a particle has spring constant <em>c</em><sub><em>i</em></sub><sub>0,</sub><sub><em>i</em></sub><sub>1</sub> <sup><em>(</em></sup><sup>0</sup><sup><em>)</em></sup> and resting length <em>L</em><sub><em>i</em></sub><sub>0,</sub><sub><em>i</em></sub><sub>1</sub><sup><em>(</em></sup><sup>0</sup><sup><em>)</em></sup> . The spring below a particle has spring constant <em>c</em><sub><em>i</em></sub><sub>0,</sub><sub><em>i</em></sub><sub>1</sub> <sup><em>(</em></sup><sup>1</sup><sup><em>)</em></sup> and resting length <em>L</em><sub><em>i</em></sub><sub>0,</sub><sub><em>i</em></sub><sub>1</sub><sup><em>(</em></sup><sup>1</sup><sup><em>)</em></sup> . The understanding is that the spring constants and resting lengths are zero if the particle has no such spring in the specified direction.</p>
+<p>The equation of motion for particle <em>(i</em><sub>0</sub>, <em>i</em><sub>1</sub><em>)</em> has four force terms due to Hooke’s law, one for each neighboring particle:</p>
+<div class="math-display" role="math" aria-label="( ) Xi0−1, i1 − Xi0, i1 mi0,i1X¨ i0,i1 = ci0−1,i1 |Xi0−1,i1 − Xi0,i1| − Li0−1,i1 |Xi0−1, i1 − Xi0, i1| ( ) Xi0+1, i1 − Xi0, i1 + ci0+1,i1 |Xi0+1,i1 − Xi0,i1| − Li0+1,i1 |Xi0+1, i1 − Xi0, i1| ( ) X − X i0, i1−1 i0, i1 (9.5) + ci0,i1−1 |Xi0,i1−1 − Xi0,i1| − Li0,i1−1 |Xi0, i1−1 − Xi0, i1| ( ) Xi0, i1+1 − Xi0, i1 + ci0,i1+1 |Xi0,i1+1 − Xi0,i1| − Li0,i1+1 |Xi0, i1+1 − Xi0, i1| + Fi0, i1"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>mi</i><sub>0,<i>i</i>1</sub><b>Ẍ</b><sub><i>i</i>0,<i>i</i>1</sub> = <i>ci</i><sub>0−1,<i>i</i>1</sub> <span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0−1,<i>i</i>1</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1</sub>| − <i>Li</i><sub>0−1,<i>i</i>1</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0−1,<i>i</i>1</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1</sub></span><span class="den">|<b>X</b><sub><i>i</i>0−1,<i>i</i>1</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1</sub>|</span></span></span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <i>ci</i><sub>0+1,<i>i</i>1</sub> <span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0+1,<i>i</i>1</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1</sub>| − <i>Li</i><sub>0+1,<i>i</i>1</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0+1,<i>i</i>1</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1</sub></span><span class="den">|<b>X</b><sub><i>i</i>0+1,<i>i</i>1</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1</sub>|</span></span></span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <i>ci</i><sub>0,<i>i</i>1−1</sub><span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0,<i>i</i>1−1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1</sub>| − <i>Li</i><sub>0,<i>i</i>1−1</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0,<i>i</i>1−1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1</sub></span><span class="den">|<b>X</b><sub><i>i</i>0,<i>i</i>1−1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1</sub>|</span></span> <span class="mgap"></span> (9.5)</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <i>ci</i><sub>0,<i>i</i>1+1</sub><span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0,<i>i</i>1+1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1</sub>| − <i>Li</i><sub>0,<i>i</i>1+1</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0,<i>i</i>1+1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1</sub></span><span class="den">|<b>X</b><sub><i>i</i>0,<i>i</i>1+1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1</sub>|</span></span></span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <b>F</b><sub><i>i</i>0,<i>i</i>1</sub></span><span class="mr-r"></span></span></div>
+<p>As in the case of linear chains, with the proper definition of the spring constants and resting lengths at the boundary points of the mesh, Equation (9.5) applies to the boundary points as well as to the interior points.</p>
+<p>The class that implements a deformable surface mass is <code>MassSpringSurface</code> and is derived from <code>ParticleSystem</code>. The interface is</p>
+<pre><code>template &lt;class Real, class TVector&gt;
+class MassSpringSurface : public ParticleSystem&lt;Real,TVector&gt;
+{
+public:
+    MassSpringSurface (int iRows, int iCols, Real fStep);
+    virtual ~MassSpringSurface ();
+
+    int GetRows () const;
+    int GetCols () const;
+    void SetMass (int iRow, int iCol, Real fMass);
+    Real GetMass (int iRow, int iCol) const;
+    TVector** Positions2D () const;
+    TVector&amp; Position (int iRow, int iCol);
+    TVector** Velocities2D () const;
+    TVector&amp; Velocity (int iRow, int iCol);
+
+    Real&amp; ConstantR (int iRow, int iCol);  // spring to (r+1,c)
+    Real&amp; LengthR (int iRow, int iCol);    // spring to (r+1,c)
+    Real&amp; ConstantC (int iRow, int iCol);  // spring to (r,c+1)
+    Real&amp; LengthC (int iRow, int iCol);    // spring to (r,c+1)
+
+    virtual TVector Acceleration (int i, Real fTime,
+        const TVector* akPosition, const TVector* akVelocity);
+    virtual TVector ExternalAcceleration (int i, Real fTime,
+        const TVector* akPosition, const TVector* akVelocity);
+
+protected:
+    int GetIndex (int iRow, int iCol) const;
+    void GetCoordinates (int i, int&amp; riRow, int&amp; riCol) const;
+
+    int m_iRows;              // R
+    int m_iCols;              // C
+    TVector** m_aakPosition;  // R-by-C
+    TVector** m_aakVelocity;  // R-by-C
+
+    int m_iRowsM1;            // R-1
+    int m_iColsM1;            // C-1
+    Real** m_aafConstantR;    // (R-1)-by-C
+    Real** m_aafLengthR;      // (R-1)-by-C
+    Real** m_aafConstantC;    // R-by-(C-1)
+    Real** m_aafLengthC;      // R-by-(C-1)
+};</code></pre>
+<p>This class represents an <em>R</em> × <em>C</em> array of masses lying on a surface and connected by an array of springs. The masses are indexed by <em>mr</em><sub>,</sub><sub><em>c</em></sub> for 0 ≤ <em>r &lt; R</em> and 0 ≤ <em>c &lt; C</em> and are stored in row-major order. The other arrays are also stored in linear memory in row-major order. The mass at interior position <strong>X</strong><sub><em>r</em></sub><sub>,</sub><sub><em>c</em></sub> is connected by springs to the masses at positions <strong>X</strong><sub><em>r</em></sub><sub>−1,</sub><sub><em>c</em></sub>, <strong>X</strong><sub><em>r</em></sub><sub>+1,</sub><sub><em>c</em></sub>, <strong>X</strong><sub><em>r</em></sub><sub>,</sub><sub><em>c</em></sub><sub>−1</sub>, and <strong>X</strong><sub><em>r</em></sub><sub>,</sub><sub><em>c</em></sub><sub>+1</sub>. Boundary masses have springs connecting them to the obvious neighbors: an “edge” mass has three neighbors and a “corner” mass has two neighbors.</p>
+<p>The base class has support for accessing the masses, positions, and velocities stored in a linear array. Rather than force you to use the 1D index <em>i</em> for the 2D pair <em>(r</em>, <em>c)</em>, I have provided member functions for accessing the masses, positions, and velocities using the <em>(r</em>, <em>c)</em> pair. To avoid name conflict, <code>Positions</code> is used to access the 1D array of particles. In the derived class, <code>Positions2D</code> is the accessor for the same array, but as a 2D array. Simultaneous representations of the arrays require the class to use <code>System::Allocate</code> and <code>System::Deallocate</code> for dynamic creation and destruction of the array. The protected functions <code>GetIndex</code> and <code>GetCoordinates</code> implement the mapping between 1D and 2D indices.</p>
+<p>The spring constants and spring resting lengths must be set after a class object is constructed. The interior mass at <em>(r</em>, <em>c)</em> has springs to the left, right, bottom, and top. Edge masses have only three neighbors, and corner masses have only two neighbors. The mass at <em>(r</em>, <em>c)</em> provides access to the springs connecting to locations <em>(r</em>, <em>c</em> + 1<em>)</em> and <em>(r</em> + 1, <em>c)</em>. Edge and corner masses provide access to only a subset of these. The caller is responsible for ensuring the validity of the <em>(r</em>, <em>c)</em> inputs.</p>
+<p>The virtual functions <code>Acceleration</code> and <code>ExternalAcceleration</code> are similar to the ones in class <code>MassSpringCurve</code>.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p539-166.png" alt="Figure 9.3 A volume mass represented as a mass-spring system with the masses organized as a 3D array. Only the masses and springs on the three visible faces are shown. The other connections are shown, but without their springs." width="263" height="260" loading="lazy">
+  <figcaption class="figure-caption">Figure 9.3 A volume mass represented as a mass-spring system with the masses organized as a 3D array. Only the masses and springs on the three visible faces are shown. The other connections are shown, but without their springs.</figcaption>
+</figure>
+<p>The sample application on the CD-ROM that illustrates the use of <code>MassSpring-Surface</code> is</p>
+<pre><code>GeometricTools/WildMagic4/SamplePhysics/Cloth</code></pre>
+<p>The application models a cloth as a deformable surface mass.</p>
+<h3 id="9-2-3-volume-masses">9.2.3 Volume Masses</h3>
+<p>A volume mass is represented as a collection of particles arranged as a 3D array. An interior particle has eight neighbors, as shown in Figure 9.3. The masses are <em>mi</em><sub>0,</sub><sub><em>i</em></sub><sub>1,</sub><sub><em>i</em></sub><sub>2</sub> and are located at <strong>X</strong><sub><em>i</em></sub><sub>0,</sub><sub><em>i</em></sub><sub>1,</sub><sub><em>i</em></sub><sub>2</sub> for 0 ≤ <em>ij &lt; nj</em>, <em>j</em> = 0, 1, 2. In the direction of positive increase of index <em>ij</em>, the spring has a spring constant <em>c</em><sub><em>i</em></sub><sub>0,</sub><sub><em>i</em></sub><sub>1,</sub><sub><em>i</em></sub><sub>2</sub> <sup><em>(j )</em></sup> and resting length <em>L</em><sub><em>i</em></sub><sub>0,</sub><sub><em>i</em></sub><sub>1,</sub><sub><em>i</em></sub><sub>2</sub><sup><em>(j )</em></sup> for <em>j</em> = 0, 1, 2. The understanding is that the spring constants and resting lengths are zero if the particle has no such spring in the specified direction.</p>
+<p>The equation of motion for particle <em>(i</em><sub>0</sub>, <em>i</em><sub>1</sub>, <em>i</em><sub>2</sub><em>)</em> has eight force terms due to Hooke’s law, one for each neighboring particle:</p>
+<div class="math-display" role="math" aria-label="mi0, i1, i2 X¨ i0, i1, i2 = ( ) Xi0−1, i1, i2 − Xi0, i1, i2 + ci0−1, i1, i2 |Xi0−1, i1, i2 − Xi0, i1, i2| − Li0−1, i1, i2 |Xi0−1, i1, i2 − Xi0, i1, i2| ( ) Xi0+1, i1, i2 − Xi0, i1, i2 + ci0+1, i1, i2 |Xi0+1, i1, i2 − Xi0, i1, i2| − Li0+1, i1, i2 |Xi0+1, i1, i2 − Xi0, i1, i2| ( ) Xi0, i1−1, i2 − Xi0, i1, i2 + ci0, i1−1, i2 |Xi0, i1−1, i2 − Xi0, i1, i2| − Li0, i1−1, i2 |Xi0, i1−1, i2 − Xi0, i1, i2| (9.6) ( ) Xi0, i1+1, i2 − Xi0, i1, i2 + ci0, i1+1, i2 |Xi0, i1+1, i2 − Xi0, i1, i2| − Li0, i1+1, i2 |Xi0, i1+1, i2 − Xi0, i1, i2| ( ) Xi0, i1, i2−1 − Xi0, i1, i2 + ci0, i1, i2−1 |Xi0, i1, i2−1 − Xi0, i1, i2| − Li0, i1, i2−1 |Xi0, i1, i2−1 − Xi0, i1, i2| ( ) Xi0, i1, i2+1 − Xi0, i1, i2 + ci0, i1, i2+1 |Xi0, i1, i2+1 − Xi0, i1, i2| − Li0, i1, i2+1 |Xi0, i1, i2+1 − Xi0, i1, i2| + Fi0, i1, i2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>mi</i><sub>0,<i>i</i>1,<i>i</i>2</sub><b>Ẍ</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub> =</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <i>ci</i><sub>0−1,<i>i</i>1,<i>i</i>2</sub> <span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0−1,<i>i</i>1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>| − <i>Li</i><sub>0−1,<i>i</i>1,<i>i</i>2</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0−1,<i>i</i>1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub></span><span class="den">|<b>X</b><sub><i>i</i>0−1,<i>i</i>1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>|</span></span></span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <i>ci</i><sub>0+1,<i>i</i>1,<i>i</i>2</sub> <span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0+1,<i>i</i>1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>| − <i>Li</i><sub>0+1,<i>i</i>1,<i>i</i>2</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0+1,<i>i</i>1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub></span><span class="den">|<b>X</b><sub><i>i</i>0+1,<i>i</i>1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>|</span></span></span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <i>ci</i><sub>0,<i>i</i>1−1,<i>i</i>2</sub> <span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0,<i>i</i>1−1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>| − <i>Li</i><sub>0,<i>i</i>1−1,<i>i</i>2</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0,<i>i</i>1−1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub></span><span class="den">|<b>X</b><sub><i>i</i>0,<i>i</i>1−1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>|</span></span> <span class="mgap"></span> (9.6)</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <i>ci</i><sub>0,<i>i</i>1+1,<i>i</i>2</sub> <span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0,<i>i</i>1+1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>| − <i>Li</i><sub>0,<i>i</i>1+1,<i>i</i>2</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0,<i>i</i>1+1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub></span><span class="den">|<b>X</b><sub><i>i</i>0,<i>i</i>1+1,<i>i</i>2</sub> − <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>|</span></span></span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <i>ci</i><sub>0,<i>i</i>1,<i>i</i>2−1</sub><span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2−1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>| − <i>Li</i><sub>0,<i>i</i>1,<i>i</i>2−1</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2−1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub></span><span class="den">|<b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2−1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>|</span></span></span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <i>ci</i><sub>0,<i>i</i>1,<i>i</i>2+1</sub><span class="delim" style="font-size:2.12em">(</span>|<b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2+1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>| − <i>Li</i><sub>0,<i>i</i>1,<i>i</i>2+1</sub><span class="delim" style="font-size:2.12em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2+1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub></span><span class="den">|<b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2+1</sub>− <b>X</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub>|</span></span></span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">+ <b>F</b><sub><i>i</i>0,<i>i</i>1,<i>i</i>2</sub></span><span class="mr-r"></span></span></div>
+<p>With the proper definition of the spring constants and resting lengths at the boundary points of the mesh, Equation (9.6) applies to the boundary points as well as to the interior points.</p>
+<p>The class that implements a deformable volume mass is <code>MassSpringVolume</code> and is derived from <code>ParticleSystem</code>. The interface is</p>
+<pre><code>template &lt;class Real, class TVector&gt;
+class MassSpringVolume : public ParticleSystem&lt;Real,TVector&gt;
+{
+public:
+    MassSpringVolume (int iSlices, int iRows, int iCols, Real fStep);
+    virtual ~MassSpringVolume ();
+
+    int GetSlices () const;
+    int GetRows () const;
+    int GetCols () const;
+    void SetMass (int iSlice, int iRow, int iCol, Real fMass);
+    Real GetMass (int iSlice, int iRow, int iCol) const;
+    TVector*** Positions3D () const;
+    TVector&amp; Position (int iSlice, int iRow, int iCol);
+    TVector*** Velocities3D () const;
+    TVector&amp; Velocity (int iSlice, int iRow, int iCol);
+
+    Real&amp; ConstantS (int iS, int iR, int iC);  // to (s+1,r,c)
+    Real&amp; LengthS (int iS, int iR, int iC);    // to (s+1,r,c)
+    Real&amp; ConstantR (int iS, int iR, int iC);  // to (s,r+1,c)
+    Real&amp; LengthR (int iS, int iR, int iC);    // to (s,r+1,c)
+    Real&amp; ConstantC (int iS, int iR, int iC);  // to (s,r,c+1)
+    Real&amp; LengthC (int iS, int iR, int iC);    // to (s,r,c+1)
+
+    virtual TVector Acceleration (int i, Real fTime,
+        const TVector* akPosition, const TVector* akVelocity);
+
+    virtual TVector ExternalAcceleration (int i, Real fTime,
+        const TVector* akPosition, const TVector* akVelocity);
+
+protected:
+    int GetIndex (int iSlice, int iRow, int iCol) const;
+    void GetCoordinates (int i, int&amp; riSlice, int&amp; riRow,
+        int&amp; riCol) const;
+
+    int m_iSlices;              // S
+    int m_iRows;                // R
+    int m_iCols;                // C
+    int m_iSliceQuantity;       // R*C
+    TVector*** m_aaakPosition;  // S-by-R-by-C
+    TVector*** m_aaakVelocity;  // S-by-R-by-C
+
+    int m_iSlicesM1;            // S-1
+    int m_iRowsM1;              // R-1
+    int m_iColsM1;              // C-1
+    Real*** m_aaafConstantS;    // (S-1)-by-R-by-C
+    Real*** m_aaafLengthS;      // (S-1)-by-R-by-C
+    Real*** m_aaafConstantR;    // S-by-(R-1)-by-C
+    Real*** m_aaafLengthR;      // S-by-(R-1)-by-C
+    Real*** m_aaafConstantC;    // S-by-R-by-(C-1)
+    Real*** m_aaafLengthC;      // S-by-R-by-(C-1)
+};</code></pre>
+<p>This class represents an <em>S</em> × <em>R</em> × <em>C</em> array of masses lying in a volume and connected by an array of springs. The masses are indexed by <em>m(s</em>, <em>r</em>, <em>c)</em> for 0 ≤ <em>s &lt; S</em>, 0 ≤ <em>r &lt; R</em>, and 0 ≤ <em>c &lt; C</em> and are stored in lexicographical order. That is, the index for the 1D array of memory is <em>i</em> = <em>c</em> + <em>C(r</em> + <em>Rs)</em>. The other arrays are also stored in linear memory in lexicographical order. The mass at interior position <strong>X</strong><sub><em>s</em></sub><sub>,</sub><sub><em>r</em></sub><sub>,</sub><sub><em>c</em></sub> is connected by springs to the masses at positions <strong>X</strong><sub><em>s</em></sub><sub>−1,</sub><sub><em>r</em></sub><sub>,</sub><sub><em>c</em></sub>, <strong>X</strong><sub><em>s</em></sub><sub>+1,</sub><sub><em>r</em></sub><sub>,</sub><sub><em>c</em></sub>, <strong>X</strong><sub><em>s</em></sub><sub>,</sub><sub><em>r</em></sub><sub>−1,</sub><sub><em>c</em></sub>, <strong>X</strong><sub><em>s</em></sub><sub>,</sub><sub><em>r</em></sub><sub>+1,</sub><sub><em>c</em></sub>, <strong>X</strong><sub><em>s</em></sub><sub>,</sub><sub><em>r</em></sub><sub>,</sub><sub><em>c</em></sub><sub>−1</sub>, and <strong>X</strong><sub><em>s</em></sub><sub>,</sub><sub><em>r</em></sub><sub>,</sub><sub><em>c</em></sub><sub>+1</sub>. Boundary masses have springs connecting them to the obvious neighbors: a “face” mass has five neighbors; an “edge” mass has four neighbors; and a “corner” mass has three neighbors.</p>
+<p>The base class has support for accessing the masses, positions, and velocities stored in a linear array. Rather than force you to use the 1D index <em>i</em> for the 3D triple <em>(s</em>, <em>r</em>, <em>c)</em>, I have provided member functions for accessing the masses, positions, and velocities using the <em>(s</em>, <em>r</em>, <em>c)</em> triple. To avoid name conflict, <code>Positions</code> is used to access the 1D array of particles. In the derived class, <code>Positions3D</code> is the accessor for the same array, but as a 3D array. Simultaneous representations of the arrays require the class to use <code>System::Allocate</code> and <code>System::Deallocate</code> for dynamic creation and destruction of the array. The protected functions <code>GetIndex</code> and <code>GetCoordinates</code> implement the mapping between 1D and 3D indices.</p>
+<p>The spring constants and spring resting lengths must be set after a class object is constructed. The interior mass at <em>(s</em>, <em>r</em>, <em>c)</em> has springs attaching it to six neighbors. Face masses have only five neighbors; edge masses have only four neighbors; and corner masses have only three neighbors. The mass at <em>(s</em>, <em>r</em>, <em>c)</em> provides access to the springs connecting to locations <em>(s</em> + 1, <em>r</em>, <em>c)</em>, <em>(s</em>, <em>r</em> + 1, <em>c)</em>, and <em>(s</em>, <em>r</em>, <em>c</em> + 1<em>)</em>. Face, edge, and corner masses provide access to only a subset of these. The caller is responsible for ensuring the validity of the <em>(s</em>, <em>r</em>, <em>c)</em> inputs.</p>
+<p>The virtual functions <code>Acceleration</code> and <code>ExternalAcceleration</code> are similar to the ones in classes <code>MassSpringCurve</code> and <code>MassSpringSurface</code>.</p>
+<p>The sample application on the CD-ROM that illustrates the use of <code>MassSpring-Volume</code> is</p>
+<pre><code>GeometricTools/WildMagic4/SamplePhysics/GelatinCube</code></pre>
+<p>The application models a gelatinous cube as a deformable volume mass.</p>
+<h3 id="9-2-4-arbitrary-configurations">9.2.4 Arbitrary Configurations</h3>
+<p>In general you can set up an arbitrary configuration for a mass-spring system of <em>p</em> particles with masses <em>mi</em> and location <strong>x</strong><sub><em>i</em></sub>. Each spring added to the system connects two masses, say, <em>mi</em> and <em>mj</em>. The spring constant is <em>cij &gt;</em> 0, and the resting length is <em>Lij</em>.</p>
+<p>Let A<sub><em>i</em></sub> denote the set of indices <em>j</em> such that <em>mj</em> is connected to <em>mi</em> by a spring—the set of <em>adjacent indices</em>, so to speak. The equation of motion for particle <em>i</em> is</p>
+<div class="math-display" role="math" aria-label="( ) Xj − Xi mi X¨ i = ∑ cij |Xj − Xi | − Lij + Fi (9.7) j∈Ai |Xj − Xi |"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>mi</i><b>Ẍ</b><sub><i>i</i></sub> = <span class="bigop"><span class="lim-hi">&#8203;</span><span class="op">∑</span><span class="lim-lo"><i>j</i>∈A<sub><i>i</i></sub></span></span> <i>cij</i> <span class="delim" style="font-size:1.28em">(</span>|<b>X</b><sub><i>j</i></sub> − <b>X</b><sub><i>i</i></sub>| − <i>Lij</i><span class="delim" style="font-size:1.28em">)</span> <span class="frac"><span class="num"><b>X</b><sub><i>j</i></sub> − <b>X</b><sub><i>i</i></sub></span><span class="den">|<b>X</b><sub><i>j</i></sub> − <b>X</b><sub><i>i</i></sub>|</span></span> + <b>F</b><sub><i>i</i></sub></span><span class="mr-r"><span class="eqno">(9.7)</span></span></span></div>
+<p>The technical difficulty in building a differential equation solver for an arbitrary graph is encapsulated solely by a vertex-edge table that stores the graph. Whenever the numerical solver must process particle <em>i</em> via Equation (9.7), it must be able to iterate over the adjacent indices to evaluate the Hooke’s law terms.</p>
+<p>The class that implements a mass-spring system with an arbitrary configuration of masses and springs is <code>MassSpringArbitrary</code> and is derived from <code>ParticleSystem</code>. The interface is</p>
+<pre><code>template &lt;class Real, class TVector&gt;
+class MassSpringArbitrary : public ParticleSystem&lt;Real,TVector&gt;
+{
+public:
+    MassSpringArbitrary (int iNumParticles, int iNumSprings,
+        Real fStep);
+    virtual ~MassSpringArbitrary ();
+
+    int GetNumSprings () const;
+    void SetSpring (int iSpring, int iParticle0, int iParticle1,
+        Real fConstant, Real fLength);
+    void GetSpring (int iSpring, int&amp; riParticle0,
+        int&amp; riParticle1, Real&amp; rfConstant, Real&amp; rfLength) const;
+
+    Real&amp; Constant (int iSpring);
+    Real&amp; Length (int iSpring);
+
+    virtual TVector Acceleration (int i, Real fTime,
+        const TVector* akPosition, const TVector* akVelocity);
+
+    virtual TVector ExternalAcceleration (int i, Real fTime,
+        const TVector* akPosition, const TVector* akVelocity);
+
+protected:
+    class Spring
+    {
+    public:
+        int Particle0, Particle1;
+        Real Constant, Length;
+    };
+
+    int m_iNumSprings;
+    Spring* m_akSpring;
+
+    // Each particle has an associated array of spring indices for those
+    // springs adjacent to the particle.  The set elements are spring
+    // indices, not indices of adjacent particles.
+    TSet&lt;int&gt;* m_akAdjacent;
+};</code></pre>
+<p>The constructor requires you to specify the number of particles and the number of springs in the system. The parameter <code>fStep</code> is the step size used in the Runge-Kutta numerical solver. After construction, you must call <code>SetSpring</code> for each spring that you want in the system. If spring <em>i</em> connects particles <em>p</em><sub>1</sub> and <em>p</em><sub>2</sub>, the order of the parameters in the function call is irrelevant. It is possible to have two springs that connect the same pair of particles, but I suggest using at most one spring per pair.</p>
+<p>The array member, <code>m_akAdjacent</code>, is an array of sets of integers. The set <code>m_akAdjacent[i]</code> represents A<sub><em>i</em></sub> and contains those integers <em>j</em> for which a spring connects particle <em>i</em> to particle <em>j</em>.</p>
+<p>The virtual functions <code>Acceleration</code> and <code>ExternalAcceleration</code> are similar to the ones in classes <code>MassSpringCurve</code>, <code>MassSpringSurface</code>, and <code>MassSpringVolume</code>.</p>
+<p>The sample application on the CD-ROM that illustrates the use of <code>MassSpringAr-bitrary</code> is</p>
+<pre><code>GeometricTools/WildMagic4/SamplePhysics/GelatinBlob</code></pre>
+<p>The application models a gelatinous blob as a deformable volume mass. The blob has the topology of an icosahedron.</p>
+<h2 id="9-3-deformable-bodies">9.3 Deformable Bodies</h2>
+<p>There are many ways to model deformable bodies in a physics simulation. A model that is designed to conform to the physical principles of deformation will most likely be expensive to compute in a real-time application. Instead, you should consider less expensive alternatives. I will mention a few possibilities here.</p>
+<p>The <code>SurfaceMesh</code> class supports dynamic updating of the mesh vertices, which makes it a good candidate for representing a deformable body. You must provide the physics simulation that modifies the mesh vertices during run time. A pitfall of simulations is allowing arbitrary motion of vertices, which leads to self-intersections of the mesh. A collision detection system can help you determine—and prevent— self-intersections, but by doing so, you add an additional layer of expense to the computations. Once physics hardware becomes available on consumer machines, the expense will be negligible.</p>
+<p>The <code>MorphController</code> class similarly allows you to dynamically deform a mesh. Whereas the deformations of <code>SurfaceMesh</code>-derived objects are controlled by changing the surface parameters of the derived class, the deformations of objects with a <code>MorphController</code> attached are controlled by a set of keyframes. The keyframes themselves may be dynamically modified.</p>
+<p>Yet more classes in the engine that support deformable objects are <code>PointCon-troller</code> and <code>ParticleController</code>. Their interfaces allow you to specify the positions and velocities whenever you choose. A physical simulation will set these quantities accordingly.</p>
+<p>The possibilities are endless. The <code>IKController</code> and <code>SkinController</code> classes may also be used for deformation. Animation via controllers directly supports the concept of deformation: It is just a matter of animating the data that directly, or indirectly, affects the vertices of a mesh. The popular rag doll physics is an excellent example of how to blend together deformable objects and collision detection and response.</p>
+<h2 id="9-4-rigid-bodies">9.4 Rigid Bodies</h2>
+<p>The last topic of the chapter is <em>rigid bodies</em>. Creating a general physics engine that handles interacting bodies is quite difficult. However, an engine will contain the foundations for computing unconstrained motion using Newton’s equations of motion. The collision detection system computes the physical constraints that occur during run time. A careful separation of the collision detection subsystem and the collision response subsystem is called for. The two subsystems must interact, but the separation allows you to more easily diagnose problems and identify which subsystem is causing problems when your simulation shows that some objects are not conforming to the physical principles you had in mind.</p>
+<p>A particle can be thought of as a rigid body without size or orientation; it has a position, velocity, and applied forces. Many objects in a physical simulation, though, are not particles, yet have size and orientation. The standard representation for a rigid body in a real-time application is a polyhedron. A coordinate system is chosen for the body for the purposes of positioning and orienting the object in space. For physical and mathematical reasons, the center of mass is chosen to be the body origin, and the body coordinate axes are chosen to be the principal directions of inertia. The direction vectors turn out to be eigenvectors of the inertia tensor for the body. The choice of coordinate system allows us to decompose the motion calculations into translation of the center of mass (position, linear velocity, and linear acceleration) and rotation of the body (orientation, angular velocity, and angular acceleration). Yet another simplifying assumption is that the mass of the rigid body is uniformly distributed within the body.</p>
+<p>Here is a very brief summary of the material in [Ebe03] regarding unconstrained motion of a rigid body. Let <strong>X</strong><em>(t)</em> and <strong>V</strong><em>(t)</em> denote the position and velocity, respectively, of the center of mass of the rigid body. The linear momentum of the body is</p>
+<div class="math-display" role="math" aria-label="P(t) = mV(t)⁣ (9.8)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>P</b><i>(t)</i> = <i>m</i><b>V</b><i>(t)</i>⁣</span><span class="mr-r"><span class="eqno">(9.8)</span></span></span></div>
+<p>Newton’s second law of motion states that the rate of change of linear momentum is equal to the applied force,</p>
+<div class="math-display" role="math" aria-label="P˙ (t) = F(t)⁣ (9.9)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>Ṗ</b><i>(t)</i> = <b>F</b><i>(t)</i>⁣</span><span class="mr-r"><span class="eqno">(9.9)</span></span></span></div>
+<p>where <em>m</em> is the mass of the body and <strong>F</strong><em>(t)</em> is the applied force on the object. The equations of motion pertaining to position and linear momentum are</p>
+<div class="math-display" role="math" aria-label="X˙ = m−1P, P˙ = F (9.10)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>Ẋ</b> = <i>m</i><sup>−1</sup><b>P</b>, <span class="mgap"></span> <b>Ṗ</b> = <b>F</b></span><span class="mr-r"><span class="eqno">(9.10)</span></span></span></div>
+<p>Similar equations of motion can be derived for the orientation matrix <em>R(t)</em> of the body. In the coordinate system of the rigid body, let <strong>b</strong> denote the time-independent position of a point relative to the origin (the center of mass). The world coordinate of the point is</p>
+<div class="math-display" role="math" aria-label="Y(t) = X(t) + R(t)b"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>Y</b><i>(t)</i> = <b>X</b><i>(t)</i> + <i>R(t)</i><b>b</b></span><span class="mr-r"></span></span></div>
+<p>The inertia tensor in body coordinates is the 3 × 3 symmetric matrix,</p>
+<div class="math-display" role="math" aria-label="( ) ∫ 2 T Jbody = |b| I − bb dm (9.11) B"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>J</i><sub>body</sub> = ∫<sub><i>B</i></sub> <span class="delim" style="font-size:1.76em">(</span>|<b>b</b>|<sup>2</sup><i>I</i> − <b>bb</b><sup>T</sup><span class="delim" style="font-size:1.76em">)</span> <i>dm</i></span><span class="mr-r"><span class="eqno">(9.11)</span></span></span></div>
+<p>where <em>B</em> is the set of points making up the body, <em>I</em> is the identity matrix, and <em>dm</em> is the infinitesimal measure of mass in the body. For a body of constant density <em>δ</em>, <em>dm</em> = <em>δ dV</em>, where <em>dV</em> is the infinitesimal measure of volume in the body. As we will see later in this section, the integration in Equation (9.11) can be computed exactly for a constant-density, rigid body that is represented by a polyhedron. The resulting formula is an algebraic expression that is easily computed.</p>
+<p>The inertia tensor in world coordinates is</p>
+<div class="math-display" role="math" aria-label="( ) ∫ 2 T T J (t) = |r| I − rr dm = R(t)Jbody R(t) (9.12) B"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>J (t)</i> = ∫<sub><i>B</i></sub> <span class="delim" style="font-size:1.76em">(</span>|<b>r</b>|<sup>2</sup><i>I</i> − <b>rr</b><sup>T</sup><span class="delim" style="font-size:1.76em">)</span> <i>dm</i> = <i>R(t)J</i><sub>body</sub><i>R(t)</i><sup>T</sup></span><span class="mr-r"><span class="eqno">(9.12)</span></span></span></div>
+<p>where <strong>r</strong><em>(t)</em> = <strong>Y</strong><em>(t)</em> − <strong>X</strong><em>(t)</em> = <em>R(t)</em><strong>b</strong>. The inertia tensor is sometimes referred to as the <em>mass matrix</em>.</p>
+<p>The rate of change of the orientation matrix, <em>R(t)</em>, is related to the angular velocity vector, <strong>W</strong><em>(t)</em> = <em>(w</em><sub>0</sub>, <em>w</em><sub>1</sub>, <em>w</em><sub>2</sub><em>)</em>, by</p>
+<div class="math-display" role="math" aria-label="R(t)˙ = Skew(W(t))R(t) (9.13)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>R(̇t)</i> = Skew(<b>W</b><i>(t))R(t)</i></span><span class="mr-r"><span class="eqno">(9.13)</span></span></span></div>
+<p>where <em>S</em> = Skew<em>(</em><strong>W</strong><em>)</em> is the skew-symmetric matrix whose entries are <em>S</em><sub>00</sub> = <em>S</em><sub>11</sub> = <em>S</em><sub>22</sub> = 0, <em>S</em><sub>01</sub> = −<em>w</em><sub>2</sub>, <em>S</em><sub>10</sub> = <em>w</em><sub>2</sub>, <em>S</em><sub>02</sub> = <em>w</em><sub>1</sub>, <em>S</em><sub>20</sub> = −<em>w</em><sub>1</sub>, <em>S</em><sub>12</sub> = −<em>w</em><sub>0</sub>, and <em>S</em><sub>21</sub> = <em>w</em><sub>0</sub>.</p>
+<p>The angular momentum, <strong>L</strong><em>(t)</em>, and angular velocity, <strong>W</strong><em>(t)</em>, are related by</p>
+<div class="math-display" role="math" aria-label="L(t) = J (t)W(t) (9.14)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>L</b><i>(t)</i> = <i>J (t)</i><b>W</b><i>(t)</i></span><span class="mr-r"><span class="eqno">(9.14)</span></span></span></div>
+<p>where <em>J (t)</em> is the inertia tensor defined by Equation (9.12). Notice the similarity of Equation (9.14) to Equation (9.8). The linear momentum is defined as <em>mass times</em> <em>linear velocity</em>, and the angular momentum is defined as <em>mass matrix times angular</em> <em>velocity</em>.</p>
+<p>The equivalent of Newton’s second law of motion, which relates linear acceleration and force, is the following, which states that the rate of change of angular momentum is equal to the applied torque:</p>
+<div class="math-display" role="math" aria-label="L˙ (t) = ττ (t)⁣ (9.15)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>L̇</b><i>(t)</i> = <b>τ</b><i>τ (t)</i>⁣</span><span class="mr-r"><span class="eqno">(9.15)</span></span></span></div>
+<p>where <strong><em>τ</em></strong><em>τ (t)</em> is the torque applied to the rigid body.</p>
+<p>The equations of motion pertaining to orientation and angular momentum are</p>
+<div class="math-display" role="math" aria-label="R˙ = Skew(W)R, L˙ = τ (9.16)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>Ṙ</i> = Skew(<b>W</b><i>)R</i>, <span class="mgap"></span> <b>L̇</b> = <b>τ</b></span><span class="mr-r"><span class="eqno">(9.16)</span></span></span></div>
+<p>The angular velocity is dependent on other known quantities, namely,</p>
+<div class="math-display" role="math" aria-label="W(t) = J −1L = RJbody−1 RT L (9.17)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>W</b><i>(t)</i> = <i>J</i><sup>−1</sup><b>L</b> = <i>RJ</i><sub>body</sub><sup>−1</sup> <i>R</i><sup><i>T</i></sup><b>L</b></span><span class="mr-r"><span class="eqno">(9.17)</span></span></span></div>
+<p>Equations (9.10), (9.16), and (9.17) can be combined into a single system of differential equations that model the unconstrained motion of the rigid body. The state vector is <strong>S</strong> = <em>(</em><strong>X</strong>, <strong>P</strong>, <em>R</em>, <strong>L</strong><em>)</em>, and the system of equations is</p>
+<div class="math-display" role="math" aria-label="⎡ ⎤ ⎡ ⎤ ⎡ −1 ⎤ X X˙ m P ⎢ ⎥ ⎢ ˙ ⎥ ⎢ −1 T ⎥ d S d R R Skew(RJbody R L)R = ⎢ ⎥ = ⎢ ⎥ = ⎢ ⎥ = G(t, S) (9.18) dt dt ⎣ P ⎦ ⎣ P˙ ⎦ ⎣ F ⎦ L L˙ τ"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><span class="frac"><span class="num"><i>d</i><b>S</b></span><span class="den"><i>dt</i></span></span> = <span class="frac"><span class="num"><i>d</i></span><span class="den"><i>dt</i></span></span> <span class="matrix bracket"><table><tr><td><b>X</b></td></tr><tr><td><i>R</i></td></tr><tr><td><b>P</b></td></tr><tr><td><b>L</b></td></tr></table></span> = <span class="matrix bracket"><table><tr><td><b>Ẋ</b></td></tr><tr><td><i>Ṙ</i></td></tr><tr><td><b>Ṗ</b></td></tr><tr><td><b>L̇</b></td></tr></table></span> = <span class="matrix bracket"><table><tr><td><i>m</i><sup>−1</sup><b>P</b></td></tr><tr><td>Skew<i>(RJ</i><sub>body</sub><sup>−1</sup> <i>R</i><sup>T</sup><b>L</b><i>)R</i></td></tr><tr><td><b>F</b></td></tr><tr><td><b>τ</b></td></tr></table></span> = <b>G</b><i>(t</i>, <b>S</b>) <span class="mgap"></span> (9.18)</span><span class="mr-r"></span></span></div>
+<p>This system is first-order, so it may be solved numerically using your favorite differential equation solver. My choice is the Runge-Kutta fourth-order method. The input parameters are the mass <em>m</em> and body inertia tensor <em>J</em><sub>body</sub>, both constants during the physical simulation. The force <strong>F</strong> and torque <strong><em>τ</em></strong> are vector-valued functions that your application must present to the simulator. The initial state, <strong>S</strong><em>(</em>0<em>)</em>, is also specified by your application. Once all these quantities are known, the numerical solver is ready to be iterated.</p>
+<p>Although Equation (9.18) is ready to solve numerically, most practitioners choose to use quaternions to represent the orientation matrices. If <em>R(t)</em> is the orientation matrix, a corresponding quaternion is denoted <em>q(t)</em>. The equivalent of Equation (9.13) for quaternions is</p>
+<div class="math-display" role="math" aria-label="q(t)˙ = ω(t)q(t)/2 (9.19)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>q(t)</i>˙ <span class="mgap"></span> = <i>ω(t)q(t)/</i>2</span><span class="mr-r"><span class="eqno">(9.19)</span></span></span></div>
+<p>where <em>ω</em> = <em>W</em><sub>0</sub><em>i</em> + <em>W</em><sub>1</sub><em>j</em> + <em>W</em><sub>2</sub><em>k</em> is the quaternion representation of the angular velocity <strong>W</strong> = <em>(W</em><sub>0</sub>, <em>W</em><sub>1</sub>, <em>W</em><sub>2</sub><em>)</em>. The system of equations that I really implement is</p>
+<div class="math-display" role="math" aria-label="⎡ ⎤ ⎡ ⎤ X˙ m−1P ⎢ q˙ ⎥ ⎢ ωq/2 ⎥ ⎢ ⎥ = ⎢ ⎥ (9.20) ⎣ P˙ ⎦ ⎣ F ⎦ L˙ τ"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><span class="matrix bracket"><table><tr><td><b>Ẋ</b></td></tr><tr><td><i>q</i>˙</td></tr><tr><td><b>Ṗ</b></td></tr><tr><td><b>L̇</b></td></tr></table></span> = <span class="matrix bracket"><table><tr><td><i>m</i><sup>−1</sup><b>P</b></td></tr><tr><td><i>ωq/</i>2</td></tr><tr><td><b>F</b></td></tr><tr><td><b>τ</b></td></tr></table></span></span><span class="mr-r"><span class="eqno">(9.20)</span></span></span></div>
+<p>After each iteration of the numerical solver, the application must transform the rigid body to its new world coordinates. The use of quaternions will require us to convert between quaternions and rotation matrices. The classes <code>Matrix3</code> and <code>Quaternion</code> support these conversions.</p>
+<h3 id="9-4-1-the-rigid-body-class">9.4.1 The Rigid Body Class</h3>
+<p>The class that encapsulates a rigid body is <code>RigidBody</code> and has the interface</p>
+<pre><code>template &lt;class Real&gt;
+class RigidBody
+{
+public:
+    RigidBody ();
+    virtual ~RigidBody ();
+
+    // Set/Get position.
+    Vector3&lt;Real&gt;&amp; Position ();
+
+    // Set rigid body state.
+    void SetMass (float fMass);
+    void SetBodyInertia (const Matrix3&lt;Real&gt;&amp; rkInertia);
+    void SetPosition (const Vector3&lt;Real&gt;&amp; rkPos);
+    void SetQOrientation (const Quaternion&lt;Real&gt;&amp; rkQOrient);
+    void SetLinearMomentum (const Vector3&lt;Real&gt;&amp; rkLinMom);
+    void SetAngularMomentum (const Vector3&lt;Real&gt;&amp; rkAngMom);
+    void SetROrientation (const Matrix3&lt;Real&gt;&amp; rkROrient);
+    void SetLinearVelocity (const Vector3&lt;Real&gt;&amp; rkLinVel);
+    void SetAngularVelocity (const Vector3&lt;Real&gt;&amp; rkAngVel);
+
+    // Get rigid body state.
+    Real GetMass () const;
+    Real GetInverseMass () const;
+    const Matrix3&lt;Real&gt;&amp; GetBodyInertia () const;
+    const Matrix3&lt;Real&gt;&amp; GetBodyInverseInertia () const;
+    Matrix3&lt;Real&gt; GetWorldInertia () const;
+    Matrix3&lt;Real&gt; GetWorldInverseInertia () const;
+    const Vector3&lt;Real&gt;&amp; GetPosition () const;
+    const Quaternion&lt;Real&gt;&amp; GetQOrientation () const;
+    const Vector3&lt;Real&gt;&amp; GetLinearMomentum () const;
+    const Vector3&lt;Real&gt;&amp; GetAngularMomentum () const;
+    const Matrix3&lt;Real&gt;&amp; GetROrientation () const;
+    const Vector3&lt;Real&gt;&amp; GetLinearVelocity () const;
+    const Vector3&lt;Real&gt;&amp; GetAngularVelocity () const;
+    // Force/Torque function format.
+    typedef Vector3&lt;Real&gt; (*Function)
+    (
+        Real,                    // time of application
+        Real,                    // mass
+        const Vector3&lt;Real&gt;&amp;,    // position
+        const Quaternion&lt;Real&gt;&amp;, // orientation
+        const Vector3&lt;Real&gt;&amp;,    // linear momentum
+        const Vector3&lt;Real&gt;&amp;,    // angular momentum
+        const Matrix3&lt;Real&gt;&amp;,    // orientation
+        const Vector3&lt;Real&gt;&amp;,    // linear velocity
+        const Vector3&lt;Real&gt;&amp;     // angular velocity
+    );
+
+    // force and torque functions
+    Function Force;
+    Function Torque;
+
+    // Runge-Kutta fourth-order differential equation solver
+    void Update (Real fT, Real fDT);
+
+protected:
+    // constant quantities (matrices in body coordinates)
+    Real m_fMass, m_fInvMass;
+    Matrix3&lt;Real&gt; m_kInertia, m_kInvInertia;
+
+    // state variables
+    Vector3&lt;Real&gt; m_kPos;         // position
+    Quaternion&lt;Real&gt; m_kQOrient;  // orientation
+    Vector3&lt;Real&gt; m_kLinMom;      // linear momentum
+    Vector3&lt;Real&gt; m_kAngMom;      // angular momentum
+
+    // derived state variables
+    Matrix3&lt;Real&gt; m_kROrient;    // orientation matrix
+    Vector3&lt;Real&gt; m_kLinVel;     // linear velocity
+    Vector3&lt;Real&gt; m_kAngVel;     // angular velocity
+};</code></pre>
+<p>The constructor creates an uninitialized rigid body. The rigid body state must be initialized using the <code>Set</code> functions before starting the physical simulation. The <code>Get</code> functions allow you access to the current state of the rigid body.</p>
+<p>The constant quantities for the rigid body are the mass and inertia tensor in body coordinates. Because the differential equation solver must divide by mass and use the inverse of the inertia tensor, these are computed once and stored. If you want a rigid body to be immovable, set its <em>inverse</em> mass to zero and its <em>inverse</em> inertia tensor to the zero matrix. In effect, the body mass is infinite, and the body is too heavy to rotate.</p>
+<p>The state variable in Equation (9.20) includes position, orientation (represented as a quaternion), linear momentum, and angular momentum. These values are stored by the class. The other quantities of interest are derived from the state variables: the orientation matrix (derived from the quaternion orientation), the linear velocity (derived from the linear momentum and mass), and the angular velocity (derived from the angular momentum, the inertia tensor, and the orientation matrix). The derived variables are guaranteed to be synchronized with the state variables.</p>
+<p>The class defines a function type, called <code>RigidBody::Function</code>. The force <strong>F</strong> and torque <strong><em>τ</em></strong> in Equation (9.20) possibly depend on many variables, including the current time and state of the system. If you think of the equations of motion as <strong>S</strong>˙ = <strong>G</strong><em>(t</em>, <strong>S</strong><em>)</em>, then the function type <code>RigidBody::Function</code> represents the function on the righthand side, <strong>G</strong><em>(t</em>, <strong>S</strong><em>)</em>. The class has two data members that are in public scope, <code>Force</code> and <code>Torque</code>, which are set by your application.</p>
+<p>The member function <code>Update</code> is a single iteration of the Runge-Kutta fourth-order solver. Its structure is similar to the previous implementations we have seen for the Runge-Kutta solvers. The exception is that after each of the four steps in the solver, the derived variables must be computed. The orientation matrix is computed from the orientation quaternion, the linear velocity is computed from the linear momentum and inverse mass, and the angular velocity is computed from the orientation matrix, the inverse inertia tensor, and the angular momentum.</p>
+<p>Two applications illustrating the use of <code>RigidBody</code> are on the CD-ROM:</p>
+<pre><code>MagicSoftware/WildMagic4/Test/TestBouncingBalls
+MagicSoftware/WildMagic4/Test/TestBouncingTetrahedra</code></pre>
+<p>The first application is fairly simple from the point of view of collision detection— it is easy to compute the contact time and contact point between two spheres. The second application is more complicated: it sets up the collision detection as a linear complementarity problem (LCP) and uses a numerical solver for the LCP. LCPs and their numerical solution are a complicated topic that I will not discuss here. See [Ebe03] for details and references to the literature.</p>
+<h3 id="9-4-2-computing-the-inertia-tensor">9.4.2 Computing the Inertia Tensor</h3>
+<p>The <code>RigidBody</code> class requires you to initialize the body by specifying its mass and body inertia tensor. Generally, the inertia tensor is a complicated, mathematical beast. For constant-density bodies that are represented by polyhedra, the tensor can be computed in closed form. An efficient algorithm is in [Ebe03]. The paper [Mir96] is what practitioners had been using for the equations but is less efficient regarding the calculations, and the equations are more detailed and tedious to implement. The algorithm in [Ebe03] requires triangle faces for the polyhedra. A small extension of the algorithm was made in [Kal] that allows simple polygon faces, but no details are presented here since the author of the paper and the company he works for chose to file a patent application.</p>
+<p>The essence of the algorithm is that the entries of the inertia tensor are triple integrals evaluated over the region of space occupied by the body. Each integral has an integrand that is a quadratic polynomial. The divergence theorem from calculus allows you to convert the volume integrals to surface integrals. Because the object is a polyhedron, the surface integrals are reduced to a sum of integrals over the polyhedron faces. Each of these integrals is easily computed in closed form.</p>
+<p>A single function is provided for computing the mass, center of mass, and the inertia tensor for a rigid body with constant density and represented by a polyhedron:</p>
+<pre><code>template &lt;class Real&gt;
+void ComputeMassProperties (const Vector3&lt;Real&gt;* akVertex,
+    int iTQuantity, const int* aiIndex, bool bBodyCoords,
+    Real&amp; rfMass, Vector3&lt;Real&gt;&amp; rkCenter,
+    Matrix3&lt;Real&gt;&amp; rkInertia);</code></pre>
+<p>The polyhedron must be represented by a closed triangle mesh. Each edge of the mesh is shared by exactly two triangles. The first parameter of the function is the array of vertices for the mesh. The second parameter is the number of triangles in the mesh. The third parameter is the index array, which has 3<em>T</em> indices for <em>T</em> triangles. Each triple of indices represents a triangle in the mesh, and the indices are for lookups in the vertex array.</p>
+<p>The parameter <code>bBodyCoords</code> is set to <code>true</code> when you want the inertia tensor in body coordinates. For the purpose of the class <code>RigidBody</code>, this is what you want. If you want the inertia tensor in world coordinates, set the Boolean parameter to <code>false</code>.</p>
+<p>The last three parameters (the mass of the body, the center of mass, and the inertia tensor) are the output of the function.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="15-chapter-8-collision-detection.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Chapter 8 Collision Detection</span>
+        </a>
+        <a href="17-chapter-10-standard-objects.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Chapter 10 Standard Objects</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-i18n="footer.auto">This edition was converted automatically from the book’s source file. Layout, tables, code and figures may contain errors — refer to the original for authoritative content.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

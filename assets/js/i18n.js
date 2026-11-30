@@ -3,73 +3,68 @@
 (function () {
   "use strict";
 
-  var STORAGE_KEY = "dod-lang";
+  var STORAGE_KEY = "reader-lang";
+  var LEGACY_STORAGE_KEY = "dod-lang"; // pre-multi-book key, still honoured
   var SUPPORTED = ["en", "ja", "vi"];
   var DEFAULT_LANG = "en";
 
   var UI_STRINGS = {
     en: {
-      "site.title": "Data-Oriented Design",
+      "site.title": "Library",
       "nav.contents": "Contents",
       "nav.toc": "On this page",
-      "home.kicker": "Free online edition",
-      "home.title": "Data-Oriented Design",
-      "home.lead": "A hands-on approach to structuring software around the data it transforms, rather than the objects that pretend to model it. This site is an unofficial, community-formatted reader for the free online edition of the book, with English, Japanese and Vietnamese translations.",
-      "home.original-link": "View the original online edition",
-      "home.chapters": "Chapters",
-      "home.placeholder": "More chapters coming soon",
+      "library.kicker": "Reader",
+      "library.title": "Library",
+      "library.lead": "Choose a book to start reading. Chapters are shown in the language of the source; where a translation exists you can switch languages from the top bar.",
+      "library.books": "Books",
+      "library.empty": "No books yet.",
+      "book.chapters": "Chapters",
       "pager.prev": "Previous",
       "pager.next": "Next",
       "pager.contents": "Contents",
-      "footer.notice": "Unofficial reader edition of “Data-Oriented Design” by Richard Fabian. This is the free, online, reduced version; some inessential chapters are excluded, but the essentials for learning data-oriented design are present. Formatting and translations (Japanese / Vietnamese) on this site are community-made and may contain errors — refer to the original for authoritative wording.",
-      "footer.sourcecode": "Reference source code on GitHub",
-      "footer.buy": "Buy the paper book on Amazon",
-      "footer.contact": "Send feedback",
-      "footer.original": "Original online edition"
+      "footer.library": "Back to the library",
+      "footer.library-notice": "Unofficial reader. All books remain the property of their respective authors and publishers.",
+      "footer.auto": "This edition was converted automatically from the book’s source file. Layout, tables, code and figures may contain errors — refer to the original for authoritative content."
     },
     ja: {
-      "site.title": "データ指向設計",
+      "site.title": "ライブラリ",
       "nav.contents": "目次",
       "nav.toc": "このページの内容",
-      "home.kicker": "無料オンライン版",
-      "home.title": "データ指向設計",
-      "home.lead": "オブジェクトでモデル化するのではなく、変換対象となる「データ」を中心にソフトウェアを組み立てるための実践的アプローチ。本サイトは書籍の無料オンライン版を非公式に整形し、英語・日本語・ベトナム語の翻訳を添えたものです。",
-      "home.original-link": "元のオンライン版を見る",
-      "home.chapters": "章一覧",
-      "home.placeholder": "続きの章は準備中です",
+      "library.kicker": "リーダー",
+      "library.title": "ライブラリ",
+      "library.lead": "読みたい本を選んでください。本文は原文の言語で表示され、翻訳がある場合は上部のバーから言語を切り替えられます。",
+      "library.books": "書籍一覧",
+      "library.empty": "まだ本がありません。",
+      "book.chapters": "章一覧",
       "pager.prev": "前へ",
       "pager.next": "次へ",
       "pager.contents": "目次",
-      "footer.notice": "本ページはRichard Fabian著『Data-Oriented Design』の非公式リーダー版です。無料公開されている縮小版オンライン版を元にしており、一部の章は省略されていますが、データ指向設計を学ぶための要点は含まれています。本サイトの整形および日本語・ベトナム語訳は有志による翻訳であり、誤りを含む可能性があります。正確な内容は原文をご参照ください。",
-      "footer.sourcecode": "GitHubで参照コードを見る",
-      "footer.buy": "Amazonで紙の本を購入",
-      "footer.contact": "フィードバックを送る",
-      "footer.original": "元のオンライン版"
+      "footer.library": "ライブラリに戻る",
+      "footer.library-notice": "非公式のリーダーです。すべての書籍の権利は、それぞれの著者および出版社に帰属します。",
+      "footer.auto": "この版は書籍の元ファイルから自動変換されたものです。レイアウト、表、コード、図に誤りが含まれる場合があります。正確な内容は原本をご参照ください。"
     },
     vi: {
-      "site.title": "Thiết Kế Hướng Dữ Liệu",
+      "site.title": "Thư viện",
       "nav.contents": "Mục lục",
       "nav.toc": "Nội dung trang này",
-      "home.kicker": "Bản online miễn phí",
-      "home.title": "Thiết Kế Hướng Dữ Liệu",
-      "home.lead": "Một cách tiếp cận thực dụng để xây dựng phần mềm xoay quanh dữ liệu cần biến đổi, thay vì các đối tượng chỉ mô phỏng dữ liệu đó. Đây là bản đọc không chính thức, được trình bày lại từ bản online miễn phí của cuốn sách, kèm bản dịch tiếng Anh, Nhật và Việt.",
-      "home.original-link": "Xem bản online gốc",
-      "home.chapters": "Các chương",
-      "home.placeholder": "Các chương tiếp theo sẽ sớm được thêm vào",
+      "library.kicker": "Trình đọc",
+      "library.title": "Thư viện",
+      "library.lead": "Chọn một cuốn sách để bắt đầu đọc. Nội dung hiển thị theo ngôn ngữ của bản gốc; nếu có bản dịch, bạn có thể đổi ngôn ngữ ở thanh trên cùng.",
+      "library.books": "Sách",
+      "library.empty": "Chưa có sách nào.",
+      "book.chapters": "Các chương",
       "pager.prev": "Trước",
       "pager.next": "Tiếp theo",
       "pager.contents": "Mục lục",
-      "footer.notice": "Đây là bản đọc không chính thức của cuốn “Data-Oriented Design” của Richard Fabian. Đây là bản rút gọn, miễn phí, công bố online; một số chương không thiết yếu bị lược bỏ, nhưng phần cốt lõi để học thiết kế hướng dữ liệu vẫn còn đầy đủ. Phần trình bày lại và bản dịch (tiếng Nhật / tiếng Việt) trên trang này do cộng đồng thực hiện và có thể còn sai sót — hãy tham khảo bản gốc để có nội dung chính xác nhất.",
-      "footer.sourcecode": "Xem mã nguồn tham khảo trên GitHub",
-      "footer.buy": "Mua sách giấy trên Amazon",
-      "footer.contact": "Gửi phản hồi",
-      "footer.original": "Bản online gốc"
+      "footer.library": "Về thư viện",
+      "footer.library-notice": "Trình đọc không chính thức. Mọi cuốn sách vẫn thuộc quyền sở hữu của tác giả và nhà xuất bản tương ứng.",
+      "footer.auto": "Bản này được chuyển đổi tự động từ tệp nguồn của cuốn sách. Bố cục, bảng, mã nguồn và hình minh họa có thể có lỗi — hãy tham khảo bản gốc để có nội dung chính xác nhất."
     }
   };
 
   function getStoredLang() {
     try {
-      var stored = window.localStorage.getItem(STORAGE_KEY);
+      var stored = window.localStorage.getItem(STORAGE_KEY) || window.localStorage.getItem(LEGACY_STORAGE_KEY);
       if (stored && SUPPORTED.indexOf(stored) !== -1) return stored;
     } catch (e) { /* localStorage unavailable */ }
     return null;

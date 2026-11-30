@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 19 Memory Management — 3D Game Engine Design</title>
+<meta name="description" content="Chapter 19 Memory Management — 3D Game Engine Design, Eberly, David H.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">3D Game Engine Design</a>
+    <a class="toc-chapter-label" href="#top">26 · Chapter 19 Memory Management</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#19-1-memory-budgets-for-game-consoles">19.1 Memory Budgets for Game Consoles</a></li>
+<li><a href="#19-2-leak-detection-and-collecting-statistics">19.2 Leak Detection and Collecting Statistics</a></li>
+<li><a href="#19-3-general-memory-management-concepts">19.3 General Memory Management Concepts</a>
+<ul>
+  <li><a href="#19-3-1-allocation-using-sequential-fit-methods">19.3.1 Allocation Using Sequential-Fit Methods</a></li>
+  <li><a href="#19-3-2-allocation-using-buddy-system-methods">19.3.2 Allocation Using Buddy-System Methods</a></li>
+  <li><a href="#19-3-3-allocation-using-segregated-storage-methods">19.3.3 Allocation Using Segregated-Storage Methods</a></li>
+  <li><a href="#19-3-4-memory-compaction">19.3.4 Memory Compaction</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">3D Game Engine Design</a> · 26</p>
+      <h1>Chapter 19 Memory Management</h1>
+
+      <div lang="en">
+<figure class="table-wrap figure-img">
+  <img src="../images/p896-265.png" alt="" width="561" height="130" loading="lazy">
+</figure>
+<p>The majority of the discussion in this book about resource management has to do with data that is transferred to video memory to be used by the graphics system. This data includes vertex and index buffers, vertex and shader programs, and texture images. Memory management in video memory is the responsibility of the graphics drivers. Whether the data resides in video memory or in accelerated graphics port (AGP) memory is up to the drivers to decide, although you might be allowed to provide hints about where to store items based on how frequently you plan on modifying those items. On the other hand, system memory is your responsibility. This is yet another resource that must be properly managed. This chapter contains some basic information about memory mangement. The topic is quite broad and has been studied extensively over the years. For a broader and deeper discussion than that provided here, you will need to do some research on your own. As always, the quintessential reference is Donald Knuth’s famous book series [Knu73]. (For online references, using your favorite Internet search engine, a search on the key words “memory management” will produce a significant number of hits. A well-written online reference is [Lim01].)</p>
+<h2 id="19-1-memory-budgets-for-game-consoles">19.1 Memory Budgets for Game Consoles</h2>
+<p>When you are raised on desktop computers, memory management is a simple matter of allocating and deallocating memory from the global heap whenever you must. In C, you do this with <code>malloc</code> and <code>free</code>. In C++, you do this with calls to the global <code>new</code> and <code>delete</code> operators. Desktop computers tend to have an enormous amount of physical memory, so you probably are infrequently concerned about exceeding the limits. I had not thought much about memory usage until working on visualization and analysis of medical image data sets. The 3D images are quite large. Computational geometry algorithms applied to the data sets usually require adjacency information for surface meshes extracted from the images. The meshes can have on the order of millions of vertices, edges, and triangles. These all use significant amounts of memory, so much that my main reason for upgrading computer motherboards was to get more memory slots and support larger amounts of memory (my current medical image analysis development machine has 4 gigabytes of memory). Larger and faster throughput of triangles and larger amounts of video memory on graphics cards also cause me to upgrade regularly, whether for computer graphics and games contract programming or for medical image analysis (my development machines are now running on PCI Express rather than AGP).</p>
+<p>Developing on machines with a large amount of memory (and fast CPUs) is a double-edged sword. On one hand, you have enough memory not to worry much about using it all. On the other hand, if you create applications that run on lowerend machines with a smaller amount of memory, careless disregard about memory usage might cause such applications to crash because its memory requirements just cannot be met. Naturally, your applications should go to great pains not to crash in such situations.</p>
+<p>Game consoles are different beasts than desktop computers. Invariably, the consoles have much more processing power, usually because they have multiple processors, and they have much less physical memory. The mind-set you have when developing on a machine with 64MB of memory must be different from that when developing on a machine with 4GB of memory.</p>
+<p>During development of a console game, it is quite reasonable to specify a <em>memory</em> <em>budget</em> for each system/engine used in the game. The graphics engine, physics engine, and sound, AI, networking, and other systems need to stay within their budgets. On a first game, it is not clear how you determine the budgets. For companies that develop game sequels, you at least have the previous version of the game to give you an idea of how to partition the console memory into chunks for each of the systems. How you partition memory is not a topic I will cover.</p>
+<p>As I said previously, desktop development tends to use memory allocation and deallocation from a global heap. If you were told that you had a budget of <em>N</em> megabytes, how would you guarantee that you stayed within your budget? If you were to exceed your budget, what would you do? What you need to do is encapsulate the memory management into a system that supports budgets.</p>
+<p>One way to accomplish this is to create a wrapper around the global heap management, say, by a class <code>MemoryManager</code>. Instead of calling the global <code>new</code> and <code>delete</code> operators yourself, <code>MemoryManager</code> provides member functions for allocation and deallocation, each function calling <code>new</code> and <code>delete</code> as needed but also tracking the requests. These functions force you to specify the system that needs the memory (graphics, physics, sound, etc.). The class logs information about the requests and keeps track of how much memory each system is currently using. If a request for allocation exceeds the system’s budget, the allocation fails, even though the global heap might have sufficient memory to support the request. The bottom line is that you cannot borrow memory from other systems. You get what you get. During development, if your system often attempts to exceed its budget, you most likely need to sit down with the game designers and explain why your budget needs to be revised. Just like in any other commercial application, the shipped product needs to be robust. If an allocation fails, the application must handle this gracefully. How you do that depends on your application and what the program is trying to do at the time.</p>
+<p>The advantage to a class like <code>MemoryManager</code> is that you can rely on the operating system and run-time libraries to handle the details of memory allocation and deallocation. The disadvantage is that you have the potential for fragmentation <em>of a system’s</em> <em>memory</em>. For example, if you have systems A, B, and C, and each in turn requests a block of memory, the global heap has used blocks organized as</p>
+<p><em>A</em><sub>0</sub>, <em>B</em><sub>0</sub>, <em>C</em><sub>0</sub>, <em>A</em><sub>1</sub>, <em>B</em><sub>1</sub>, <em>C</em><sub>1</sub>, <em>A</em><sub>2</sub>, <em>B</em><sub>2</sub>, <em>C</em><sub>2</sub>, . . .</p>
+<p>where the <em>Ai</em> are memory blocks for system <em>A</em>; <em>Bi</em> are memory blocks for system <em>B</em>; and <em>Ci</em> are memory blocks for system <em>C</em>. This type of fragmentation is not the same as fragmentation of the global heap. In the aforementioned example, all the blocks fill a contiguous portion of the global heap, so there is no heap fragmentation. But the blocks for a single system are scattered about the heap. This has the potential for generating cache misses during program execution.</p>
+<p>The alternative is to allocate <em>local heaps</em> for the systems. In its simplest form, each system receives a single contiguous block of memory (a local heap) from the global heap. The system may use only that memory. This can help to reduce fragmentation within a system. Moreover, it allows you to easily shut down (or restart) a system—deallocation of all the subblocks is simply not required. Instead, the local heap manager can reset its data structures. Of course, this alternative requires you to write a memory manager for the local heap.</p>
+<p>C++ has the concept of implementing the <code>new</code> and <code>delete</code> operators within a class. The idea is that the class knows about its memory patterns and usage, something the global operators do not. The class may take advantage of this, essentially providing its own local heap (allocated from the global heap) and memory management. Although this is a useful concept, the problem in a system such as the graphics system is that the collection of objects to be allocated and deallocated is heterogeneous. A single memory manager will not suffice for the system.</p>
+<h2 id="19-2-leak-detection-and-collecting-statistics">19.2 Leak Detection and Collecting Statistics</h2>
+<p>Before talking about the general concepts involved in building a memory management system, let us take a closer look at the C++ mechanism for allocating and deallocating memory via the global <code>new</code> and <code>delete</code> operators. The C++ language allows you to create allocation functions referred to as <em>placement new</em> operators. You may implement these to provide additional information when allocating memory and to include your own flavor of memory tracking and management. Wild Magic implements these to check for memory leaks and to collect statistics about memory usage. The statistical information is not extensive, but the source code is easy to modify, so you can include as much gathering of information as you like—even to the point of logging each and every memory allocation and deallocation in order to analyze the access patterns and memory utilization.</p>
+<p>The Wild Magic memory manager is encapsulated in the class named <code>Memory</code>, found in the Foundation library <code>System</code> folder. The class represents a singleton—all data members are static. By default, the memory manager is disabled. The macros <code>WM4_NEW</code> and <code>WM4_DELETE</code> expand to <code>new</code> and <code>delete</code>, respectively. To enable the system, you must define the preprocessor symbol <code>WM4_MEMORY_MANAGER</code>. I do so by including two build configurations, <code>DebugMemory</code> and <code>ReleaseMemory</code>, in the core libraries. The configurations define the preprocessor symbol in the project properties. The applications have build configurations that are dependent on the graphics API, so you will see configurations such as <code>Dx9DebugMemory</code> and <code>WglReleaseMemory</code>. The Linux makefiles and the Macintosh Xcode projects have similarly named configurations.</p>
+<p>When the memory manager is enabled, the macros are defined as shown next. Moreover, the global <code>new</code> and <code>delete</code> operators are overridden and placement <code>new</code> and <code>delete</code> operators are defined.</p>
+<pre><code>#define WM4_NEW new(__FILE__,__LINE__)
+#define WM4_DELETE delete
+void* operator new (size_t uiSize);
+void* operator new[](size_t uiSize);
+void* operator new (size_t uiSize, char* acFile, unsigned int uiLine);
+void* operator new[] (size_t uiSize, char* acFile, unsigned int uiLine);
+void operator delete (void* pvAddr);
+void operator delete[] (void* pvAddr);
+void operator delete (void* pvAddr, char* acFile, unsigned int uiLine);
+void operator delete[] (void* pvAddr, char* acFile, unsigned int uiLine);</code></pre>
+<p>An allocation using <code>WM4_NEW</code> leads to a call of the third or fourth <code>new</code> operator in the list. The macro <code>__FILE__</code> expands to the file name containing the line of code that has the allocation. The macro <code>__LINE__</code> expands to the line number for that line of code. The <code>uiSize</code> parameter is automatically generated by the compiler since it knows how large a memory chunk is needed to store a to-be-allocated object or an array of to-be-allocated objects. The <code>acFile</code> parameter receives the file name and the <code>uiLine</code> parameter receives the line number.</p>
+<p>As an example, suppose that the placement <code>new</code> operator is called (as compared to the placement <code>new[]</code> operator). The implementation of this function is</p>
+<pre><code>void* operator new (size_t uiSize, char* acFile, unsigned int uiLine)
+{
+    return Memory::Allocate(uiSize,acFile,uiLine,false);
+}</code></pre>
+<p>All the semantics of memory allocation and of the gathering of statistical information is wrapped up in the <code>Memory</code> function <code>Allocate</code>. The last parameter is a Boolean whose value is <code>false</code> if <code>new</code> is called but <code>true</code> if <code>new[]</code> is called. I track this to see if mismatches have occurred, pairing a call to <code>new</code> with a call to <code>delete[]</code> or pairing a call to <code>new[]</code> with a call to <code>delete</code>. Use your imagination to come up with all sorts of <code>Memory</code>-like classes you can build to track allocations and deallocations.</p>
+<p>My own allocation wrapper is</p>
+<pre><code>void* Memory::Allocate (size_t uiSize, char* acFile,
+    unsigned int uiLine, bool bIsArray)
+{
+    ms_uiNumNewCalls++;
+
+    // The ’assert’ used to be enabled to trap attempts to
+    // allocate zero bytes.  However, the DirectX function
+    // D3DXCheckNewDelete may pass in a value of zero.
+    // assert(uiSize &gt; 0);
+
+    // Allocate additional storage for the block header
+    // information.
+    size_t uiExtendedSize = sizeof(Block) + uiSize;
+    char* pcAddr = (char*)malloc(uiExtendedSize);
+
+    // Save the allocation information.
+    Block* pkBlock = (Block*)pcAddr;
+    pkBlock-&gt;Size = uiSize;
+    pkBlock-&gt;File = acFile;
+    pkBlock-&gt;Line = uiLine;
+    pkBlock-&gt;IsArray = bIsArray;
+    InsertBlock(pkBlock);
+
+    // Move the pointer to the start of what the user expects
+    // from ’new’.
+    pcAddr += sizeof(Block);
+
+    // Keep track of the number of allocated blocks and bytes.
+    ms_uiNumBlocks++;
+    ms_uiNumBytes += uiSize;
+
+    if (ms_uiMaxAllowedBytes &gt; 0
+    &amp;&amp;  ms_uiNumBytes &gt; ms_uiMaxAllowedBytes)
+    {
+        // The allocation has exceeded the maximum number of
+        // bytes.
+        assert(false);
+    }
+
+    // Keep track of the maximum number of bytes allocated.
+    if (ms_uiNumBytes &gt; ms_uiMaxAllocatedBytes)
+    {
+        ms_uiMaxAllocatedBytes = ms_uiNumBytes;
+    }
+
+    // Keep track of the distribution of sizes for allocations.
+    if (ms_bTrackSizes)
+    {
+        // Keep track of the largest block ever allocated.
+        if (uiSize &gt; ms_uiMaxBlockSize)
+        {
+            ms_uiMaxBlockSize = uiSize;
+        }
+
+        unsigned int uiTwoPowerI = 1;
+        int i;
+        for (i = 0; i &lt;= 30; i++, uiTwoPowerI &lt;&lt;= 1)
+        {
+            if (uiSize &lt;= uiTwoPowerI)
+            {
+                ms_auiHistogram[i]++;
+                break;
+            }
+        }
+        if (i == 31)
+        {
+            ms_auiHistogram[i]++;
+        }
+    }
+
+    return (void*)pcAddr;
+}</code></pre>
+<p>The function has a mixture of memory management and statistical gathering. Let’s look at the memory management first. Abstractly, a call to the global <code>new</code> operator resolves to a request for a specific number of bytes from memory. A run-time library might very well use <code>malloc</code> to allocate the memory and just return the pointer to the memory block. My manager actually allocates the requested number of bytes, <em>and it prepends extra bytes that store information about the request</em>. The extra bytes are structured according to the nested struct <code>Memory::Block</code>,</p>
+<pre><code>class Memory
+{
+public:
+    struct Block
+    {
+        size_t Size;
+        const char* File;
+        unsigned int Line;
+        bool IsArray;
+        Block* Prev;
+        Block* Next;
+    };
+};</code></pre>
+<p>In <code>Memory::Allocate</code>, the size of the requested memory plus the size for a <code>Block</code> is stored in <code>uiExtendedSize</code>. The allocation occurs using <code>malloc</code>; do not call <code>new</code> here because you will get an infinitely recursive call! The allocated memory is typecast to a <code>Block</code> to allow you to store statistical information in that block. The struct member <code>Size</code> stores the requested number of bytes for the allocation. The member <code>File</code> stores a pointer to the file name. The file name is stored as global data, so <code>File</code> is not a dynamically allocated field of <code>Block</code>. The member <code>Line</code> stores the line number of the file where the allocation occurs. The member <code>IsArray</code> indicates whether <code>new</code> or <code>new[]</code> was called.</p>
+<p>The last two data members of <code>Block</code>—namely, <code>Prev</code> and <code>Next</code>—support keeping track of the memory blocks using a doubly linked list. This is <em>not</em> an attempt to usurp the responsibilities of the global heap manager. The doubly linked list exists only to efficiently generate a report at the end of the application. It is expected that the list of blocks is empty. If it is not, a traversal of the list is performed and the block information is written to disk. The information includes the file names and line numbers where the blocks were allocated, hopefully giving you some valuable information that lets you discover why the blocks were not deallocated. The report is generated at any time by a call to <code>Memory::GenerateReport</code>.</p>
+<p>After the <code>Block</code> information is initialized, it is necessary to return a pointer to the caller that points to the actual data it expects—the memory occurring immediately after the <code>Block</code> header. This happens by incrementing the full block pointer <code>pcAddr</code> by the size of the header.</p>
+<p>The deallocation that is paired with the allocation mentioned previously is</p>
+<pre><code>void operator delete (void* pvAddr)
+{
+    Memory::Deallocate((char*)pvAddr,false);
+}</code></pre>
+<p>The semantics of deallocation and statistical information gathering are also handled by the <code>Memory</code> class. The deallocation function is</p>
+<pre><code>void Memory::Deallocate (char* pcAddr, bool bIsArray)
+{
+    ms_uiNumDeleteCalls++;
+
+    if (!pcAddr)
+    {
+        return;
+    }
+
+    // Move the pointer to the start of the actual allocated block.
+    pcAddr -= sizeof(Block);
+
+    // Get the allocation information and remove the block.  The removal
+    // modifies only the Prev and Next pointers, so the block information is
+    // accessible after the call.
+    Block* pkBlock = (Block*)pcAddr;
+    RemoveBlock(pkBlock);
+
+    // Check for correct pairing of new/delete or new[]/delete[].
+    assert(pkBlock-&gt;IsArray == bIsArray);
+
+    // Keep track of the number of allocated blocks and bytes.  If the number
+    // of blocks is zero at this time, a delete has been called twice on the
+    // same pointer.  If the number of bytes is too small at this time, some
+    // internal problem has occurred within this class and needs to be
+    // diagnosed.
+    assert(ms_uiNumBlocks&gt;0&amp;&amp; ms_uiNumBytes &gt;= pkBlock-&gt;Size);
+    ms_uiNumBlocks--;
+    ms_uiNumBytes -= pkBlock-&gt;Size;
+
+    // Deallocate the memory block.
+    free(pcAddr);
+}</code></pre>
+<p>Regarding the memory management itself, the <code>Memory::Allocate</code> function called <code>malloc</code> to allocate a block of the requested size, including enough memory to store a <code>Block</code> header. The <code>pcAddr</code> pointer was incremented to point to the memory that the application expects. Before the memory can be deallocated, <code>pcAddr</code> must be decremented to point to the beginning of the header block. Once all statistical information is computed, a call to <code>free</code> causes the memory to be deallocated.</p>
+<p>The statistics collected by the memory manager include counting how many times <code>new</code> or <code>new[]</code> is called (<code>ms_uiNumNewCalls</code>) and how many times <code>delete</code> or <code>delete[]</code> is called (<code>ms_uiNumDeleteCalls</code>). The number of currently active blocks is maintained (<code>ms_uiNumBlocks</code>), as well as the number of currently used bytes (<code>ms_uiNumBytes</code>). The number of bytes includes what the user requested but not the amount of memory used by the <code>Block</code> headers.</p>
+<p>I also allow the user to specify the maximum amount of memory used by the entire engine by setting <code>ms_uiMaxAllocatedBytes</code>. When exceeded, an assert is triggered in debug mode. In an application that must not exceed its budget, you probably will need to modify the <code>Memory</code> class to gracefully exit (no memory allocated) and the application must respond to the crisis accordingly.</p>
+<p>Finally, I keep track of the maximum-size block ever allocated (<code>ms_uiMaxBlock-Size</code>). I also keep track of the number of allocated blocks of various sizes. The array element <code>ms_auiHistogram[0]</code> stores the number of allocated blocks of size 1. The array element <code>ms_auiHistogram[31]</code> stores the number of allocated blocks of size larger than 2<sup>30</sup>. For 1≤ <em>i</em> ≤ 30, the element <code>ms_auiHistogram[i]</code> stores the number of allocated blocks of size <em>n</em>, where 2<sup><em>i</em></sup><sup>−1</sup> <em>&lt; n</em> ≤ 2<sup><em>i</em></sup>. If you discover that you have a large number of allocations of small chunks of memory, you will want to understand why this is occurring and formulate a plan on how to avoid this.</p>
+<p>The information I store is relatively minimal. As you increase the amount of information to be stored, the block header size must increase. This measurement system itself affects memory usage, so you need to be careful about the memory usage by the memory manager on a machine with a small amount of memory.</p>
+<p>Some memory management systems make an attempt to detect <em>memory overruns</em>. You can have a <code>Header</code> class to store information about the allocated memory block, but the end of the structure has a fixed number of bytes, called <em>guard bytes</em>, that are initialized to some known values. A <code>Header</code> object occurs before the user-requested memory block. You can also have a <code>Footer</code> class to store information after the userrequested memory block. This might be something as simple as a fixed number of guard bytes also initialized to some known values. When a memory block is deallocated, a check is made to see if the guard bytes have changed values. If they have, then memory was written to it that should not have been. When running in debug mode in Microsoft Visual Studio, you may have seen messages about heap corruption. The memory manager is set up to use guard bytes and in this case has detected that a memory overrun has occurred.</p>
+<p>A system that uses guard bytes is not perfect. If your application incorrectly writes to memory in the <code>Header</code> block <em>before</em> the guard bytes, the error is not detected on deallocation, but the header information has been destroyed. In my <code>Memory</code> class, if the block size is accidentally overwritten, the deallocation is incorrect, most likely resulting in some type of crash. You can be more sophisticated in the design of header and footer information, but at the cost of performance during debug runs. For example, you could use a <em>cyclic redundancy check</em> (CRC) by storing derived information from the header/footer on allocation and then verifying the derived information has not changed on deallocation. The CRC information most likely is not stored with the allocated block, but in some location that (hopefully) is far enough away from the actively used memory to protect it from corruption itself.</p>
+<p>If you want fine-tuned information about memory usage, you could also have a logging system that writes to disk information about each and every allocation/ deallocation call. This is very slow if you write to disk every time, but you can attempt to have a <em>disk cache</em>, either provided by the hardware itself or by a virtual disk in system memory. You amortize the costs by writing to the cache, flushing it to disk when full. Statistical analyses may be applied to the logged information to give you an idea of how your game application is using (or abusing) memory.</p>
+<h2 id="19-3-general-memory-management-concepts">19.3 General Memory Management Concepts</h2>
+<p>The issues in buidling a memory management system are the same as those for building other software components. You have a number of goals to achieve and not all of them are possible simultaneously. There are trade-offs to consider. Your choices need to be based on understanding how such a system will be used in your applications.</p>
+<p>The three main issues to deal with are <em>memory utilization</em>, <em>speed of allocation/</em> <em>deallocation</em>, and <em>memory reclamation</em>. A memory management system with good memory utilization will waste as little space as possible in the full amount of memory it must manage. If the current memory has lots of small chunks of unused memory, finding a chunk to accommodate an allocation request is costly, so the allocation is slow. On the other hand, if the memory manager does not have to search every available chunk of unused memory to find a free block to satisfy an allocation request, the allocation is quite fast. Thus, memory utilization and speed of allocation are at direct odds with each other. Regardless of which factor you decide on, it is possible that enough free memory exists to satisfy an allocation request, but the problem is that the required amount is not contiguous. The full memory block is said to be <em>externally fragmented</em>. You have a few options in responding to the allocation request. The easiest, but most undesirable, is to simply fail and return a null pointer. Another possibility is to borrow memory from the global heap, but this defeats the requirement of having a memory budget. Yet another possibility, one that is desirable but comes with some cost, is to reorganize the free memory and package it into a contiguous block, after which the allocation request is granted. The reorganization is referred to as <em>memory compaction</em>, or <em>garbage collection</em>.</p>
+<h3 id="19-3-1-allocation-using-sequential-fit-methods">19.3.1 Allocation Using Sequential-Fit Methods</h3>
+<p>The full memory block is a contiguous collection of bytes. Sub-blocks of contiguous bytes are either <em>free</em> for allocation or <em>used</em> because they were already allocated and are currently in use by the application. The free blocks are maintained as a doubly linked list. Hypothetical block structures are listed next. The status flag, <code>Used</code>, is listed as a Boolean in order to keep the pseudocode simple. In practice you can make this a 1-bit quantity, using the high-order bit of the size variable.</p>
+<pre><code>class HeaderBlock
+{
+public:
+    bool Used;
+    unsigned int Size;
+    Block* Prev;
+    Block* Next;
+};
+
+class FooterBlock
+{
+public:
+    bool Used;
+    unsigned int Size;
+};</code></pre>
+<p>It is possible to represent a doubly linked list with only a single pointer member per object. The trick is to store the exclusive-or of the addresses of the previous and next blocks. If <em>P</em> is the address of the previous block and <em>N</em> is the address of the next block, the current block stores <em>P</em> ⊗ <em>N</em>, where ⊗ denotes the exclusive-or of the address treated as integer values. Two useful properties for exclusive-or are <em>P</em> = <em>(P</em> ⊗ <em>N)</em> ⊗ <em>N</em> and <em>N</em> = <em>(P</em> ⊗ <em>N)</em> ⊗ <em>P</em>. Let <em>L</em> be a known address for a node in the doubly linked list, typically the starting node for a list traversal. You must also have an address <em>S</em> to “start” a traversal. Let this be the address of the previous node for <em>L</em>, say, <em>S</em> = <em>P</em>. To obtain the address of the next node, use <em>L</em> ⊗ <em>S</em> = <em>(P</em> ⊗ <em>N)</em> ⊗ <em>P</em> = <em>N</em>.</p>
+<p>The <code>HeaderBlock</code> and <code>FooterBlock</code> classes are intended for use by the <code>MemoryMan-ager</code>, which allocates the full memory block using <code>malloc</code> and typecasts it to be of type <code>Block</code>.</p>
+<pre><code>m_memoryBudget = &lt;integer specified by client system&gt;;
+m_fullMemory = (char*)malloc(memoryBudget);
+
+// for convenience in allocating/deallocating
+m_hsize = sizeof(HeaderBlock);
+m_fsize = sizeof(FooterBlock);
+m_hfsize = m_hsize + m_fsize;
+
+HeaderBlock* header = (HeaderBlock*)m_fullMemory;
+header-&gt;Used = false;
+header-&gt;Size = m_memoryBudget;
+FooterBlock* footer = (FooterBlock*)(m_fullMemory +
+    m_memoryBudget - m_fsize);
+footer-&gt;Used = false;
+footer-&gt;Size = m_memoryBudget;
+
+// The memory manager stores the free list of blocks as a
+// doubly linked cyclic list.
+header-&gt;Prev = header;
+header-&gt;Next = header;
+
+// the first free block to examine when allocating
+m_freeBlock = (HeaderBlock*)m_fullMemory;</code></pre>
+<p>The header information is stored in the first part of the full memory block. The information is duplicated at the end of the block. As blocks are split during allocation, each sub-block has header information associated with it. This status and size information is repeated at the end of the block. These are convenient for coalescing adjacent sub-blocks during deallocation; the details are presented later in this discussion.</p>
+<p>Memory allocation is described by the following pseudocode. The function <code>SearchByPolicy</code> iterates over the list of free blocks, starting with <code>m_freeBlock</code>, searching for a block with sufficient memory to satisfy the request. You get to specify a policy for the search, of which a few are discussed later.</p>
+<pre><code>char* MemoryManager::Allocate (unsigned int requestedSize)
+{
+    HeaderBlock* header = SearchByPolicy(requestedSize);
+    if (header == NULL)
+    {
+        // What to do when the allocation request fails?
+        return NULL;
+    }
+
+    unsigned int Size = header-&gt;Size;
+    FooterBlock* footer = header + Size - m_fsize;
+    if (Size == requestedSize + m_hfsize)
+    {
+        // The block is an exact fit for the requested size.
+
+        // the allocated memory from the caller’s perspective
+        char* allocated = header + m_hsize;
+        header-&gt;Used = true;
+        footer-&gt;Used = true;
+        // Detach the block from the free list.
+        if (header-&gt;Next == header)
+        {
+            // This is the only block on the free list.
+            m_freeBlock = 0;
+        }
+        else
+        {
+            m_freeBlock-&gt;Prev-&gt;Next = m_freeBlock-&gt;Next;
+            m_freeBlock-&gt;Next-&gt;Prev = m_freeBlock-&gt;Prev;
+            m_freeBlock = m_freeBlock-&gt;Next;
+        }
+        return allocated;
+    }
+
+    // The free block has more storage than is needed for the
+    // allocation request.  We need to split it into two blocks,
+    // but because of header/footer space requirements, the
+    // free block needs to be sufficiently large.
+    if (Size &gt;= requestedSize + 2*m_hfsize)
+    {
+        // the allocated memory from the caller’s perspective
+        char* allocated = header + m_hsize;
+
+        // Split the block into a used block and a free block.
+        HeaderBlock* usedHeader = header;
+        FooterBlock* usedFooter = header + m_hsize + requestedSize;
+        HeaderBlock* freeHeader = usedFooter + m_fsize;
+        FooterBlock* freeFooter = footer;
+        usedHeader-&gt;Used = true;
+        usedFooter-&gt;Used = true;
+        freeHeader-&gt;Used = false;
+        freeFooter-&gt;Used = false;
+
+        // Update the block sizes to reflect the splitting.
+        unsigned int usedSize = requestedSize + m_hfSize;
+        freeHeader-&gt;Size = header-&gt;Size - usedSize;
+        usedHeader-&gt;Size = usedSize;
+
+        // The used block is not part of a list structure.  The
+        // free block inherits the previous/next pointers from
+        // the used block.
+        freeHeader-&gt;Prev = header-&gt;Prev;
+        freeHeader-&gt;Next = header-&gt;Next;
+
+        m_freeBlock = freeHeader;
+
+        return allocated;
+    }
+
+    // The free block has more storage than is needed for the
+    // allocation request, but there is not enough storage to
+    // split the block into two sub-blocks, each with a header
+    // and a footer.  Allocate as in the exact-fit case, but
+    // with the understanding that a small amount of memory is
+    // wasted (the application is unaware this memory exists).
+    // This is called &quot;internal fragmentation.&quot;
+
+    // the allocated memory from the caller’s perspective
+    char* allocated = header + m_hsize;
+    header-&gt;Used = true;
+    footer-&gt;Used = true;
+
+    // Detach the block from the free list.
+    if (header-&gt;Next == header)
+    {
+        // This is the only block on the free list.
+        m_freeBlock = 0;
+    }
+    else
+    {
+        m_freeBlock-&gt;Prev-&gt;Next = m_freeBlock-&gt;Next;
+        m_freeBlock-&gt;Next-&gt;Prev = m_freeBlock-&gt;Prev;
+        m_freeBlock = m_freeBlock-&gt;Next;
+    }
+    return allocated;
+}</code></pre>
+<p>Figure 19.1 shows the free list before and after splitting of the current block.</p>
+<p>Memory deallocation is described by the following pseudocode. Attempts are made to coalesce the deallocated block with memory-adjacent free blocks.</p>
+<pre><code>void MemoryManager::Deallocate (char* toDeallocate)
+{
+    // Assert:  toDeallocate is not NULL.
+    HeaderBlock* header = toDeallocate - m_hsize;</code></pre>
+<figure class="table-wrap figure-img">
+  <img src="../images/p910-266.png" alt="Figure 19.1 The free list of memory blocks. (a) The free block before splitting. (b) The used block and free block after splitting." width="503" height="243" loading="lazy">
+  <figcaption class="figure-caption">Figure 19.1 The free list of memory blocks. (a) The free block before splitting. (b) The used block and free block after splitting.</figcaption>
+</figure>
+<pre><code>FooterBlock* footer = header + header-&gt;Size - m_fsize;
+header-&gt;Used = false;
+footer-&gt;Used = false;
+
+if (m_freeBlock == NULL)
+{
+    // The free list is empty; just add the block to it.
+    // The header and footer sizes are already correct.
+    header-&gt;Prev = header;
+    header-&gt;Next = header;
+    m_freeBlock = header;
+    return;
+}
+
+// Check if the left memory-adjacent neighbor is free.
+// If so, coalesce the two blocks.
+FooterBlock* leftFooter = header - m_fsize;
+if (leftFooter-&gt;Used == false)
+{
+    HeaderBlock* leftHeader = leftFooter -
+        leftFooter-&gt;Size - m_hsize;
+    leftHeader-&gt;Size += header-&gt;Size;
+    leftFooter-&gt;Size = leftHeader-&gt;Size;
+    if (leftHeader-&gt;Next == leftHeader)
+    {
+        // This block is the only free one remaining on the free list.
+        return;
+    }
+
+    // Remove the coalesced block from the free list.  This
+    // makes the current block appear to be used, which sets
+    // up for coalescing with the right block and/or for
+    // adding the coalesced block back to the free list.
+    header = leftHeader;
+    header-&gt;Next-&gt;Prev = header-&gt;Prev;
+    header-&gt;Prev-&gt;Next = header-&gt;Next;
+}
+
+// Check if the right memory-adjacent neighbor is free.
+// If so, coalesce the two blocks.
+HeaderBlock* rightHeader = header + header-&gt;Size;
+if (rightHeader-&gt;Used == false)
+{
+    FooterBlock* rightFooter = rightHeader +
+        rightHeader-&gt;Size - m_fsize;
+    header-&gt;Size += rightHeader-&gt;Size;
+    rightFooter-&gt;Size = header-&gt;Size;
+
+    header-&gt;Prev = rightHeader-&gt;Prev;
+    header-&gt;Next = rightHeader-&gt;Next;
+
+    if (header-&gt;Prev == header)
+    {
+        // This block is the only free one remaining on the free list.
+        m_freeBlock = header;
+        return;
+    }
+
+    // Remove the coalesced block from the free list.  This
+    // makes the current block appear to be used, which sets
+    // up for adding the coalesced block back to the free list.
+    header-&gt;Next-&gt;Prev = header-&gt;Prev;
+    header-&gt;Prev-&gt;Next = header-&gt;Next;
+}
+
+// Add the block to the free list.
+m_freeBlock-&gt;Prev-&gt;Next = header;</code></pre>
+<figure class="table-wrap figure-img">
+  <img src="../images/p912-267.png" alt="Figure 19.2 Coalescing the used block with the left free block. (a) Before coalescing. (b) After coalescing." width="503" height="234" loading="lazy">
+  <figcaption class="figure-caption">Figure 19.2 Coalescing the used block with the left free block. (a) Before coalescing. (b) After coalescing.</figcaption>
+</figure>
+<pre><code>    header-&gt;Prev = m_freeBlock-&gt;Prev;
+    header-&gt;Next = m_freeBlock;
+    m_freeBlock-&gt;Prev = header;
+}</code></pre>
+<p>The Boolean <code>Used</code> fields in the header and footer are set to <code>false</code>, so all processing in this function is with blocks marked as “free.”</p>
+<p>Figure 19.2 shows the situation before and after coalescing the used block with the left free block. The coalesced block is removed from the free list. This allows the attempt to coalesce with the right free block, making it appear as if the current block is used. If the block to be deallocated does not have a left free neighbor, then the block is also ready to attempt to coalesce with the right free block.</p>
+<p>Figure 19.3 shows the situation before and after coalescing the used block with the right free block. The coalesced block is removed from the free list. This supports adding the block to the free list. If the block to be deallocated had neither a left free nor a right free neighbor, it is ready to be added to the free list.</p>
+<p>The mechanics for updating the free list are straightforward. The heart of the matter, though, is the policy for searching that is encapsulated by the function <code>SearchBy-Policy</code> in <code>MemoryManager::Allocate</code>. A few standard policies are as follows:</p>
+<p><em>First fit</em>. The free list of blocks is traversed until a block is found that is large enough to satisfy the allocation request. Of all the policies, this one tends to have the minimum amount of search time, but can choose quite large blocks when in fact a better-fitting one exists.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p913-268.png" alt="Figure 19.3 Coalescing the used block with the right free block. (a) Before coalescing. (b) After coalescing." width="503" height="236" loading="lazy">
+  <figcaption class="figure-caption">Figure 19.3 Coalescing the used block with the right free block. (a) Before coalescing. (b) After coalescing.</figcaption>
+</figure>
+<p><em>Best fit</em>. The free list of blocks is traversed until either an exact-fitting block is found or until the entire list has been traversed. In the latter case, the smallest block able to satisfy the request is chosen. This can be quite expensive because of having to traverse the entire list, but in exchange you get good memory utilization.</p>
+<p><em>Optimal fit</em>. This is an approach that is designed to be a compromise between the first-fit and best-fit policies. The free list of blocks is traversed. A sample of <em>n</em> free blocks able to satisfy the allocation request is created, and the size of the best-fitting block in the sample is tracked. After the sample is created, the free list is traversed further until a block is found that is a better fit for the allocation request than the best-fitting block in the sample. This “optimal” block is used to satisfy the request. The concept has quite a bit of statistics to back it up. The result is that a certain percent of the time (dependent on <em>n</em>) you will actually choose the block produced by the best-fit policy. If the optimal-fit policy fails to find a suitable block after the sample is built, the method falls back to the best-fit policy. An amortized analysis shows that the optimal-fit policy generally performs better than the best-fit policy (on average, of course).</p>
+<p><em>Worst fit</em>. The largest block on the free list is chosen. The idea is that over time, the number of small blocks on the free list will be lower than what other policies produce.</p>
+<p>Regardless of the policy selected, the general rule of thumb is that the sequentialfit methods have good memory utilization but slow memory allocation because of the free-list traversals.</p>
+<p><strong>Exercise 19.1</strong> Implement a memory manager that uses sequential-fit methods. Implement the four policies discussed here and devise some experiments to compare their performances.</p>
+<h3 id="19-3-2-allocation-using-buddy-system-methods">19.3.2 Allocation Using Buddy-System Methods</h3>
+<p>A different approach to memory allocation is the <em>buddy system</em>. The goal is to improve on sequential-fit methods by having faster allocation, hopefully not leading to a significant reduction in memory utilization.</p>
+<p>The ideas are illustrated for <em>binary buddy systems</em>. The full memory pool has 2<sup><em>m</em></sup> storage locations for some user-specified <em>m</em>. The memory blocks used to satisfy allocation requests are required to have sizes that are powers of 2. The maximum block size is, of course, 2<sup><em>m</em></sup>. The minimum block size must be large enough to store any header and footer information as well as what the user has requested for the allocation. The memory manager maintains a set of doubly linked lists for tracking free blocks, one for each power-of-2 block size. That is, the doubly linked list <code>FreeList[p]</code> contains free blocks that are all of size 2<sup><em>p</em></sup>.</p>
+<p>When a block of size <em>n</em> is requested for allocation (<em>n</em> includes the size of storage for headers and footers), the smallest <em>p</em> is computed for which <em>n</em> ≤ 2<sup><em>p</em></sup>. If <code>FreeList[p]</code> is not empty, a block on this list is used to satisfy the allocation request. If <em>n &lt;</em> 2<sup><em>p</em></sup>, there will be some unused memory in the block—exactly 2<sup><em>p</em></sup> − <em>n</em> storage locations. Thus, some internal fragmentation can occur in the system.</p>
+<p>If <code>FreeList[p]</code> is empty but <code>FreeList[p+1]</code> is not, a free block in the latter list is used to satisfy the allocation request. This block has 2<sup><em>p</em></sup><sup>+1</sup> storage locations, but we already know that <em>n</em> ≤ 2<sup><em>p</em></sup>, so there is an excess of wasted storage, at least 2<sup><em>p</em></sup> storage locations. To avoid the waste, the block is split into two sub-blocks, each with 2<sup><em>p</em></sup> storage locations. The block of size 2<sup><em>p</em></sup><sup>+1</sup> is removed from <code>FreeList[p+1]</code>, the two subblocks are added to <code>FreeList[p]</code>, and the first of these sub-blocks is used to satisfy the allocation request.</p>
+<p>Of course it is also possible that <code>FreeList[p+1]</code> is empty. Generally, the first nonempty free list is located, say, <code>FreeList[p+i]</code>, for some <em>i &gt;</em> 0. A block in this list has size 2<sup><em>p</em></sup><sup>+</sup><sup><em>i</em></sup> and is removed. The block is split into two sub-blocks, one of them placed on the list <code>FreeList[p+i-1]</code>. The other sub-block is further subdivided and the process repeated until you finally have added one block to each of the lists <code>FreeList[p]</code> through <code>FreeList[p+i-1]</code> and the remaining block is of size 2<sup><em>p</em></sup> and is used to satisfy the allocation request.</p>
+<p>When a block of size 2<sup><em>k</em></sup><sup>+1</sup> is subdivided into two sub-blocks, each of size 2<sup><em>k</em></sup>, the sub-blocks are said to be <em>buddies</em>. The memory deallocation algorithm releases a used block of size 2<sup><em>k</em></sup> by adding it to <code>FreeList[k]</code>. If that block’s buddy is also on the free list, the two are removed from <code>FreeList[k]</code> and coalesced into a block of size 2<sup><em>k</em></sup><sup>+1</sup>, and the coalesced block is added to <code>FreeList[k+1]</code>. It is possible yet again that the buddy of this block is also on that free list. These are coalesced and the process repeated until a block reinserted into a free list does not have its buddy there.</p>
+<p>To coalesce two blocks, it is not sufficient that they be adjacent in memory. Consider a block of 4 bytes. The splitting of the block produces two sub-blocks, each having 2 bytes. These sub-blocks are further subdivided into 1-byte units. If the bytes are numbered 0, 1, 2, and 3, the original block has bytes {0, 1, 2, 3}. The first split produces blocks {0, 1} and {1, 2}. The second split produces {0}, {1}, {2}, and {3}. The bytes 0 and 1 are buddies and the bytes 2 and 3 are buddies. However, 1 and 2 are not buddies, even though they are adjacent in memory.</p>
+<p>Because of the binary subdivision, it is easy to identify buddies based on the memory addresses of their first bytes relative to the beginning of the full memory block. That is, think of the full memory block as having address zero. Buddies of size 2<sup><em>k</em></sup> will have relative addresses where the first buddy (in memory-address order) has 0-valued bits in locations 0 through <em>k</em>, where 0 is the location of the least significant bit. The second buddy has 0-valued bits in locations 0 through <em>k</em> − 1, but a 1-valued bit in location <em>k</em>.</p>
+<p>Memory allocation is described by the following pseudocode. It assumes that the <code>MemoryManager</code> class has defined a set of free lists for the various block sizes. The data member of <code>MemoryManager</code> that stores the power <em>m</em> of 2<sup><em>m</em></sup>, the size of the full memory, is <code>m_maxPower</code>. The <code>HeaderBlock</code> class is used here with one minor modification: the <code>Size</code> field stores the logarithm (base 2) of the block size. That is, if the block stores 2<sup><em>k</em></sup> units, then the <code>Size</code> field stores <em>k</em> and not 2<sup><em>k</em></sup>. There is no need for the <code>FooterBlock</code> class.</p>
+<pre><code>char* MemoryManager::Allocate (unsigned int requestedSize)
+{
+    // Compute the smallest integer k for which the requested
+    // size n satisfies n &lt;= pow(2,k) and there is a free list
+    // with blocks of size pow(2,k).
+    unsigned int kmin = ceiling(Log2(requestedSize));
+    unsigned int k = kmin;
+    List freeList = empty_list;
+    for (/**/; k &lt;= m_maxPower; k++)
+    {
+        freeList = m_freeList[k];
+        if (freeList is not empty)
+        {
+            break;
+        }
+    }
+    if (freeList is empty or k &gt; m_maxPower)
+    {
+        // The request cannot be satisfied.  What to do?
+        return NULL;
+    }
+    // Remove a block from the free list.
+    HeaderBlock* header = freeList.RemoveFront();
+    header-&gt;Used = true;
+
+    // Subdivide the blocks until you find one of the
+    // minimal size to satisfy the request.
+    while (k &gt; kmin)
+    {
+        // The block needs to be split.
+        k=k-1;
+        HeaderBlock* buddy = header + pow(2,k);
+        buddy-&gt;Used = false;
+        buddy-&gt;Size = k;
+
+        // The list m_freeList[k] is empty to have gotten
+        // here.  Add buddy to this list (easy).
+        m_freeList[k] = buddy;
+        buddy-&gt;Prev = buddy;
+        buddy-&gt;Next = buddy;
+    }
+
+    // At this point we know k == kmin.
+    char* allocated = header + m_hsize;
+    return allocated;
+}</code></pre>
+<p>Memory deallocation is described by the following pseudocode. Attempts are made to coalesce buddies.</p>
+<pre><code>void MemoryManager::Deallocate (char* toDeallocate)
+{
+    // Assert:  toDeallocate is not NULL.
+    HeaderBlock* header = toDeallocate - m_hsize;
+
+    // Get the buddy of this block.
+    unsigned int k = header-&gt;Size;  // Block size is really 2^k.
+    unsigned int bitKmask = pow(2,k);
+    HeaderBlock* buddy = header XOR bitKmask;  // complement bit k
+
+    while (true)
+    {
+        if ((buddy-&gt;Used == true)  // buddy in use
+        ||  (k == m_maxPower)      // header is full memory
+        ||  (buddy-&gt;Size != k))    // buddy free, size mismatch
+        {
+            // The buddy is not available for coalescing.
+            header-&gt;Used = false;
+            m_freeList[k].InsertBlock(header);
+            return;
+        }
+
+        // The buddy is available for coalescing.
+        m_freeList[k].RemoveBlock(buddy);
+        header = minimum(header,buddy);
+        header-&gt;Used = false;
+        k=k+1;
+        header-&gt;Size = k;
+        bitKmask = 2*bitKmask;
+        buddy = header XOR bitKmaxk;
+    }
+}</code></pre>
+<p>The use of power-of-2 blocks leads to poor memory utilization because of the internal fragmentation but is relatively fast for allocation. Other methods of splitting lead to less internal fragmentation. The sizes of blocks and their two binary buddies are represented by the recurrence relation</p>
+<div class="math-display" role="math" aria-label="Sp = 2p, Sn = Sn−1 + Sn−1, n &gt; p"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>Sp</i> = 2<sup><i>p</i></sup>, <span class="mgap"></span> <i>Sn</i> = <i>Sn</i><sub>−1</sub>+ <i>Sn</i><sub>−1</sub>, <span class="mgap"></span> <i>n &gt; p</i></span><span class="mr-r"></span></span></div>
+<p>with <em>Sn</em> the size of the block and <em>Sn</em><sub>−1</sub> the size of the sub-blocks. The smallest block size is <em>Sp</em>. Alternative buddy systems use different recurrence relations. The Fibonacci buddy system uses</p>
+<div class="math-display" role="math" aria-label="Sn = Sn−1 + Sn−2, n ≥ 2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>Sn</i> = <i>Sn</i><sub>−1</sub>+ <i>Sn</i><sub>−2</sub>, <span class="mgap"></span> <i>n</i> ≥ 2</span><span class="mr-r"></span></span></div>
+<p>for suitably chosen initial sizes <em>S</em><sub>0</sub> and <em>S</em><sub>1</sub>. A generalized Fibonacci buddy system uses</p>
+<div class="math-display" role="math" aria-label="Sn = Sn−1 + Sn−k, n ≥ k"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>Sn</i> = <i>Sn</i><sub>−1</sub>+ <i>Sn</i><sub>−<i>k</i></sub>, <span class="mgap"></span> <i>n</i> ≥ <i>k</i></span><span class="mr-r"></span></span></div>
+<p>and requires you to specify <em>k &gt;</em> 2 and initial sizes <em>S</em><sub>0</sub> through <em>Sk</em><sub>−1</sub>. Yet another alternative is to support sizes 2<sup><em>k</em></sup> and 3 . 2<sup><em>k</em></sup> in hopes of obtaining less internal fragmentation.</p>
+<p><strong>Exercise 19.2</strong> Implement a memory manager that uses the binary buddy method. <strong><em>Note:</em></strong> The pseudocode for allocation and deallocation is based on the full memory block having starting address zero; that is, the pseudocode uses relative addressing. Your actual implementation needs to take this into account when computing addresses.</p>
+<h3 id="19-3-3-allocation-using-segregated-storage-methods">19.3.3 Allocation Using Segregated-Storage Methods</h3>
+<p>The sequential-fit methods and the buddy methods both use a contiguous block of memory to manage. The blocks can be of arbitrary (and nonuniform) sizes. The mixing of block sizes is problematic in affecting the performance of the memory manager, but mixed block sizes are essential in a general-purpose system. <em>Segregatedstorage methods</em> are a compromise in hopes of obtaining better performance.</p>
+<p>A contiguous block of memory is used by the memory manager, but this block is partitioned into smaller chunks. Each chunk has its own mechanism for storage, allocation, and deallocation. In a sense, I have already suggested this for game console applications—each engine gets its own chunk of memory and each engine is responsible for managing that memory. In a general-purpose system, each chunk might represent a collection of uniform-sized blocks, which are easier to manage regarding allocation and deallocation (much like the class <code>new</code> operator does).</p>
+<p>I will not go into the details of such methods here. Systems like these are used in memory paging systems for standard operating systems. They have also been studied extensively in the field of database management. The systems have partitioned storage, but then require some type of indexed structure on top of the partitions to allow fast access to them. The material in the preceding sections on memory management is intended to get you to think about memory budgets and the fact that building your own memory management system for a game component (graphics engine, physics engine, etc.) is a reasonable thing to do when you need really tight control over the resources on a game console.</p>
+<h3 id="19-3-4-memory-compaction">19.3.4 Memory Compaction</h3>
+<p>Although I am certain your own applications never run out of memory (famous last words), a memory management system must deal with the improbable, but possible, failure to grant an allocation request. If you really are out of all possible memory, consider yourself short on luck. However, it is more likely that memory is available, but the free blocks are not large enough to satisfy the allocation request.</p>
+<p>In a language such as Java, the memory management system automatically handles this problem. Moreover, you the programmer do not have to explicitly allocate or deallocate memory. The objects in Java are reference counted. Whenever you are finished referencing an object and either explicitly or implicitly release your hold on that object, if the object’s reference count becomes zero, Java will make the associated memory available for later use. This might not happen the moment you release your hold on the object, but the language does allow you to tell the system to do garbage collection.</p>
+<p>In a language such as C++, you call <code>new</code> and <code>delete</code> as needed. If you forget to delete memory at the time you no longer need it, no one will remind you of this. You are responsible for requesting allocations and deallocations. Use of the Standard Template Library (STL) might help you to some degree because the containers tend to isolate you from when memory is allocated or deallocated. However, your applications might very well be dynamically allocated STL containers, in which case you are back to managing allocation and deallocation requests. In Wild Magic, much of the responsibility for this is handled by the smart pointer and reference counting system. The <code>Object</code> class has support for this, and the initialization and termination system has components that attempt to detect <em>object leaks</em>. The <code>Memory</code> class provides support for detecting <em>memory leaks</em>. The two together give you some automatic support for memory management at a high level.</p>
+<p>That said, the inevitability of a failed allocation request must be dealt with. This is especially true if you write your own memory manager as described previously. Reclaiming small memory blocks in order to satisfy an allocation request is called <em>memory compaction</em>.</p>
+<p>The topics of memory compaction and garbage collection are quite large. I will not discuss the details here. You may find a good presentation of this in many data structure books and in Volume 1 of Knuth’s famous series [Knu73]. The key algorithms to look into are <em>mark-and-sweep</em> methods for automatic reclamation, <em>incremental garbage collection</em> in order to amortize the cost of reclamation rather than forcing the application to wait for a long period of time when reclamation is initiated, and <em>copying and moving of cyclic, doubly linked lists in bounded memory</em>. The last topic is important when your memory usage is nearly at capacity, so you have very little free space to store temporary blocks as you move other chunks of memory around.</p>
+<p>What you will find out about memory compaction, though, is interesting. The issue comes down to working with multilinked structures. In particular, the types of operations you work with are <em>traversing</em>, <em>compacting</em>, <em>copying</em>, <em>moving</em>, and <em>equality</em> <em>testing</em>. The scene graph data structures I have described in this book and have implemented in Wild Magic are in fact multilinked structures. The operations I have mentioned here all apply to scene graphs. Traversing is the most common operation you have seen. Copying and moving come into play during streaming operations, whether to memory or to disk. Streaming to disk can also be viewed as a form of compacting, but so can various scene graph compilers. Although I do not have a subsystem in the scene graph management system for equality testing, we put such a system into NetImmerse/Gamebryo. The conclusion? Scene graph management is just a particular case of memory management. If you want more details on scene graph management, read as much as you can about multilinked data structures and memory management.</p>
+<p>In the context of a game application on a console with limited memory, your goal is to avoid having a subsystem run out of the memory budgeted to it. My preference is to trap the failure to satisfy an allocation request, and then determine if the problem is that the budget was really not large enough or if the problem really is memory fragmentation. The latter case is not what you want in the game application, so it is better to spend your time on rethinking the budget rather than on implementing a sophisticated memory compaction and garbage collection scheme.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="25-chapter-18-object-oriented-infrastructure.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Chapter 18 Object-Oriented Infrastructure</span>
+        </a>
+        <a href="27-chapter-20-special-effects-using-shaders.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Chapter 20 Special Effects Using Shaders</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-i18n="footer.auto">This edition was converted automatically from the book’s source file. Layout, tables, code and figures may contain errors — refer to the original for authoritative content.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

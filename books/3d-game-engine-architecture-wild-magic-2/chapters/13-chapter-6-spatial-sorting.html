@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 6 Spatial Sorting — 3D Game Engine Design</title>
+<meta name="description" content="Chapter 6 Spatial Sorting — 3D Game Engine Design, Eberly, David H.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">3D Game Engine Design</a>
+    <a class="toc-chapter-label" href="#top">13 · Chapter 6 Spatial Sorting</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+  <li><a href="#6-1-binary-space-partitioning-trees">6.1 Binary Space Partitioning Trees</a></li>
+  <li><a href="#6-2-node-based-sorting">6.2 Node-Based Sorting</a></li>
+<li><a href="#6-3-portals">6.3 Portals</a>
+<ul>
+  <li><a href="#6-4-user-defined-maps">6.4 User-Defined Maps</a></li>
+  <li><a href="#6-5-occlusion-culling">6.5 Occlusion Culling</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">3D Game Engine Design</a> · 13</p>
+      <h1>Chapter 6 Spatial Sorting</h1>
+
+      <div lang="en">
+<figure class="table-wrap figure-img">
+  <img src="../images/p376-96.png" alt="" width="561" height="220" loading="lazy">
+</figure>
+<p>The classic reason for geometric sorting is for correct drawing of objects, both opaque and semitransparent. The opaque objects should be sorted from front to back, based on an observer’s location, and the semitransparent objects should be sorted from back to front. The sorted opaque objects are drawn first, and the sorted semitransparent objects are drawn second.</p>
+<p>Geometric sorting is not the only important reason for reorganizing your objects. In many situations, changes in the render state can cause the renderer to slow down. The most obvious case is when you have a limited amount of VRAM and more textures than can fit in it. Suppose you have a sequence of six objects to draw, <em>S</em><sub>1</sub> through <em>S</em><sub>6</sub>, and each object has one of three texture images assigned to it. Let <em>I</em><sub>1</sub>, <em>I</em><sub>2</sub>, and <em>I</em><sub>3</sub> be those images; assume they are of the same size and that VRAM is limited in that it can only store two of these at a time. Suppose the order of objects in the scene leads to the images being presented to the renderer in the order <em>I</em><sub>1</sub>, <em>I</em><sub>2</sub>, <em>I</em><sub>3</sub>, <em>I</em><sub>1</sub>, <em>I</em><sub>2</sub>, <em>I</em><sub>3</sub>. To draw <em>S</em><sub>1</sub>, <em>I</em><sub>1</sub> is loaded to VRAM and the object is drawn. Image <em>I</em><sub>2</sub> is then loaded to VRAM and <em>S</em><sub>2</sub> is drawn. To draw <em>S</em><sub>3</sub>, image <em>I</em><sub>3</sub> must be loaded to VRAM. There is no room for it, so one of the images must be discarded from VRAM. Assuming a least frequently used algorithm, <em>I</em><sub>1</sub> is discarded. At that point <em>I</em><sub>3</sub> is loaded, in which case VRAM stores <em>I</em><sub>2</sub> and <em>I</em><sub>3</sub>, and <em>S</em><sub>3</sub> is drawn. <em>S</em><sub>4</sub> requires <em>I</em><sub>1</sub> to be loaded to VRAM. That image was just discarded, so it needs to be loaded again. Since <em>I</em><sub>2</sub> is the least frequently used, it is discarded and <em>I</em><sub>1</sub> is loaded. Now VRAM stores <em>I</em><sub>3</sub> and <em>I</em><sub>1</sub>. <em>S</em><sub>4</sub> may be drawn. <em>S</em><sub>5</sub> requires <em>I</em><sub>2</sub> to be in VRAM. Once again we have the undesirable situation of having to reload an image that was just discarded. When all six objects have been drawn, VRAM has performed four discard operations. Since sending large textures across the memory bus to the graphics card is expensive, the discards can really reduce the frame rate.</p>
+<p>If we were instead to sort the objects by the images that they use, we would have <em>S</em><sub>1</sub>, <em>S</em><sub>4</sub>, <em>S</em><sub>2</sub>, <em>S</em><sub>5</sub>, <em>S</em><sub>3</sub>, and <em>S</em><sub>6</sub>. Image <em>I</em><sub>1</sub> is loaded to VRAM, and <em>S</em><sub>1</sub> is drawn. We can immediately draw <em>S</em><sub>4</sub> since it also uses <em>I</em><sub>1</sub> and that image is already in VRAM. Image <em>I</em><sub>2</sub> is loaded to VRAM, and both <em>S</em><sub>2</sub> and <em>S</em><sub>5</sub> are drawn. In order to handle the last two objects, VRAM must discard <em>I</em><sub>1</sub>, load <em>I</em><sub>3</sub>, and then draw <em>S</em><sub>3</sub> and <em>S</em><sub>6</sub>. In this drawing pass, only one discard has occurred. Clearly, the sorting by texture image buys you something in this example.</p>
+<p>In general, if your profiling indicates that a frequent change in a specific render state is a bottleneck, sorting the objects by that render state should be beneficial. You set the render state once and draw all the objects.</p>
+<p>The five sections in this chapter are about geometric sorting. The first topic is sorting of spatial regions using binary space partitioning trees (BSP trees). The BSP trees are not used for partitioning triangle meshes. The second topic is sorting the children at a node. Since a drawing pass uses a depth-first traversal, the order of the children is important. The third topic is portals, an automatic method to cull nonvisible geometric objects. The fourth topic is user-defined maps. Essentially, the game designers and developers partition the world, saving the information for use by the game application. The fifth topic is a simple mechanism to support culling of occluded objects.</p>
+<h3 id="6-1-binary-space-partitioning-trees">6.1 Binary Space Partitioning Trees</h3>
+<p>A popular sorting method is <em>binary space partitioning,</em> in which <em>n</em>-dimensional space is recursively partitioned into convex subsets by hyperplanes. For <em>n</em> = 2, the partitioning structure is a line; for <em>n</em> = 3, the partitioning structure is a plane. A <em>binary</em> <em>space partitioning tree</em>, or <em>BSP tree</em>, is the data structure used to represent the partitioning. For <em>n</em> = 3, the root node represents all of space and contains the partitioning plane that divides space into two subsets. The first child (front child, left child) represents the subset corresponding to that portion of space on the positive side of the plane. That is, if the partitioning plane is <strong>N</strong>. <strong>X</strong> − <em>d</em> = 0, then the left child represents those points for which <strong>N</strong>. <strong>X</strong> − <em>d &gt;</em> 0. If the partitioning plane is generated by a face of an object, and if the eye point is on the positive side of the plane, then the face is visible and is called front facing.</p>
+<p>The second child (back child, right child) represents the subset corresponding to the negative side of the plane. Either of the subsets can be further subdivided by other planes, in which case those nodes store the partitioning plane and their children represent yet smaller convex subsets of space. The leaf nodes represent the final convex sets in the partition. These sets can be bounded or unbounded. Figure 6.1 illustrates a BSP tree in two dimensions. The square is intended to represent all of the <em>xy</em>-plane. The interior nodes of the tree indicate which planes they represent, and the leaf nodes indicate which convex regions of space they represent. The first formal papers on this topic were [FKN79, FKN80]. The BSP FAQ [Wad] provides a</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p378-97.png" alt="Figure 6.1 BSP tree of the xy -plane." width="321" height="168" loading="lazy">
+  <figcaption class="figure-caption"><strong>Figure 6.1</strong> BSP tree of the <em>xy</em> -plane.</figcaption>
+</figure>
+<p>good summary of the topic and has links to websites containing other information or source code.</p>
+<h4 id="6-1-1-bsp-tree-construction">6.1.1 BSP Tree Construction</h4>
+<p>Although a BSP tree is a partitioning of space, it may also be used to partition objects in space. If an object is on the positive side of a partition plane, then that object is associated with the front child of the node representing the plane. Similarly, if an object is on the negative side of the plane, it is associated with the back child. The difficulty in classification occurs when the object straddles the plane. In this case the object can be split into two sub-objects, each associated with a child node. If the objects are polytopes, then the sub-objects are also polytopes that share a common face on the partition plane. An implementation of BSP trees that treats the objects in the world as a polygon soup may store the common face with the node of the partition plane. Because of the potential to do a lot of splitting, this saves memory since the common face data is stored once and shared by the polytopes. The pseudocode for construction follows. A precondition is that the initial polygon list is not empty.</p>
+<pre><code>void ConstructTree (BspTree tree, PolygonList list)
+{
+    PolygonList posList, negList;
+    EdgeList sharedList;
+
+    tree.plane = SelectPartitionPlane(list);  // Dot(N,X)-c = 0
+    for (each polygon in list) do
+    {
+        type = Classify(polygon,tree.plane);
+        if (type == POSITIVE) then
+        {
+            // Dot(N,X)-c &gt;= 0 for all vertices with at least
+            // one positive.
+            posList.Add(polygon);
+        }
+        else if (type == NEGATIVE) then
+        {
+            // Dot(N,X)-c &lt;= 0 for all vertices with at least
+            // one negative.
+            negList.Add(polygon);
+        }
+        else if (type == TRANSVERSE) then
+        {
+            // Dot(N,X)-c is positive for at least one vertex
+            // and negative for at least one vertex.
+            Polygon posPoly, negPoly;
+            Edge sharedEdge;
+            Split(polygon,tree.plane,posPoly,negPoly,
+                sharedEdge);
+            posList.Add(posPoly);
+            negList.Add(negPoly);
+            sharedList.Add(sharedEdge);
+        }
+        else  // type == COINCIDENT
+        {
+            // Dot(N,X)-c = 0 for all vertices.
+            tree.coincident.Add(polygon);
+        }
+    }
+
+    if (sharedList is not empty)
+    {
+        // Find all disjoint polygons in the intersection of
+        // partition plane with polygon list.
+        PolygonList component;
+        ComputeConnectedComponents(sharedList,component);
+        tree.coincident.Append(component);
+    }
+
+    if (posList is not empty)
+    {
+        tree.positive = new BspTree;
+        ConstructTree(tree.positive,posList);
+    }
+    if (negList is not empty)
+    {
+        tree.negative = new BspTree;
+        ConstructTree(tree.negative,negList);
+    }
+}</code></pre>
+<p>The function <code>SelectPartitionPlane</code> chooses a partition plane based on what the application wants. The input is the polygon list because typically a plane containing one of the polygons is used, but it is possible to select other planes based on the list data.</p>
+<p>The function <code>Split</code> for triangle lists uses the clipping algorithm mentioned in Section 3.1.3. More generally, the loop over the polygon list represents the general Boolean operation of splitting a polygonal object by a plane. This allows a BSP tree to be used for computational solid geometry operations. The pseudocode is structured to indicate that the positive and negative polygons in a split share vertices. The shared edges are processed later to compute the polygons of intersection in the partition plane. For many applications, having access to these polygons is not necessary, so the shared edge code can be safely removed.</p>
+<p>Finally, note that the recursive call of <code>ConstructTree</code> terminates when the corresponding tree node contains only coincident polygons. Other criteria for stopping can be used, such as termination (1) when the number of polygons in a positive or negative list is smaller than an application-specified threshold or (2) when the tree reaches a maximum depth.</p>
+<h4 id="6-1-2-bsp-tree-usage">6.1.2 BSP Tree Usage</h4>
+<p>I mainly use BSP trees to partition the world as a coarse-level sorting, not to partition the data in the world. The basic premise is illustrated in Figure 6.2. A line partitions</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p380-98.png" alt="Figure 6.2 An illustration of BSP tree sorting in two dimensions." width="212" height="153" loading="lazy">
+  <figcaption class="figure-caption">Figure 6.2 An illustration of BSP tree sorting in two dimensions.</figcaption>
+</figure>
+<p>the plane into two half planes. The half plane to the side that the line normal points to is gray. The other half plane is white. The view frustum overlaps both half planes. The eye point is in the white half plane. The region that the view frustum encloses is the only relevant region for drawing purposes. If you draw a ray from the eye point to any point inside the gray subregion of the frustum (a line of sight, so to speak), that ray will intersect any objects in the white subregion before it intersects any objects in the gray subregion. Consequently, no object in the gray subregion can occlude an object in the white subregion. If the objects in the gray subregion are drawn so that the depth buffer is correctly written with depth information, you can draw the objects in the white subregion with depth buffering set to write-only. It is not necessary to read the depth buffer for comparisons, because you already know the objects in the white subregion occlude anything in the gray subregion.</p>
+<p>A frequent use of BSP trees is where the separating planes are actual geometry in a level, most notably walls, floors, and ceilings. If a wall plane splits space into two half spaces, and if one half space is behind the wall and never visible to the observer, then you need not even draw the region behind the wall. In Wild Magic, disabling drawing a half space is accomplished by setting the <code>Spatial::Culling</code> flag to <code>Spatial::CULL_</code></p>
+<pre><code>ALWAYS.</code></pre>
+<p>The classical BSP node in a scene graph has a separating plane and two children. One child corresponds to the half space on one side of the plane; the other child corresponds to the other half space. The child subtrees represent those portions of the scene in their respective half spaces. My BSP node stores three children: two to represent the portions of the scene in the half spaces, and the third to represent any geometry associated with the separating plane. For example, in a level with walls, the wall geometry will be part of the scene represented by the third child. The class is <code>BspNode</code> and its interface is</p>
+<pre><code>class BspNode : public Node
+{
+public:
+    BspNode ();
+    BspNode (const Plane3f&amp; rkModelPlane);
+    virtual ~BspNode ();
+
+    SpatialPtr AttachPositiveChild (Spatial* pkChild);
+    SpatialPtr AttachCoplanarChild (Spatial* pkChild);
+    SpatialPtr AttachNegativeChild (Spatial* pkChild);
+    SpatialPtr DetachPositiveChild ();
+    SpatialPtr DetachCoplanarChild ();
+    SpatialPtr DetachNegativeChild ();
+    SpatialPtr GetPositiveChild ();
+    SpatialPtr GetCoplanarChild ();
+    SpatialPtr GetNegativeChild ();
+    Plane3f&amp; ModelPlane ();
+    const Plane3f&amp; GetModelPlane () const;
+    const Plane3f&amp; GetWorldPlane () const;
+
+    Spatial* GetContainingNode (const Vector3f&amp; rkPoint);
+
+protected:
+    virtual void UpdateWorldData (double dAppTime);
+    virtual void GetVisibleSet (Culler&amp; rkCuller, bool bNoCull);
+
+    Plane3f m_kModelPlane;
+    Plane3f m_kWorldPlane;
+};</code></pre>
+<p>The class is derived from <code>Node</code>. The <code>BspNode</code> constructors must create the base class objects. They do so by requesting three children, but set the growth factor to zero; that is, the number of children is fixed at three. The child at index 0 is associated with the positive side of the separating plane; that is, the half space to which the plane normal points. The child at index 2 is associated with the negative side of the separating plane. The child at index 1 is where additional geometry may be attached, such as the triangles that are coplanar with the separating plane. Rather than require you to remember the indexing scheme, the <code>Attach*</code>, <code>Detach*</code>, and <code>Get*</code> member functions are used to manipulate the children.</p>
+<p>The separating plane is specified in model-space coordinates for the node. The model-to-world transformations are used to transform that plane into one in world coordinates. This is done automatically by the geometric-state update system via a call to <code>UpdateGS</code>, through the virtual function <code>UpdateWorldData</code>:</p>
+<pre><code>void BspNode::UpdateWorldData (double dAppTime)
+{
+    Node::UpdateWorldData(dAppTime);
+    m_kWorldPlane = World.ApplyForward(m_kModelPlane);
+}</code></pre>
+<p>The base class <code>UpdateWorldData</code> is called first in order to guarantee that the modelto-world transformation for <code>BspNode</code> is up to date.</p>
+<p>The <code>Transformation</code> class has a member function for transforming a plane in model space to one in world space, namely, <code>ApplyForward</code>. Let <strong>X</strong> be a point in model space and <strong>Y</strong> = <em>RS</em><strong>X</strong> + <strong>T</strong> be the corresponding point in world space, where <em>S</em> is the diagonal matrix of world scales, <em>R</em> is the world rotation, and <strong>T</strong> is the world translation. Let the model-space plane be <strong>N</strong><sub>0</sub> . <strong>X</strong> = <em>c</em><sub>0</sub>, where <strong>N</strong><sub>0</sub> is a unit-length normal vector. The inverse transformation is <strong>X</strong> = <em>S</em> <sup>−1</sup><em>R</em><sup>T</sup><em>(</em><strong>Y</strong> − <strong>T</strong><em>)</em>. Replacing this in the plane equation and applying some algebra leads to a world plane <strong>N</strong><sub>1</sub> . <strong>Y</strong> = <em>c</em><sub>1</sub>, where</p>
+<div class="math-display" role="math" aria-label="N1 = RS −1N0 and c1 = c0 + N1 . T"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>N</b><sub>1</sub>= <i>RS</i><sup>−1</sup><b>N</b><sub>0</sub> and <i>c</i><sub>1</sub>= <i>c</i><sub>0</sub> + <b>N</b><sub>1</sub>. <b>T</b></span><span class="mr-r"></span></span></div>
+<p>If the scale matrix <em>S</em> is not the identity matrix, then <strong>N</strong><sub>1</sub> is not unit length. In this case it must be normalized and the constant adjusted:</p>
+<div class="math-display" role="math" aria-label="′ N1 ′ c1 N1 = and c1 = |N1| |N1|"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>N</b><sub>1</sub><sup>′</sup> = <span class="frac"><span class="num"><b>N</b><sub>1</sub></span><span class="den">|<b>N</b><sub>1</sub>|</span></span> and <i>c</i><sub>1</sub><sup>′</sup> = <span class="frac"><span class="num"><i>c</i><sub>1</sub></span><span class="den">|<b>N</b><sub>1</sub>|</span></span></span><span class="mr-r"></span></span></div>
+<p>resulting in the world plane <strong>N</strong><sub>1</sub> <sup>′</sup> . <strong>Y</strong> = <em>c</em><sub>1</sub><sup>′</sup>.</p>
+<p>The virtual function <code>GetVisibleSet</code> is implemented in <code>BspNode</code>. It is designed to compute potentially visible objects according to the description I provided previously in association with Figure 6.2. The source code is</p>
+<pre><code>void BspNode::GetVisibleSet (Culler&amp; rkCuller, bool bNoCull)
+{
+    if (m_kEffects.size() &gt; 0)
+    {
+        // This is a global effect.  Place a ’begin’ marker
+        // in the visible set to indicate the effect is active.
+        rkCuller.GetVisibleSet().Insert(this,m_kEffects[0]);
+    }
+
+    // Get visible Geometry in back-to-front order.  If a
+    // global effect is active, the Geometry objects in the
+    // subtree will be drawn using it.
+    SpatialPtr spkPChild = GetPositiveChild();
+    SpatialPtr spkCChild = GetCoplanarChild();
+    SpatialPtr spkNChild = GetNegativeChild();
+
+    const Camera* pkCamera = rkCuller.GetCamera();
+    int iLocSide = m_kWorldPlane.WhichSide(
+        pkCamera-&gt;GetLocation());
+    int iFruSide = rkCuller.WhichSide(m_kWorldPlane);
+
+    if (iLocSide &gt; 0)
+    {
+        // Camera origin on positive side of plane.
+
+        if (iFruSide &lt;= 0)
+        {
+            // The frustum is on the negative side of the
+            // plane or straddles the plane.  In either case,
+            // the negative child is potentially visible.
+            if (spkNChild)
+            {
+                spkNChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+        }
+
+        if (iFruSide == 0)
+        {
+            // The frustum straddles the plane.  The coplanar
+            // child is potentially visible.
+            if (spkCChild)
+            {
+                spkCChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+        }
+
+        if (iFruSide &gt;= 0)
+        {
+            // The frustum is on the positive side of the plane
+            // or straddles the plane.  In either case, the
+            // positive child is potentially visible.
+            if (spkPChild)
+            {
+                spkPChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+        }
+    }
+    else if (iLocSide &lt; 0)
+    {
+        // Camera origin on negative side of plane.
+
+        if (iFruSide &gt;= 0)
+        {
+            // The frustum is on the positive side of the plane
+            // or straddles the plane.  In either case, the
+            // positive child is potentially visible.
+            if (spkPChild)
+            {
+                spkPChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+        }
+
+        if (iFruSide == 0)
+        {
+            // The frustum straddles the plane.  The coplanar
+            // child is potentially visible.
+            if (spkCChild)
+            {
+                spkCChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+        }
+
+        if (iFruSide &lt;= 0)
+        {
+            // The frustum is on the negative side of the plane
+            // or straddles the plane.  In either case, the
+            // negative child is potentially visible.
+            if (spkNChild)
+            {
+                spkNChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+        }
+    }
+    else
+    {
+        // Camera origin on plane itself.  Both sides of the
+        // plane are potentially visible as well as the plane
+        // itself.  Select the first-to-be-drawn half space to
+        // be the one to which the camera direction points.
+        float fNdD = m_kWorldPlane.Normal.Dot(
+            pkCamera-&gt;GetDVector());
+        if (fNdD &gt;= 0.0f)
+        {
+            if (spkPChild)
+            {
+                spkPChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+
+            if (spkCChild)
+            {
+                spkCChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+
+            if (spkNChild)
+            {
+                spkNChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+        }
+        else
+        {
+            if (spkNChild)
+            {
+                spkNChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+
+            if (spkCChild)
+            {
+                spkCChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+
+            if (spkPChild)
+            {
+                spkPChild-&gt;OnGetVisibleSet(rkCuller,bNoCull);
+            }
+        }
+    }
+
+    if (m_kEffects.size() &gt; 0)
+    {
+        // Place an ’end’ marker in the visible set to
+        // indicate that the global effect is inactive.
+        rkCuller.GetVisibleSet().Insert(0,0);
+    }
+}</code></pre>
+<p>The three children must be drawn in back-to-front order. It is possible that any of the three children have empty subtrees, so the smart pointers for those children must be tested to see if they are not null before using them.</p>
+<p>The first step, of course, is to determine on which side of the separating plane the eye point is located. This is the role of the code</p>
+<pre><code>const Camera* pkCamera = rkCuller.GetCamera();
+int iLocSide = m_kWorldPlane.WhichSide(
+    pkCamera-&gt;GetLocation());
+int iFruSide = rkCuller.WhichSide(m_kWorldPlane);</code></pre>
+<p>As Figure 6.2 indicates, we also need to know how the view frustum is positioned relative to the separating plane. The <code>Plane</code> class has a member function <code>WhichSide</code> that determines whether the input point is on the positive side of the plane (return value is positive), on the negative side of the plane (return value is negative), or on the plane (return value is zero). The <code>Culler</code> class has a member function <code>WhichSide</code> that tests the eight vertices of the view frustum to see on which side of the plane they lie. If all eight lie on the positive side of the plane, the return value is positive. If all eight lie on the negative side of the plane, the return value is negative. Otherwise, some of the eight lie on the positive side and some lie on the negative side, and the function returns zero.</p>
+<p>Consider the block of code for when the eye point is on the negative side of the plane. This is the configuration in Figure 6.2. If the view frustum is on the positive side of the plane or straddles the plane, the gray subregion must be drawn first. This is the positive child of the BSP node. As you can see in the code, that child is drawn first. If the frustum is fully on the positive side, then the separating plane does not cut through it, so any geometry associated with that plane need not be drawn. If the separating plane does intersect the frustum, then you should draw the geometry for the plane (if any). The code block that compares <code>iFruSide</code> to zero handles this. Naturally, when the frustum straddles the plane, you also need to draw the negative child. That is the last code block in the clause that handles the eye point on the negative side of the plane.</p>
+<p>What to do when the eye point is exactly on the separating plane appears to be a technical complication. For an environment where you have walls as the separating planes, you would actually prevent this case, either by some prior knowledge about the structure of the environment and the eye point location or by a collision detection system. As it turns out, there is nothing to worry about here. Any ray emanating from the eye point through the frustum is either fully on one side of the plane, fully on the other side, or in the plane itself. In my code, though, I choose to order the drawing of the children based on the half space that contains the camera view direction.</p>
+<p>In the code block for when the eye point is on the negative side of the plane, the view frustum straddles the plane, and the BSP node has three children, all the children will be drawn. In the example of an environment where the plane of a wall is used as the separating plane, the child corresponding to the nonvisible half space does not need to be drawn. You, the application writer, must arrange to set the <code>Culling</code> flag to <code>CULL_ALWAYS</code> for that child so that the drawing pass is not propagated down the corresponding subtree. That said, it is possible that the camera moves along the wall to a doorway that does let you see into the space behind the wall. In this case you need to structure your application logic to set the <code>Culling</code> flag according to the current location of the eye point. This is the stuff of occlusion culling in a game, essentially keeping a map of the world that helps you identify which objects are, or are not, visible from a given region in the world.</p>
+<p>The leaf nodes of a BSP tree implicitly represent a region of space that is convex. The region is potentially unbounded. Many times it is useful to know which of these convex regions a point is in. The function</p>
+<pre><code>Spatial* GetContainingNode (const Vector3f&amp; rkPoint);</code></pre>
+<p>is the query that locates that region. The return value is not necessarily of type <code>BspNode</code>. The leaf nodes of the BSP tree can be any <code>Spatial</code>-derived type you prefer.</p>
+<h3 id="6-2-node-based-sorting">6.2 Node-Based Sorting</h3>
+<p>One of the simplest, coarse-level sorting methods to be applied in a scene hierarchy is to sort the children of a node. How they are sorted depends on what your environment is and how the camera is positioned and oriented relative to the children of the node.</p>
+<p>To demonstrate, consider the example of a node that has six <code>TriMesh</code> objects that are the faces of a cube. The faces are textured and semitransparent, so you can see the back faces of the cube through the front faces. The global state is set as indicated:</p>
+<p>Back-face culling is disabled. Because each face is semitransparent, you must be able to see it when positioned on either side of the face.</p>
+<p>Depth buffering is enabled for writing, but not reading. The faces will be depth sorted based on the location of the eye point, and then drawn in the correct order.</p>
+<p>Reading the depth buffer to determine if a pixel should be drawn is not necessary.</p>
+<p>For the cube only, it is not necessary to write to the depth buffer. If other objects are drawn in the same scene using depth buffering with reading enabled, you need to make certain that the depths are correct. That is why writing is enabled.</p>
+<p>Alpha blending is enabled at the node since the face textures have alpha values to obtain the semitransparency.</p>
+<p>The cube is constructed in its model space to have its center at the origin <em>(</em>0, 0, 0<em>)</em>. The faces perpendicular to the <em>x</em> -axis are positioned at <em>x</em> = 1 and <em>x</em> = −1. The faces perpendicular to the <em>y</em> -axis are positioned at <em>y</em> = 1 and <em>y</em> = −1. The faces perpendicular to the <em>z</em>-axis are positioned at <em>z</em> = 1 and <em>z</em> = −1. The camera is inverse transformed from the world into the model space of the cube. The back faces and front faces are determined solely by analyzing the components of the camera view direction in the cube’s model space. Let that direction be <strong>D</strong> = <em>(d</em><sub>0</sub>, <em>d</em><sub>1</sub>, <em>d</em><sub>2</sub><em>)</em>. Suppose that the eye point is at <em>(</em>2, 0, 0<em>)</em> and you are looking directly at the face at <em>x</em> = 1. The view direction is <em>(</em>−1, 0, 0<em>)</em>. The <em>x</em> = 1 face is front facing. Its outer normal is <em>(</em>1, 0, 0<em>)</em>. The angle between the view direction and the outer normal is greater than 90 degrees, so the cosine of the angle is negative. The dot product of the view direction and outer normal is the cosine of the angle. In the current example, the dot product is <em>(</em>−1, 0, 0<em>)</em>. <em>(</em>1, 0, 0<em>)</em> = −1 <em>&lt;</em> 0. The <em>x</em> = −1 face is back facing. Its outer normal is <em>(</em>−1, 0, 0<em>)</em>. The cosine of the angle between the view direction and the outer normal is <em>(</em>−1, 0, 0<em>)</em>. <em>(</em>−1, 0, 0<em>)</em> = 1 <em>&gt;</em> 0. Similar arguments apply to the other faces. The classification for back faces is summarized by</p>
+<p><em>d</em><sub>0</sub> <em>&gt;</em> 0: Face <em>x</em> = 1 is back facing.</p>
+<p><em>d</em><sub>0</sub> <em>&lt;</em> 0: Face <em>x</em> = −1 is back facing.</p>
+<p><em>d</em><sub>1</sub> <em>&gt;</em> 0: Face <em>y</em> = 1 is back facing.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p389-99.png" alt="Figure 6.3 A cube with transparent faces. The faces are sorted so that the drawing order produces the correct rendering." width="320" height="302" loading="lazy">
+  <figcaption class="figure-caption">Figure 6.3 A cube with transparent faces. The faces are sorted so that the drawing order produces the correct rendering.</figcaption>
+</figure>
+<p><em>d</em><sub>1</sub> <em>&lt;</em> 0: Face <em>y</em> = −1 is back facing.</p>
+<p><em>d</em><sub>2</sub> <em>&gt;</em> 0: Face <em>z</em> = 1 is back facing.</p>
+<p><em>d</em><sub>2</sub> <em>&lt;</em> 0: Face <em>z</em> = −1 is back facing.</p>
+<p>A sorting algorithm for the faces will inverse-transform the camera’s world view direction to the model space of the cube; the resulting direction is <em>(d</em><sub>0</sub>, <em>d</em><sub>1</sub>, <em>d</em><sub>2</sub><em>)</em>. The signs of the <em>di</em> are tested to determine the cube faces that are back facing. The six children of the node are reordered so that the back faces occur first and the front faces occur second. A sample application, <code>SampleGraphics/SortFaces</code>, implements the algorithm described here. A screen shot is shown in Figure 6.3.</p>
+<h2 id="6-3-portals">6.3 Portals</h2>
+<p>The portal system is designed for indoor environments where you have lots of regions separated by opaque geometry. The system is a form of occlusion culling and attempts to draw only what is visible to the observer. The regions form an abstract graph. Each region is a node of the graph. Two regions are adjacent in the graph if they are adjacent geometrically. A <em>portal</em> is a doorway that allows you to look from one region into another region adjacent to it. The portals are the arcs for the abstract graph. From a visibility perspective, a portal is bidirectional. If you are in one region and can see through a doorway into an adjacent room, then an observer in the adjacent region should be able to look through the same doorway into the original region. However, you can obtain more interesting effects in your environment by making portals unidirectional. The idea is one of teleportation. Imagine a region that exists in one “universe” and allows you to look through a portal into another “universe.” Once you step through the portal, you turn around and look back. The portal is not there! I am certain you have seen this effect in at least one science-fiction movie. The Wild Magic engine implements portals to be unidirectional.</p>
+<p>The portal system is also a form of sorting in the following sense. The drawing pass starts in one region. The standard depth-first traversal of the subscene rooted at the region node is bypassed. Instead, the drawing call is propagated to regions that are adjacent to the current one and that are visible through portals. Effectively, the regions are sorted based on visibility. Suppose you have three regions (<em>A</em>, <em>B</em>, and <em>C</em>) arranged along a linear path, each having portals into the adjacent regions. If you are in region <em>A</em> and can see through a portal to <em>B</em>, and you can additionally see through a portal in <em>B</em> to the region <em>C</em>, then <em>C</em> is the farthest region you can see from your current position. Region <em>C</em> should be drawn first, followed by region <em>B</em>, and then your own region <em>A</em>. The drawing pass must be careful to prevent cycles in the graph. The system does have Boolean flags to tag regions whenever they have been visited. These flags prevent multiple attempts to draw the regions.</p>
+<p>The Wild Magic portal system uses a BSP tree to decompose the indoor environment. The leaf nodes of the BSP tree are convex regions in space. The class <code>Con-vexRegion</code> is derived from <code>Node</code> and is used to represent the leaf nodes. Any geometric representation for the region, including walls, floors, ceilings, furniture, or whatever, may be added as children of the convex region node. The root of the BSP tree is a special node that helps determine in which leaf region the eye point is. Another class is designed to support this, namely, <code>ConvexRegionManager</code>. It is derived from <code>BspNode</code>. The middle child of such a node is used to store the representation for the outside of the encapsulated region, just in case you should choose to let the player exit your indoor environment. Finally, the class <code>Portal</code> encapsulates the geometry of the portal and its behavior. The abstract graph of regions is a collection of <code>ConvexRegion</code> objects and <code>Portal</code> objects. Both types of objects have connections that support the graph arcs.</p>
+<p>Figure 6.4 illustrates the basic graph connections between regions and portals. The outgoing portals for the convex region in the figure can, of course, be the incoming portals to another convex region, hence the abstract directed graph. Figure 6.5</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p390-100.png" alt="Figure 6.4 A ConvexRegion node. The portals with arrows to the node are the incoming portals to the region. The arrows from the node to the other portals are outgoing portals." width="251" height="119" loading="lazy">
+  <figcaption class="figure-caption">Figure 6.4 A <code>ConvexRegion</code> node. The portals with arrows to the node are the <em>incoming portals</em> to the region. The arrows from the node to the other portals are <em>outgoing portals</em>.</figcaption>
+</figure>
+<figure class="table-wrap figure-img">
+  <img src="../images/p391-101.png" alt="Figure 6.5 A configuration of three regions, nine portals, and an outside area. (a) The geometric layout for the regions and portals. (b) The directed graph associated with it." width="388" height="223" loading="lazy">
+  <figcaption class="figure-caption">Figure 6.5 A configuration of three regions, nine portals, and an outside area. (a) The geometric layout for the regions and portals. (b) The directed graph associated with it.</figcaption>
+</figure>
+<p>shows a specific configuration of regions and portals, including the directed graph associated with it.</p>
+<p>The portal <em>P</em><sub>0</sub> is from the outside to inside the collection of regions. The portal is displayed as if the door were closed. Once a player-character stands in front of the door, a mouse click can open it. The character steps through, and the door closes behind him (never to open again). The other doorways each have two unidirectional portals, so no teleportation occurs in this configuration.</p>
+<p>The occlusion culling comes into play as follows. Figure 6.6 shows two regions with a portal from one region to the other. Using the standard drawing with a frustum, the renderer will draw everything in the gray region shown in part (a) of the figure, including the object shown as a small, black dot. That object is not visible to the observer, but the renderer did not know this until too late, that is, when the depth buffer comparisons showed that the wall is closer to the eye point and occludes the object.</p>
+<p>In previous versions of Wild Magic, I required that the portal polygons be convex. The planes formed by the eye point and the edges of the polygon formed a convex solid. Objects in the adjacent room that are outside this solid are not visible, hence they are culled. This is an aggressive form of culling where you hope to reduce the drawing time by culling objects in exchange for more time doing test-intersection queries between bounding volumes and planes. The hope is that the net time is shorter than if you did not do portal culling. The problem is that the more edges the portals have, the more planes you have to test against. Given the speed of current graphics hardware, a less aggressive form of culling is better to use. Rather than add a culling plane per edge of the portal, you should always use a fixed number of culling planes. The view frustum itself has six planes: near, far, left, right, bottom, and top.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p392-102.png" alt="Figure 6.6" width="129" height="169" loading="lazy">
+  <figcaption class="figure-caption">Figure 6.6</figcaption>
+</figure>
+<figure class="table-wrap figure-img">
+  <img src="../images/p392-103.png" alt="" width="99" height="161" loading="lazy">
+</figure>
+<p>Two regions with a portal from one to the other. (a) The gray region depicts the view frustum. (b) The trimmed version of the view frustum using planes formed by the eye point and edges of the portal polygon.</p>
+<p>The reduced frustum used to draw the adjacent room will also have six planes: the near and far planes from the original frustum but four planes replacing the left, right, bottom, and top original frustum planes. The idea is to create a bounding rectangle that contains the portal and use its edges to build the other four planes. This allows the original portal polygon to be any simple polygon of arbitrary complexity. And it guarantees a fixed amount of time spent on test-intersection queries between frustum planes and bounding volumes.</p>
+<p>The smaller frustum used for the adjacent region is shown as light gray in Figure 6.6. Keep in mind that the smaller frustum is used only for culling. The regular view frustum is still used for drawing, so the renderer may attempt to draw portions of the walls in the adjacent region, even though they are partially occluded. The idea is to eliminate occluded objects from the drawing pass. You could design the camera system to tell the graphics system to use the additional culling planes for clipping, but that has the potential to take away resources from other objects. The current consumer graphics hardware is powerful enough that you might as well just let it go ahead and clip.</p>
+<p>At the top level of the system, we have class <code>ConvexRegionManager</code>. Its interface is</p>
+<pre><code>class ConvexRegionManager : public BspNode
+{
+public:
+    ConvexRegionManager ();
+
+    SpatialPtr AttachOutside (Spatial* pkOutside);
+    SpatialPtr DetachOutside ();
+    SpatialPtr GetOutside ();
+    ConvexRegion* GetContainingRegion (const Vector3f&amp; rkPoint);
+
+protected:
+    virtual void Draw (Renderer&amp; rkRenderer, bool bNoCull = false);
+};</code></pre>
+<p>A <em>convex region manager</em> is a BSP tree whose leaf nodes are the <code>ConvexRegion</code> objects. A subscene representing the outside of the environment, if any, can be attached or detached via the member functions <code>AttachOutside</code> and <code>DetachOutside</code>. The outside scene can be as complex as you like, especially so if you plan on an application that has both an outdoor and an indoor environment.</p>
+<p>The main role of <code>ConvexRegionManager</code> is to locate the convex region that contains the eye point. The function <code>GetContainingRegion</code> supports this query. If the function returns <code>NULL</code>, the eye point is not in any of the convex regions and, for all practical purposes, is outside. The <code>GetVisibleSet</code> function used for culling is fairly simple:</p>
+<pre><code>void ConvexRegionManager::GetVisibleSet (Culler&amp; rkCuller, bool bNoCull)
+{
+    ConvexRegion* pkRegion = GetContainingRegion(
+        rkCuller.GetCamera()-&gt;GetLocation());
+
+    if (pkRegion)
+    {
+        // Accumulate visible objects starting in the region
+        // containing the camera.
+        pkRegion-&gt;GetVisibleSet(rkCuller,bNoCull);
+    }
+    else
+    {
+        // The camera is outside the set of regions.
+        // Accumulate visible objects for the outside scene
+        // (if it exists).
+        if (GetOutside())
+        {
+            GetOutside()-&gt;GetVisibleSet(rkCuller,bNoCull);
+        }
+    }
+}</code></pre>
+<p>A situation you must guard against in your application is the one where the eye point is outside, but the near plane of the view frustum straddles a separating wall between inside and outside. The convex region manager determines that the eye point is outside, so the region traversal for culling is never initiated. The outside is drawn, but not correctly because the view frustum contains part of the inside environment that never gets drawn.</p>
+<p>The only reason I have <code>ConvexRegionManager</code> in the engine is to provide an automatic method for locating the convex region containing the eye point. The containment query is called in each drawing pass, even if the eye point has not moved. Since the object is a BSP tree, presumably with a small height, the cost of the query should not be an issue. However, if you were to keep track of the eye point and containing room through other means, say, by a map you have of the indoor environment, there is no need for the BSP tree. The graph of <code>ConvexRegion</code> and <code>Portal</code> objects works just fine without the manager.</p>
+<p>The interfaces for the <code>ConvexRegion</code> and <code>Portal</code> classes are</p>
+<pre><code>class ConvexRegion : public Node
+{
+public:
+    ConvexRegion (int iPQuantity, Portal** apkPortal);
+    virtual ~ConvexRegion ();
+    int GetPortalQuantity () const;
+    Portal* GetPortal (int i) const;
+
+protected:
+    ConvexRegion ();
+    virtual void UpdateWorldData (double dAppTime);
+    int m_iPQuantity;
+    Portal** m_apkPortal;
+    bool m_bVisited;
+
+// internal use
+public:
+    virtual void GetVisibleSet (Culler&amp; rkCuller, bool bNoCull);
+};
+
+class Portal : public Object
+{
+public:
+    Portal (int iVQuantity, Vector3f* akModelVertex,
+        ConvexRegion* pkAdjacentRegion, bool bOpen);
+    virtual ~Portal ();
+    ConvexRegion*&amp; AdjacentRegion ();
+    bool&amp; Open ();
+
+protected:
+    Portal ();
+    friend class ConvexRegion;
+    void UpdateWorldData (const Transformation&amp; rkWorld);
+    void GetVisibleSet (Culler&amp; rkCuller, bool bNoCull);
+
+    int m_iVQuantity;
+    Vector3f* m_akModelVertex;
+    Vector3f* m_akWorldVertex;
+    Vector3f m_akModelBRect[4];
+    Vector3f m_akWorldBQuad[4];
+    ConvexRegion* m_pkAdjacentRegion;
+    bool m_bOpen;
+};</code></pre>
+<p>The <code>ConvexRegion</code> constructor is passed an array of outgoing portals associated with the convex region. The class will use the array pointer directly and will delete the array during destruction. Because the class takes over ownership of the portal array, the portals cannot be shared between convex regions.</p>
+<p>The <code>Portal</code> constructor is passed an array of vertices that represent the portal geometry, a pointer to the adjacent region (so this portal is incoming for that region), and a Boolean flag indicating whether the portal is initially open or closed. The model-space vertices must be counterclockwise ordered when looking through the portal to the adjacent region, and they must be in the model-space coordinates for the region that contains the portal. A bounding rectangle is computed for the modelspace vertices. A world-space bounding quadrilateral is computed from the modelspace rectangle during an <code>UpdateWorldData</code> call.</p>
+<p><code>ConvexRegion</code> overrides the <code>UpdateWorldData</code> virtual function in order to update the geometric state in its subtree in the normal manner in which an <code>UpdateGS</code> processes the subtree. The outgoing portals themselves might need updating. Since <code>Por-tal</code> is not derived from <code>Spatial</code>, these objects are not visited by the <code>UpdateGS</code> pass. The convex region must initiate the update of the portals. The source code is</p>
+<pre><code>void ConvexRegion::UpdateWorldData (double dAppTime)
+{
+    // Update the region walls and contained objects.
+    Node::UpdateWorldData(dAppTime);
+
+    // Update the portal geometry.
+    for(inti=0;i&lt; m_iPQuantity; i++)
+    {
+        m_apkPortal[i]-&gt;UpdateWorldData(World);
+    }
+}</code></pre>
+<p>The portal objects must update their own data, and do so with a single batch update:</p>
+<pre><code>void Portal::UpdateWorldData (const Transformation&amp; rkWorld)
+{
+    rkWorld.ApplyForward(m_iVQuantity,m_akModelVertex,
+        m_akWorldVertex);
+}</code></pre>
+<p>The culling function in both classes is an implementation of the traversal of a directed graph. Because the graph most likely has cycles, the code needs to maintain Boolean flags indicating whether or not a region has already been visited to prevent an infinite loop. The <code>ConvexRegion</code> class has a data member, <code>m_bVisited</code>, for this purpose. The drawing routine for a convex region is</p>
+<pre><code>void ConvexRegion::GetVisibleSet (Culler&amp; rkCuller,
+    bool bNoCull)
+{
+    if (!m_bVisited)
+    {
+        m_bVisited = true;
+
+        // Add anything visible through open portals.
+        for(inti=0;i&lt; m_iPQuantity; i++)
+        {
+            m_apkPortal[i]-&gt;GetVisibleSet(rkCuller,bNoCull);
+        }
+
+        // Add the region walls and contained objects.
+        Node::GetVisibleSet(rkCuller,bNoCull);
+
+        m_bVisited = false;
+    }
+}</code></pre>
+<p>The convex region manager starts the culling pass in the region containing the eye point. On entry to the culling function for this region, the visitation flag is <code>false</code>. The flag is then set to <code>true</code> to indicate that the region has been visited. The outgoing portals associated with the region are asked to propagate the culling to their adjacent regions. During the propagation, if the current region is revisited, its visitation flag will prevent another recursive call (and avoid the infinite loop). In Figure 6.5, if the eye point is in region <em>R</em><sub>0</sub>, a cycle is formed by following portal <em>P</em><sub>1</sub> into <em>R</em><sub>1</sub>, and then immediately returning to <em>R</em><sub>0</sub> through portal <em>P</em><sub>2</sub>. A larger cycle occurs, this one by following <em>P</em><sub>1</sub> into <em>R</em><sub>1</sub>, <em>P</em><sub>6</sub> into <em>R</em><sub>2</sub>, and then <em>P</em><sub>8</sub> into <em>R</em><sub>0</sub>. Once the graph of regions has been traversed, the recursive call comes back to the original region and the <code>Node::GetVisibleSet</code> call is made. This call is what tests visibility in the interior of the region and all its contents. The visitation flag is reset to <code>false</code> to allow the next culling call to the portal system.</p>
+<p>You might have noticed that this process has the potential for being very slow. I mentioned that the graph of regions is entirely traversed. In a large indoor environment, there could be a substantial number of regions, most of them not visible. If the portal system visits all the nonvisible regions and attempts to draw them anyway, what is the point? Not to worry. As described earlier, the portals are used to generate additional culling planes for the camera to use. The planes are used to cull objects not visible to the observer, including portals themselves! Return once again to Figure 6.5. Suppose the observer is in region <em>R</em><sub>0</sub> and standing directly in front of the doorway marked portal <em>P</em><sub>1</sub>. The observer then looks straight ahead into region <em>R</em><sub>1</sub> through that portal. The portal planes generated by the observer’s eye point and the edges of the portal polygon form a narrow frustum into region <em>R</em><sub>1</sub>. The portal marked <em>P</em><sub>6</sub> is not visible to the observer. The portal drawing system will make sure that the region traversal does not continue through <em>P</em><sub>6</sub>. In this manner, a carefully designed environment will have only a few potentially visible regions along a line of sight, so only a few regions will be processed by the renderer.</p>
+<p>The portal culling code is listed next but with pseudocode for the saving (push) and restoring (pop) of culling planes.</p>
+<pre><code>void Portal::GetVisibleSet (Culler&amp; rkCuller, bool bNoCull)
+{
+    // Only visit adjacent region if portal is open.
+    if (!m_bOpen)
+    {
+        return;
+    }
+
+    // Only traverse through visible portals.
+    if (!rkCuller.IsVisible(m_iVQuantity,m_akWorldVertex,true))
+    {
+        return;
+    }
+
+    // Set rkCuller left, right, top, bottom planes from
+    // portal’s world bounding quadrilateral.
+    &lt;code goes here&gt;;
+
+    // Visit the adjacent region and any nonculled objects in it.
+    m_pkAdjacentRegion-&gt;GetVisibleSet(rkCuller,bNoCull);
+
+    // Restore the left, right, top, bottom planes that
+    // were in effect before this GetVisibleSet was called.
+    &lt;code goes here&gt;;
+}</code></pre>
+<p>I mentioned that the <code>Portal</code> constructor takes a Boolean input that indicates whether or not the portal is “open.” The intent is that if you can see through the portal, it is open. If not, it is closed. In a typical game, a character arrives at a closed door, preventing him from entering a region. A magical click of the mouse button causes the door to pop open, and the character steps into the region. The open flag is used to support this and controls whether or not a portal propagates the GetVisibleSet call to the adjacent region. The first step that the <code>Portal::GetVisibleSet</code> function takes is to check that Boolean flag.</p>
+<p>The second step in the drawing is to check if this portal is visible to the observer. If it is, the reduced frustum is computed using the current eye point and the planes implied by the world bounding quadrilateral for the portal. The adjacent region is then told to build its potentially visible set. Thus, <code>ConvexRegion::GetVisibleSet</code> and <code>Portal::GetVisibleSet</code> form a recursive chain of functions. Once the region is drawn, the frustum that was active before the current call to <code>GetVisibleSet</code> is restored.</p>
+<p>If the portal is culled, then the <code>GetVisibleSet</code> call is not propagated. In my previous example using Figure 6.5, an observer in region <em>R</em><sub>0</sub> standing in front of portal <em>P</em><sub>1</sub> will cause the region traversal to start in <em>R</em><sub>0</sub>. When portal <em>P</em><sub>1</sub> has its <code>GetVisibleSet</code> function called, the portal is open and the portal itself is visible to the camera, so the reduced frustum is formed and the adjacent region must be processed. A traversal over its outgoing portals is made, and the portals are told to propagate the <code>GetVisi-bleSet</code> call. We will find in <code>Portal::GetVisibleSet</code> for <em>P</em><sub>6</sub> that this portal is not visible to the observer; the planes for <em>P</em><sub>1</sub> are on the camera’s stack, but the planes for <em>P</em><sub>6</sub> are not. The <code>GetVisibleSet</code> call is not propagated to <em>R</em><sub>1</sub> (through that path).</p>
+<h3 id="6-4-user-defined-maps">6.4 User-Defined Maps</h3>
+<p>The user-defined map is the data structure that stores the cells. Each cell is analyzed to determine the set of objects that are potentially visible and the set of objects that are not visible. I have alluded to such a data structure a few times thus far. The idea is to partition the world into cells.</p>
+<p>The user-defined map is loaded by the application, and the location of the camera is tracked relative to the map. Every time the camera leaves one cell and enters another, the <code>Spatial::Culling</code> flags for the objects in the previous cell are all set to <code>CULL_ALWAYS</code>. The objects in the potentially visible set for the new cell have their flags set to <code>CULL_DYNAMIC</code> (or <code>CULL_NEVER</code> if you prefer to save time and not cull), and the objects that are known not to be visible have their flags set to <code>CULL_ALWAYS</code>.</p>
+<h3 id="6-5-occlusion-culling">6.5 Occlusion Culling</h3>
+<p>Depth buffering is effectively an occlusion culling system, but it is performed on a per-pixel basis—an <em>image-space algorithm</em>. The portal system is a system that provides some automatic culling of occluded objects. This is an <em>object-space algorithm</em>. The walls of rooms are the <em>occluders</em> for an object unless the object is visible (or partially visible) through a portal.</p>
+<p>It is possible to attempt culling in a manner that is somewhat the opposite of portals. A portal polygon potentially allows you to see an object that is not occluded by walls. The portion of the wall that remains after you cut out a portal polygon is considered a <em>blocker</em>. Generally, a polygon can be a blocker in the sense that if you form a convex polyhedron with a vertex at the eye point and with triangular faces formed by the eye point and the edges of the polygon, any object inside the convex polyhedron is not visible to the observer.</p>
+<p>It is possible to design game levels so that certain static geometry can be used as blockers in order to cull objects. For example, imagine an indoor environment that represents an ancient temple. Each room in the temple has thick vertical columns from floor to ceiling. From the observer’s perspective, a column looks like a rectangular polygon on the screen. Any object hidden by that rectangle may be culled. It is possible to dynamically construct the culling planes given the camera’s current position and the columns’ current positions. The <code>Culler</code> class may be modified to attempt culling based on this information.</p>
+<p>General systems for dynamic occlusion culling are difficult to make fast enough for real-time applications. One system that appeared to be reasonable was SurRender Umbra, a product that was released by Hybrid Holdings of Finland in the early 2000s. You can still find references to it online; see, for example, [AM01].</p>
+<p>For practical purposes, use of blocker polygons is probably the quickest way to obtain some additional culling. As is often the case, the increased speed and memory capabilities of current graphics hardware outweighs the need for CPU-intensive aggressive culling. Thus, it is usually faster to have a simple culling system and to draw some objects even if they are not visible, rather than spending a lot of CPU time trying to aggressively cull objects.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p400-104.png" alt="" width="561" height="220" loading="lazy">
+</figure>
+<p>The rendering of a detailed and complex model that consists of thousands of triangles looks quite good when the model is near the eye point. The time it takes to render the large number of triangles is well worth the gain in visual quality. However, when the same model is far from the eye point, the detail provided by thousands of triangles is not that noticeable, because the screen-space coverage of the rendered model might be only a handful of pixels. In this situation, the tradeoff in time versus visual quality is not worth it. If the final rendering covers only a handful of pixels, the number of triangles processed should be proportional. This chapter introduces the concept of <em>geometric level of detail</em> (LOD). The amount of work done by the renderer per model per pixel should be as independent of the number of triangles that make up the model as possible.</p>
+<p>Although rendering time and potential loss of visual quality factor into decisions about level of detail, geometric level of detail can also be important for nonvisual aspects of the game engine, most notably in collision detection. A character in the game might consist of some 10,000 triangles so that the rendered version is visually appealing. If that character is to interact with his environment for purposes of collision, it would be quite expensive to process most (or all) of the 10,000 triangles in an intersection test with a wall of a room. An alternative is to provide one or more coarse resolution representations of the character to be used by the collision system. The idea is that the coarse-level representation allows for sufficient accuracy and speed in the collision system but is not detailed enough for visual purposes. The automatic generation of levels of detail in many of the current algorithms allows us to create the coarse resolution representations for collision detection purposes.</p>
+<p>This chapter is by no means a detailed description of all the various ideas and algorithms developed over the past few years. It is intended to give you a flavor of the concepts that any game program must handle when incorporating level of detail. The simplest form of level of detail involves 2D representations of 3D objects, called <em>sprites</em> or <em>billboards</em>, and is discussed in Section 7.1. Switching between models of varying degrees of resolution, a process called <em>discrete level of detail</em>, is a step up in quality from 2D representations. The switching is usually associated with distance from eye point to object. Section 7.2 covers the basic concepts for this topic. A form of geometric control for visual quality called <em>continuous level of detail</em> is discussed in Section 7.3, with a brief discussion of how it applies to models and to terrain. Section 7.4 is about <em>infinite level of detail</em>, which is essentially what you have for surface-based models. As long as you have the cycles to burn, you can tessellate a surface to whatever</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="12-chapter-5-controller-based-animation.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Chapter 5 Controller-Based Animation</span>
+        </a>
+        <a href="14-chapter-7-level-of-detail.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Chapter 7 Level of Detail</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-i18n="footer.auto">This edition was converted automatically from the book’s source file. Layout, tables, code and figures may contain errors — refer to the original for authoritative content.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optimisations and Implementations — Chapter 9</title>
+<meta name="description" content="Chapter 9: Optimisations and Implementations — free online edition reader, EN/JA/VI.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Data-Oriented Design</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html"><span data-lang="en" class="lang-active">Data-Oriented Design</span><span data-lang="ja">データ指向設計</span><span data-lang="vi">Thiết Kế Hướng Dữ Liệu</span></a>
+    <a class="toc-chapter-label" href="#top">09 · Optimisations and Implementations</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+        <li><a href="#when-should-we-optimise">
+          <span data-lang="en" class="lang-active">When should we optimise?</span><span data-lang="ja">いつ最適化すべきか?</span><span data-lang="vi">Khi Nào Nên Tối Ưu Hóa?</span>
+        </a></li>
+        <li><a href="#feedback">
+          <span data-lang="en" class="lang-active">Feedback</span><span data-lang="ja">フィードバック</span><span data-lang="vi">Phản Hồi</span>
+        </a>
+          <ul>
+            <li><a href="#know-your-limits">
+              <span data-lang="en" class="lang-active">Know your limits</span><span data-lang="ja">自分の限界を知る</span><span data-lang="vi">Biết Giới Hạn Của Bạn</span>
+            </a></li>
+          </ul>
+        </li>
+        <li><a href="#a-strategy-for-optimisation">
+          <span data-lang="en" class="lang-active">A strategy for optimisation</span><span data-lang="ja">最適化のための戦略</span><span data-lang="vi">Một Chiến Lược Để Tối Ưu Hóa</span>
+        </a>
+          <ul>
+            <li><a href="#define-the-problem">
+              <span data-lang="en" class="lang-active">Define the problem</span><span data-lang="ja">問題を定義する</span><span data-lang="vi">Định Nghĩa Vấn Đề</span>
+            </a></li>
+            <li><a href="#measure">
+              <span data-lang="en" class="lang-active">Measure</span><span data-lang="ja">計測する</span><span data-lang="vi">Đo Lường</span>
+            </a></li>
+            <li><a href="#analyse">
+              <span data-lang="en" class="lang-active">Analyse</span><span data-lang="ja">分析する</span><span data-lang="vi">Phân Tích</span>
+            </a></li>
+            <li><a href="#implement">
+              <span data-lang="en" class="lang-active">Implement</span><span data-lang="ja">実装する</span><span data-lang="vi">Triển Khai</span>
+            </a></li>
+            <li><a href="#confirm">
+              <span data-lang="en" class="lang-active">Confirm</span><span data-lang="ja">確認する</span><span data-lang="vi">Xác Nhận</span>
+            </a></li>
+            <li><a href="#summary">
+              <span data-lang="en" class="lang-active">Summary</span><span data-lang="ja">まとめ</span><span data-lang="vi">Tóm Tắt</span>
+            </a></li>
+          </ul>
+        </li>
+        <li><a href="#tables">
+          <span data-lang="en" class="lang-active">Tables</span><span data-lang="ja">テーブル</span><span data-lang="vi">Bảng</span>
+        </a></li>
+        <li><a href="#transforms">
+          <span data-lang="en" class="lang-active">Transforms</span><span data-lang="ja">変換</span><span data-lang="vi">Phép Biến Đổi</span>
+        </a></li>
+        <li><a href="#spatial-sets-for-collisions">
+          <span data-lang="en" class="lang-active">Spatial sets for collisions</span><span data-lang="ja">衝突判定のための空間集合</span><span data-lang="vi">Tập Hợp Không Gian Cho Va Chạm</span>
+        </a></li>
+        <li><a href="#lazy-evaluation-for-the-masses">
+          <span data-lang="en" class="lang-active">Lazy evaluation for the masses</span><span data-lang="ja">大衆のための遅延評価</span><span data-lang="vi">Đánh Giá Trễ Cho Số Đông</span>
+        </a></li>
+        <li><a href="#necessity-or-not-getting-what-you-didnt-ask-for">
+          <span data-lang="en" class="lang-active">Necessity, or not getting what you didn't ask for</span><span data-lang="ja">必要性、あるいは頼んでもいないものを手に入れないこと</span><span data-lang="vi">Tính Cần Thiết, Hay Không Nhận Về Thứ Bạn Không Yêu Cầu</span>
+        </a></li>
+        <li><a href="#varying-length-sets">
+          <span data-lang="en" class="lang-active">Varying length sets</span><span data-lang="ja">可変長の集合</span><span data-lang="vi">Tập Hợp Có Độ Dài Thay Đổi</span>
+        </a></li>
+        <li><a href="#joins-as-intersections">
+          <span data-lang="en" class="lang-active">Joins as intersections</span><span data-lang="ja">交差としてのジョイン</span><span data-lang="vi">Join Như Phép Giao</span>
+        </a></li>
+        <li><a href="#data-driven-techniques">
+          <span data-lang="en" class="lang-active">Data-driven techniques</span><span data-lang="ja">データ駆動の技法</span><span data-lang="vi">Kỹ Thuật Hướng Dữ Liệu</span>
+        </a>
+          <ul>
+            <li><a href="#simd">
+              <span data-lang="en" class="lang-active">SIMD</span><span data-lang="ja">SIMD</span><span data-lang="vi">SIMD</span>
+            </a></li>
+          </ul>
+        </li>
+        <li><a href="#structs-of-arrays">
+          <span data-lang="en" class="lang-active">Structs of arrays</span><span data-lang="ja">配列の構造体</span><span data-lang="vi">Struct Chứa Nhiều Mảng (Structure of Arrays)</span>
+        </a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker">Chapter 9</p>
+      <h1>
+        <span data-lang="en" class="lang-active">Optimisations and Implementations</span>
+        <span data-lang="ja">最適化と実装</span>
+        <span data-lang="vi">Tối Ưu Hóa và Triển Khai</span>
+      </h1>
+
+      <div data-lang="en" class="lang-active">
+        <p>When optimising software, you have to know what is causing the software to run slower than you need it to run. We find in most cases, data movement is what really costs us the most. Data movement is where most of the energy goes when processing data. Calculating solutions to functions, or running an algorithm on the data uses less energy. It is the fulfillment of the request for data in the first place that appears to be the largest cost. As this is most definitely true about our current architectures, we find implicit or calculable information is often much more useful than cached values or explicit state data.</p>
+      </div>
+      <div data-lang="ja">
+        <p>ソフトウェアを最適化する際には、何がソフトウェアを必要な速度より遅く動かしているのかを把握しなければならない。ほとんどの場合、私たちに最も高くつくのはデータの移動であることがわかっている。データを処理する際、エネルギーの大半が費やされるのはデータの移動である。関数の解を計算したり、データに対してアルゴリズムを実行したりする方が、消費エネルギーは少ない。そもそもデータの要求を満たすこと自体が、最大のコストであるように見える。これは私たちの現在のアーキテクチャについて紛れもなく当てはまるため、暗黙的な、あるいは計算可能な情報の方が、キャッシュされた値や明示的な状態データよりも、はるかに有用であることが多いとわかる。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Khi tối ưu hóa phần mềm, bạn phải biết điều gì đang khiến phần mềm chạy chậm hơn mức bạn cần. Trong hầu hết các trường hợp, ta thấy rằng việc di chuyển dữ liệu (data movement) mới thực sự tốn kém nhất. Việc di chuyển dữ liệu là nơi phần lớn năng lượng bị tiêu tốn khi xử lý dữ liệu. Việc tính toán lời giải cho các hàm, hay chạy một thuật toán trên dữ liệu, tiêu tốn ít năng lượng hơn. Chính việc đáp ứng yêu cầu lấy dữ liệu ngay từ đầu mới là chi phí lớn nhất. Vì điều này chắc chắn đúng với các kiến trúc hiện tại của chúng ta, ta thấy rằng thông tin ngầm định hoặc có thể tính toán được thường hữu ích hơn nhiều so với các giá trị được cache hay dữ liệu trạng thái tường minh (explicit state data).</p>
+      </div>
+
+      <div data-lang="en" class="lang-active">
+        <p>If we start our game development by organising our data into arrays, we open ourselves up to many opportunities for optimisation. Starting with such a problem agnostic layout, we can pick and choose from tools we've created for other tasks, at worst elevating the solution to a template or a strategy, before applying it to both the old and new use cases.</p>
+      </div>
+      <div data-lang="ja">
+        <p>もしゲーム開発を、データを配列へと整理することから始めるなら、私たちは最適化のための数多くの機会に自らを開くことになる。そうした問題に依存しないレイアウトから始めることで、他のタスクのために作ったツールの中から選んで使うことができ、最悪の場合でも、その解をテンプレートや戦略の水準にまで引き上げてから、古い用途と新しい用途の両方に適用することができる。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Nếu ta bắt đầu quá trình phát triển game bằng cách tổ chức dữ liệu của mình thành các mảng, ta sẽ tự mở ra cho mình rất nhiều cơ hội để tối ưu hóa. Bắt đầu với một cách bố trí không phụ thuộc vào bài toán cụ thể như vậy, ta có thể chọn lựa từ các công cụ mà ta đã tạo ra cho những tác vụ khác, và trong trường hợp xấu nhất, nâng giải pháp đó lên thành một template hay một chiến lược, trước khi áp dụng nó cho cả các trường hợp sử dụng cũ lẫn mới.</p>
+      </div>
+
+      <div data-lang="en" class="lang-active">
+        <p>In <em>Out of the Tar Pit</em>, it's considered poor form to add state and complexity for the sake of performance until late in the development of the solution. By using arrays to solve the problem, and side-effect free transforms on those tables, performance improvements can be made across systems in general. The improvements can be applied at many sites in the program with little fear of incompatibility, and a conviction that we're not adding state, but augmenting the language in which we work.</p>
+      </div>
+      <div data-lang="ja">
+        <p><em>Out of the Tar Pit</em>では、ソリューションの開発の後期になるまで、性能のために状態と複雑さを追加することは行儀の悪いこととされている。配列を使って問題を解き、それらのテーブルに対して副作用のない変換を行うことで、性能の改善はシステム全体にわたって一般的に行うことができる。その改善は、非互換性をほとんど恐れることなく、プログラム内の多くの箇所に適用でき、私たちは状態を追加しているのではなく、自分たちが使う言語そのものを拡張しているのだという確信を持つことができる。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trong <em>Out of the Tar Pit</em>, việc thêm trạng thái và độ phức tạp vì lợi ích hiệu năng cho đến tận giai đoạn muộn của quá trình phát triển giải pháp bị xem là một hình thức làm việc kém. Bằng cách dùng các mảng để giải quyết vấn đề, và các phép biến đổi không có tác dụng phụ (side-effect free) trên các bảng đó, các cải thiện hiệu năng có thể được thực hiện trên toàn hệ thống nói chung. Những cải thiện đó có thể được áp dụng ở nhiều nơi trong chương trình mà ít phải lo ngại về sự không tương thích, cùng với niềm tin rằng ta không phải đang thêm trạng thái, mà đang mở rộng chính ngôn ngữ mà ta dùng để làm việc.</p>
+      </div>
+
+      <div data-lang="en" class="lang-active">
+        <p>The bane of many projects, and the cause of their lateness, has been the insistence on not doing optimisation prematurely. The reason optimisation at late stages is so difficult is that many pieces of software are built up with instances of objects everywhere, even when not needed. Many issues with object-oriented design are caused by the idea that an instance is the unit of processing. Object-oriented development practices tend to assume the instance is the unit on which code will work, and techniques and standards of practice treat collections of objects as collections of individuals.</p>
+      </div>
+      <div data-lang="ja">
+        <p>数多くのプロジェクトを苦しめ、その遅延の原因となってきたのは、時期尚早に最適化を行わないという主張への固執である。開発の後期段階での最適化がこれほど難しい理由は、多くのソフトウェアが、必要のない場面でさえいたるところにオブジェクトのインスタンスを抱え込んだ形で組み立てられているからである。オブジェクト指向設計にまつわる多くの問題は、インスタンスこそが処理の単位であるという考え方に起因する。オブジェクト指向の開発の実践では、インスタンスをコードが働きかける単位であると見なす傾向があり、実践上の技法や基準は、オブジェクトの集まりを個々のものの集まりとして扱う。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Nỗi khổ của nhiều dự án, và nguyên nhân khiến chúng bị trễ, chính là việc khăng khăng không chịu tối ưu hóa quá sớm. Lý do khiến việc tối ưu hóa ở giai đoạn muộn trở nên khó khăn đến vậy là vì rất nhiều phần mềm được xây dựng với các instance của đối tượng có mặt ở khắp mọi nơi, ngay cả khi không cần thiết. Rất nhiều vấn đề của thiết kế hướng đối tượng bắt nguồn từ ý tưởng rằng instance chính là đơn vị xử lý. Các thực hành phát triển hướng đối tượng có xu hướng giả định rằng instance là đơn vị mà mã sẽ tác động lên, và các kỹ thuật cùng chuẩn mực thực hành xem tập hợp các đối tượng như tập hợp của những cá thể riêng lẻ.</p>
+      </div>
+
+      <div data-lang="en" class="lang-active">
+        <p>When the basic assumption is that an object is a unique and special thing with its own purpose, then the instructions to carry out what it needs to do, will necessarily be selected in some way dependent on the object. Accessing instructions via the vtable pointer is the usual method by which operations are selected. The greater threat is when five, ten, or a hundred individual instances, which could have been represented as a group, a swarm, or merely an increment on a value, are processed as a sequence of individuals. There are many cases where an object exists just because it seemed to match the real world concept it was trying to represent at the scale of the developer implementing it, rather than because it needed to function as a unique individual element of which the user would be aware. It's easy to get caught up implementing features from the perspective of what they are, rather than how they are perceived.</p>
+      </div>
+      <div data-lang="ja">
+        <p>あるオブジェクトが、それ自身の目的を持つ一意で特別なものであるという基本的な前提に立つと、それが行うべきことを実行するための命令は、必然的にそのオブジェクトに依存した何らかの方法で選択されることになる。vtableポインタを介して命令にアクセスすることが、操作を選択するための通常の方法である。より大きな脅威となるのは、グループや群れ(swarm)、あるいは単なる値の増分として表現できたはずの5個、10個、あるいは100個の個々のインスタンスが、個体の列として処理されてしまう場合である。あるオブジェクトが存在しているのは、それを実装している開発者のスケール感において、表現しようとしていた現実世界の概念に一致するように見えたからにすぎず、ユーザーが意識するような一意で個別の要素として機能する必要があったからではない、というケースは数多くある。物事がどう知覚されるかではなく、それが何であるかという観点から機能を実装することに、つい没頭してしまいがちである。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Khi giả định cơ bản là một đối tượng là một thứ duy nhất và đặc biệt với mục đích riêng của nó, thì các chỉ thị để thực hiện những gì nó cần làm sẽ tất yếu được chọn theo một cách nào đó phụ thuộc vào đối tượng đó. Truy cập chỉ thị thông qua con trỏ vtable là phương pháp thông thường để lựa chọn các thao tác. Mối đe dọa lớn hơn xảy ra khi năm, mười, hay một trăm instance riêng lẻ — vốn có thể đã được biểu diễn như một nhóm, một đàn (swarm), hay đơn thuần chỉ là một mức tăng trên một giá trị — lại bị xử lý như một chuỗi các cá thể riêng lẻ. Có rất nhiều trường hợp một đối tượng tồn tại chỉ vì nó có vẻ khớp với khái niệm trong thế giới thực mà nó đang cố gắng biểu diễn, ở quy mô nhận thức của người lập trình viên hiện thực nó, chứ không phải vì nó cần hoạt động như một phần tử riêng lẻ, duy nhất mà người dùng sẽ nhận biết được. Rất dễ bị cuốn vào việc hiện thực các tính năng từ góc nhìn "chúng là gì", thay vì "chúng được cảm nhận như thế nào".</p>
+      </div>
+
+      <section id="when-should-we-optimise">
+        <h2>
+          <span data-lang="en" class="lang-active">When should we optimise?</span>
+          <span data-lang="ja">いつ最適化すべきか?</span>
+          <span data-lang="vi">Khi Nào Nên Tối Ưu Hóa?</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>When should optimisation be done? When is it truly premature? The answer lies in data of a different sort. Premature optimisation is when you optimise something without knowing whether it will make a difference. If you attempt to optimise something because in your mind it will "speed things up a bit", then it can be considered premature, as it's not apparent there is anything to optimise.</p>
+        </div>
+        <div data-lang="ja">
+        <p>最適化はいつ行うべきなのか?それが本当に時期尚早であるのはいつなのか?その答えは、また別の種類のデータの中にある。時期尚早な最適化(premature optimisation)とは、それが違いを生むかどうかもわからないまま何かを最適化してしまうことである。もし自分の頭の中で「多少は速くなるだろう」という理由だけで何かを最適化しようとするなら、それは時期尚早と見なせる。なぜなら、そこに最適化すべきものがあるということ自体が明らかではないからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi nào thì nên tối ưu hóa? Khi nào thì việc đó thực sự là quá sớm? Câu trả lời nằm ở một loại dữ liệu khác. Tối ưu hóa quá sớm (premature optimisation) là khi bạn tối ưu hóa một thứ gì đó mà không biết liệu nó có tạo ra khác biệt hay không. Nếu bạn cố tối ưu hóa một thứ gì đó chỉ vì trong đầu bạn nghĩ rằng nó sẽ "làm mọi thứ nhanh hơn một chút", thì điều đó có thể bị xem là quá sớm, vì không có gì rõ ràng cho thấy có thứ gì đó cần được tối ưu hóa cả.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Let's be clear here, without the data to show that a game is running slow, or running out of memory, then all optimisations are premature. If an application has not been profiled, but feels slow, sluggish, or erratic, then anything you do cannot be objectively defined as improving it, and any improvements you attempt to do cannot be anything but premature optimisations. The only way to stop premature optimisation is to start with real data. If your application seems slow, and has been profiled, and what is considered unacceptable is a clearly defined statement based on data, then anything you do to improve the solution will not be premature, because it has been measured, and can be evaluated in terms of failure, success, or progress.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ここではっきりさせておこう。ゲームが遅く動いている、あるいはメモリを使い果たしているということを示すデータがなければ、あらゆる最適化は時期尚早である。あるアプリケーションがプロファイルされておらず、ただ遅い、もっさりしている、あるいは不安定だと感じられるだけなら、あなたが行うことは何であれ客観的に改善だと定義することはできず、あなたが試みる改善は時期尚早な最適化以外の何ものにもなり得ない。時期尚早な最適化を止める唯一の方法は、本物のデータから始めることである。もしあなたのアプリケーションが遅いように思え、かつプロファイルが行われており、何が許容できないのかがデータに基づいて明確に定義された言明になっているなら、その解を改善するために行うことは何であれ時期尚早にはならない。なぜならそれは計測されており、失敗・成功・進捗という観点から評価できるからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Hãy nói thẳng ở đây: nếu không có dữ liệu cho thấy một game đang chạy chậm, hay đang hết bộ nhớ, thì mọi tối ưu hóa đều là quá sớm. Nếu một ứng dụng chưa được profile, nhưng cảm giác chậm, ì ạch, hay thất thường, thì bất cứ điều gì bạn làm cũng không thể được định nghĩa một cách khách quan là cải thiện nó, và bất kỳ cải thiện nào bạn cố thực hiện cũng không thể là gì khác ngoài tối ưu hóa quá sớm. Cách duy nhất để ngăn chặn việc tối ưu hóa quá sớm là bắt đầu với dữ liệu thật. Nếu ứng dụng của bạn có vẻ chậm, và đã được profile, và điều gì được xem là không thể chấp nhận được đã là một phát biểu được định nghĩa rõ ràng dựa trên dữ liệu, thì bất cứ điều gì bạn làm để cải thiện giải pháp sẽ không phải là quá sớm, vì nó đã được đo lường, và có thể được đánh giá theo các tiêu chí thất bại, thành công, hay tiến triển.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Given that we think we will need to optimise at some point, and we know optimising without profiling is not actually optimising, the next question becomes clear. When should you start profiling? When should you start work on your profiling framework? How much game content is enough to warrant testing performance? How much of the game's mechanics should be in before you start testing them for performance spikes?</p>
+        </div>
+        <div data-lang="ja">
+        <p>いずれかの時点で最適化が必要になるだろうと考えており、かつプロファイリングなしの最適化は本当の意味での最適化ではないとわかっているならば、次の問いはおのずと明らかになる。プロファイリングはいつ始めるべきか?プロファイリングのフレームワークの作業はいつ始めるべきか?パフォーマンステストを行うに値するには、どれだけのゲームコンテンツが十分と言えるのか?パフォーマンススパイクのテストを始める前に、ゲームのメカニクスはどれだけ実装されているべきか?</p>
+        </div>
+        <div data-lang="vi">
+        <p>Với việc ta nghĩ rằng mình sẽ cần tối ưu hóa vào một thời điểm nào đó, và ta biết rằng tối ưu hóa mà không profile thì không thực sự là tối ưu hóa, câu hỏi tiếp theo trở nên rõ ràng. Khi nào bạn nên bắt đầu profile? Khi nào bạn nên bắt đầu xây dựng framework profiling của mình? Cần bao nhiêu nội dung game thì mới đủ để việc kiểm thử hiệu năng trở nên có ý nghĩa? Cơ chế gameplay cần được hoàn thiện đến mức nào trước khi bạn bắt đầu kiểm thử chúng để tìm các đột biến hiệu năng (performance spike)?</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Consider a different question. Is the performance of your final product optional? Would you be able to release the game if you knew it had sections which ran at 5fps on certain hardware? If you answer that it's probably okay for your game to run at around 30fps, then that's a metric, even if it's quite imprecise. How do you know your game already isn't running at 5fps on one of your target audience's hardware configurations? If you believe there are lower limits to frame-rate, and upper limits to your memory usage, if there is an expected maximum time for a level to load before it's just assumed to be stuck, or a strong belief the game should at least not kill the battery on a phone when it's running, then you have, in at least some respect, agreed that performance is not optional.</p>
+        </div>
+        <div data-lang="ja">
+        <p>別の問いを考えてみよう。あなたの最終製品のパフォーマンスは、あってもなくてもよいもの(optional)だろうか?もし特定のハードウェアで5fpsしか出ない箇所があるとわかっていたら、そのゲームをリリースできるだろうか?もしあなたが、自分のゲームがだいたい30fpsで動けばおそらく問題ないと答えるなら、それはたとえかなり不正確であっても一つの指標である。自分のゲームがターゲットとする層のハードウェア構成のどれかで、すでに5fpsで動いてしまっていないと、どうしてわかるのだろうか?もしフレームレートに下限があり、メモリ使用量に上限があると信じているなら、あるいはレベルの読み込みに対して、それを超えたらフリーズしたと見なされる想定最大時間があるなら、あるいはゲームが動作中に少なくともスマートフォンのバッテリーを消耗させすぎてはならないという強い信念があるなら、あなたは少なくともある面において、パフォーマンスはあってもなくてもよいものではない、ということに同意していることになる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Hãy xem xét một câu hỏi khác. Hiệu năng của sản phẩm cuối cùng của bạn có phải là thứ tùy chọn (optional) hay không? Bạn có thể phát hành game nếu biết rằng nó có những đoạn chỉ chạy ở 5fps trên một số phần cứng nhất định hay không? Nếu bạn trả lời rằng việc game của mình chạy quanh mức 30fps là đủ ổn, thì đó chính là một thước đo, dù nó khá thiếu chính xác. Làm sao bạn biết được game của mình chưa từng chạy ở 5fps trên một trong các cấu hình phần cứng của đối tượng người chơi mục tiêu? Nếu bạn tin rằng có giới hạn dưới cho frame-rate, và giới hạn trên cho mức sử dụng bộ nhớ, nếu có một thời gian tối đa kỳ vọng để tải một level trước khi nó bị coi là đứng hình, hay một niềm tin mạnh mẽ rằng game ít nhất không được ngốn pin điện thoại khi đang chạy, thì ít nhất ở một khía cạnh nào đó, bạn đã đồng ý rằng hiệu năng không phải là thứ tùy chọn.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If performance is not optional, and it requires real work to optimise, then start asking yourself a different set of questions. How long can you delay profiling? How much art or other content can you afford to redo? How many features are you willing to work on without knowing if they can be included in the final game? How long can you work without feedback on whether any of what you have done, can be included in the final product?</p>
+        </div>
+        <div data-lang="ja">
+        <p>もしパフォーマンスがあってもなくてもよいものではなく、それを最適化するには本物の作業が必要なのであれば、今度は別の一連の問いを自分に投げかけ始めるべきである。プロファイリングをどれだけ先延ばしにできるか?アートやその他のコンテンツを、どれだけ作り直す余裕があるか?最終的なゲームに含められるかどうかもわからないまま、どれだけの数の機能に取り組む覚悟があるか?自分がやってきたことのどれだけが最終製品に含められるのかについてのフィードバックなしに、どれだけ長く作業を続けられるか?</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu hiệu năng không phải là thứ tùy chọn, và việc tối ưu hóa nó đòi hỏi công sức thật sự, thì hãy bắt đầu tự hỏi mình một loạt câu hỏi khác. Bạn có thể trì hoãn việc profile trong bao lâu? Bạn có thể chấp nhận làm lại bao nhiêu tài nguyên đồ họa hay nội dung khác? Bạn sẵn lòng làm việc trên bao nhiêu tính năng mà không biết liệu chúng có được đưa vào bản game cuối cùng hay không? Bạn có thể làm việc trong bao lâu mà không có phản hồi về việc liệu bất kỳ điều gì bạn đã làm có được đưa vào sản phẩm cuối cùng hay không?</p>
+        </div>
+      </section>
+
+      <section id="feedback">
+        <h2>
+          <span data-lang="en" class="lang-active">Feedback</span>
+          <span data-lang="ja">フィードバック</span>
+          <span data-lang="vi">Phản Hồi</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Not knowing you are writing poor performance code doesn't just hurt your application. By not having feedback on their work, developers cannot get better, and myths and techniques which do not work are reinforced and perpetuated. Daniel Kahneman, in his book <em>Thinking, Fast and Slow</em>, provides some evidence that you can learn well from immediate reactions, but cannot easily pick up skills when the feedback is longer in arriving. In one part, he puts it in terms of psychotherapists being able to acquire strong intuitive skills in patient interaction, as they are able to observe the patient's immediate reactions, but they are less likely to be able to build strong intuitions for identifying the appropriate treatment for a patient, as the feedback is not always available, not always complete, and often delayed. Choosing to work without feedback would make no sense, but there is little option for many game developers, as third party engines offer very little in the way of feedback mechanisms for those learning or starting out on their projects. They do not provide mechanisms to apply budgets to separate aspects of their engines, other than the coarse grain of CPU, GPU, Physics, render, etc. They provide lots of tools to help fix performance when it has been identified as an issue, but can often provide feedback which is incomplete, or inaccurate to the final form of the product, as built-in profiling tools are not always available in fully optimised publishing ready builds.</p>
+        </div>
+        <div data-lang="ja">
+        <p>パフォーマンスの悪いコードを書いていることに気づかないでいることは、単にあなたのアプリケーションを傷つけるだけではない。自分の仕事についてのフィードバックを得られないことによって、開発者は上達できず、うまくいかない神話や技法が強化され、受け継がれてしまう。ダニエル・カーネマン(Daniel Kahneman)は、著書『ファスト&スロー(<em>Thinking, Fast and Slow</em>)』の中で、即座の反応からはうまく学べるが、フィードバックが届くまでに時間がかかる場合にはスキルを容易には身につけられない、という証拠をいくつか示している。ある箇所で彼は、これを心理療法士(psychotherapist)を例に説明している。心理療法士は、患者の即座の反応を観察できるため、患者とのやり取りにおいて強い直感的スキルを身につけることができるが、患者に対する適切な治療法を見極めるための強い直感を築ける可能性は低い。なぜなら、そのフィードバックは常に得られるとは限らず、常に完全であるとも限らず、しばしば遅れてやってくるからである。フィードバックなしで作業することを選ぶのは理にかなわないだろうが、多くのゲーム開発者にとっては選択の余地がほとんどない。サードパーティ製のエンジンは、学習中の、あるいはプロジェクトを始めたばかりの人々に向けたフィードバックの仕組みをほとんど提供していないからである。それらは、CPU、GPU、物理演算、レンダリングといった大まかな粒度以外には、エンジンの個々の側面に対して予算(budget)を適用する仕組みを提供していない。パフォーマンスが問題として特定された後にそれを修正する助けとなるツールは数多く提供しているが、組み込みのプロファイリングツールが、完全に最適化された公開用ビルドでは常に利用できるとは限らないため、しばしば不完全な、あるいは製品の最終形とは食い違ったフィードバックしか提供できないことがある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Việc không biết rằng mình đang viết mã có hiệu năng kém không chỉ gây hại cho ứng dụng của bạn. Vì không có phản hồi về công việc của mình, các lập trình viên không thể tiến bộ, và những huyền thoại cùng kỹ thuật không thực sự hiệu quả cứ được củng cố và duy trì. Daniel Kahneman, trong cuốn sách <em>Thinking, Fast and Slow</em> của ông, đưa ra một số bằng chứng cho thấy bạn có thể học tốt từ những phản ứng tức thời, nhưng không thể dễ dàng tiếp thu kỹ năng khi phản hồi đến chậm hơn. Ở một phần, ông diễn giải điều này qua ví dụ về các nhà tâm lý trị liệu (psychotherapist): họ có thể phát triển những kỹ năng trực giác mạnh mẽ trong tương tác với bệnh nhân vì có thể quan sát phản ứng tức thời của bệnh nhân, nhưng lại khó có thể xây dựng những trực giác mạnh mẽ để xác định phương pháp điều trị phù hợp cho một bệnh nhân, vì phản hồi không phải lúc nào cũng có sẵn, không phải lúc nào cũng đầy đủ, và thường bị trì hoãn. Việc chọn làm việc mà không có phản hồi sẽ chẳng hợp lý chút nào, nhưng nhiều nhà phát triển game lại có rất ít lựa chọn khác, vì các engine của bên thứ ba cung cấp rất ít cơ chế phản hồi cho những người đang học hoặc mới bắt đầu dự án của mình. Chúng không cung cấp cơ chế để áp đặt ngân sách (budget) cho từng khía cạnh riêng biệt của engine, ngoài các mức thô như CPU, GPU, Vật lý, render, v.v. Chúng cung cấp rất nhiều công cụ để giúp khắc phục vấn đề hiệu năng một khi nó đã được xác định, nhưng thường chỉ cung cấp phản hồi không đầy đủ, hoặc không chính xác so với hình dạng cuối cùng của sản phẩm, vì các công cụ profiling tích hợp sẵn không phải lúc nào cũng có mặt trong các bản build đã được tối ưu hóa hoàn toàn, sẵn sàng phát hành.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>You must get feedback on what is going on, as otherwise there is a risk the optimisations you will need to do will consume any polish time you have. Make sure your feedback is complete and immediate where possible. Adding metrics on the status of the performance of your game will help with this. Instant feedback on success or failure of optimisations helps mitigate the sunk cost fallacy that can intrude on rational discourse about a direction taken. If a developer has a belief in a way of doing things, but it's not helping, then it's better to know sooner rather than later. Even the most entrenched in their ways are more approachable with raw data, as curiosity is a good tonic for a developer with a wounded ego. If you haven't invested a lot of time and effort into an approach, then the feedback is even easier to integrate, as you're going to be more willing to throw the work away and figure out how to do it differently.</p>
+        </div>
+        <div data-lang="ja">
+        <p>今何が起きているのかについてフィードバックを得なければならない。さもなければ、必要となる最適化作業が、あなたの持っている磨き上げ(polish)の時間をすべて食いつぶしてしまう危険がある。可能な限り、フィードバックが完全かつ即座であるようにすること。ゲームのパフォーマンスの状態についてメトリクスを追加すれば、これに役立つ。最適化の成功や失敗について即座にフィードバックが得られれば、ある方向性についての合理的な議論に忍び込みかねないサンクコスト錯誤(sunk cost fallacy)を和らげるのに役立つ。ある開発者がやり方について何らかの信念を持っていたとしても、それが役に立っていないのであれば、遅かれ早かれそれを知る方がよい。自分のやり方に最も凝り固まっている人であっても、生のデータを前にすればより話が通じやすくなる。好奇心は、傷ついたエゴを持つ開発者にとって良い妙薬(tonic)だからである。あるアプローチに多くの時間と労力を注ぎ込んでいなければ、フィードバックはさらに取り入れやすくなる。なぜなら、その作業を捨てて別のやり方を考え直すことに、より前向きになれるからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bạn phải có được phản hồi về những gì đang diễn ra, vì nếu không, sẽ có nguy cơ việc tối ưu hóa mà bạn cần làm sẽ ngốn hết toàn bộ thời gian đánh bóng (polish) mà bạn có. Hãy đảm bảo phản hồi của bạn đầy đủ và tức thời hết mức có thể. Việc thêm các chỉ số (metric) về tình trạng hiệu năng của game sẽ giúp ích cho việc này. Phản hồi tức thời về thành công hay thất bại của việc tối ưu hóa giúp giảm bớt ngụy biện chi phí chìm (sunk cost fallacy) — thứ có thể len lỏi vào các cuộc thảo luận hợp lý về một hướng đi đã chọn. Nếu một lập trình viên tin vào một cách làm nào đó, nhưng nó không giúp ích gì, thì tốt hơn hết là biết điều đó càng sớm càng tốt. Ngay cả những người bảo thủ nhất với cách làm của mình cũng dễ tiếp cận hơn khi có dữ liệu thô trong tay, vì sự tò mò là một liều thuốc tốt cho một lập trình viên đang bị tổn thương lòng tự trọng. Nếu bạn chưa đầu tư quá nhiều thời gian và công sức vào một cách tiếp cận, thì phản hồi sẽ càng dễ được tiếp thu hơn, vì bạn sẽ sẵn lòng hơn để vứt bỏ công sức đó và tìm ra cách làm khác.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>You also need to get the feedback about the right thing. If you find you've been optimising your game for a silky smooth frame rate and you think you have an average frame rate of 60fps, and yet your customers and testers keep coming back with comments about nasty frame spikes and dropout, then it could be that you're not profiling the right thing, or not profiling the right way. Sometimes it can be that you have to profile a game while it is being played. Sometimes it can be as simple as remembering to profile frame times on a per frame basis, not just an average.</p>
+        </div>
+        <div data-lang="ja">
+        <p>また、正しい対象についてフィードバックを得る必要もある。もしあなたが、なめらかなフレームレートを目指してゲームを最適化してきたと感じており、平均フレームレートは60fpsだと思っているにもかかわらず、顧客やテスターから、ひどいフレームスパイク(frame spike)やドロップアウトについてのコメントが繰り返し届くなら、それはあなたが正しい対象をプロファイルしていないか、正しいやり方でプロファイルしていないかのどちらかかもしれない。時には、ゲームがプレイされている最中にプロファイルしなければならないこともある。時には、平均だけでなくフレームごとにフレーム時間をプロファイルすることを忘れないようにするだけの、単純な話であることもある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bạn cũng cần phải có được phản hồi về đúng thứ cần quan tâm. Nếu bạn thấy mình đã tối ưu hóa game của mình để đạt frame rate mượt mà, và bạn nghĩ mình có frame rate trung bình 60fps, ấy vậy mà khách hàng và tester của bạn cứ liên tục quay lại với những bình luận về các đợt đột biến khung hình (frame spike) khó chịu và hiện tượng dropout, thì có thể là bạn đang không profile đúng thứ, hoặc không profile đúng cách. Đôi khi, bạn phải profile game trong lúc nó đang được chơi. Đôi khi, chỉ đơn giản là nhớ profile thời gian mỗi khung hình theo từng khung một, thay vì chỉ lấy giá trị trung bình.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Profiling doesn't have to be about frame rate. A frame isn't a slow thing, something in that frame was slow. An old-fashioned, but powerful way to develop software, is to provide budgets to systems and departments. We're not talking about financial budgets here, but instead time, memory, bandwidth, disk space, or other limits which affect the final product directly. If you give your frame a budget of 16ms, and you don't go over, you have a 60fps game, no ifs, no buts. If you decide you want to maintain good level load times, and set yourself a budget of 4 seconds to load level data, then as long as you don't go over, no one is going to complain about your load times.</p>
+        </div>
+        <div data-lang="ja">
+        <p>プロファイリングは、フレームレートだけを対象にするものである必要はない。フレームそのものが遅いのではなく、そのフレームの中の何かが遅かったのである。昔ながらではあるが強力なソフトウェア開発の方法は、システムや部門に予算(budget)を与えることである。ここで言っているのは財務的な予算のことではなく、最終製品に直接影響する時間、メモリ、帯域幅、ディスク容量、その他の制限のことである。もしあなたのフレームに16msの予算を与え、それを超えなければ、あなたのゲームは60fpsで動く。是も非もない。もしあなたが、良好なレベルの読み込み時間を維持したいと決め、レベルデータの読み込みに4秒の予算を設定するなら、それを超えない限り、あなたの読み込み時間について不満を言う者はいないだろう。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Profiling không nhất thiết phải chỉ xoay quanh frame rate. Một khung hình tự nó không phải là thứ chậm, mà có thứ gì đó bên trong khung hình đó bị chậm. Một cách phát triển phần mềm cũ nhưng mạnh mẽ là cấp ngân sách (budget) cho các hệ thống và bộ phận. Ở đây ta không nói đến ngân sách tài chính, mà là thời gian, bộ nhớ, băng thông, dung lượng đĩa, hay các giới hạn khác ảnh hưởng trực tiếp đến sản phẩm cuối cùng. Nếu bạn cấp cho khung hình của mình một ngân sách 16ms, và không vượt quá mức đó, thì bạn có một game 60fps, không cần biện minh gì thêm. Nếu bạn quyết định muốn duy trì thời gian tải level tốt, và đặt cho mình một ngân sách 4 giây để tải dữ liệu level, thì miễn là bạn không vượt quá mức đó, sẽ không ai phàn nàn về thời gian tải của bạn cả.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Beyond games, if you have a web-based retail site, you might want to be aware of latency, as it has an effect on your users. It was revealed in a presentation in 2008 by Greg Linden that for every additional 100ms of latency, Amazon would experience a loss of 1% in sales. It was also revealed that Google had statistics showing a 20% drop in site traffic was experienced when they added just half a second of latency to page generation. Most scarily of all was a comment from TABB group in 2008, where they mention company wrecking levels of costs.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ゲームの領域を離れて言えば、もしあなたがウェブベースの小売サイトを持っているなら、レイテンシ(latency)を意識したくなるかもしれない。それがユーザーに影響を与えるからである。2008年のあるプレゼンテーションでGreg Lindenが明らかにしたところによると、レイテンシが100ms増えるごとに、Amazonは売上の1%を失っていたという。また、Googleがページ生成にわずか0.5秒のレイテンシを追加しただけで、サイトのトラフィックが20%減少したという統計を持っていたことも明らかにされている。中でも最も恐ろしかったのは、2008年のTABB groupによるコメントであり、そこでは企業を破滅させるレベルのコストについて言及されている。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Vượt ra ngoài phạm vi game, nếu bạn có một trang bán lẻ trên web, bạn có thể sẽ muốn để ý đến độ trễ (latency), vì nó có ảnh hưởng đến người dùng của bạn. Trong một buổi thuyết trình năm 2008, Greg Linden đã tiết lộ rằng cứ mỗi 100ms độ trễ tăng thêm, Amazon lại chịu tổn thất 1% doanh số. Cũng có tiết lộ rằng Google có số liệu thống kê cho thấy lưu lượng truy cập trang giảm 20% khi họ chỉ thêm nửa giây độ trễ vào việc tạo trang. Đáng sợ nhất trong tất cả là một bình luận từ nhóm TABB năm 2008, trong đó họ đề cập đến những mức chi phí có thể làm sụp đổ cả một công ty.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <blockquote><p>TABB Group estimates that if a broker's electronic trading platform is 5 milliseconds behind the competition, it could lose at least 1% of its flow; that's $4 million in revenues per millisecond. Up to 10 milliseconds of latency could result in a 10% drop in revenues. From there it gets worse. If a broker is 100 milliseconds slower than the fastest broker, it may as well shut down its FIX engine and become a floor broker.</p></blockquote>
+        <p><sup><a href="#fn1-en" id="fnref1-en" class="footnote-ref">1</a></sup></p>
+        </div>
+        <div data-lang="ja">
+        <blockquote><p>TABB Groupの試算によれば、あるブローカーの電子取引プラットフォームが競合より5ミリ秒遅れていた場合、その流動性(flow)の少なくとも1%を失う可能性があり、それは1ミリ秒あたり400万ドルの収益に相当する。レイテンシが最大10ミリ秒になると、収益が10%減少する結果になりうる。そこから先はさらに悪化する。あるブローカーが最速のブローカーより100ミリ秒遅い場合、そのブローカーはFIXエンジンを停止し、フロアブローカー(floor broker)になった方がましかもしれない。</p></blockquote>
+        <p><sup><a href="#fn1-ja" id="fnref1-ja" class="footnote-ref">1</a></sup></p>
+        </div>
+        <div data-lang="vi">
+        <blockquote><p>TABB Group ước tính rằng nếu nền tảng giao dịch điện tử của một broker chậm hơn đối thủ cạnh tranh 5 mili-giây, nó có thể mất ít nhất 1% lưu lượng giao dịch (flow) của mình; con số đó tương đương 4 triệu đô-la doanh thu cho mỗi mili-giây. Độ trễ lên đến 10 mili-giây có thể khiến doanh thu sụt giảm 10%. Từ đó trở đi, mọi thứ còn tệ hơn nữa. Nếu một broker chậm hơn broker nhanh nhất tới 100 mili-giây, thì họ cũng có thể tắt luôn hệ thống FIX engine của mình và trở thành một floor broker cho xong.</p></blockquote>
+        <p><sup><a href="#fn1-vi" id="fnref1-vi" class="footnote-ref">1</a></sup></p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If latency, throughput, frame times, memory usage, or another resource is your limit, then budget for it. What would cripple your business? Are you measuring it? How long can you go without checking that you're not already out of business?</p>
+        </div>
+        <div data-lang="ja">
+        <p>レイテンシ、スループット、フレーム時間、メモリ使用量、あるいは他のリソースがあなたの限界であるならば、それに対して予算を組むこと。何があなたのビジネスを潰しうるだろうか?あなたはそれを計測しているだろうか?すでに事業が破綻していないかどうかを確認せずに、どれだけ長く放置できるだろうか?</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu độ trễ, thông lượng, thời gian khung hình, mức sử dụng bộ nhớ, hay một tài nguyên nào khác là giới hạn của bạn, thì hãy lập ngân sách cho nó. Điều gì có thể làm sụp đổ hoạt động kinh doanh của bạn? Bạn có đang đo lường nó không? Bạn có thể để bao lâu mà không kiểm tra xem liệu mình đã phá sản hay chưa?</p>
+        </div>
+
+        <h3 id="know-your-limits">
+          <span data-lang="en" class="lang-active">Know your limits</span>
+          <span data-lang="ja">自分の限界を知る</span>
+          <span data-lang="vi">Biết Giới Hạn Của Bạn</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>Building budgets into how you work means, you can set realistic budgets for systems early and have them work at a certain level throughout development knowing they will not cause grief later in development. On a project without budgets, frame spikes may only become apparent near release dates as it is only then that all systems are coming together to create the final product. A system which was assumed to be quite cheap, could cause frame spikes in the final product, without any evidence being previously apparent. When you finally find out which system causes the spikes, it may be that it was caused by a change from a very long time ago, but as resources were plentiful in the early times of development on the project, the spikes caused by the system would have gone completely unnoticed, flying under the radar. If you give your systems budgets, violations can be recorded and raised as issues immediately. If you do this, then problems can be caught at the moment they are created, and the cause is usually within easy reach.</p>
+        </div>
+        <div data-lang="ja">
+        <p>自分の働き方に予算を組み込むということは、システムに対して現実的な予算を早期に設定し、開発の後期に苦労の種にならないとわかった状態で、ある水準で動作させ続けられるということである。予算を持たないプロジェクトでは、フレームスパイクはリリース日が近づいて初めて明らかになることがある。なぜなら、すべてのシステムが集まって最終製品を作り上げるのは、その頃になって初めてだからである。かなり安上がりだと想定されていたシステムが、それ以前には何の兆候もないまま、最終製品においてフレームスパイクを引き起こすこともありうる。どのシステムがそのスパイクを引き起こしているのかをようやく突き止めたとき、それはずっと以前に行われた変更が原因だったということもある。しかし、プロジェクトの開発初期にはリソースが潤沢にあったため、そのシステムによって引き起こされたスパイクは、レーダーの下をくぐり抜けるように、まったく気づかれずに済んでいたのだろう。もしシステムに予算を与えておけば、違反はただちに記録され、問題として提起されうる。そうしておけば、問題はそれが生じた瞬間に捉えることができ、原因はたいてい手の届くところにある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Việc đưa ngân sách vào cách bạn làm việc có nghĩa là bạn có thể đặt ra các ngân sách thực tế cho các hệ thống từ sớm và giữ cho chúng hoạt động ở một mức nhất định trong suốt quá trình phát triển, biết rằng chúng sẽ không gây rắc rối về sau. Trên một dự án không có ngân sách, các đợt đột biến khung hình có thể chỉ trở nên rõ ràng gần ngày phát hành, vì đó là lúc mọi hệ thống mới thực sự hội tụ lại để tạo nên sản phẩm cuối cùng. Một hệ thống vốn được cho là khá rẻ có thể gây ra đột biến khung hình trong sản phẩm cuối cùng, mà không hề có dấu hiệu nào rõ ràng trước đó. Khi bạn cuối cùng tìm ra hệ thống nào gây ra các đợt đột biến đó, có thể nó bắt nguồn từ một thay đổi từ rất lâu trước đây, nhưng vì tài nguyên còn dồi dào ở giai đoạn đầu phát triển dự án, các đợt đột biến do hệ thống đó gây ra đã hoàn toàn không bị chú ý, lọt qua mọi radar. Nếu bạn cấp ngân sách cho các hệ thống của mình, các vi phạm có thể được ghi lại và báo cáo thành vấn đề ngay lập tức. Nếu làm vậy, các vấn đề có thể được phát hiện ngay tại thời điểm chúng phát sinh, và nguyên nhân thường nằm trong tầm tay.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Build or get yourself a profiler that runs all the time. Ensure your profiler can report the overall state of the game when the frame time goes over budget. It's highly beneficial to make it respond to any single system going over budget. Sometimes you need the data from a number of frames around when a violation occurred to really figure out what is going on. If you have AI in your game, consider running continuous testing to capture performance issues as fast as your build machine churns out testable builds. In all cases, unless you're letting real testers run your profiler, you're never going to get real world profiling data. If real testers are going to be using your profiling system, it's worth considering how you gather data from it. If it's possible for you, see if you can get automatically generated profile data sent back to an analytics or metrics server, to capture issues without requiring user intervention.</p>
+        </div>
+        <div data-lang="ja">
+        <p>常時動作するプロファイラを自作するか、手に入れること。プロファイラが、フレーム時間が予算を超えたときにゲーム全体の状態を報告できるようにしておくこと。個々のシステムのどれか一つでも予算を超えたときにそれに反応するようにしておくのは、非常に有益である。何が起きているのかを本当に理解するには、違反が発生した前後の複数フレーム分のデータが必要になることもある。もしあなたのゲームにAIがあるなら、ビルドマシンがテスト可能なビルドを吐き出すのと同じ速さでパフォーマンスの問題を捕捉できるよう、継続的なテストの実行を検討すること。いずれの場合も、実際のテスターにプロファイラを実行させない限り、実世界のプロファイリングデータを得ることは決してできない。もし実際のテスターがあなたのプロファイリングシステムを使うことになるなら、そこからどうやってデータを収集するかを検討する価値がある。可能であれば、自動生成されたプロファイルデータをアナリティクスやメトリクスのサーバーへ送り返してもらえるようにし、ユーザーの介入を必要とせずに問題を捕捉できるようにすること。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Hãy tự xây dựng hoặc tìm cho mình một profiler chạy mọi lúc. Đảm bảo profiler của bạn có thể báo cáo trạng thái tổng thể của game khi thời gian khung hình vượt ngân sách. Việc làm cho nó phản ứng khi bất kỳ hệ thống đơn lẻ nào vượt ngân sách sẽ rất có lợi. Đôi khi bạn cần dữ liệu từ một số khung hình xung quanh thời điểm xảy ra vi phạm để thực sự hiểu được chuyện gì đang diễn ra. Nếu game của bạn có AI, hãy cân nhắc chạy kiểm thử liên tục để bắt các vấn đề hiệu năng nhanh như tốc độ máy build của bạn tạo ra các bản build có thể kiểm thử. Trong mọi trường hợp, trừ khi bạn để cho các tester thật chạy profiler của mình, bạn sẽ không bao giờ có được dữ liệu profiling từ thế giới thực. Nếu các tester thật sẽ dùng hệ thống profiling của bạn, đáng để cân nhắc cách bạn thu thập dữ liệu từ đó. Nếu có thể, hãy xem liệu bạn có thể gửi dữ liệu profile được sinh tự động về một máy chủ phân tích hay đo lường hay không, để bắt được các vấn đề mà không cần người dùng phải can thiệp.</p>
+        </div>
+      </section>
+
+      <section id="a-strategy-for-optimisation">
+        <h2>
+          <span data-lang="en" class="lang-active">A strategy for optimisation</span>
+          <span data-lang="ja">最適化のための戦略</span>
+          <span data-lang="vi">Một Chiến Lược Để Tối Ưu Hóa</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>You can't just open up an editor and start optimising. You need a strategy. In this section, we walk through just one such strategy. The steps have parallels in industries outside game development, where large companies such as Toyota optimise as part of their business model. Toyota has refined their techniques for ensuring maximum performance and growth, and the Toyota Production System has been the driving idea behind the Lean manufacturing method for the reduction of waste. There are other techniques available, but this subset of steps shares much with many of them.</p>
+        </div>
+        <div data-lang="ja">
+        <p>エディタを開いて、いきなり最適化を始めるというわけにはいかない。戦略が必要である。この節では、そうした戦略の一つだけを見ていく。この手順には、ゲーム開発の外側の産業にも類似のものがあり、トヨタのような大企業は、その最適化を自社のビジネスモデルの一部として行っている。トヨタは、最大限のパフォーマンスと成長を確保するための技法を磨き上げてきており、トヨタ生産方式(Toyota Production System)は、無駄の削減を目指すリーン生産方式(Lean manufacturing)の背後にある原動力となる考え方であった。他にも利用可能な技法はあるが、ここで扱う手順のこの一部分は、それらの多くと多くを共有している。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bạn không thể chỉ đơn giản mở một trình soạn thảo lên và bắt đầu tối ưu hóa. Bạn cần một chiến lược. Trong phần này, ta sẽ đi qua đúng một chiến lược như vậy. Các bước này có những điểm tương đồng với các ngành công nghiệp bên ngoài phát triển game, nơi các công ty lớn như Toyota tối ưu hóa như một phần của mô hình kinh doanh của họ. Toyota đã tinh chỉnh các kỹ thuật của mình để đảm bảo hiệu suất và tăng trưởng tối đa, và Hệ thống Sản xuất Toyota (Toyota Production System) chính là ý tưởng nền tảng đằng sau phương pháp sản xuất tinh gọn (Lean manufacturing) nhằm giảm thiểu lãng phí. Có những kỹ thuật khác cũng khả dụng, nhưng tập hợp con các bước này có nhiều điểm chung với phần lớn trong số đó.</p>
+        </div>
+
+        <h3 id="define-the-problem">
+          <span data-lang="en" class="lang-active">Define the problem</span>
+          <span data-lang="ja">問題を定義する</span>
+          <span data-lang="vi">Định Nghĩa Vấn Đề</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>Define your problem. Find out what it is you think is bad. Define it in terms of what is factual, and what is assumed to be a final good solution. This can be as simple as saying the problem is that the game is running at 25fps, and you need it to be at 30fps. Stick to clear, objective language.</p>
+        </div>
+        <div data-lang="ja">
+        <p>自分の問題を定義すること。何が悪いと自分が考えているのかを突き止めること。それを、何が事実であるか、そして何が最終的な良い解決策であると想定されているかという観点から定義すること。これは、問題はゲームが25fpsで動いていることであり、それを30fpsにする必要がある、というくらい単純なもので構わない。明確で客観的な言葉遣いを貫くこと。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Hãy định nghĩa vấn đề của bạn. Tìm ra điều mà bạn nghĩ là không ổn. Định nghĩa nó theo những gì là sự thật, và những gì được cho là một giải pháp tốt cuối cùng. Điều này có thể đơn giản như việc nói rằng vấn đề là game đang chạy ở 25fps, và bạn cần nó đạt 30fps. Hãy bám sát ngôn ngữ rõ ràng, khách quan.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>It's important to not include any guesses in this step, so statements which include ideas on what or how to optimise should be prohibited. Consider writing it from the point of view of someone using the application, not from the perspective of the developer. This is sometimes called quality criteria, or customer requirements.</p>
+        </div>
+        <div data-lang="ja">
+        <p>この段階では推測を一切含めないことが重要であるため、何をどう最適化するかについてのアイデアを含む言明は禁止されるべきである。開発者の視点からではなく、そのアプリケーションを使う人の視点から書くことを検討すること。これは時に、品質基準(quality criteria)や顧客要件(customer requirements)と呼ばれる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Điều quan trọng là không được đưa bất kỳ phỏng đoán nào vào bước này, vì vậy các phát biểu có chứa ý tưởng về việc tối ưu hóa cái gì hay tối ưu hóa như thế nào nên bị cấm. Hãy cân nhắc viết nó từ góc nhìn của một người đang sử dụng ứng dụng, chứ không phải từ góc nhìn của lập trình viên. Điều này đôi khi được gọi là tiêu chí chất lượng (quality criteria), hay yêu cầu của khách hàng (customer requirements).</p>
+        </div>
+
+        <h3 id="measure">
+          <span data-lang="en" class="lang-active">Measure</span>
+          <span data-lang="ja">計測する</span>
+          <span data-lang="vi">Đo Lường</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>Measure what you need to measure. Unlike measuring randomly, targeted measuring is better for figuring out what is actually going on, as you are less likely to find a pattern in irrelevant data. P-hacking or data dredging can lead you to false convictions about causes of problems.</p>
+        </div>
+        <div data-lang="ja">
+        <p>測るべきものを測ること。無作為に計測するのとは異なり、狙いを定めた計測の方が、実際に何が起きているのかを突き止めるのに適している。無関係なデータの中にパターンを見出してしまう可能性が低くなるからである。Pハッキング(P-hacking)やデータ浚渫(data dredging)は、問題の原因について誤った確信へとあなたを導きかねない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Hãy đo những gì bạn cần đo. Khác với việc đo lường một cách ngẫu nhiên, đo lường có mục tiêu sẽ tốt hơn cho việc tìm ra điều gì thực sự đang diễn ra, vì bạn sẽ ít có khả năng tìm thấy một khuôn mẫu (pattern) trong dữ liệu không liên quan. P-hacking hay data dredging (mò mẫm dữ liệu) có thể dẫn bạn đến những kết luận sai lầm về nguyên nhân của vấn đề.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>At this stage, you also need to get an idea of the quality of your measurements. Run your tests, but then run them again to make sure they're reproducible. If you can't reproduce the same results before you have made changes, then how are you going to be sure the changes you have made, have had any effect?</p>
+        </div>
+        <div data-lang="ja">
+        <p>この段階では、自分の計測結果の質についても把握しておく必要がある。テストを実行し、それが再現可能であることを確かめるために、もう一度実行すること。変更を加える前の時点で同じ結果を再現できないのであれば、加えた変更が何らかの効果を持ったのかどうかを、どうやって確信できるだろうか?</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ở giai đoạn này, bạn cũng cần có ý niệm về chất lượng của các phép đo của mình. Chạy bài kiểm thử của bạn, nhưng sau đó chạy lại lần nữa để đảm bảo chúng có thể tái lập (reproducible) được. Nếu bạn không thể tái tạo lại cùng một kết quả trước khi thực hiện thay đổi, thì làm sao bạn có thể chắc chắn rằng những thay đổi bạn đã thực hiện có tạo ra bất kỳ tác động nào hay không?</p>
+        </div>
+
+        <h3 id="analyse">
+          <span data-lang="en" class="lang-active">Analyse</span>
+          <span data-lang="ja">分析する</span>
+          <span data-lang="vi">Phân Tích</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>The first step in most informal optimisation strategies: the guessing phase. This is when you come up with ideas about what could be the problem and suggest different ways to tackle the problem. In the informal optimisation process, you pick the idea which seems best, or at least the most fun to implement.</p>
+        </div>
+        <div data-lang="ja">
+        <p>たいていの非公式な最適化戦略における最初のステップ:推測の段階である。これは、何が問題なのかについてのアイデアを思いつき、その問題に取り組むためのさまざまな方法を提案する段階である。非公式な最適化のプロセスでは、最良に思えるアイデア、あるいは少なくとも実装していて一番楽しそうなアイデアを選ぶ。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bước đầu tiên trong hầu hết các chiến lược tối ưu hóa không chính thức: giai đoạn phỏng đoán. Đây là lúc bạn nghĩ ra các ý tưởng về điều gì có thể là vấn đề và đề xuất những cách khác nhau để giải quyết vấn đề đó. Trong quy trình tối ưu hóa không chính thức, bạn chọn ý tưởng có vẻ tốt nhất, hoặc ít nhất là thú vị nhất để triển khai.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>In this more formal strategy, we analyse what we have measured. Sometimes it's apparent from this step that the measurements didn't provide enough direction to come up with a good optimisation plan. If your analysis proves you don't have good data, the next step should be to rectify your ability to capture useful data. Don't tackle optimisation without understanding the cost associated with failing to understand the problem.</p>
+        </div>
+        <div data-lang="ja">
+        <p>この、より形式的な戦略では、私たちは計測した結果を分析する。この段階で、計測が良い最適化計画を立てるのに十分な方向性を与えてくれなかったことが明らかになることもある。もし自分の分析によって、良いデータを持っていないことが判明したなら、次のステップは、有用なデータを捕捉する能力を是正することであるべきである。問題を理解できないことに伴うコストを理解しないまま、最適化に取り組んではならない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong chiến lược chính thức hơn này, ta phân tích những gì mình đã đo được. Đôi khi, từ bước này ta nhận ra rằng các phép đo đã không cung cấp đủ định hướng để đưa ra một kế hoạch tối ưu hóa tốt. Nếu phân tích của bạn cho thấy bạn không có dữ liệu tốt, bước tiếp theo nên là khắc phục khả năng thu thập dữ liệu hữu ích của bạn. Đừng bắt tay vào tối ưu hóa mà không hiểu rõ cái giá phải trả khi không hiểu vấn đề.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>This is also the stage to make predictions. Estimate the expected impact of an improvement you plan to make. Don't just lightly guess, have a really good go at guessing with some number crunching. You won't be able to do it after the implementation, as you will have too much knowledge to make an honest guess. You will be suffering what some call the curse of knowledge. By doing this, you can learn about how good you are at estimating the impact of your optimisations, but also, you can get an idea of the relative impact of your change before you begin work.</p>
+        </div>
+        <div data-lang="ja">
+        <p>この段階はまた、予測を立てるための段階でもある。自分が行おうとしている改善が期待される影響を見積もること。軽く当てずっぽうで済ませるのではなく、ある程度の数値計算を伴った、しっかりとした推測を試みること。実装の後ではそれを行うことはできない。なぜなら、その頃にはあまりに多くの知識を持ちすぎていて、正直な推測ができなくなっているからである。これは、一部で知識の呪縛(curse of knowledge)と呼ばれるものに苦しめられることになる。こうすることで、自分がどれだけ最適化の影響をうまく見積もれるのかを学べるだけでなく、作業を始める前に、自分の変更が持つ相対的な影響についての感覚も得ることができる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đây cũng là giai đoạn để đưa ra các dự đoán. Ước tính tác động kỳ vọng của một cải thiện mà bạn dự định thực hiện. Đừng chỉ phỏng đoán qua loa, hãy thực sự cố gắng phỏng đoán với một số phép tính toán con số cụ thể. Bạn sẽ không thể làm điều này sau khi đã triển khai, vì lúc đó bạn sẽ có quá nhiều kiến thức để có thể đưa ra một phỏng đoán trung thực. Bạn sẽ phải chịu đựng thứ mà một số người gọi là lời nguyền tri thức (curse of knowledge). Bằng cách làm điều này, bạn có thể học được mình giỏi đến đâu trong việc ước tính tác động của các tối ưu hóa của mình, và đồng thời cũng có được ý niệm về tác động tương đối của thay đổi mà bạn định thực hiện trước khi bắt tay vào công việc.</p>
+        </div>
+
+        <h3 id="implement">
+          <span data-lang="en" class="lang-active">Implement</span>
+          <span data-lang="ja">実装する</span>
+          <span data-lang="vi">Triển Khai</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>The second step in most informal optimisation strategies; the implementation phase. This is when you make the changes you think will fix the problem.</p>
+        </div>
+        <div data-lang="ja">
+        <p>たいていの非公式な最適化戦略における2番目のステップ、すなわち実装の段階である。これは、問題を解決すると思われる変更を実際に行う段階である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bước thứ hai trong hầu hết các chiến lược tối ưu hóa không chính thức; giai đoạn triển khai. Đây là lúc bạn thực hiện những thay đổi mà bạn nghĩ sẽ khắc phục được vấn đề.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If possible, do an experimental implementation of the optimisation to your solution. A program is a solution to a problem, it is a strategy to solve a data transform, and you should remember that when designing your experiment.</p>
+        </div>
+        <div data-lang="ja">
+        <p>可能であれば、自分の解に対する最適化の実験的な実装を行うこと。プログラムとは問題に対する解であり、データ変換を解くための戦略である。実験を設計する際には、そのことを念頭に置いておくべきである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu có thể, hãy thực hiện một bản triển khai thử nghiệm của việc tối ưu hóa lên giải pháp của bạn. Một chương trình là một giải pháp cho một vấn đề, nó là một chiến lược để giải một phép biến đổi dữ liệu, và bạn nên nhớ điều đó khi thiết kế thử nghiệm của mình.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Before you consider the local version to be working, and indeed, worth working on, you must prove it's useful. Check the measurements you get from the localised experiment are in line with your expectations as measured from the integrated version.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ローカル版が動作している、そして実際に取り組む価値があると考える前に、それが有用であることを証明しなければならない。局所化された実験から得られる計測結果が、統合済みバージョンから計測される期待値と一致しているかどうかを確認すること。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trước khi bạn cho rằng phiên bản cục bộ (local) đang hoạt động, và thực sự đáng để tiếp tục làm, bạn phải chứng minh nó hữu ích. Kiểm tra xem các phép đo bạn thu được từ thử nghiệm cục bộ có khớp với kỳ vọng của bạn như đo được từ phiên bản đã tích hợp hay không.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If your optimisation is going to be perfect first time, then the experimental implementation will only be used as a proof that the process can be repeated and can be applicable in other circumstances. It will only really be useful as a teaching tool for others, in helping them understand the costs of the original process and the expected improvement under similar constraints.</p>
+        </div>
+        <div data-lang="ja">
+        <p>もし自分の最適化が最初から完璧なものになるのであれば、その実験的な実装は、そのプロセスが繰り返し可能であり、他の状況にも適用できるということの証明としてのみ使われることになる。それは本当のところ、他の人々のための教育ツールとしてのみ有用であり、元のプロセスのコストや、同様の制約のもとで期待される改善について理解する助けとなるだろう。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu việc tối ưu hóa của bạn sẽ hoàn hảo ngay từ lần đầu, thì bản triển khai thử nghiệm sẽ chỉ được dùng như một minh chứng rằng quy trình đó có thể lặp lại và áp dụng được trong các hoàn cảnh khác. Nó thực sự chỉ hữu ích như một công cụ giảng dạy cho người khác, giúp họ hiểu được chi phí của quy trình ban đầu và mức cải thiện kỳ vọng dưới các ràng buộc tương tự.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If you are not sure the optimisation will work out first time, then the time saved by not doing a full implementation can be beneficial, as a localised experiment can be worked on faster. It can also be a good place to start when trying to build an example for third parties to provide support, as a smaller example of the problem will be easier to communicate through.</p>
+        </div>
+        <div data-lang="ja">
+        <p>もしその最適化が最初からうまくいくかどうか確信が持てないなら、完全な実装を行わないことで節約できる時間が有益になりうる。局所化された実験の方が、より速く取り組めるからである。それはまた、サードパーティにサポートを提供してもらうための例を作ろうとするときの良い出発点にもなりうる。問題のより小さな例の方が、伝えやすいからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu bạn không chắc liệu việc tối ưu hóa có thành công ngay từ lần đầu hay không, thì thời gian tiết kiệm được nhờ không thực hiện một bản triển khai đầy đủ có thể có ích, vì một thử nghiệm cục bộ có thể được thực hiện nhanh hơn. Nó cũng có thể là điểm khởi đầu tốt khi cố xây dựng một ví dụ để bên thứ ba hỗ trợ, vì một ví dụ nhỏ hơn của vấn đề sẽ dễ truyền đạt hơn.</p>
+        </div>
+
+        <h3 id="confirm">
+          <span data-lang="en" class="lang-active">Confirm</span>
+          <span data-lang="ja">確認する</span>
+          <span data-lang="vi">Xác Nhận</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>This step is critical in more ways than expected. Some may think it an optional step, but it is essential for retaining the valuable information you will have generated while doing the optimisation.</p>
+        </div>
+        <div data-lang="ja">
+        <p>このステップは、予想以上に多くの点で重要である。任意のステップだと考える人もいるかもしれないが、最適化を行う過程で生み出されることになる貴重な情報を保持しておくためには不可欠である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bước này quan trọng theo nhiều cách hơn bạn tưởng. Một số người có thể nghĩ đây là một bước tùy chọn, nhưng nó lại thiết yếu để giữ lại thông tin quý giá mà bạn sẽ tạo ra trong quá trình tối ưu hóa.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Create a report of what you have done, and what you have found. The benefits of doing this are twofold. First, you have the benefit of sharing knowledge of a technique for optimisation, which clearly can help others hitting the same kind of issue. The second is that creating the report can identify any errors of measurement, or any steps which can be tested to ensure they were actually pertinent to the final changes committed.</p>
+        </div>
+        <div data-lang="ja">
+        <p>自分が行ったこと、そして見つけたことについての報告書を作成すること。こうすることの利点は二つある。第一に、最適化のための技法についての知識を共有できるという利点があり、それは同じ種類の問題に行き当たった他の人々を明らかに助けることができる。第二に、報告書を作成することで、計測の誤りや、最終的にコミットされた変更に実際に関連していたかどうかを確かめるためにテストできるステップを特定できるという点である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Tạo một báo cáo về những gì bạn đã làm, và những gì bạn đã tìm thấy. Lợi ích của việc này có hai mặt. Thứ nhất, bạn có được lợi ích chia sẻ kiến thức về một kỹ thuật tối ưu hóa, điều rõ ràng có thể giúp ích cho những người khác gặp phải vấn đề tương tự. Thứ hai là việc tạo báo cáo có thể giúp phát hiện bất kỳ sai sót nào trong phép đo, hay bất kỳ bước nào có thể được kiểm tra để đảm bảo chúng thực sự liên quan đến các thay đổi cuối cùng đã được commit.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>In a report, others can point out any illogical leaps of reasoning, which can lead to even better understanding and can also help deny any false assumptions from building up in your understanding of how the machine really works. Writing a report can be a powerful experience that will give you valuable mental building blocks and the ability to better explain what happens under certain conditions.</p>
+        </div>
+        <div data-lang="ja">
+        <p>報告書の中では、他の人々が推論における非論理的な飛躍を指摘してくれることがあり、それはさらに良い理解につながるとともに、機械が実際にどう動作するかについてのあなたの理解の中に誤った前提が積み重なっていくのを防ぐ助けにもなる。報告書を書くことは、貴重な思考の構成要素と、特定の条件下で何が起きるかをより良く説明する能力とをあなたに与えてくれる、力強い経験となりうる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong một báo cáo, người khác có thể chỉ ra bất kỳ bước nhảy phi logic nào trong lập luận, điều này có thể dẫn đến sự hiểu biết còn tốt hơn nữa và cũng có thể giúp ngăn những giả định sai lầm tích tụ trong sự hiểu biết của bạn về cách máy móc thực sự vận hành. Viết báo cáo có thể là một trải nghiệm mạnh mẽ, mang lại cho bạn những khối xây dựng tư duy quý giá và khả năng giải thích tốt hơn điều gì xảy ra trong những điều kiện nhất định.</p>
+        </div>
+
+        <h3 id="summary">
+          <span data-lang="en" class="lang-active">Summary</span>
+          <span data-lang="ja">まとめ</span>
+          <span data-lang="vi">Tóm Tắt</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>Above all things, keep track. If you can, do your optimisation work in isolation of a working test bed. Make sure your timings are reproducible even if you have to get up to date with the rest of the project due to having to work on a bug or feature. Making sure you keep track of what you are doing with notes can help you understand what was in your head when you made earlier changes, and what you might not have thought about.</p>
+        </div>
+        <div data-lang="ja">
+        <p>何よりもまず、記録を取り続けること。可能であれば、稼働中のテストベッドから切り離した状態で最適化の作業を行うこと。バグや機能に取り組むためにプロジェクトの他の部分と足並みを揃えなければならなくなった場合でも、自分の計測時間が再現可能であることを確かめること。自分が行っていることをメモで記録し続けることは、以前に変更を加えたときに自分の頭の中にあったこと、そして考えが及んでいなかったかもしれないことを理解する助けになる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trên hết mọi thứ, hãy ghi chép lại. Nếu có thể, hãy thực hiện công việc tối ưu hóa của bạn một cách tách biệt khỏi một môi trường kiểm thử (test bed) đang hoạt động. Đảm bảo các phép đo thời gian của bạn có thể tái lập được ngay cả khi bạn phải cập nhật theo phần còn lại của dự án do phải xử lý một lỗi hay một tính năng. Việc đảm bảo bạn ghi chép lại những gì mình đang làm bằng các ghi chú có thể giúp bạn hiểu được điều gì đã ở trong đầu mình khi thực hiện những thay đổi trước đó, và điều gì mình có thể đã chưa nghĩ đến.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>It is important to keep trying to improve your ability to see; to observe. You cannot make measurable progress if you cannot measure, and you cannot tell you have made an improvement without tools for identifying the improvement. Improve your tools for measuring when you can. Look for ways to look. Whenever you find that there was no way to know with the tools you had available, either find the tools you need or if you can't find them, attempt to make them yourself. If you cannot make them yourself, petition others, or commission someone else to create them. Don't give in to hopeful optimisations, because they will teach you bad habits and you will learn false facts from random chance proving you right.</p>
+        </div>
+        <div data-lang="ja">
+        <p>見る能力、すなわち観察する能力を高めようと努力し続けることが重要である。計測できなければ、測定可能な進歩を遂げることはできず、改善を特定するためのツールがなければ、改善を成し遂げたのかどうかを判断することもできない。可能なときには、自分の計測ツールを改善すること。見るための方法を探し求めること。手元にあるツールでは知る術がなかったとわかったときはいつでも、必要なツールを見つけるか、見つけられないのであれば自分でそれを作ろうと試みること。自分で作れないのであれば、他の人に働きかけるか、誰か他の人にそれを作ってもらうよう依頼すること。希望的観測に基づく最適化に屈してはならない。なぜなら、それはあなたに悪い習慣を植え付け、まぐれ当たりからあなたが正しいという誤った事実を学び取らせてしまうからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Điều quan trọng là tiếp tục cố gắng cải thiện khả năng nhìn của bạn; khả năng quan sát. Bạn không thể đạt được tiến bộ có thể đo lường được nếu bạn không thể đo lường, và bạn không thể biết mình đã có một cải thiện nếu không có công cụ để xác định cải thiện đó. Hãy cải thiện các công cụ đo lường của bạn khi có thể. Hãy tìm cách để nhìn. Bất cứ khi nào bạn nhận ra không có cách nào để biết với các công cụ hiện có, hoặc hãy tìm công cụ bạn cần, hoặc nếu không tìm được, hãy thử tự tạo ra chúng. Nếu không thể tự tạo ra chúng, hãy đề nghị người khác, hoặc thuê người khác tạo ra chúng. Đừng chiều theo những tối ưu hóa mang tính hy vọng suông, vì chúng sẽ dạy bạn những thói quen xấu và bạn sẽ học được những sự thật sai lầm từ những lần may mắn ngẫu nhiên chứng minh bạn đúng.</p>
+        </div>
+      </section>
+
+      <section id="tables">
+        <h2>
+          <span data-lang="en" class="lang-active">Tables</span>
+          <span data-lang="ja">テーブル</span>
+          <span data-lang="vi">Bảng</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>To keep things simple, advice from multiple sources indicate that keeping your data as vectors has a lot of positive benefits. There are some reasons to use something other than the STL, but learn its quirks, and you can avoid a lot of the issues. Whether you use std::vector, or roll your own dynamically sized array, it is a good starting place for any future optimisations. Most of the processing you will do will be reading an array, transforming one array into another, or modifying a table in place. In all these cases, a simple array will suffice for most tasks.</p>
+        </div>
+        <div data-lang="ja">
+        <p>物事をシンプルに保つために、複数の情報源からのアドバイスは、データをベクタ(vector)として保持することには多くの利点があると示している。STL以外の何かを使う理由もいくつかあるが、その癖を学んでおけば、多くの問題を避けられる。std::vectorを使うにせよ、自作の動的サイズ配列を使うにせよ、それは将来のあらゆる最適化にとって良い出発点となる。あなたが行う処理のほとんどは、配列を読み取ること、ある配列を別の配列へと変換すること、あるいはテーブルをその場で変更することである。これらすべてのケースにおいて、単純な配列がほとんどのタスクには十分である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Để giữ mọi thứ đơn giản, lời khuyên từ nhiều nguồn khác nhau đều chỉ ra rằng việc giữ dữ liệu của bạn dưới dạng vector mang lại rất nhiều lợi ích tích cực. Có một số lý do để dùng thứ gì đó khác ngoài STL, nhưng nếu học được các đặc thù (quirk) của nó, bạn có thể tránh được rất nhiều vấn đề. Dù bạn dùng std::vector, hay tự viết mảng có kích thước động của riêng mình, đó đều là một điểm khởi đầu tốt cho bất kỳ tối ưu hóa nào trong tương lai. Phần lớn công việc xử lý bạn sẽ làm là đọc một mảng, biến đổi một mảng thành một mảng khác, hoặc sửa đổi một bảng tại chỗ (in place). Trong tất cả các trường hợp này, một mảng đơn giản là đủ cho hầu hết các tác vụ.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Moving to arrays is good, moving to structure-of-arrays can be better. Not always. It's very much worth considering the access patterns for your data. If you can't consider the access patterns, and change is costly, choose based on some other criteria, such as readability.</p>
+        </div>
+        <div data-lang="ja">
+        <p>配列へ移行することは良いことであり、配列の構造体(structure-of-arrays、SoA)へ移行すればさらに良くなることもある。ただし常にそうとは限らない。自分のデータのアクセスパターンを検討することには、非常に大きな価値がある。もしアクセスパターンを検討できず、かつ変更のコストが高いのであれば、可読性のような、他の基準に基づいて選ぶこと。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Chuyển sang dùng mảng là điều tốt, chuyển sang structure-of-arrays (SoA) có thể còn tốt hơn. Nhưng không phải lúc nào cũng vậy. Việc cân nhắc các mẫu hình truy cập (access pattern) cho dữ liệu của bạn rất đáng để làm. Nếu bạn không thể cân nhắc các mẫu hình truy cập, và việc thay đổi lại tốn kém, hãy chọn dựa trên một tiêu chí khác, chẳng hạn như khả năng đọc hiểu (readability).</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Another reason to move away from arrays of objects, or arrays of structures, is to keep the memory accesses specific to their tasks. When thinking about how to structure your data, it's important to think about what data will be loaded and what data will be stored. CPUs are optimised for certain patterns of memory activity. Many CPUs have a cost associated with changing from read operations to write operations. To help the CPU not have to transition between read and write, it can be beneficial to arrange writing to memory in a very predictable and serial manner. An example of hot cold separation that doesn't take into account the importance of writing can be seen in the example code in listing 8.1 that attempts to update values which are used both for read and write, but are close neighbours of data which is only used for reading.</p>
+        </div>
+        <div data-lang="ja">
+        <p>オブジェクトの配列、あるいは構造体の配列(array of structures、AoS)から離れるもう一つの理由は、メモリアクセスをそれぞれのタスクに特化させておくことである。データをどう構造化するかを考える際には、どのデータが読み込まれ、どのデータが書き込まれるのかを考えることが重要である。CPUは、特定のメモリアクセスパターンに対して最適化されている。多くのCPUには、読み取り操作から書き込み操作へ切り替えることに伴うコストがある。CPUが読み取りと書き込みの間を遷移せずに済むようにするには、メモリへの書き込みを非常に予測可能かつ直列的な形で行うようにすることが有益である。書き込みの重要性を考慮していないホット・コールド分離(hot cold separation)の例が、リスト8.1のサンプルコードに見られる。そこでは、読み取りと書き込みの両方に使われる値を更新しようとしているが、それらの値は読み取り専用のデータのすぐ隣に置かれている。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Một lý do khác để tránh xa mảng đối tượng, hay array-of-structures (AoS), là để giữ cho các truy cập bộ nhớ chỉ tập trung vào đúng tác vụ của chúng. Khi nghĩ về cách cấu trúc dữ liệu của mình, việc suy nghĩ về dữ liệu nào sẽ được nạp vào và dữ liệu nào sẽ được lưu trữ là điều quan trọng. CPU được tối ưu hóa cho những mẫu hình hoạt động bộ nhớ nhất định. Nhiều CPU phải trả một cái giá khi chuyển từ thao tác đọc sang thao tác ghi. Để giúp CPU không phải chuyển đổi qua lại giữa đọc và ghi, việc sắp xếp việc ghi vào bộ nhớ theo một cách rất dễ dự đoán và tuần tự có thể mang lại lợi ích. Một ví dụ về việc tách nóng-lạnh (hot cold separation) mà không tính đến tầm quan trọng của việc ghi có thể thấy trong đoạn mã ví dụ ở listing 8.1, nơi cố gắng cập nhật các giá trị được dùng cho cả đọc lẫn ghi, nhưng lại nằm sát cạnh dữ liệu chỉ được dùng để đọc.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img38.png" alt="C++ code: struct PosInfo holds a pos and velocity vec3; struct nodes holds a std::vector&lt;PosInfo&gt; posInfos alongside unrelated std::vector&lt;vec3&gt; colors and std::vector&lt;LifetimeInfo&gt; lifetimeInfos. The update loop reads and writes pos and velocity together inside posInfos, mixing this hot read/write data in the same struct as the cold colors and lifetime data that this loop never touches." width="595" height="309" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.1: Mixing hot reads with hot and cold writes</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img38.png" alt="C++コード。構造体PosInfoはposとvelocityというvec3を保持し、構造体nodesはstd::vector&lt;PosInfo&gt; posInfosを、無関係なstd::vector&lt;vec3&gt; colorsやstd::vector&lt;LifetimeInfo&gt; lifetimeInfosと並べて保持している。更新ループはposInfosの中でposとvelocityをまとめて読み書きしており、このループが一切触れないcolorsやlifetime情報という「コールド」なデータと、この「ホット」な読み書きデータとが同じ構造体の中に混在してしまっている。" width="595" height="309" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト8.1:ホットな読み取りと、ホット/コールドな書き込みの混在</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img38.png" alt="Mã C++: struct PosInfo chứa một vec3 pos và velocity; struct nodes chứa một std::vector&lt;PosInfo&gt; posInfos nằm cạnh std::vector&lt;vec3&gt; colors và std::vector&lt;LifetimeInfo&gt; lifetimeInfos không liên quan. Vòng lặp cập nhật đọc và ghi pos cùng velocity với nhau bên trong posInfos, trộn lẫn dữ liệu đọc/ghi 'nóng' này trong cùng một struct với dữ liệu colors và lifetime 'lạnh' mà vòng lặp này không bao giờ chạm đến." width="595" height="309" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.1: Trộn lẫn đọc dữ liệu nóng với ghi dữ liệu nóng và lạnh</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>The code in listing 8.2 shows a significant performance improvement.</p>
+        </div>
+        <div data-lang="ja">
+        <p>リスト8.2のコードは、顕著なパフォーマンスの改善を示している。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đoạn mã trong listing 8.2 cho thấy một cải thiện hiệu năng đáng kể.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img39.png" alt="C++ code: struct nodes now holds separate std::vector&lt;vec3&gt; arrays for positions, velocities, colors, and lifetimeInfos. The update loop only touches nodesystem.positions[i] and nodesystem.velocities[i], no longer pulling the unrelated colors and lifetime arrays into the same cache lines." width="594" height="208" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.2: Ensuring each stream is continuous</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img39.png" alt="C++コード。構造体nodesは今度は、positions、velocities、colors、lifetimeInfosのためのstd::vector&lt;vec3&gt;配列をそれぞれ別々に保持している。更新ループはnodesystem.positions[i]とnodesystem.velocities[i]にしか触れず、無関係なcolorsやlifetimeの配列を同じキャッシュラインに巻き込むことがなくなっている。" width="594" height="208" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト8.2:各ストリームが連続していることを保証する</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img39.png" alt="Mã C++: struct nodes giờ đây giữ các mảng std::vector&lt;vec3&gt; riêng biệt cho positions, velocities, colors, và lifetimeInfos. Vòng lặp cập nhật chỉ chạm đến nodesystem.positions[i] và nodesystem.velocities[i], không còn kéo theo các mảng colors và lifetime không liên quan vào cùng cache line nữa." width="594" height="208" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.2: Đảm bảo mỗi luồng dữ liệu liên tục</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>For the benefit of your cache, structs of arrays can be more cache-friendly if the data is not strongly related both for reading and writing. It's important to remember this is only true when the data is not always accessed as a unit, as one advocate of the data-oriented design movement assumed that structures of arrays were intrinsically cache-friendly, then put the x,y, and z coordinates in separate arrays of floats. It is possible to benefit from having each element in its own array when you utilise SIMD operations on larger lists. However, if you need to access the x,y, or z of an element in an array, then you more than likely need to access the other two axes as well. This means that for every element you will be loading three cache lines of float data, not one. If the operation involves a lot of other values, then this may overfill the cache. This is why it is important to think about where the data is coming from, how it is related, and how it will be used. Data-oriented design is not just a set of simple rules to convert from one style to another. Learn to see the connections between data. In this case, we see that in some circumstances, it's better to keep your vector as three or four floats if it's not commonly used as a value in an operation that will be optimised with SIMD instructions.</p>
+        </div>
+        <div data-lang="ja">
+        <p>キャッシュの恩恵を得るためには、読み取りと書き込みの両方について強く関連しているわけではないデータであれば、配列の構造体(structure of arrays、SoA)の方がよりキャッシュフレンドリーになりうる。これが当てはまるのは、データが常に一つのまとまり(unit)としてアクセスされるわけではない場合に限られるということを覚えておくのが重要である。というのも、データ指向設計運動のある提唱者は、配列の構造体は本質的にキャッシュフレンドリーであると思い込み、x、y、zの座標をそれぞれ別々のfloatの配列に入れてしまったからである。SIMD演算をより大きなリストに対して利用する場合には、各要素をそれぞれ専用の配列に持たせることから恩恵を受けられる可能性がある。しかし、もしある配列中の要素のx、y、あるいはzにアクセスする必要があるなら、たいていの場合、残る二つの軸にもアクセスする必要が生じる。つまり、要素ごとに1つではなく3つのキャッシュラインぶんのfloatデータを読み込むことになってしまう。もしその演算が他にも多くの値を扱うのであれば、これはキャッシュを溢れさせてしまうかもしれない。だからこそ、データがどこから来ているのか、それがどう関連しているのか、そしてそれがどう使われるのかを考えることが重要なのである。データ指向設計とは、あるスタイルから別のスタイルへ変換するための単純なルールの集まりにすぎないというものではない。データ同士のつながりを見て取れるようになること。この場合、SIMD命令によって最適化される演算の値としてそう頻繁には使われないのであれば、自分のベクトルを3つないし4つのfloatのまま保っておく方がよい場合がある、ということがわかる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Để có lợi cho cache của bạn, structure-of-arrays (SoA) có thể cache-friendly hơn nếu dữ liệu không có liên hệ chặt chẽ với nhau cả khi đọc lẫn khi ghi. Điều quan trọng cần nhớ là điều này chỉ đúng khi dữ liệu không phải lúc nào cũng được truy cập như một đơn vị (unit) duy nhất, vì một người ủng hộ phong trào thiết kế hướng dữ liệu đã cho rằng structure-of-arrays vốn dĩ đã cache-friendly, rồi đem các tọa độ x, y, và z đặt vào các mảng float riêng biệt. Bạn có thể được lợi từ việc để mỗi phần tử nằm trong mảng riêng của nó khi sử dụng các phép toán SIMD trên các danh sách lớn hơn. Tuy nhiên, nếu bạn cần truy cập x, y, hay z của một phần tử trong một mảng, thì nhiều khả năng bạn cũng sẽ cần truy cập luôn cả hai trục còn lại. Điều này có nghĩa là với mỗi phần tử, bạn sẽ phải nạp ba cache line dữ liệu float, thay vì chỉ một. Nếu phép toán đó còn liên quan đến nhiều giá trị khác nữa, điều này có thể làm tràn cache. Đây là lý do vì sao việc suy nghĩ về việc dữ liệu đến từ đâu, nó liên hệ với nhau ra sao, và nó sẽ được dùng như thế nào lại quan trọng đến vậy. Thiết kế hướng dữ liệu không chỉ đơn thuần là một tập quy tắc đơn giản để chuyển từ phong cách này sang phong cách khác. Hãy học cách nhìn ra các mối liên hệ giữa các dữ liệu. Trong trường hợp này, ta thấy rằng trong một số hoàn cảnh, tốt hơn là giữ vector của bạn ở dạng ba hoặc bốn số float nếu nó không thường được dùng như một giá trị trong một phép toán sẽ được tối ưu hóa bằng các chỉ thị SIMD.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>There are other reasons why you might prefer to not store data in trivial SoA format, such as if the data is commonly subject to insertions and deletions. Keeping free lists around to stop deletions from mutating the arrays can help alleviate the pressure, but being unable to guarantee every element requires processing moves away from simple homogeneous transformations which are often the point of such data layout changes.</p>
+        </div>
+        <div data-lang="ja">
+        <p>単純なSoA形式でデータを保持しないことを好むかもしれない、他の理由もある。例えば、データが挿入や削除に頻繁にさらされる場合である。削除が配列を変異させてしまうのを防ぐためにフリーリスト(free list)を維持しておくことは、その負荷を和らげる助けになりうるが、すべての要素が処理を必要とすると保証できなくなることは、そうしたデータレイアウト変更の眼目であることが多い、単純で均質な(homogeneous)変換から離れることを意味する。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Có những lý do khác khiến bạn có thể muốn không lưu trữ dữ liệu theo định dạng SoA đơn giản, chẳng hạn như khi dữ liệu thường xuyên phải chịu các thao tác chèn và xóa. Việc giữ các free list xung quanh để ngăn các thao tác xóa làm biến đổi mảng có thể giúp giảm bớt áp lực, nhưng việc không thể đảm bảo mọi phần tử đều cần được xử lý sẽ khiến ta rời xa các phép biến đổi đồng nhất (homogeneous) đơn giản — thứ thường chính là mục đích của những thay đổi bố trí dữ liệu như vậy.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If you use dynamic arrays, and you need to delete elements from them, and these tables refer to each other through some IDs, then you may need a way to splice the tables together in order to process them as you may want to keep them sorted to assist with zipping operations. If the tables are sorted by the same value, then it can be written out as a simple merge operation, such as in listing 8.3.</p>
+        </div>
+        <div data-lang="ja">
+        <p>動的配列を使っていて、そこから要素を削除する必要があり、かつそれらのテーブルが何らかのIDを通じて互いを参照しているなら、ジッピング(zipping)操作を助けるためにテーブルをソート済みのまま保っておきたいと考えるだろうから、それらを処理するためにテーブルをつなぎ合わせる(splice)方法が必要になるかもしれない。テーブルが同じ値でソートされているなら、それはリスト8.3にあるような単純なマージ操作として書き出すことができる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu bạn dùng mảng động, và cần xóa các phần tử khỏi chúng, và các bảng này tham chiếu lẫn nhau thông qua một số ID nào đó, thì bạn có thể cần một cách để ghép nối (splice) các bảng lại với nhau để xử lý chúng, vì bạn có thể muốn giữ chúng luôn được sắp xếp để hỗ trợ cho các thao tác zipping. Nếu các bảng được sắp xếp theo cùng một giá trị, thì nó có thể được viết ra dưới dạng một phép trộn (merge) đơn giản, như trong listing 8.3.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img40.png" alt="C++ code for ProcessJoin(functionToCall): three TableIterators A, B, C walk t1Table, t2Table and t3Table in lockstep. While none has finished, if all three point at matching rows it calls functionToCall(A, B, C) and advances all three; otherwise it advances only whichever iterator(s) are behind the others — a merge join that relies on all three tables already being sorted by the same key." width="594" height="192" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.3: Zipping together multiple tables by merging</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img40.png" alt="ProcessJoin(functionToCall)のC++コード。3つのTableIterator A、B、Cが、t1Table、t2Table、t3Tableをそれぞれ足並みを揃えてたどっていく。いずれも終了していない間、3つとも一致する行を指していればfunctionToCall(A, B, C)を呼び出して3つとも進め、そうでなければ他より遅れているイテレータだけを進める——3つのテーブルがすべて同じキーであらかじめソートされていることを前提とするマージジョイン(merge join)である。" width="594" height="192" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト8.3:複数のテーブルをマージによって連結する</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img40.png" alt="Mã C++ cho ProcessJoin(functionToCall): ba TableIterator A, B, C duyệt qua t1Table, t2Table và t3Table đồng bộ với nhau. Khi chưa iterator nào kết thúc, nếu cả ba đang trỏ vào các hàng khớp nhau, nó gọi functionToCall(A, B, C) rồi tiến cả ba lên; nếu không, nó chỉ tiến (các) iterator đang bị tụt lại phía sau — một phép merge join dựa trên việc cả ba bảng đã được sắp xếp sẵn theo cùng một khóa." width="594" height="192" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.3: Ghép nhiều bảng lại với nhau bằng cách trộn (merge)</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>This works as long as the == operator knows about the table types and can find the specific column to check against, and as long as the tables are sorted based on this same column. But what about the case where the tables are zipped together without being the sorted by the same columns? For example, if you have a lot of entities which refer to a modelID, and you have a lot of mesh-texture combinations which refer to the same modelID, then you will likely need to zip together the matching rows for the orientation of the entity, the modelID in the entity render data, and the mesh and texture combinations in the models. The simplest way to program a solution to this is to loop through each table in turn looking for matches such as in Listing 8.4. This solution, though simple to write, is incredibly inefficient, and should be avoided where possible. But as with all things, there are exceptions. In some situations, very small tables might be more efficient this way, as they will remain resident, and sorting them could cost more time.</p>
+        </div>
+        <div data-lang="ja">
+        <p>これがうまく機能するのは、==演算子がテーブルの型を認識し、照合すべき特定の列を見つけられる限り、そしてテーブルがその同じ列に基づいてソートされている限りである。しかし、テーブルが同じ列でソートされないままジップ(zip)される場合はどうだろうか?例えば、あるmodelIDを参照する大量のエンティティがあり、かつ同じmodelIDを参照する大量のメッシュ・テクスチャの組み合わせがあるとすると、エンティティの向き、エンティティのレンダーデータにあるmodelID、そしてモデルにおけるメッシュとテクスチャの組み合わせについて、一致する行同士をジップする必要が生じるだろう。これに対する解をプログラムする最も単純な方法は、リスト8.4にあるように、各テーブルを順番にループして一致するものを探すことである。この解決策は、書くのは簡単だが、恐ろしく非効率であり、可能な限り避けるべきである。しかし何事にも例外はあるように、状況によっては、非常に小さなテーブルであればこの方法の方がむしろ効率的かもしれない。それらは常駐したままになり、それらをソートすることの方がより多くの時間がかかりうるからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Điều này hoạt động tốt miễn là toán tử == biết về các kiểu bảng và có thể tìm ra cột cụ thể để so sánh, và miễn là các bảng được sắp xếp dựa trên cùng cột đó. Nhưng còn trường hợp các bảng được zip lại với nhau mà không được sắp xếp theo cùng các cột thì sao? Ví dụ, nếu bạn có rất nhiều entity tham chiếu đến một modelID, và bạn có rất nhiều tổ hợp mesh-texture cũng tham chiếu đến cùng modelID đó, thì rất có thể bạn sẽ cần zip lại các hàng khớp nhau cho hướng (orientation) của entity, modelID trong dữ liệu render của entity, và các tổ hợp mesh-texture trong các model. Cách đơn giản nhất để lập trình một giải pháp cho việc này là lặp qua từng bảng lần lượt để tìm các mục khớp nhau, như trong Listing 8.4. Giải pháp này, tuy đơn giản để viết, lại cực kỳ kém hiệu quả, và nên tránh nếu có thể. Nhưng như với mọi thứ khác, vẫn có ngoại lệ. Trong một số tình huống, các bảng rất nhỏ có thể lại hiệu quả hơn theo cách này, vì chúng sẽ luôn nằm thường trực (resident) trong bộ nhớ, và việc sắp xếp chúng có thể tốn thời gian hơn.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img41.png" alt="C++ code for ProcessJoin(functionToCall): a naive triple-nested loop over orientationTable, entityRenderableTable and meshAndTextureTable, checking A == B and then A == C before calling functionToCall(A, B, C) — an O(n·m·o) brute-force join with no sorting requirement, contrasted with the merge join in Listing 8.3." width="594" height="171" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.4: Join by looping through all tables</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img41.png" alt="ProcessJoin(functionToCall)のC++コード。orientationTable、entityRenderableTable、meshAndTextureTableに対する素朴な三重ネストループであり、A == Bを確認し、次にA == Cを確認してからfunctionToCall(A, B, C)を呼び出す——ソート済みであることを前提としない、O(n·m·o)の力任せなジョインであり、リスト8.3のマージジョインとは対照的である。" width="594" height="171" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト8.4:すべてのテーブルをループすることによるジョイン</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img41.png" alt="Mã C++ cho ProcessJoin(functionToCall): một vòng lặp ba tầng lồng nhau ngây thơ (naive) trên orientationTable, entityRenderableTable và meshAndTextureTable, kiểm tra A == B rồi A == C trước khi gọi functionToCall(A, B, C) — một phép join vét cạn O(n·m·o) không yêu cầu sắp xếp trước, đối lập với merge join trong Listing 8.3." width="594" height="171" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.4: Join bằng cách lặp qua tất cả các bảng</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Another thing you have to learn about when working with data which is joined on different columns is the use of join strategies. In databases, a join strategy is used to reduce the total number of operations when querying across multiple tables. When joining tables on a column (or key made up of multiple columns), you have a number of choices about how you approach the problem. In our trivial coded attempt, you can see we simply iterate over the whole table for each table involved in the join, which ends up being O(nmo) or O(n<sup>3</sup>) for roughly same size tables. This is no good for large tables, but for small ones it's fine. You have to know your data to decide whether your tables are big<sup><a href="#fn2-en" id="fnref2-en" class="footnote-ref">2</a></sup> or not. If your tables are too big to use such a trivial join, then you will need an alternative strategy.</p>
+        </div>
+        <div data-lang="ja">
+        <p>異なる列で結合されたデータを扱う際に学んでおかなければならないもう一つのことは、結合戦略(join strategy)の使い方である。データベースにおいて、結合戦略は、複数のテーブルにまたがってクエリを行う際の演算の総数を減らすために使われる。あるテーブルを、ある列(あるいは複数の列から成るキー)で結合する場合、その問題へのアプローチの仕方についていくつかの選択肢がある。私たちの素朴なコードの試みでは、結合に関わる各テーブルについて単純にテーブル全体を反復していることがわかる。これは、おおよそ同じ大きさのテーブルであれば、O(nmo)、あるいはO(n<sup>3</sup>)になってしまう。これは大きなテーブルには適さないが、小さなテーブルであれば問題ない。自分のテーブルが大きい<sup><a href="#fn2-ja" id="fnref2-ja" class="footnote-ref">2</a></sup>のかどうかを判断するには、自分のデータを知っておかなければならない。もしテーブルが大きすぎてこのような素朴な結合を使えないなら、別の戦略が必要になる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Một điều khác bạn phải học khi làm việc với dữ liệu được join trên các cột khác nhau là việc sử dụng các chiến lược join (join strategy). Trong cơ sở dữ liệu, một chiến lược join được dùng để giảm tổng số thao tác khi truy vấn trên nhiều bảng. Khi join các bảng trên một cột (hay một khóa gồm nhiều cột), bạn có một số lựa chọn về cách tiếp cận vấn đề. Trong nỗ lực viết mã ngây thơ của chúng ta, bạn có thể thấy ta chỉ đơn giản lặp qua toàn bộ bảng cho mỗi bảng tham gia vào phép join, kết quả cuối cùng là O(nmo) hay O(n<sup>3</sup>) đối với các bảng có kích thước tương đương nhau. Điều này không tốt cho các bảng lớn, nhưng với bảng nhỏ thì ổn. Bạn phải hiểu dữ liệu của mình để quyết định liệu các bảng của bạn có lớn<sup><a href="#fn2-vi" id="fnref2-vi" class="footnote-ref">2</a></sup> hay không. Nếu các bảng của bạn quá lớn để dùng kiểu join ngây thơ như vậy, bạn sẽ cần một chiến lược khác.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>You can join by iteration, or you can join by lookup<sup><a href="#fn3-en" id="fnref3-en" class="footnote-ref">3</a></sup>, or you can even join once and keep a join cache around. Keeping the join cache around makes it appear as if you can operate on the tables as if they are sorted in multiple ways at the same time.</p>
+        </div>
+        <div data-lang="ja">
+        <p>反復によってジョインすることもできれば、ルックアップによってジョインすることもできる<sup><a href="#fn3-ja" id="fnref3-ja" class="footnote-ref">3</a></sup>。あるいは、一度だけジョインしてジョインキャッシュ(join cache)を保持しておくこともできる。ジョインキャッシュを保持しておけば、あたかもテーブルが同時に複数の方法でソートされているかのように操作できるように見える。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bạn có thể join bằng cách lặp (iteration), hoặc bạn có thể join bằng tra cứu (lookup)<sup><a href="#fn3-vi" id="fnref3-vi" class="footnote-ref">3</a></sup>, hay thậm chí bạn có thể join một lần rồi giữ lại một join cache. Việc giữ lại join cache khiến mọi thứ trông như thể bạn có thể thao tác trên các bảng như thể chúng đã được sắp xếp theo nhiều cách cùng một lúc.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>It's perfectly feasible to add auxiliary data which will allow for traversal of a table in a different order. We add join caches in the same way databases allow for any number of indexes into a table. Each index is created and kept up to date as the table is modified. In our case, we implement each index the way we need to. Maybe some tables are written to in bursts, and an insertion sort would be slow, it might be better to sort on first read, or trash the whole index on modify. In other cases, the sorting might be better done on write, as the writes are infrequent, or always interleaved with many reads.</p>
+        </div>
+        <div data-lang="ja">
+        <p>テーブルを別の順序でたどれるようにする補助データを追加することは、まったく実行可能である。データベースがテーブルへの任意の数のインデックスを許容するのと同じように、私たちはジョインキャッシュを追加する。各インデックスは、テーブルが変更されるたびに作成され、最新の状態に保たれる。私たちの場合、各インデックスを必要に応じて実装する。テーブルによってはバースト的に書き込みが行われ、挿入ソート(insertion sort)では遅くなってしまうこともあるだろう。その場合は、最初の読み取り時にソートするか、変更のたびにインデックス全体を破棄する方がよいかもしれない。他のケースでは、書き込みが頻繁でない、あるいは常に多くの読み取りと交互に行われるのであれば、ソートは書き込み時に行う方がよいかもしれない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Việc thêm dữ liệu phụ trợ (auxiliary data) cho phép duyệt qua một bảng theo một thứ tự khác là hoàn toàn khả thi. Ta thêm các join cache theo cùng cách mà cơ sở dữ liệu cho phép bất kỳ số lượng index nào vào một bảng. Mỗi index được tạo ra và giữ luôn cập nhật khi bảng bị sửa đổi. Trong trường hợp của chúng ta, ta hiện thực mỗi index theo cách mà ta cần. Có thể một số bảng được ghi theo từng đợt (burst), và một phép sắp xếp chèn (insertion sort) sẽ chậm, thì có thể tốt hơn nếu sắp xếp vào lần đọc đầu tiên, hoặc bỏ toàn bộ index mỗi khi có sửa đổi. Trong các trường hợp khác, việc sắp xếp có thể tốt hơn nếu thực hiện lúc ghi, vì các lần ghi không thường xuyên, hoặc luôn xen kẽ với nhiều lần đọc.</p>
+        </div>
+      </section>
+
+      <section id="transforms">
+        <h2>
+          <span data-lang="en" class="lang-active">Transforms</span>
+          <span data-lang="ja">変換</span>
+          <span data-lang="vi">Phép Biến Đổi</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Taking the concept of schemas a step further, a static schema definition can allow for a different approach to iterators. Instead of iterating over a container, giving access to an element, a schema iterator can become an accessor for a set of tables, meaning the merging work can be done during iteration, generating a context upon which the transform operates. This would benefit large, complex merges which do little with the data, as there would be less memory usage creating temporary tables. It would not benefit complex transforms as it would reduce the likelihood that the next set of data is in cache ready for the next cycle.</p>
+        </div>
+        <div data-lang="ja">
+        <p>スキーマ(schema)という概念をさらに一歩進めると、静的なスキーマ定義によって、イテレータ(iterator)への異なるアプローチが可能になる。コンテナを反復して一つの要素へのアクセスを与える代わりに、スキーマイテレータは、複数のテーブルの集合に対するアクセサ(accessor)になることができる。つまり、マージの作業は反復の最中に行うことができ、変換が作用するコンテキストを生成できるということである。これは、データに対してほとんど何もしないような大規模で複雑なマージにとっては有益である。一時テーブルを作るためのメモリ使用量が少なくなるからである。しかし複雑な変換にとっては有益ではない。なぜなら、次のサイクルのためにキャッシュに次のデータ集合が用意されている可能性を減らしてしまうからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đưa khái niệm schema tiến thêm một bước, một định nghĩa schema tĩnh có thể cho phép một cách tiếp cận khác đối với iterator. Thay vì lặp qua một container để trao quyền truy cập vào một phần tử, một schema iterator có thể trở thành một accessor cho một tập hợp bảng, nghĩa là công việc trộn (merge) có thể được thực hiện ngay trong quá trình lặp, sinh ra một ngữ cảnh (context) mà phép biến đổi sẽ tác động lên. Điều này sẽ có lợi cho các phép trộn lớn, phức tạp mà làm rất ít việc với dữ liệu, vì sẽ tốn ít bộ nhớ hơn để tạo các bảng tạm. Nó sẽ không có lợi cho các phép biến đổi phức tạp, vì nó sẽ làm giảm khả năng tập dữ liệu tiếp theo đã sẵn có trong cache cho chu kỳ kế tiếp.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Another aspect of transforms is the separation of what from how. That is, separating the gathering or loading of data we will transform from the code which ultimately performs the operations on the data. In some languages, introducing map and reduce is part of the basic syllabus, in C++, not so much. This is probably because lists aren't part of the base language, and without that, it's hard to introduce powerful tools which require them. These tools, map and reduce, can be the basis of a purely transform and flow driven program. Turning a large set of data into a single result sounds eminently serial, however, as long as one of the steps, the reduce step, is associative, then you can reduce in parallel for a significant portion of the reduction.</p>
+        </div>
+        <div data-lang="ja">
+        <p>変換のもう一つの側面は、「何を」と「どうやって」の分離である。つまり、変換対象となるデータの収集や読み込みを、最終的にそのデータに対して演算を行うコードから切り離すということである。言語によっては、map(マップ)とreduce(リデュース)を導入することが基礎的なカリキュラムの一部になっているが、C++ではそれほどでもない。これはおそらく、リストが基本言語の一部ではなく、それなしでは、それらを必要とする強力なツールを導入するのが難しいからだろう。これらのツール、mapとreduceは、純粋に変換とフロー(flow)によって駆動されるプログラムの基盤となりうる。大きなデータ集合を単一の結果へと変えることは、いかにも直列的に思えるが、その手順の一つであるreduceのステップが結合的(associative)である限り、その簡約(reduction)の大部分は並列に行うことができる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Một khía cạnh khác của các phép biến đổi là việc tách biệt "cái gì" khỏi "như thế nào". Nghĩa là, tách việc thu thập hay nạp dữ liệu mà ta sẽ biến đổi ra khỏi đoạn mã cuối cùng thực hiện các thao tác trên dữ liệu đó. Trong một số ngôn ngữ, việc giới thiệu map và reduce là một phần của giáo trình cơ bản, còn trong C++ thì không hẳn vậy. Điều này có lẽ là vì list không phải là một phần của ngôn ngữ nền tảng, và nếu thiếu nó, sẽ khó mà giới thiệu các công cụ mạnh mẽ cần đến chúng. Các công cụ này, map và reduce, có thể là nền tảng cho một chương trình hoàn toàn được dẫn dắt bởi các phép biến đổi và luồng (flow). Việc biến một tập dữ liệu lớn thành một kết quả duy nhất nghe có vẻ rõ ràng là tuần tự, tuy nhiên, miễn là một trong các bước, bước reduce, có tính kết hợp (associative), thì bạn có thể reduce song song cho một phần đáng kể của phép rút gọn đó.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>A simple reduce, one made to create a final total from a mapping which produces values of zero or one for all matching elements, can be processed as a less and less parallel tree of reductions. In the first step, all reductions produce the total of all odd-even pairs of elements and produce a new list which goes through the same process. This list reduction continues until there is only one item left remaining. Of course, this particular reduction is of very little use, as each reduction is so trivial, you'd be better off assigning an nth of the workload to each of the n cores and doing one final summing. A more complex, but equally useful reduction would be the concatenation of a chain of matrices. Matrices are associative even if they are not commutative, and as such, the chain can be reduced in parallel the same way building the total worked. By maintaining the order during reduction you can apply parallel processing to many things which would normally seem serial, so long as they are associative in the reduce step. Not only matrix concatenation, but also products of floating point values such as colour modulation by multiple causes such as light, diffuse, or gameplay related tinting. Building text strings can be associative, as can be building lists.</p>
+        </div>
+        <div data-lang="ja">
+        <p>単純なreduceの例として、すべての一致する要素に対して0か1のいずれかの値を生成するマッピングから、最終的な合計を作り出すものを考えよう。これは、並列度がだんだん下がっていくreduceの木として処理できる。最初のステップでは、すべてのreduceが要素の奇数・偶数ペアごとの合計を生成し、同じ処理を経ることになる新しいリストを生成する。このリストのreduceは、残る項目が一つだけになるまで続く。もちろん、この特定のreduceはほとんど役に立たない。それぞれのreduceがあまりに些細であるため、n個のコアそれぞれにワークロードのn分の1を割り当てて、最後に一回だけ合計する方がよいからである。より複雑だが同じくらい有用なreduceの例は、行列の連鎖の連結(concatenation)であろう。行列は、交換可能(commutative)ではなくとも結合的(associative)であり、そのため、その連鎖は、合計を作るのと同じやり方で並列に簡約できる。reduceを行う間、順序を維持しておけば、reduceのステップにおいて結合的でありさえすれば、通常は直列的に見える多くのものに対して並列処理を適用できる。行列の連結だけでなく、光源、拡散反射(diffuse)、あるいはゲームプレイに関連した色調変化(tinting)といった複数の原因による色変調(colour modulation)のような浮動小数点値の積についても同様である。文字列の構築も、リストの構築と同様に、結合的でありうる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Một phép reduce đơn giản, được tạo ra để tính tổng cuối cùng từ một phép ánh xạ (mapping) sinh ra giá trị 0 hoặc 1 cho tất cả các phần tử khớp, có thể được xử lý như một cây các phép reduce với mức độ song song ngày càng giảm dần. Ở bước đầu tiên, mọi phép reduce đều tính tổng của các cặp phần tử lẻ-chẵn và sinh ra một danh sách mới, danh sách này lại tiếp tục trải qua cùng một quy trình. Việc rút gọn danh sách này tiếp diễn cho đến khi chỉ còn lại một mục duy nhất. Tất nhiên, phép reduce cụ thể này ít có giá trị thực tiễn, vì mỗi phép reduce quá tầm thường, bạn sẽ tốt hơn nếu gán một phần n của khối lượng công việc cho mỗi trong số n lõi (core) rồi thực hiện một phép cộng tổng cuối cùng. Một phép reduce phức tạp hơn nhưng cũng hữu ích không kém sẽ là việc nối chuỗi (concatenation) một dãy các ma trận. Ma trận có tính kết hợp (associative) dù không có tính giao hoán (commutative), và vì vậy, dãy đó có thể được rút gọn song song theo cùng cách mà việc tính tổng đã hoạt động. Bằng cách duy trì thứ tự trong quá trình reduce, bạn có thể áp dụng xử lý song song cho rất nhiều thứ vốn thoạt nhìn có vẻ tuần tự, miễn là chúng có tính kết hợp ở bước reduce. Không chỉ việc nối chuỗi ma trận, mà cả tích của các giá trị dấu phẩy động, chẳng hạn như điều biến màu (colour modulation) bởi nhiều nguyên nhân như ánh sáng, khuếch tán (diffuse), hay nhuộm màu (tinting) liên quan đến gameplay. Việc xây dựng chuỗi văn bản có thể có tính kết hợp, cũng như việc xây dựng danh sách vậy.</p>
+        </div>
+      </section>
+
+      <section id="spatial-sets-for-collisions">
+        <h2>
+          <span data-lang="en" class="lang-active">Spatial sets for collisions</span>
+          <span data-lang="ja">衝突判定のための空間集合</span>
+          <span data-lang="vi">Tập Hợp Không Gian Cho Va Chạm</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>In collision detection, there is often a broad-phase step which can massively reduce the number of potential collisions we check against. When ray casting, it's often useful to find the potential intersection via an octree, BSP, or other spatial query accelerator. When running pathfinding, sometimes it's useful to look up local nodes to help choose a starting node for your journey.</p>
+        </div>
+        <div data-lang="ja">
+        <p>衝突判定(collision detection)においては、しばしば、チェックすべき潜在的な衝突の数を劇的に減らせるブロードフェーズ(broad-phase)のステップが存在する。レイキャスト(ray casting)を行う際には、octree、BSP、あるいは他の空間クエリアクセラレータ(spatial query accelerator)を介して潜在的な交差点を見つけるのがしばしば有用である。パスファインディング(pathfinding)を実行する際には、旅の出発ノードを選ぶ助けとするために、近傍のノードをルックアップするのが有用なこともある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong việc phát hiện va chạm (collision detection), thường có một bước broad-phase có thể giảm mạnh số lượng va chạm tiềm năng mà ta phải kiểm tra. Khi thực hiện ray casting, việc tìm giao điểm tiềm năng thông qua một octree, BSP, hay một bộ tăng tốc truy vấn không gian (spatial query accelerator) khác thường rất hữu ích. Khi chạy pathfinding, đôi khi việc tra cứu các node lân cận sẽ hữu ích để giúp chọn một node xuất phát cho hành trình của bạn.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>All spatial data-stores accelerate queries by letting them do less. They are based on some spatial criteria and return a reduced set which is shorter and thus less expensive to transform into new data.</p>
+        </div>
+        <div data-lang="ja">
+        <p>あらゆる空間データストア(spatial data-store)は、クエリにやるべきことを減らさせることによって、クエリを高速化する。それらは何らかの空間的な基準に基づいており、より短く、それゆえ新しいデータへと変換するコストがより低い、絞り込まれた集合を返す。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Mọi kho dữ liệu không gian (spatial data-store) đều tăng tốc truy vấn bằng cách khiến chúng phải làm ít việc hơn. Chúng dựa trên một số tiêu chí không gian nào đó và trả về một tập hợp đã được thu gọn, ngắn hơn và do đó ít tốn kém hơn để biến đổi thành dữ liệu mới.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Existing libraries which support spatial partitioning have to try to work with arbitrary structures, but because all our data is already organised by table, writing adaptors for any possible table layout is made simpler. Writing generic algorithms becomes easier without any of the side effects normally associated with writing code that is used in multiple places. Using the table-based approach, because of its intention agnosticism (that is, the spatial system has no idea it's being used on data which doesn't technically belong in space), we can use spatial partitioning algorithms in unexpected places, such as assigning audio channels by not only their distance from the listener, but also their volume and importance. Making a 5 dimensional spatial partitioning system, or even an n dimensional one, would be an investment. It would only have to be written once and have unit tests written once, before it could be used and trusted to do some very strange things. Spatially partitioning by the quest progress for tasks to do seems a little overkill, but getting the set of all nearby interesting entities by their location, threat, and reward, seems like something an AI might consider useful.</p>
+        </div>
+        <div data-lang="ja">
+        <p>空間分割(spatial partitioning)をサポートする既存のライブラリは、任意の構造体を相手に動作しようと苦心しなければならないが、私たちのデータはすべてすでにテーブルによって整理されているため、あらゆる可能なテーブルレイアウトに対するアダプタ(adaptor)を書くことがより簡単になる。複数の場所で使われるコードを書く際に通常付きまとう副作用を一切伴わずに、汎用的なアルゴリズムを書くことが容易になる。テーブルベースのアプローチを用いれば、その意図に対する不可知性(agnosticism)ゆえに(つまり、空間システムは、自分が技術的には空間に属さないデータに対して使われていることを知らない)、リスナーからの距離だけでなく、音量や重要度によってもオーディオチャンネルを割り当てるといった、予期しない場所で空間分割アルゴリズムを使うことができる。5次元の空間分割システム、あるいはn次元のものを作ることさえ、投資になるだろう。それは一度書けばよく、ユニットテストも一度書けばよい。それさえできれば、非常に奇妙なことをさせるためにそれを使い、信頼できるようになる。やるべきタスクをクエストの進行度によって空間分割するというのは、いささかやり過ぎに思えるが、位置、脅威(threat)、報酬(reward)によって近傍の興味深いエンティティの集合を取得するというのは、AIにとって有用だと考えられそうなものである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Các thư viện hiện có hỗ trợ phân vùng không gian phải cố gắng hoạt động với các cấu trúc tùy ý, nhưng vì toàn bộ dữ liệu của ta đã được tổ chức theo bảng từ trước, việc viết các adaptor cho bất kỳ cách bố trí bảng nào cũng trở nên đơn giản hơn. Việc viết các thuật toán tổng quát trở nên dễ dàng hơn mà không kèm theo bất kỳ tác dụng phụ nào thường đi cùng với việc viết mã được dùng ở nhiều nơi. Dùng cách tiếp cận dựa trên bảng, nhờ vào tính không phụ thuộc vào ý định (intention agnosticism) của nó (nghĩa là, hệ thống không gian không hề biết rằng nó đang được dùng trên dữ liệu về mặt kỹ thuật không thuộc về không gian), ta có thể dùng các thuật toán phân vùng không gian ở những nơi không ngờ tới, chẳng hạn như gán các kênh âm thanh không chỉ theo khoảng cách của chúng đến người nghe, mà còn theo âm lượng và tầm quan trọng của chúng. Việc xây dựng một hệ thống phân vùng không gian 5 chiều, hay thậm chí n chiều, sẽ là một khoản đầu tư. Nó chỉ cần được viết một lần và có unit test viết một lần, trước khi có thể được dùng và tin tưởng để làm những việc rất kỳ lạ. Việc phân vùng không gian theo tiến độ nhiệm vụ (quest progress) cho các tác vụ cần làm nghe có vẻ hơi thừa thãi, nhưng việc lấy ra tập hợp tất cả các entity đáng chú ý ở gần đó theo vị trí, mối đe dọa (threat), và phần thưởng (reward) của chúng, nghe có vẻ như một thứ mà một AI có thể thấy hữu ích.</p>
+        </div>
+      </section>
+
+      <section id="lazy-evaluation-for-the-masses">
+        <h2>
+          <span data-lang="en" class="lang-active">Lazy evaluation for the masses</span>
+          <span data-lang="ja">大衆のための遅延評価</span>
+          <span data-lang="vi">Đánh Giá Trễ Cho Số Đông</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>When optimising object-oriented code, it's quite common to find local caches of completed calculations hidden in mutable member variables. One trick found in most updating hierarchies is the dirty bit, the flag that says whether the child or parent members of a tree have decided this object needs updating. When traversing the hierarchy, this dirty bit causes branching based on data which has only just loaded, usually meaning there is no chance to guess the outcome and thus in most cases, causes memory to be read in preparation, when it's not required.</p>
+        </div>
+        <div data-lang="ja">
+        <p>オブジェクト指向のコードを最適化する際、完了した計算のローカルキャッシュが、可変(mutable)なメンバー変数の中に隠れているのを見つけることは、かなりよくあることである。ほとんどの更新用の階層構造に見られる一つのトリックが、ダーティビット(dirty bit)である。これは、木構造の子や親のメンバーが、このオブジェクトを更新する必要があると判断したかどうかを示すフラグである。階層構造をたどる際、このダーティビットは、たった今読み込まれたばかりのデータに基づいて分岐を引き起こす。これは通常、結果を予測する機会がまったくないことを意味し、そのため、ほとんどの場合、必要でもないのに、備えとしてメモリが読み込まれる原因となる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi tối ưu hóa mã hướng đối tượng, khá thường gặp việc tìm thấy các cache cục bộ của những phép tính đã hoàn tất, ẩn trong các biến thành viên có thể thay đổi (mutable). Một mẹo thường thấy trong hầu hết các cấu trúc phân cấp cần cập nhật là dirty bit — cờ báo cho biết liệu các thành viên con hay cha của một cây có quyết định rằng đối tượng này cần được cập nhật hay không. Khi duyệt qua cấu trúc phân cấp, dirty bit này gây ra rẽ nhánh dựa trên dữ liệu vừa mới được nạp, thường có nghĩa là không có cơ hội để đoán trước kết quả, và do đó trong hầu hết các trường hợp, khiến bộ nhớ phải được đọc trước để phòng hờ, ngay cả khi điều đó không cần thiết.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If your calculation is expensive, then you might not want to go the route that render engines now use. In render engines, it's often cheaper to do every scene matrix concatenation every frame than it is only doing the ones necessary and figuring out if they are.</p>
+        </div>
+        <div data-lang="ja">
+        <p>もし計算のコストが高いなら、現在のレンダーエンジンが採っている道は選びたくないかもしれない。レンダーエンジンでは、必要なものだけを行い、それが必要かどうかを判断するよりも、すべてのシーンの行列連結をすべてのフレームで行う方が、しばしば安上がりである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu phép tính của bạn tốn kém, thì bạn có thể sẽ không muốn đi theo con đường mà các render engine ngày nay đang dùng. Trong các render engine, việc nối chuỗi (concatenation) ma trận của toàn bộ scene ở mỗi khung hình thường rẻ hơn là chỉ làm những phép nối cần thiết và phải tìm ra xem chúng có cần thiết hay không.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>For example, in the <em>Pitfalls of Object-Oriented Programming</em> presentation by Tony Albrecht, in the early slides he declares that checking a dirty flag is less useful than not checking it, as when it does fail (the case where the object is not dirty) the calculation that would have taken 12 cycles is dwarfed by the cost of a branch misprediction (23-24 cycles). Things always move on, and in the later talk <em>Pitfalls revisited</em>, he notes that the previous improvement gained through manual devirtualization no longer provides any benefit. Whether it was the improvements in the compiler or the change in hardware, reality will always trump experience.</p>
+        </div>
+        <div data-lang="ja">
+        <p>例えば、トニー・アルブレヒト(Tony Albrecht)による『<em>Pitfalls of Object-Oriented Programming</em>』というプレゼンテーションでは、序盤のスライドで、ダーティフラグをチェックすることは、チェックしないことよりも有用性が低いと彼は述べている。なぜなら、それが失敗するとき(オブジェクトがダーティでない場合)、本来12サイクルで済むはずだった計算が、ブランチミスプレディクション(branch misprediction、分岐予測ミス)のコスト(23~24サイクル)によってかすんでしまうからである。物事は常に前進していくものであり、後の講演『<em>Pitfalls revisited</em>』では、彼は、手動デバーチャライゼーション(manual devirtualization)によって得られていた以前の改善が、もはや何の恩恵ももたらさなくなったと述べている。それがコンパイラの改善によるものなのか、ハードウェアの変化によるものなのかはともかく、現実は常に経験に勝る。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ví dụ, trong bài thuyết trình <em>Pitfalls of Object-Oriented Programming</em> của Tony Albrecht, ở những slide đầu tiên ông tuyên bố rằng việc kiểm tra một dirty flag ít hữu ích hơn là không kiểm tra nó, vì khi nó thất bại (trường hợp đối tượng không dirty), phép tính vốn chỉ mất 12 chu kỳ lại bị lu mờ bởi chi phí của một lần dự đoán nhánh sai (branch misprediction, 23-24 chu kỳ). Mọi thứ luôn tiến triển, và trong bài nói chuyện sau đó <em>Pitfalls revisited</em>, ông lưu ý rằng cải thiện trước đây đạt được nhờ khử ảo hóa thủ công (manual devirtualization) không còn mang lại lợi ích nào nữa. Dù đó là do cải tiến của trình biên dịch hay sự thay đổi của phần cứng, thực tế luôn chiến thắng kinh nghiệm.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If your calculation is expensive, you don't want to bog down the game with a large number of checks to see if the value needs updating. This is the point at which existence-based-processing comes into its own again as existence in the dirty table implies it needs updating, and as a dirty element is updated it can be pushing new dirty elements onto the end of the table, even prefetching if it can improve bandwidth.</p>
+        </div>
+        <div data-lang="ja">
+        <p>もし計算のコストが高いなら、値が更新を必要とするかどうかを調べるための大量のチェックでゲームを重くしたくはないだろう。ここでこそ、存在論的処理(existence-based-processing)が再びその真価を発揮する場面である。ダーティテーブル(dirty table)の中に存在すること自体が更新の必要性を意味し、あるダーティな要素が更新されると、それは新たなダーティ要素をテーブルの末尾に押し込むことができ、帯域幅を改善できるならプリフェッチ(prefetch)することさえできる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu phép tính của bạn tốn kém, bạn sẽ không muốn làm chậm game bằng một số lượng lớn các phép kiểm tra xem giá trị có cần cập nhật hay không. Đây chính là lúc xử lý hiện sinh (existence-based-processing) lại phát huy giá trị của nó một lần nữa, vì sự tồn tại trong dirty table đã ngụ ý rằng nó cần được cập nhật, và khi một phần tử dirty được cập nhật, nó có thể đẩy các phần tử dirty mới vào cuối bảng, thậm chí prefetch nếu điều đó có thể cải thiện băng thông.</p>
+        </div>
+      </section>
+
+      <section id="necessity-or-not-getting-what-you-didnt-ask-for">
+        <h2>
+          <span data-lang="en" class="lang-active">Necessity, or not getting what you didn't ask for</span>
+          <span data-lang="ja">必要性、あるいは頼んでもいないものを手に入れないこと</span>
+          <span data-lang="vi">Tính Cần Thiết, Hay Không Nhận Về Thứ Bạn Không Yêu Cầu</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>When you normalise your data you reduce the chance of another multifaceted problem of object-oriented development. C++'s implementation of objects forces unrelated data to share cache lines.</p>
+        </div>
+        <div data-lang="ja">
+        <p>データを正規化すると、オブジェクト指向開発が抱えるもう一つの多面的な問題が起きる可能性を減らすことができる。C++におけるオブジェクトの実装は、無関係なデータに同じキャッシュラインを共有させてしまう。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi bạn chuẩn hóa (normalise) dữ liệu của mình, bạn giảm khả năng gặp phải một vấn đề đa diện khác của phát triển hướng đối tượng. Cách C++ hiện thực đối tượng buộc dữ liệu không liên quan phải chia sẻ chung cache line.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Objects collect their data by the class, but many objects, by design, contain more than one role's worth of data. This is because object-oriented development doesn't naturally allow for objects to be recomposed based on their role in a transaction, and also because C++ needed to provide a method by which you could have object-oriented programming while keeping the system level memory allocations overloadable in a simple way. Most classes contain more than just the bare minimum, either because of inheritance or because of the many contexts in which an object can play a part. Unless you have very carefully laid out a class, many operations which require only a small amount of information from the class will load a lot of unnecessary data into the cache in order to do so. Only using a very small amount of the loaded data is one of the most common sins of the object-oriented programmer.</p>
+        </div>
+        <div data-lang="ja">
+        <p>オブジェクトはクラスによってそのデータを集約するが、多くのオブジェクトは、設計上、一つの役割分を超えるデータを含んでいる。これは、オブジェクト指向開発が、トランザクション内での役割に基づいてオブジェクトを再構成することを本来的に許容していないからであり、また、C++が、システムレベルのメモリ割り当てをシンプルな方法でオーバーロード可能にしたまま、オブジェクト指向プログラミングを実現する手段を提供する必要があったからでもある。ほとんどのクラスは、継承のためであれ、あるオブジェクトが果たしうる多くの文脈のためであれ、必要最小限を超えるものを含んでいる。クラスを非常に注意深くレイアウトしていない限り、そのクラスからごく少量の情報だけを必要とする多くの操作が、それを行うためにキャッシュへ大量の不要なデータを読み込んでしまう。読み込んだデータのうちごくわずかしか使わないというのは、オブジェクト指向プログラマーの最もありふれた罪の一つである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đối tượng thu thập dữ liệu của chúng theo class, nhưng nhiều đối tượng, do thiết kế, chứa nhiều hơn một vai trò dữ liệu. Điều này là vì phát triển hướng đối tượng vốn không tự nhiên cho phép các đối tượng được cấu thành lại dựa trên vai trò của chúng trong một giao dịch (transaction), và cũng vì C++ cần cung cấp một phương pháp để bạn có thể lập trình hướng đối tượng trong khi vẫn giữ cho việc cấp phát bộ nhớ ở mức hệ thống có thể nạp chồng (overload) theo cách đơn giản. Hầu hết các class chứa nhiều hơn mức tối thiểu cần thiết, hoặc vì kế thừa (inheritance), hoặc vì nhiều ngữ cảnh khác nhau mà một đối tượng có thể đóng vai trò. Trừ khi bạn đã bố trí class của mình một cách rất cẩn thận, nhiều thao tác chỉ cần một lượng nhỏ thông tin từ class đó sẽ nạp rất nhiều dữ liệu không cần thiết vào cache để làm được điều đó. Việc chỉ dùng một lượng rất nhỏ dữ liệu đã được nạp là một trong những tội lỗi phổ biến nhất của lập trình viên hướng đối tượng.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Every virtual call loads in the cache line that contains the virtual-table pointer of the instance. If the function doesn't use any of the class's early data, then that will be cache line utilisation in the region of only 4%. That's a memory throughput waste, and cannot be recovered without rethinking how you dispatch your functions. Adding a final keyword to your class can help when your class calls into its own virtual functions, but cannot help when they are called via a base type.</p>
+        </div>
+        <div data-lang="ja">
+        <p>あらゆる仮想呼び出しは、そのインスタンスのvtableポインタを含むキャッシュラインを読み込む。もしその関数がクラスの先頭付近のデータを一切使わないのであれば、キャッシュラインの利用効率(cache line utilisation)はわずか4%程度になってしまう。それはメモリスループットの無駄であり、関数のディスパッチ方法を根本的に考え直さない限り回復できない。クラスにfinalキーワードを追加することは、そのクラスが自分自身の仮想関数を呼び出す場合には助けになるが、それらが基底型(base type)経由で呼び出される場合には助けにならない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Mỗi lời gọi ảo (virtual call) đều nạp vào cache line chứa con trỏ vtable của instance đó. Nếu hàm không dùng bất kỳ dữ liệu nào ở phần đầu của class, thì mức tận dụng cache line (cache line utilisation) sẽ chỉ vào khoảng 4%. Đó là một sự lãng phí thông lượng bộ nhớ, và không thể khắc phục được nếu không suy nghĩ lại cách bạn điều phối (dispatch) các hàm của mình. Việc thêm từ khóa final vào class có thể giúp ích khi class của bạn gọi vào các hàm ảo của chính nó, nhưng không thể giúp ích khi chúng được gọi thông qua một kiểu cơ sở (base type).</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>In practice, only after the function has loaded, can the CPU load the data it wants to work on, which can be scattered across the memory allocated for the class too. It won't know what data it needs until it has decoded the instructions from the function pointed to by the virtual table entry.</p>
+        </div>
+        <div data-lang="ja">
+        <p>実際には、関数が読み込まれた後になって初めて、CPUは自分が処理したいデータを読み込むことができる。そのデータもまた、クラスに割り当てられたメモリ全体に散らばっている可能性がある。仮想テーブルのエントリが指す関数から命令をデコードするまで、CPUは自分がどのデータを必要とするのかを知ることができない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trên thực tế, chỉ sau khi hàm đã được nạp, CPU mới có thể nạp dữ liệu mà nó muốn xử lý, dữ liệu này cũng có thể nằm rải rác khắp vùng bộ nhớ được cấp phát cho class. Nó sẽ không biết mình cần dữ liệu nào cho đến khi đã giải mã các chỉ thị từ hàm được trỏ đến bởi mục trong bảng ảo (virtual table entry).</p>
+        </div>
+      </section>
+
+      <section id="varying-length-sets">
+        <h2>
+          <span data-lang="en" class="lang-active">Varying length sets</span>
+          <span data-lang="ja">可変長の集合</span>
+          <span data-lang="vi">Tập Hợp Có Độ Dài Thay Đổi</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Throughout the techniques so far, there's been an implied table structure to the data. Each row is a struct, or each table is a row of columns of data, depending on the need of the transforms. When working with stream processing, for example, with shaders, we would normally use fixed size buffers. Most work done with stream processing has this same limitation, we tend to have a fixed number of elements for both sides.</p>
+        </div>
+        <div data-lang="ja">
+        <p>これまでの技法を通じて、データには暗黙のテーブル構造が想定されてきた。各行が構造体であったり、あるいは各テーブルが列から成る一行のデータであったりするのは、変換の必要に応じたものである。ストリーム処理を扱う場合、例えばシェーダーでは、通常は固定サイズのバッファを使う。ストリーム処理で行われるほとんどの作業には同じ制約があり、私たちは入出力の両側で固定数の要素を持つ傾向がある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Xuyên suốt các kỹ thuật đã trình bày cho đến nay, luôn có một cấu trúc bảng ngầm định đối với dữ liệu. Mỗi hàng là một struct, hoặc mỗi bảng là một hàng gồm các cột dữ liệu, tùy theo nhu cầu của các phép biến đổi. Khi làm việc với xử lý luồng (stream processing), ví dụ như với shader, ta thường sẽ dùng các buffer có kích thước cố định. Phần lớn công việc thực hiện với xử lý luồng đều có cùng giới hạn này, ta có xu hướng có một số lượng phần tử cố định ở cả hai phía.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>For filtering where the input is known to be a superset of the output, there can be a strong case for an annealing structure. Outputting to multiple separate vectors, and concatenating them in a final reduce. Each transform thread has its own output vector, the reduce step would first generate a total and a start position for each reduce entry and then processes the list of reduces onto the final contiguous memory. A parallel prefix sum would work well here, but simple linear passes would suffice.</p>
+        </div>
+        <div data-lang="ja">
+        <p>入力が出力のスーパーセット(superset)であるとわかっているフィルタリングの場合、アニーリング構造(annealing structure)が強く適した選択肢になりうる。複数の別々のベクタへ出力し、それらを最後のreduceで連結するのである。各変換スレッドは自分自身の出力ベクタを持ち、reduceのステップはまず、各reduceエントリの合計と開始位置を生成し、それからreduceのリストを処理して最終的な連続メモリへとまとめていく。ここでは並列プレフィックスサム(parallel prefix sum)がうまく機能するだろうが、単純な線形パスでも十分である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đối với việc lọc dữ liệu (filtering) khi ta biết trước đầu vào là một tập cha (superset) của đầu ra, có thể có lý do mạnh mẽ để dùng một cấu trúc annealing. Xuất ra nhiều vector riêng biệt, rồi nối chúng lại (concatenate) trong một phép reduce cuối cùng. Mỗi luồng biến đổi có vector đầu ra riêng của nó, bước reduce trước tiên sẽ sinh ra một tổng và một vị trí bắt đầu cho mỗi mục reduce, rồi xử lý danh sách các reduce đó vào vùng bộ nhớ liên tục cuối cùng. Một phép tổng tiền tố song song (parallel prefix sum) sẽ hoạt động tốt ở đây, nhưng các lượt tuyến tính đơn giản cũng đủ dùng.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If the filtering was a stage in a radix sort, counting sort, or something which uses a similar histogram for generating offsets, then a parallel prefix sum would reduce the latency to generate the offsets. A prefix sum is the running total of a list of values. The radix sort output histogram is a great example because the bucket counts indicate the starting points through the sum of all histogram buckets that come prior: o<sub>n</sub> = b<sub>0</sub> + b<sub>1</sub> + &hellip; + b<sub>n-1</sub>. This is easy to generate in serial form, but in parallel, we have to consider the minimum required operations to produce the final result. In this case, we can remember that the longest chain will be the value of the last offset, which is a sum of all the elements. This is normally optimised by summing in a binary tree fashion. Dividing and conquering: first summing all odd numbered slots with all even numbered slots, then doing the same, but for only the outputs of the previous stage.</p>
+        </div>
+        <div data-lang="ja">
+        <p>そのフィルタリングがラディックスソート、カウンティングソート、あるいはオフセットを生成するために同様のヒストグラムを使う何かにおける一段階であったなら、並列プレフィックスサムはオフセットを生成するためのレイテンシを減らしてくれるだろう。プレフィックスサム(prefix sum)とは、値のリストの累積合計(running total)である。ラディックスソートの出力ヒストグラムは、その好例である。なぜなら、バケットのカウントは、それより前にあるすべてのヒストグラムバケットの合計を通じて、開始位置を示しているからである:o<sub>n</sub> = b<sub>0</sub> + b<sub>1</sub> + &hellip; + b<sub>n-1</sub>。これは直列の形では簡単に生成できるが、並列で行う場合には、最終結果を生み出すために必要な最小限の操作を考慮しなければならない。この場合、最も長いチェーンは最後のオフセットの値、すなわちすべての要素の合計になることを覚えておくとよい。これは通常、二分木(binary tree)方式で合計することによって最適化される。分割統治(dividing and conquering)。まずすべての奇数番目のスロットとすべての偶数番目のスロットを合計し、次に同じことを、前段階の出力だけに対して行う。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu việc lọc dữ liệu là một giai đoạn trong radix sort, counting sort, hay thứ gì đó dùng một histogram tương tự để sinh ra các offset, thì một phép tổng tiền tố song song sẽ giảm độ trễ để sinh ra các offset đó. Một prefix sum (tổng tiền tố) là tổng dồn (running total) của một danh sách các giá trị. Histogram đầu ra của radix sort là một ví dụ tuyệt vời, vì số lượng trong mỗi bucket cho biết điểm bắt đầu thông qua tổng của tất cả các bucket histogram đứng trước nó: o<sub>n</sub> = b<sub>0</sub> + b<sub>1</sub> + &hellip; + b<sub>n-1</sub>. Điều này dễ sinh ra ở dạng tuần tự, nhưng khi làm song song, ta phải cân nhắc số thao tác tối thiểu cần thiết để tạo ra kết quả cuối cùng. Trong trường hợp này, ta có thể nhớ rằng chuỗi dài nhất sẽ là giá trị của offset cuối cùng, vốn là tổng của tất cả các phần tử. Điều này thường được tối ưu hóa bằng cách cộng tổng theo kiểu cây nhị phân (binary tree). Chia để trị: trước tiên cộng tất cả các ô số lẻ với tất cả các ô số chẵn, rồi làm điều tương tự, nhưng chỉ với đầu ra của giai đoạn trước.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img45.png" alt="Diagram of a 4-element binary-tree prefix sum: inputs A, B, C, D at the top. First stage: A passes straight down to a, while A also crosses diagonally to combine with B into ab; C passes straight down to c, while C crosses diagonally to combine with D into cd. Second stage: a and ab pass straight down unchanged; c combines with the running ab total via a diagonal to produce abc, and cd combines diagonally with ab to produce the final abcd." width="236" height="252" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Figure 8.1: Binary tree prefix sum — summing phase</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img45.png" alt="4要素の二分木プレフィックスサムを表す図。最上段に入力A、B、C、Dがある。第1段:Aはそのまま下のaへ進むと同時に、Bと斜めに合流してabを生成する。Cはそのまま下のcへ進むと同時に、Dと斜めに合流してcdを生成する。第2段:aとabはそのまま変わらず下へ進む。cは、それまでの累積であるabと斜めに合流してabcを生成し、cdはabと斜めに合流して最終的なabcdを生成する。" width="236" height="252" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">図8.1:二分木プレフィックスサム——合計フェーズ</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img45.png" alt="Sơ đồ tổng tiền tố dạng cây nhị phân cho 4 phần tử: đầu vào A, B, C, D ở trên cùng. Giai đoạn 1: A đi thẳng xuống thành a, đồng thời A cũng bắt chéo để kết hợp với B thành ab; C đi thẳng xuống thành c, đồng thời C bắt chéo để kết hợp với D thành cd. Giai đoạn 2: a và ab đi thẳng xuống không đổi; c kết hợp bắt chéo với tổng dồn ab để tạo ra abc, và cd kết hợp bắt chéo với ab để tạo ra abcd cuối cùng." width="236" height="252" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Figure 8.1: Tổng tiền tố dạng cây nhị phân — giai đoạn cộng tổng</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Then once you have the last element, backfill all the other elements you didn't finish on your way to making the last element. When you come to write this in code, you will find these backfilled values can be done in parallel while making the longest chain. They have no dependency on the final value so can be given over to another process, or managed by some clever use of SIMD.</p>
+        </div>
+        <div data-lang="ja">
+        <p>最後の要素が得られたら、最後の要素を作る過程で完成させていなかった他のすべての要素を埋め戻す(backfill)。これをコードとして書いてみると、これらの埋め戻された値は、最も長いチェーンを作っている間に並列で計算できることがわかるだろう。それらは最終的な値に依存しないため、別のプロセスに任せることも、SIMDの巧みな利用によって管理することもできる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Sau khi bạn đã có phần tử cuối cùng, hãy lấp đầy ngược (backfill) tất cả các phần tử khác mà bạn chưa hoàn thành trên đường tạo ra phần tử cuối cùng đó. Khi bạn viết điều này thành mã, bạn sẽ thấy rằng các giá trị được lấp đầy ngược này có thể được thực hiện song song trong lúc tạo ra chuỗi dài nhất. Chúng không phụ thuộc vào giá trị cuối cùng nên có thể được giao cho một tiến trình khác, hoặc được quản lý bằng cách sử dụng SIMD một cách khéo léo.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img46.png" alt="Diagram of the backfill phase: the top row holds a, ab, c, and the final abcd (already computed from the summing phase). a, ab, and abcd pass straight down unchanged; ab also crosses diagonally to combine with c, filling in the missing abc value in the bottom row." width="233" height="135" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Figure 8.2: Binary tree prefix sum — backfill phase</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img46.png" alt="埋め戻し(backfill)フェーズを表す図。最上段には、a、ab、c、そして(合計フェーズですでに計算済みの)最終的なabcdが並んでいる。a、ab、abcdはそのまま変わらず下へ進む。abはまたcと斜めに合流し、最下段で欠けていたabcの値を埋める。" width="233" height="135" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">図8.2:二分木プレフィックスサム——埋め戻しフェーズ</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img46.png" alt="Sơ đồ giai đoạn lấp đầy ngược (backfill): hàng trên cùng gồm a, ab, c, và abcd cuối cùng (đã được tính từ giai đoạn cộng tổng). a, ab, và abcd đi thẳng xuống không đổi; ab cũng bắt chéo để kết hợp với c, lấp vào giá trị abc còn thiếu ở hàng dưới cùng." width="233" height="135" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Figure 8.2: Tổng tiền tố dạng cây nhị phân — giai đoạn lấp đầy ngược</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Parallel prefix sums provide a way to reduce latency, but are not a general solution which is better than doing a linear prefix sum. A linear prefix sum uses far fewer machine resources to do the same thing, so if you can handle the latency, then simplify your code and do the sum linearly.</p>
+        </div>
+        <div data-lang="ja">
+        <p>並列プレフィックスサムはレイテンシを削減する方法を提供してくれるが、線形プレフィックスサムを行うよりも常に優れているという一般的な解ではない。線形プレフィックスサムは、同じことを行うのにはるかに少ないマシンリソースしか使わないため、そのレイテンシを許容できるのであれば、コードを単純化し、線形に合計を行う方がよい。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Các phép tổng tiền tố song song mang lại một cách để giảm độ trễ, nhưng chúng không phải là một giải pháp tổng quát tốt hơn việc làm một phép tổng tiền tố tuyến tính. Một phép tổng tiền tố tuyến tính dùng ít tài nguyên máy hơn nhiều để làm cùng một việc, nên nếu bạn có thể chịu được độ trễ đó, hãy đơn giản hóa mã của bạn và thực hiện phép cộng tổng theo kiểu tuyến tính.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Also, for cases where the entity count can rise and fall, you need a way of adding and deleting without causing any hiccups. For this, if you intend to transform your data in place, you need to handle the case where one thread can be reading and using the data you're deleting. To do this in a system where objects' existence was based on their memory being allocated, it would be very hard to delete objects that were being referenced by other transforms. You could use smart pointers, but in a multi-threaded environment, smart pointers cost a mutex to be thread safe for every reference and dereference. This is a high cost to pay, so how do we avoid it? There are at least two ways.</p>
+        </div>
+        <div data-lang="ja">
+        <p>また、エンティティの数が増減しうるケースでは、支障を来すことなく追加や削除を行う方法が必要になる。そのためには、データをその場で変換するつもりであるなら、あるスレッドが、あなたが削除しようとしているデータを読み取って使用している可能性があるケースに対処する必要がある。オブジェクトの存在がメモリの割り当てに基づいているシステムでこれを行おうとすると、他の変換から参照されているオブジェクトを削除することは非常に困難になる。スマートポインタ(smart pointer)を使うこともできるが、マルチスレッド環境では、スマートポインタは、あらゆる参照や参照解除のたびにスレッドセーフであるためのミューテックス(mutex)のコストを伴う。これは支払うにはあまりに高いコストである。では、それをどう避ければよいだろうか?少なくとも二つの方法がある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ngoài ra, đối với những trường hợp số lượng entity có thể tăng và giảm, bạn cần một cách để thêm và xóa mà không gây ra bất kỳ trục trặc nào. Vì lý do này, nếu bạn định biến đổi dữ liệu của mình tại chỗ (in place), bạn cần xử lý trường hợp một luồng có thể đang đọc và dùng dữ liệu mà bạn đang xóa. Để làm điều này trong một hệ thống nơi sự tồn tại của đối tượng dựa trên việc bộ nhớ của chúng đã được cấp phát, sẽ rất khó để xóa các đối tượng đang được tham chiếu bởi các phép biến đổi khác. Bạn có thể dùng smart pointer, nhưng trong một môi trường đa luồng, smart pointer phải trả giá bằng một mutex để đảm bảo an toàn luồng (thread safe) cho mỗi lần tham chiếu và giải tham chiếu. Đây là một cái giá cao phải trả, vậy làm sao ta tránh được nó? Có ít nhất hai cách.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Don't have a mutex. One way to avoid the mutex is to use a smart pointer type which is bound to a single thread. In some game engines, there are smart pointer types that instead of keeping a mutex, store an identifier for the thread they belong to. This is so they can assert every access is made by the same thread. For performance considerations, this data doesn't need to be present in release builds, as the checks are done to protect against misuse at runtime caused by decisions made at compile time. For example, if you know the data should not be used outside of the audio subsystem, and the audio subsystem is running on a single thread of its own, lock it down and tie the memory allocation to the audio thread. Any time the audio system memory is accessed outside of the audio thread, it's either because the audio system is exposing memory to the outside systems or it's doing more work than it should in any callback functions. In either case, the assert will catch the bad behaviour, and fixes can be made to the code to counter the general issue, not the specific case.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ミューテックスを持たないこと。ミューテックスを避ける一つの方法は、単一のスレッドに結びつけられたスマートポインタの型を使うことである。一部のゲームエンジンには、ミューテックスを保持する代わりに、自分が所属するスレッドの識別子を保存しておくスマートポインタの型がある。これは、あらゆるアクセスが同じスレッドから行われていることをアサート(assert)できるようにするためである。パフォーマンス上の考慮から、このデータはリリースビルドに存在している必要はない。なぜなら、そのチェックは、コンパイル時に下された決定に起因する、実行時の誤用から保護するために行われるものだからである。例えば、あるデータがオーディオサブシステムの外部で使われるべきではないとわかっており、かつそのオーディオサブシステムが自分自身の単一スレッド上で動作しているのであれば、それを固定し、メモリ割り当てをそのオーディオスレッドに結びつけてしまうこと。オーディオシステムのメモリがオーディオスレッドの外部でアクセスされる場合、それは、オーディオシステムが外部のシステムへメモリを露出させているか、あるいは何らかのコールバック関数の中で本来行うべき以上の作業を行っているかのいずれかである。いずれの場合であっても、そのアサートは悪しき挙動を捕捉し、特定のケースではなく一般的な問題に対処するための修正をコードに加えることができる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đừng dùng mutex. Một cách để tránh mutex là dùng một kiểu smart pointer bị ràng buộc với một luồng duy nhất. Trong một số engine game, có những kiểu smart pointer mà thay vì giữ một mutex, lại lưu một định danh (identifier) cho luồng mà chúng thuộc về. Điều này để chúng có thể assert rằng mọi lần truy cập đều được thực hiện bởi cùng một luồng. Xét về mặt hiệu năng, dữ liệu này không cần phải có mặt trong bản build release, vì các phép kiểm tra được thực hiện để bảo vệ khỏi việc sử dụng sai tại thời điểm chạy, gây ra bởi các quyết định được đưa ra tại thời điểm biên dịch. Ví dụ, nếu bạn biết dữ liệu không nên được dùng bên ngoài hệ thống con âm thanh (audio subsystem), và hệ thống con âm thanh đang chạy trên một luồng riêng của nó, hãy khóa nó lại và gắn việc cấp phát bộ nhớ vào luồng âm thanh đó. Bất cứ khi nào bộ nhớ của hệ thống âm thanh được truy cập từ bên ngoài luồng âm thanh, đó là do hệ thống âm thanh đang phơi bày bộ nhớ ra cho các hệ thống bên ngoài, hoặc nó đang làm nhiều việc hơn mức nên làm trong các hàm callback nào đó. Trong cả hai trường hợp, assert sẽ bắt được hành vi sai, và các bản sửa có thể được thực hiện trên mã để khắc phục vấn đề tổng quát, chứ không chỉ trường hợp cụ thể đó.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Don't delete. If you are deleting in a system that is constantly changing, then you would normally use pools anyway. By explicitly not deleting, by doing something else instead, you change the way all code accesses data. You change what the data represents. If you need an entity to exist, such as a CarDriverAI, then it can stack up on your table of CarDriverAIs while it's in use, but the moment it's not in use, it won't get deleted, but instead marked as not used. This is not the same as deleting, because you're saying the entity is still valid, won't crash your transform, but it can be skipped as if it were not there until you get around to overwriting it with the latest request for a CarDriverAI. Keeping dead entities around can be as cheap as keeping pools for your components, as long as there are only a few dead entities in your tables.</p>
+        </div>
+        <div data-lang="ja">
+        <p>削除しないこと。もし常に変化しているシステムの中で削除を行っているなら、いずれにせよ通常はプール(pool)を使うことになるだろう。明示的に削除しないことで、代わりに何か別のことを行うことで、コードがデータにアクセスする方法全体が変わる。データが何を表すのかが変わるのである。もしCarDriverAIのようなエンティティが存在している必要があるなら、それは使われている間、CarDriverAIのテーブルに積み重なっていくことができるが、使われなくなった瞬間には、削除されるのではなく、使われていないものとしてマークされるだけになる。これは削除とは違う。なぜなら、あなたはそのエンティティが依然として有効であり、あなたの変換をクラッシュさせることはないと言っているからである。ただし、それは、新たなCarDriverAIのリクエストによって上書きされるまでは、まるでそこに存在しないかのようにスキップされうる。テーブルの中に死んだエンティティがごくわずかしかない限り、死んだエンティティを保持しておくことは、コンポーネントのためにプールを保持しておくのと同じくらい安上がりでありうる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đừng xóa. Nếu bạn đang xóa trong một hệ thống liên tục thay đổi, thì thông thường bạn sẽ dùng pool dù sao đi nữa. Bằng cách không xóa một cách tường minh, mà làm điều gì đó khác thay vào đó, bạn thay đổi cách toàn bộ mã truy cập dữ liệu. Bạn thay đổi ý nghĩa của dữ liệu đó. Nếu bạn cần một entity tồn tại, chẳng hạn như một CarDriverAI, thì nó có thể được xếp chồng lên bảng CarDriverAI của bạn trong khi đang được dùng, nhưng ngay khi nó không còn được dùng nữa, nó sẽ không bị xóa, mà thay vào đó được đánh dấu là không dùng nữa. Điều này không giống với việc xóa, vì bạn đang nói rằng entity đó vẫn còn hợp lệ, sẽ không làm crash phép biến đổi của bạn, nhưng nó có thể bị bỏ qua như thể nó không tồn tại ở đó, cho đến khi bạn quay lại và ghi đè nó bằng yêu cầu mới nhất cho một CarDriverAI. Việc giữ các entity đã chết xung quanh có thể rẻ như việc giữ các pool cho các component của bạn, miễn là chỉ có một vài entity đã chết trong các bảng của bạn.</p>
+        </div>
+      </section>
+
+      <section id="joins-as-intersections">
+        <h2>
+          <span data-lang="en" class="lang-active">Joins as intersections</span>
+          <span data-lang="ja">交差としてのジョイン</span>
+          <span data-lang="vi">Join Như Phép Giao</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Sometimes, normalisation can mean you need to join tables together to create the right situation for a query. Unlike RDBMS queries, we can organise our queries much more carefully and use the algorithm from merge sort to help us zip together two tables. As an alternative, we don't have to output to a table, it could be a pass-through transform which takes more than one table and generates a new stream into another transform. For example, per entityRenderable, join with entityPosition by entityID, to transform with AddRenderCall( Renderable, Position ).</p>
+        </div>
+        <div data-lang="ja">
+        <p>時には、正規化を行うことが、クエリのための適切な状況を作り出すためにテーブル同士を結合(join)する必要があることを意味することもある。RDBMSのクエリとは異なり、私たちは自分たちのクエリをはるかに注意深く組み立てることができ、マージソートのアルゴリズムを使って二つのテーブルをジップ(zip)する助けとすることができる。代替案として、テーブルへ出力する必要は必ずしもなく、複数のテーブルを受け取り、別の変換へ向けて新しいストリームを生成する通過型の変換(pass-through transform)にすることもできる。例えば、entityRenderableごとに、entityIDによってentityPositionと結合し、AddRenderCall( Renderable, Position )で変換する、といった具合である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đôi khi, việc chuẩn hóa có thể có nghĩa là bạn cần join các bảng lại với nhau để tạo ra tình huống phù hợp cho một truy vấn. Khác với truy vấn RDBMS, ta có thể sắp xếp các truy vấn của mình cẩn thận hơn nhiều và dùng thuật toán từ merge sort để giúp ta zip hai bảng lại với nhau. Như một cách khác, ta không nhất thiết phải xuất ra một bảng, mà có thể là một phép biến đổi đi xuyên qua (pass-through transform), nhận vào nhiều hơn một bảng và sinh ra một luồng mới cho một phép biến đổi khác. Ví dụ, với mỗi entityRenderable, join với entityPosition theo entityID, để biến đổi bằng AddRenderCall( Renderable, Position ).</p>
+        </div>
+      </section>
+
+      <section id="data-driven-techniques">
+        <h2>
+          <span data-lang="en" class="lang-active">Data-driven techniques</span>
+          <span data-lang="ja">データ駆動の技法</span>
+          <span data-lang="vi">Kỹ Thuật Hướng Dữ Liệu</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Apart from finite state machines, there are some other common forms of data-driven coding practices. Some are not very obvious, such as callbacks. Some are very obvious, such as scripting. In both these cases, data causing the flow of code to change will cause the same kind of cache and pipeline problems as seen in virtual calls and finite state machines.</p>
+        </div>
+        <div data-lang="ja">
+        <p>有限状態機械(finite state machine)は別として、データ駆動のコーディング慣行には他にもいくつかよくある形態がある。コールバック(callback)のようにあまり明白でないものもあれば、スクリプティング(scripting)のように非常に明白なものもある。これらのどちらのケースでも、コードのフローを変化させるデータは、仮想呼び出しや有限状態機械で見られたのと同じ種類のキャッシュとパイプラインの問題を引き起こす。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ngoài các máy trạng thái hữu hạn (finite state machine), còn có một số hình thức thực hành lập trình hướng dữ liệu phổ biến khác. Một số không rõ ràng lắm, chẳng hạn như callback. Một số thì rất rõ ràng, chẳng hạn như scripting. Trong cả hai trường hợp này, dữ liệu khiến luồng chạy của mã thay đổi sẽ gây ra cùng loại vấn đề về cache và pipeline như đã thấy ở lời gọi ảo và máy trạng thái hữu hạn.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Callbacks can be made safer by using triggers from event subscription tables. Rather than have a callback which fires off when a job is done, have an event table for done jobs so callbacks can be called once the whole run is finished. For example, if a scoring system has a callback from "badGuyDies", then in an object-oriented message watcher you would have the scorer increment its internal score whenever it received the message that a badGuyDies. Instead, run each of the callbacks in the callback table once the whole set of badGuys has been checked for death. If you do that and execute every time all the badGuys have had their tick, then you can add points once for all badGuys killed. That means one read for the internal state, and one write. Much better than multiple reads and writes accumulating a final score.</p>
+        </div>
+        <div data-lang="ja">
+        <p>コールバックは、イベント購読テーブル(event subscription table)からのトリガーを使うことで、より安全にできる。あるジョブが完了したときに発火するコールバックを持つ代わりに、完了したジョブのためのイベントテーブルを持ち、実行全体が終わったところでコールバックを呼び出せるようにする。例えば、スコアリングシステムが「badGuyDies」からのコールバックを持っているとすると、オブジェクト指向のメッセージウォッチャー(message watcher)では、badGuyDiesというメッセージを受け取るたびに、スコアラーがその内部スコアをインクリメントすることになるだろう。その代わりに、悪役(badGuy)全体の死亡チェックが終わったところで、コールバックテーブルの中の各コールバックを実行する。もしそれを行い、すべてのbadGuyがそのtickを終えるたびに実行するのであれば、殺されたすべてのbadGuyに対してポイントを一度だけ加算できる。これは、内部状態に対して一回の読み取りと一回の書き込みで済むことを意味する。最終的なスコアを積み上げていく複数回の読み取りと書き込みよりも、はるかに良い。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Callback có thể được làm an toàn hơn bằng cách dùng trigger từ các bảng đăng ký sự kiện (event subscription table). Thay vì có một callback được kích hoạt khi một công việc hoàn tất, hãy có một bảng sự kiện cho các công việc đã hoàn tất, để các callback có thể được gọi khi toàn bộ lượt chạy đã kết thúc. Ví dụ, nếu một hệ thống tính điểm có một callback từ "badGuyDies", thì trong một message watcher hướng đối tượng, bạn sẽ cho bộ tính điểm tăng điểm số nội bộ của nó mỗi khi nhận được thông điệp rằng một badGuy đã chết. Thay vào đó, hãy chạy từng callback trong bảng callback một khi toàn bộ tập badGuy đã được kiểm tra xem có chết hay không. Nếu bạn làm vậy và thực thi mỗi khi tất cả các badGuy đã hoàn thành lượt tick của chúng, thì bạn có thể cộng điểm một lần cho tất cả badGuy đã bị giết. Điều đó có nghĩa là một lần đọc cho trạng thái nội bộ, và một lần ghi. Tốt hơn nhiều so với việc đọc và ghi nhiều lần để tích lũy điểm số cuối cùng.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>For scripting, if you have scripts which run over multiple entities, consider how the graphics kernels operate with branches, sometimes using predication and doing both sides of a branch before selecting a solution. This would allow you to reduce the number of branches caused merely by interpreting the script on demand. If you go one step further an actually build SIMD into the scripting core, then you might find you can use scripts for a very large number of entities compared to traditional per entity serial scripting. If your SIMD operations operate over the whole collection of entities, then you will pay almost no price for script interpretation<sup><a href="#fn4-en" id="fnref4-en" class="footnote-ref">4</a></sup>.</p>
+        </div>
+        <div data-lang="ja">
+        <p>スクリプティングについて言えば、複数のエンティティにまたがって実行されるスクリプトを持っているなら、グラフィックスカーネル(graphics kernel)が分岐をどう扱っているかを考えてみるとよい。時にはプレディケーション(predication)を使い、解を選ぶ前に分岐の両側を実行してしまうのである。これによって、その場でスクリプトを解釈することだけによって生じる分岐の数を減らすことができるだろう。もう一歩進んで、実際にスクリプティングのコアにSIMDを組み込むなら、従来のエンティティごとの直列的なスクリプティングと比べて、非常に大量のエンティティに対してスクリプトを使えることに気づくかもしれない。もしあなたのSIMD演算がエンティティの集合全体にわたって動作するなら、スクリプト解釈のためのコストをほとんど払わずに済むだろう<sup><a href="#fn4-ja" id="fnref4-ja" class="footnote-ref">4</a></sup>。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đối với scripting, nếu bạn có các script chạy trên nhiều entity, hãy cân nhắc cách các graphics kernel xử lý các nhánh (branch), đôi khi dùng predication và thực hiện cả hai nhánh trước khi chọn ra giải pháp. Điều này sẽ cho phép bạn giảm số lượng nhánh chỉ gây ra bởi việc thông dịch script theo yêu cầu. Nếu bạn tiến thêm một bước và thực sự tích hợp SIMD vào lõi scripting, bạn có thể thấy mình có thể dùng script cho một số lượng entity rất lớn so với kiểu scripting tuần tự theo từng entity truyền thống. Nếu các phép toán SIMD của bạn hoạt động trên toàn bộ tập hợp entity, thì bạn sẽ gần như không phải trả giá nào cho việc thông dịch script<sup><a href="#fn4-vi" id="fnref4-vi" class="footnote-ref">4</a></sup>.</p>
+        </div>
+
+        <h3 id="simd">
+          <span data-lang="en" class="lang-active">SIMD</span>
+          <span data-lang="ja">SIMD</span>
+          <span data-lang="vi">SIMD</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>SIMD operations can be very beneficial as long as you have a decent chunk of work to do, such as making an operation that handles updating positions of particles (see listing 8.5). This example of SIMDifying some code is straightforward, and in tests ran about four times faster than both the array of structs code and the naïve struct of arrays code.</p>
+        </div>
+        <div data-lang="ja">
+        <p>SIMD演算は、パーティクルの位置の更新を扱うような、ある程度まとまった量の作業があれば、非常に有益になりうる(リスト8.5を参照)。あるコードをSIMD化するこの例は単純明快であり、テストでは、構造体の配列のコードと、素朴な配列の構造体のコードのいずれよりも約4倍高速に動作した。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Các phép toán SIMD có thể rất hữu ích miễn là bạn có một khối lượng công việc kha khá để làm, chẳng hạn như một phép toán xử lý việc cập nhật vị trí của các hạt (particle) (xem listing 8.5). Ví dụ về việc SIMD hóa đoạn mã này khá đơn giản, và trong các bài kiểm thử chạy nhanh hơn khoảng bốn lần so với cả mã dạng array-of-structs lẫn mã dạng struct-of-arrays ngây thơ (naive).</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img47.png" alt="C++ code contrasting SimpleUpdateParticles, a scalar loop updating pb->posx/posy/posz and pb->vy per particle from gravity and delta_time, with SIMD_SSE_UpdateParticles, which broadcasts delta_time, gravity and the derived constants into __m128 registers and processes four particles per iteration using _mm_mul_ps/_mm_add_ps/_mm_load1_ps/_mm_store_ps on the same posx/posy/posz/vx/vy/vz buffers." width="595" height="480" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.5: Simple particle update with SIMD</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img47.png" alt="SimpleUpdateParticlesとSIMD_SSE_UpdateParticlesを対比させたC++コード。前者は、重力とdelta_timeから、パーティクルごとにpb->posx/posy/poszとpb->vyをスカラーで更新するループである。後者は、delta_time、重力、および導出された定数を__m128レジスタへブロードキャストし、同じposx/posy/posz/vx/vy/vzバッファに対して_mm_mul_ps/_mm_add_ps/_mm_load1_ps/_mm_store_psを使い、1回のイテレーションで4つのパーティクルを処理する。" width="595" height="480" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト8.5:SIMDによる単純なパーティクル更新</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img47.png" alt="Mã C++ đối chiếu SimpleUpdateParticles, một vòng lặp vô hướng (scalar) cập nhật pb->posx/posy/posz và pb->vy cho từng hạt từ gravity và delta_time, với SIMD_SSE_UpdateParticles, hàm phát rộng (broadcast) delta_time, gravity và các hằng số suy ra vào các thanh ghi __m128 rồi xử lý bốn hạt mỗi lượt lặp bằng _mm_mul_ps/_mm_add_ps/_mm_load1_ps/_mm_store_ps trên cùng các buffer posx/posy/posz/vx/vy/vz." width="595" height="480" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.5: Cập nhật hạt đơn giản bằng SIMD</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>In many optimising compilers, simple vectorisation is carried out by default, but only as far as the compiler can figure things out. It's not often very easy to figure these things out.</p>
+        </div>
+        <div data-lang="ja">
+        <p>多くの最適化コンパイラでは、単純なベクトル化(vectorisation)がデフォルトで行われるが、それはコンパイラが物事を把握できる範囲内に限られる。こうしたことを把握するのは、それほど簡単ではないことが多い。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong nhiều trình biên dịch tối ưu hóa, việc vector hóa (vectorisation) đơn giản được thực hiện theo mặc định, nhưng chỉ trong phạm vi mà trình biên dịch có thể tự tìm ra được. Việc tìm ra những điều này thường không hề dễ dàng.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>SIMD operations on machines which support SSE, allow you to get more data into the CPU in one go. Many people started out by putting their 3D vectors into SIMD units, but that doesn't allow full utilisation of the SIMD pipeline. The example loads in four different particles at the same time, and updates them all at the same time too. This very simple technique also means you don't have to do anything clever with the data layout, as you can just use a naïve struct of arrays to prepare for SIMDification once you find it has become a bottleneck.</p>
+        </div>
+        <div data-lang="ja">
+        <p>SSEをサポートするマシンにおけるSIMD演算は、一度により多くのデータをCPUへ取り込めるようにしてくれる。多くの人は、自分たちの3Dベクトルを SIMDユニットに詰め込むことから始めたが、それではSIMDパイプラインを完全に活用することはできない。この例では、4つの異なるパーティクルを同時に読み込み、それらすべてを同時に更新する。この非常に単純な技法はまた、データレイアウトに関して何も凝ったことをする必要がないことも意味する。というのも、それがボトルネックになったとわかった時点で、SIMD化に備えて単純に素朴な配列の構造体を使えばよいだけだからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Các phép toán SIMD trên các máy hỗ trợ SSE cho phép bạn đưa nhiều dữ liệu hơn vào CPU trong một lượt. Nhiều người đã bắt đầu bằng cách đưa các vector 3D của họ vào các đơn vị SIMD, nhưng điều đó không cho phép tận dụng đầy đủ pipeline SIMD. Ví dụ này nạp bốn hạt khác nhau cùng một lúc, và cập nhật tất cả chúng cũng cùng một lúc. Kỹ thuật rất đơn giản này cũng có nghĩa là bạn không cần làm gì tinh vi với cách bố trí dữ liệu, vì bạn có thể chỉ cần dùng một kiểu struct-of-arrays ngây thơ (naive) để chuẩn bị cho việc SIMD hóa một khi bạn nhận ra nó đã trở thành điểm nghẽn (bottleneck).</p>
+        </div>
+      </section>
+
+      <section id="structs-of-arrays">
+        <h2>
+          <span data-lang="en" class="lang-active">Structs of arrays</span>
+          <span data-lang="ja">配列の構造体</span>
+          <span data-lang="vi">Struct Chứa Nhiều Mảng (Structure of Arrays)</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>In addition to all the other benefits of keeping your runtime data in a database style format, there is the opportunity to take advantage of structures of arrays rather than arrays of structures. SoA has been coined as a term to describe an access pattern for object data. It is okay to keep hot and cold data side by side in an SoA object as data is pulled into the cache by necessity rather than by accidental physical location.</p>
+        </div>
+        <div data-lang="ja">
+        <p>実行時のデータをデータベース形式で保持しておくことの他のあらゆる利点に加えて、構造体の配列(array of structures、AoS)ではなく配列の構造体(structure of arrays、SoA)を活用する機会もある。SoAは、オブジェクトデータに対するアクセスパターンを表す用語として作られた。SoAオブジェクトでは、ホット(hot)なデータとコールド(cold)なデータを並べて保持しても構わない。なぜなら、データは偶発的な物理的位置によってではなく、必要に応じてキャッシュへ引き込まれるからである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bên cạnh tất cả những lợi ích khác của việc giữ dữ liệu tại thời điểm chạy theo định dạng kiểu cơ sở dữ liệu, còn có cơ hội tận dụng structure-of-arrays thay vì array-of-structures. SoA đã được đặt ra như một thuật ngữ để mô tả một mẫu hình truy cập (access pattern) đối với dữ liệu đối tượng. Việc giữ dữ liệu nóng và lạnh cạnh nhau trong một đối tượng SoA là ổn, vì dữ liệu được kéo vào cache theo nhu cầu thực sự chứ không phải theo vị trí vật lý ngẫu nhiên.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If your animation timekey/value class resembles this:</p>
+        </div>
+        <div data-lang="ja">
+        <p>もしあなたのアニメーションのtimekey/valueクラスが次のようなものだとしよう:</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu class timekey/value cho animation của bạn giống thế này:</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img48.png" alt="C++ code: struct Keyframe holds time together with x, y, z as four floats in one struct; struct Stream holds a pointer to an array of these Keyframes plus numKeys — a classic array-of-structures animation key stream where every lookup pulls in the whole 16-byte Keyframe, time included." width="590" height="162" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.6: animation timekey/value class</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img48.png" alt="C++コード。構造体Keyframeは、timeとx、y、zの4つのfloatを1つの構造体にまとめて保持している。構造体Streamは、これらのKeyframeの配列へのポインタと、numKeysを保持している——典型的な構造体の配列(array of structures)方式のアニメーションキーストリームであり、ルックアップのたびに、timeを含む16バイトのKeyframe全体が読み込まれてしまう。" width="590" height="162" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト8.6:アニメーションのtimekey/valueクラス</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img48.png" alt="Mã C++: struct Keyframe gộp chung time cùng với x, y, z thành bốn số float trong một struct; struct Stream giữ một con trỏ đến mảng các Keyframe này cùng với numKeys — một luồng key animation kiểu array-of-structures cổ điển, nơi mỗi lần tra cứu đều kéo theo toàn bộ Keyframe 16 byte, bao gồm cả time." width="590" height="162" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.6: Class timekey/value cho animation</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>then when you iterate over a large collection of them, all the data has to be pulled into the cache at once. If we assume that a cache line is 64 bytes, and the size of floats is 4 bytes, the Keyframe struct is 16 bytes. This means that every time you look up a key time, you accidentally pull in four keys and all the associated keyframe data. If you are doing a binary search of a 128 key stream, it could mean you end up loading 64 bytes of data and only using 4 bytes of it in up to 5 of the steps. If you change the data layout so the searching takes place in one array, and the data is stored separately, then you get structures that look like this:</p>
+        </div>
+        <div data-lang="ja">
+        <p>それらの大きな集合を反復すると、すべてのデータが一度にキャッシュへ引き込まれることになる。キャッシュラインが64バイトで、floatのサイズが4バイトだと仮定すると、Keyframe構造体は16バイトである。つまり、あるキーのtimeをルックアップするたびに、意図せず4つのキーと、それに付随するキーフレームデータすべてを引き込んでしまうことになる。128個のキーからなるストリームに対して二分探索を行っている場合、最大5ステップにおいて、64バイトのデータを読み込みながら、そのうちわずか4バイトしか使わないという結果になりかねない。もしデータレイアウトを変更し、検索が1つの配列の中で行われるようにし、データを別に保存するようにすれば、次のような構造体が得られる:</p>
+        </div>
+        <div data-lang="vi">
+        <p>thì khi bạn lặp qua một tập hợp lớn các Keyframe đó, toàn bộ dữ liệu sẽ phải được kéo vào cache cùng một lúc. Nếu ta giả định một cache line là 64 byte, và kích thước của float là 4 byte, thì struct Keyframe có kích thước 16 byte. Điều này có nghĩa là mỗi lần bạn tra cứu một key time, bạn vô tình kéo theo bốn key cùng toàn bộ dữ liệu keyframe liên quan. Nếu bạn đang thực hiện tìm kiếm nhị phân trên một luồng gồm 128 key, điều đó có thể có nghĩa là bạn phải nạp 64 byte dữ liệu mà chỉ dùng đến 4 byte trong số đó ở tối đa 5 bước. Nếu bạn thay đổi cách bố trí dữ liệu sao cho việc tìm kiếm diễn ra trong một mảng, còn dữ liệu được lưu riêng, thì bạn sẽ có được cấu trúc trông như thế này:</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img49.png" alt="C++ code: struct KeyData holds only x, y, z (with a comment suggesting padding it out to 16 bytes); struct stream holds a separate float* times array alongside a KeyData* values array and numKeys — the key times now pack tightly on their own, with the key values pulled in only once a match is found." width="594" height="190" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.7: struct of arrays</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img49.png" alt="C++コード。構造体KeyDataは、x、y、zのみを保持している(16バイトへとパディングすることを提案するコメント付き)。構造体streamは、別々のfloat*のtimes配列と、KeyData*のvalues配列、そしてnumKeysを保持している——これでキーのtimeだけがぎっしりと詰め込まれ、キーの値は一致が見つかったときにだけ読み込まれるようになる。" width="594" height="190" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト8.7:配列の構造体</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter9/img49.png" alt="Mã C++: struct KeyData chỉ giữ x, y, z (kèm chú thích gợi ý đệm thêm cho đủ 16 byte); struct stream giữ một mảng float* times riêng biệt cùng với một mảng KeyData* values và numKeys — các key time giờ đây được đóng gói khít lại với nhau, còn các giá trị key chỉ được nạp vào khi tìm thấy kết quả khớp." width="594" height="190" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 8.7: Struct-of-arrays</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Doing this means that for a 128 key stream, the key times only take up 8 cache lines in total, and a binary search is going to pull in at most three of them, and the data lookup is guaranteed to only require one, or two at most if your data straddles two cache lines due to choosing memory space efficiency over performance.</p>
+        </div>
+        <div data-lang="ja">
+        <p>こうすることで、128個のキーからなるストリームに対して、キーのtimeは合計でわずか8つのキャッシュラインしか占めなくなり、二分探索はそのうち最大でも3つしか引き込まない。そしてデータのルックアップは、確実に1つ、あるいはパフォーマンスよりもメモリ空間の効率を優先したためにデータが2つのキャッシュラインにまたがってしまう場合でも最大2つで済むことが保証される。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Làm như vậy có nghĩa là đối với một luồng 128 key, các key time chỉ chiếm tổng cộng 8 cache line, và một phép tìm kiếm nhị phân sẽ kéo theo tối đa ba trong số đó, còn việc tra cứu dữ liệu được đảm bảo chỉ cần một, hoặc tối đa hai nếu dữ liệu của bạn trải rộng qua hai cache line do bạn ưu tiên hiệu quả không gian bộ nhớ hơn là hiệu năng.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Database technology was here first. In DBMS terms, it's called column-oriented databases and they provide better throughput for data processing over traditional row-oriented relational databases simply because irrelevant data is not loaded when doing column aggregations or filtering. There are other features that make column-store databases more efficient, such as allowing them to collect many keys under one value instead of having a key value 1:1 mapping, but database advances are always being made, and it's worth hunting down current literature to see what else might be worth migrating to your codebase.</p>
+        </div>
+        <div data-lang="ja">
+        <p>データベース技術はこれよりも先にここに到達していた。DBMSの用語で言えば、それは列指向データベース(column-oriented database)と呼ばれ、列の集計やフィルタリングを行う際に無関係なデータが読み込まれないという単純な理由から、従来の行指向(row-oriented)なリレーショナルデータベースよりも優れたスループットをデータ処理に対して提供する。列ストア(column-store)データベースをより効率的にする他の特徴もある。例えば、キーと値が1対1で対応する代わりに、1つの値の下に多くのキーをまとめられるようにするといったことである。しかし、データベースの進歩は常に続いており、自分のコードベースに移植する価値があるかもしれない他の何かがないか、最新の文献を探ってみる価値はある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Công nghệ cơ sở dữ liệu đã đến đây trước rồi. Theo thuật ngữ DBMS, nó được gọi là cơ sở dữ liệu hướng cột (column-oriented database), và chúng mang lại thông lượng tốt hơn cho việc xử lý dữ liệu so với các cơ sở dữ liệu quan hệ hướng hàng (row-oriented) truyền thống, đơn giản là vì dữ liệu không liên quan sẽ không bị nạp vào khi thực hiện các phép tổng hợp hay lọc theo cột. Còn có những tính năng khác khiến các cơ sở dữ liệu dạng column-store hiệu quả hơn, chẳng hạn như cho phép chúng gộp nhiều key dưới một giá trị thay vì có ánh xạ key-value 1:1, nhưng những tiến bộ về cơ sở dữ liệu vẫn luôn được thực hiện, và đáng để tìm hiểu các tài liệu hiện nay xem còn gì khác đáng để chuyển sang codebase của bạn hay không.</p>
+        </div>
+      </section>
+
+      <div class="footnotes" data-lang="en" class="lang-active">
+        <ol>
+          <li id="fn1-en">From <em>THE VALUE OF A MILLISECOND: FINDING THE OPTIMAL SPEED OF A TRADING INFRASTRUCTURE</em> by Viraf (Willy) Reporter. <a href="#fnref1-en">↩</a></li>
+          <li id="fn2-en">Dependent on the target hardware, how many rows and columns, and whether you want the process to run without trashing too much cache. <a href="#fnref2-en">↩</a></li>
+          <li id="fn3-en">Often a lookup join is called a join by hash, but as we know our data, we can use better row search algorithms than a hash when they are available. <a href="#fnref3-en">↩</a></li>
+          <li id="fn4-en">Take a look at the section headed <em>The Massively Vectorized Virtual Machine</em> on the BitSquid blog: <a href="http://bitsquid.blogspot.co.uk/2012/10/a-data-oriented-data-driven-system-for.html" target="_blank" rel="noopener">bitsquid.blogspot.co.uk</a>. <a href="#fnref4-en">↩</a></li>
+        </ol>
+      </div>
+      <div class="footnotes" data-lang="ja">
+        <ol>
+          <li id="fn1-ja">『<em>THE VALUE OF A MILLISECOND: FINDING THE OPTIMAL SPEED OF A TRADING INFRASTRUCTURE</em>』(Viraf(Willy)Reporter著)より。 <a href="#fnref1-ja">↩</a></li>
+          <li id="fn2-ja">対象となるハードウェア、行数や列数、そしてキャッシュをあまり荒らさずに処理を実行したいかどうかによって変わる。 <a href="#fnref2-ja">↩</a></li>
+          <li id="fn3-ja">ルックアップによるジョインは、しばしばハッシュによるジョイン(join by hash)と呼ばれるが、私たちは自分のデータを知っているため、利用可能であれば、ハッシュよりも優れた行探索アルゴリズムを使うことができる。 <a href="#fnref3-ja">↩</a></li>
+          <li id="fn4-ja">BitSquidのブログにある、『<em>The Massively Vectorized Virtual Machine</em>』という見出しのセクションを見てみてほしい:<a href="http://bitsquid.blogspot.co.uk/2012/10/a-data-oriented-data-driven-system-for.html" target="_blank" rel="noopener">bitsquid.blogspot.co.uk</a>。 <a href="#fnref4-ja">↩</a></li>
+        </ol>
+      </div>
+      <div class="footnotes" data-lang="vi">
+        <ol>
+          <li id="fn1-vi">Trích từ <em>THE VALUE OF A MILLISECOND: FINDING THE OPTIMAL SPEED OF A TRADING INFRASTRUCTURE</em> của Viraf (Willy) Reporter. <a href="#fnref1-vi">↩</a></li>
+          <li id="fn2-vi">Tùy thuộc vào phần cứng mục tiêu, số hàng và cột, và việc bạn có muốn quy trình chạy mà không làm xáo trộn quá nhiều cache hay không. <a href="#fnref2-vi">↩</a></li>
+          <li id="fn3-vi">Một join bằng lookup thường được gọi là join bằng hash, nhưng vì ta biết dữ liệu của mình, ta có thể dùng các thuật toán tìm kiếm hàng tốt hơn hash khi chúng khả dụng. <a href="#fnref3-vi">↩</a></li>
+          <li id="fn4-vi">Hãy xem phần có tiêu đề <em>The Massively Vectorized Virtual Machine</em> trên blog BitSquid: <a href="http://bitsquid.blogspot.co.uk/2012/10/a-data-oriented-data-driven-system-for.html" target="_blank" rel="noopener">bitsquid.blogspot.co.uk</a>. <a href="#fnref4-vi">↩</a></li>
+        </ol>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="08-sorting.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span data-lang="en" class="lang-active">Sorting</span>
+          <span data-lang="ja">ソート</span>
+          <span data-lang="vi">Sắp Xếp</span>
+        </a>
+        <a href="10-helping-the-compiler.html">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span data-lang="en" class="lang-active">Helping the Compiler</span>
+          <span data-lang="ja">コンパイラを助ける</span>
+          <span data-lang="vi">Giúp Đỡ Trình Biên Dịch</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial reader edition of “Data-Oriented Design” by Richard Fabian. This is the free, online, reduced version; some inessential chapters are excluded, but the essentials for learning data-oriented design are present. Formatting and translations (Japanese / Vietnamese) on this site are community-made and may contain errors — refer to the original for authoritative wording.</p>
+<p data-lang="ja">本ページはRichard Fabian著『Data-Oriented Design』の非公式リーダー版です。無料公開されている縮小版オンライン版を元にしており、一部の章は省略されていますが、データ指向設計を学ぶための要点は含まれています。本サイトの整形および日本語・ベトナム語訳は有志による翻訳であり、誤りを含む可能性があります。正確な内容は原文をご参照ください。</p>
+<p data-lang="vi">Đây là bản đọc không chính thức của cuốn “Data-Oriented Design” của Richard Fabian. Đây là bản rút gọn, miễn phí, công bố online; một số chương không thiết yếu bị lược bỏ, nhưng phần cốt lõi để học thiết kế hướng dữ liệu vẫn còn đầy đủ. Phần trình bày lại và bản dịch (tiếng Nhật / tiếng Việt) trên trang này do cộng đồng thực hiện và có thể còn sai sót — hãy tham khảo bản gốc để có nội dung chính xác nhất.</p>
+    <p>
+      <a href="https://github.com/raspofabs/dodbooksourcecode/" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Reference source code on GitHub</span><span data-lang="ja">GitHubで参照コードを見る</span><span data-lang="vi">Xem mã nguồn tham khảo trên GitHub</span></a>
+      &nbsp;·&nbsp;
+      <a href="https://www.amazon.com/dp/1916478700" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Buy the paper book on Amazon</span><span data-lang="ja">Amazonで紙の本を購入</span><span data-lang="vi">Mua sách giấy trên Amazon</span></a>
+      &nbsp;·&nbsp;
+      <a href="mailto:support@dataorienteddesign.com"><span data-lang="en" class="lang-active">Send feedback</span><span data-lang="ja">フィードバックを送る</span><span data-lang="vi">Gửi phản hồi</span></a>
+      &nbsp;·&nbsp;
+      <a href="https://www.dataorienteddesign.com/dodbook/node9.html" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Original online edition</span><span data-lang="ja">元のオンライン版</span><span data-lang="vi">Bản online gốc</span></a>
+      &nbsp;·&nbsp;
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

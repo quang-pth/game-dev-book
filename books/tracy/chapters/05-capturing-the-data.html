@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capturing the data — Tracy Profiler</title>
+<meta name="description" content="Capturing the data — Tracy Profiler">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Tracy Profiler</a>
+    <a class="toc-chapter-label" href="#top">05 · Capturing the data</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#4-1-command-line">4.1 Command line</a></li>
+<li><a href="#4-2-multi-client-capture-daemon">4.2 Multi-client capture daemon</a></li>
+<li><a href="#4-3-merging-trace-files">4.3 Merging trace files</a></li>
+<li><a href="#limitations">Limitations</a></li>
+<li><a href="#4-4-interactive-profiling">4.4 Interactive profiling</a></li>
+<li><a href="#4-5-connection-speed">4.5 Connection speed</a></li>
+<li><a href="#4-6-memory-usage">4.6 Memory usage</a></li>
+<li><a href="#4-7-trace-versioning">4.7 Trace versioning</a></li>
+<li><a href="#4-8-source-file-cache-scan">4.8 Source file cache scan</a></li>
+<li><a href="#4-9-instrumentation-failures">4.9 Instrumentation failures</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Tracy Profiler</a> · 05</p>
+      <h1>Capturing the data</h1>
+
+      <div lang="en">
+<p>After the client application has been instrumented, you will want to connect to it using a server, available either as a headless capture-only utility or as a full-fledged graphical profiling interface.</p>
+<h2 id="4-1-command-line">4.1 Command line</h2>
+<p>You can capture a trace using a command line utility contained in the <code>capture</code> directory. To use it you may provide the following parameters:</p>
+<ul>
+  <li><code>-o output.tracy</code> – the file name of the resulting trace (required).</li>
+  <li><code>-a address</code> – specifies the IP address (or a domain name) of the client application (uses <code>localhost</code> if not provided).</li>
+  <li><code>-p port</code> – network port which should be used (optional).</li>
+  <li><code>-f</code> – force overwrite, if output file already exists.</li>
+  <li><code>-s seconds</code> – number of seconds to capture before automatically disconnecting (optional).</li>
+  <li><code>-m memlimit</code> – sets memory limit for the trace. The connection will be terminated, if it is exceeded. Specified as a percentage of total system memory. Can be greater than 100%, which will use swap. Disabled, if not set.</li>
+</ul>
+<p>If no client is running at the given address, the server will wait until it can make a connection. During the capture, the utility will display the following information:</p>
+<pre><code>% ./tracy-capture -a 127.0.0.1 -o trace
+Connecting to 127.0.0.1:8086...
+Timer resolution: 3 ns
+   1.33 Mbps / 40.4% = 3.29 Mbps | Net: 64.42 MB | Mem: 283.03 MB | Time: 10.6 s</code></pre>
+<p>The <em>timer resolution</em> parameter shows the calibration results of timers used by the client. The following line is a status bar, which displays: network connection speed, connection compression ratio, and the resulting uncompressed data rate; the total amount of data transferred over the network; memory usage of the capture utility; time extent of the captured data.</p>
+<p>You can disconnect from the client and save the captured trace by pressing Ctrl + C . If you prefer to disconnect after a fixed time, use the <code>-s seconds</code> parameter.</p>
+<h2 id="4-2-multi-client-capture-daemon">4.2 Multi-client capture daemon</h2>
+<p>If you want to capture profiling data from multiple clients simultaneously, you can use the <code>tracy-capture-daemon</code> utility. This tool listens for UDP broadcast messages from Tracy clients on the network, automatically discovers available clients, and captures each one to a separate file.</p>
+<p>The daemon accepts the following parameters:</p>
+<ul>
+  <li><code>-o, --output &lt;dir&gt;</code> – output directory for captured traces (required, created if it doesn’t exist).</li>
+  <li><code>-p, --port &lt;port&gt;</code> – UDP listen port (default: 8086).</li>
+  <li><code>-m, --memory &lt;limit&gt;</code> – sets memory limit per client. Specified as a percentage of total system memory.</li>
+  <li><code>--filter-name &lt;pattern&gt;</code> – only capture clients whose program name matches the pattern.</li>
+  <li><code>--filter-port &lt;port&gt;</code> – only capture clients with the specified data port.</li>
+</ul>
+<p>Usage example:</p>
+<pre><code>$ tracy-capture-daemon -o ./traces
+[3 clients] Listening on 0.0.0.0:8086... Press Ctrl+C to stop
+
+  [1] myapp  192.168.1.10:9086 45.2 Mbps | 234 MB | 12.3 s[2] server
+       192.168.1.11:9086    38.7 Mbps | 189 MB | 11.8 s
+  [3] worker  192.168.1.12:9086 22.1 Mbps | 145 MB | 10.2 sTotal:  106.0 Mbps | 568 MB | Mem:  321 MB</code></pre>
+<p>Each client is captured to a separate file in the output directory, named according to the pattern <code>&lt;program&gt;_&lt;ip&gt;_&lt;port&gt;.tracy</code>. If a client reconnects, a sequence number is appended (e.g., <code>myapp_192.168.1.10_9086_1.t</code> Press Ctrl + C to stop discovery and gracefully shut down all active captures. Each capture thread will finish writing its trace file before the daemon exits.</p>
+<h2 id="4-3-merging-trace-files">4.3 Merging trace files</h2>
+<p>When you have captured multiple traces using the capture daemon, you can combine them into a single trace file using the <code>tracy-merge</code> utility in the <code>merge</code> directory. This is useful for analyzing a multi-process application in a single view.</p>
+<p>The tool accepts the following parameters:</p>
+<ul>
+  <li><code>-o, --output &lt;file&gt;</code> – Output file path (required)</li>
+  <li><code>-f, --force</code> – Overwrite output file if it exists</li>
+  <li><code>-h, --help</code> – Display a help message</li>
+</ul>
+<p>Usage example:</p>
+<pre><code>$ tracy-merge -o merged.tracy trace1.tracy trace2.tracy trace3.tracy</code></pre>
+<p>To prevent thread ID collisions between traces from different processes, thread names are prefixed with the process name. If the same process and thread name appear in multiple traces, the PID is included for disambiguation (e.g., <code>myapp[12345]/MainThread</code>). See section 8 for details on how PID+TID pairs are handled.</p>
+<h2 id="limitations">Limitations</h2>
+<ul>
+  <li>Time is <strong>not synchronized</strong> between input traces. The tool is designed for merging traces captured simultaneously (e.g., from a multi-process application). Merging traces from different capture sessions or different machines will result in misaligned timestamps.</li>
+  <li>The tool uses the Import API, which only preserves zones, messages, and plots. The following data is <strong>lost</strong> during merge:<ul><li>GPU zones</li><li>Memory allocation events</li><li>Callstacks</li><li>Lock events</li><li>Context switches</li><li>Frame images</li></ul></li>
+  <li>Plots always use the <code>Number</code> format, regardless of the original format specification.</li>
+</ul>
+<h2 id="4-4-interactive-profiling">4.4 Interactive profiling</h2>
+<p>If you want to look at the profile data in real-time (or load a saved trace file), you can use the data analysis utility <code>tracy-profiler</code> contained in the <code>profiler</code> directory. After starting the application, you will be greeted with a welcome dialog (figure 9), presenting a bunch of useful links (<img class="inline-icon" src="../images/p078-66.png" alt=""> <em>User manual</em>, <img class="inline-icon" src="../images/p078-67.png" alt=""> <em>Web</em>, <img class="inline-icon" src="../images/p078-68.png" alt=""> <em>Join</em> <em>chat</em> and ♥ <em>Sponsor</em>). The <img class="inline-icon" src="../images/p078-69.png" alt=""> <em>Web</em> button opens a drop-down list with links to the profiler’s <img class="inline-icon" src="../images/p078-70.png" alt=""> <em>Home page</em> and a bunch of <img class="inline-icon" src="../images/p078-71.png" alt=""> <em>Feature videos</em>.</p>
+<p>The <img class="inline-icon" src="../images/p078-72.png" alt=""> <em>Wrench</em> button opens the about dialog, which also contains a number of global settings you may want to tweak (section 4.4.1).</p>
+<p>The client <em>address entry</em> field and the <img class="inline-icon" src="../images/p078-73.png" alt=""> <em>Connect</em> button are used to connect to a running client<sup><a class="footnote-ref" id="ref-fn-78-62" href="#fn-78-62">62</a></sup>. You can use the connection history button <img class="inline-icon" src="../images/p078-74.png" alt=""> to display a list of commonly used targets, from which you can quickly select an address. You can remove entries from this list by hovering the <img class="inline-icon" src="../images/p079-75.png" alt=""> mouse cursor over an entry and pressing the Del. button on the keyboard.</p>
+<p>If you want to open a trace that you have stored on the disk, you can do so by pressing the <img class="inline-icon" src="../images/p079-76.png" alt=""> <em>Open saved</em> <em>trace</em> button.</p>
+<p>The <em>discovered clients</em> list is only displayed if clients are broadcasting their presence on the local network<sup><a class="footnote-ref" id="ref-fn-79-63" href="#fn-79-63">63</a></sup>. Each entry shows the client’s address<sup><a class="footnote-ref" id="ref-fn-79-64" href="#fn-79-64">64</a></sup> (and port, if different from the default one), how long the client has been running, and the name of the profiled application. Clicking on an entry will connect to the client. Incompatible clients are grayed out and can’t be connected to, but Tracy will suggest a compatible version, if able. Clicking on the <img class="inline-icon" src="../images/p079-77.png" alt=""> <em>Filter</em> toggle button will display client filtering input fields, allowing removal of the displayed entries according to their address, port number, or program name. If filters are active, a yellow <img class="inline-icon" src="../images/p079-78.png" alt=""> warning icon will be displayed.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p079-62.png" alt="Figure 9: Welcome dialog." width="229" height="201" loading="lazy">
+  <figcaption class="figure-caption"><strong>Figure 9:</strong> <em>Welcome dialog.</em></figcaption>
+</figure>
+<p>Both connecting to a client and opening a saved trace will present you with the main profiler view, which you can use to analyze the data (see section 5).</p>
+<p>Once connected to a client Ctrl + + Alt + R can be used to quickly discard any captured data and reconnect to a client at the same address.</p>
+<h4 id="4-4-1-about-window">4.4.1 About window</h4>
+<p>The About window displays the profiler version and the Git SHA identifier of the build, as well as some additional information.</p>
+<p>You can also adjust some settings that affect global profiler behavior in this window. These settings are accessible by expanding the <img class="inline-icon" src="../images/p079-79.png" alt=""> <em>Global settings</em> node. The following options are available:</p>
+<ul>
+  <li><em>Threaded rendering</em> – This controls whether the profiler UI uses multithreaded rendering. Since the profiler needs to quickly navigate large amounts of data, it spends a lot of time waiting for memory accesses to be resolved. Multithreading enables multiple simultaneous memory reads, which significantly reduces the impact of memory access latency. However, this may result in higher CPU usage, which could interfere with the application you are profiling.</li>
+  <li><em>Reduce render rate when focus is lost</em> – This throttles the profiler window refresh rate to 20 FPS when the window does not have focus.</li>
+  <li><em>Target FPS</em> – Sets the default <em>target FPS</em> value for the <em>Frame time graph</em>. See sections 5.2.2 and 5.4 for more information. Not related to the profiler window refresh rate.</li>
+  <li><em>Zone colors</em> – Sets the default zone coloring preset used in new traces. See section 5.4 for more information.</li>
+  <li><em>Zone name shortening</em> – Sets the default zone name shortening behavior used in new traces. See section 5.4 for more information.</li>
+  <li><em>Scroll multipliers</em> – Allows you to fine-tune the sensitivity of the horizontal and vertical scroll in the timeline. The default values (1<em>.</em>0) are an attempt at the best possible settings, but differences in hardware manufacturers, platform implementations, and user expectations may require adjustments.</li>
+  <li><em>Memory limit</em> – When enabled, profiler will stop recording data when memory usage exceeds the specified percentage of the total system memory. This mechanism does not measure the current system memory usage or limits. The upper value is not capped, as you may use swap. See section 4.6 for more information.</li>
+  <li><em>Enable achievements</em> – Enables achievements system, accessed through the ⋆ icon in the bottom right corner of the profiler window. It is essentially a gamified tutorial system designed to teach new users how to use the profiler.</li>
+  <li><em>Save UI scale</em> – Determines whether the UI scale set by the user should be saved between sessions. This setting is not related to DPI scaling.</li>
+  <li><em>Enable Tracy Assist</em> – Controls whether the automated assistant features (based on large language models) are available through the Profiler UI. See section 6 for more details.</li>
+</ul>
+<h4 id="4-4-2-connection-information-pop-up">4.4.2 Connection information pop-up</h4>
+<p>If this is a real-time capture, you will also have access to the connection information pop-up (figure 10) through the <img class="inline-icon" src="../images/p080-80.png" alt=""> <em>Connection</em> button, with the capture status similar to the one displayed by the command-line utility. This dialog also shows the connection speed graphed over time and the profiled application’s current frames per second and frame time measurements. The <em>Query backlog</em> consists of two numbers. The first represents the number of queries that were held back due to the bandwidth volume overwhelming the available network send buffer. The second one shows how many queries are in-flight, meaning requests sent to the client but not yet answered. While these numbers drain down to zero, the performance of real time profiling may be temporarily compromised. The circle displayed next to the bandwidth graph signals the connection status. If it’s red, the connection is active. If it’s gray, the client has disconnected.</p>
+<p>You can use the <img class="inline-icon" src="../images/p080-81.png" alt=""> <em>Save trace...</em> button to save the current profile data to a file<sup><a class="footnote-ref" id="ref-fn-80-65" href="#fn-80-65">65</a></sup>. The available compression modes are discussed in sections 4.7.1 and 4.7.3. Use the <img class="inline-icon" src="../images/p080-82.png" alt=""> <em>Stop</em> button to disconnect from the client<sup><a class="footnote-ref" id="ref-fn-80-66" href="#fn-80-66">66</a></sup>. The <img class="inline-icon" src="../images/p080-83.png" alt=""> <em>Discard</em> button is used to discard current trace.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p080-63.png" alt="Figure 10: Connection information pop-up." width="278" height="176" loading="lazy">
+  <figcaption class="figure-caption"><strong>Figure 10:</strong> <em>Connection information pop-up.</em></figcaption>
+</figure>
+<p>If frame image capture has been implemented (chapter 3.3.3), a thumbnail of the last received frame image will be provided for reference.</p>
+<p>Suppose the profiled application opted to provide trace parameters (see section 3.19) and the connection is still active. In that case, this pop-up will also contain a <em>Trace parameters</em> section, listing all the provided options. A callback function will be executed on the client when you change any value here.</p>
+<h4 id="4-4-3-automatic-loading-or-connecting">4.4.3 Automatic loading or connecting</h4>
+<p>You can pass the trace file name as an argument to the profiler application to open the capture, skipping the welcome dialog. You can also use the <code>-a address</code> argument to connect to the given address automatically. Finally, to specify the network port, pass the <code>-p port</code> parameter. The profiler will use it for client connections (overridable in the UI) and for listening to client discovery broadcasts.</p>
+<h2 id="4-5-connection-speed">4.5 Connection speed</h2>
+<p>Tracy network bandwidth requirements depend on the amount of data collection the profiled application performs. You may expect anything between 1 Mbps and 100 Mbps data transfer rate in typical use case scenarios.</p>
+<p>The maximum attainable connection speed is determined by the ability of the client to provide data and the ability of the server to process the received data. In an extreme conditions test performed on an i7 8700K, the maximum transfer rate peaked at 950 Mbps. In each second, the profiler could process 27 million zones and consume 1 GB of RAM.</p>
+<h2 id="4-6-memory-usage">4.6 Memory usage</h2>
+<p>The captured data is stored in RAM and only written to the disk when the capture finishes. This can result in memory exhaustion when you capture massive amounts of profile data or even in typical usage situations when the capture is performed over a long time. Therefore, the recommended usage pattern is to perform moderate instrumentation of the client code and limit capture time to the strict necessity.</p>
+<p>In some cases, it may be helpful to perform an <em>on-demand</em> capture, as described in section 2.1.6. In such a case, you will be able to profile only the exciting topic (e.g., behavior during loading of a level in a game), ignoring all the unneeded data.</p>
+<p>If you genuinely need to capture large traces, you have two options. Either buy more RAM or use a large swap file on a fast disk drive<sup><a class="footnote-ref" id="ref-fn-81-67" href="#fn-81-67">67</a></sup>.</p>
+<h2 id="4-7-trace-versioning">4.7 Trace versioning</h2>
+<p>Each new release of Tracy changes the internal format of trace files. While there is a backward compatibility layer, allowing loading traces created by previous versions of Tracy in new releases, it won’t be there forever. You are thus advised to upgrade your traces using the utility contained in the <code>update</code> directory.</p>
+<p>To use it, you will need to provide the input file and the output file. The program will print a short summary when it finishes, with information about trace file versions, their respective sizes and the output trace file compression ratio:</p>
+<pre><code>% ./tracy-update old.tracy new.tracy
+old.tracy (0.3.0) {916.4 MB} -&gt; new.tracy (0.4.0) {349.4 MB, 31.53%}  9.7 s, 38.13% change</code></pre>
+<p>The new file contains the same data as the old one but with an updated internal representation. Note that the whole trace needs to be loaded to memory to perform an upgrade.</p>
+<div class="table-wrap"><table class="data-table"><caption><strong>Table 9:</strong> <em>Compression results for an example trace.</em> <em>Tests performed on Ryzen 9 3900X.</em></caption><thead><tr><th><strong>Mode</strong></th><th><strong>Size</strong></th><th><strong>Ratio</strong></th><th><strong>Save time</strong></th><th><strong>Load time</strong></th></tr></thead><tbody><tr><td>lz4</td><td>162.48 MB</td><td>17.19%</td><td>1.91 s</td><td>470 ms</td></tr><tr><td>lz4 hc</td><td>77.33 MB</td><td>8.18%</td><td>39.24 s</td><td>401 ms</td></tr><tr><td>lz4 extreme</td><td>72.67 MB</td><td>7.68%</td><td>4:30</td><td>406 ms</td></tr><tr><td>zstd 1</td><td>63.17 MB</td><td>6.68%</td><td>2.27 s</td><td>868 ms</td></tr><tr><td>zstd 2</td><td>63.29 MB</td><td>6.69%</td><td>2.31 s</td><td>884 ms</td></tr><tr><td>zstd 3</td><td>62.94 MB</td><td>6.65%</td><td>2.43 s</td><td>867 ms</td></tr><tr><td>zstd 4</td><td>62.81 MB</td><td>6.64%</td><td>2.44 s</td><td>855 ms</td></tr><tr><td>zstd 5</td><td>61.04 MB</td><td>6.45%</td><td>3.98 s</td><td>855 ms</td></tr><tr><td>zstd 6</td><td>60.27 MB</td><td>6.37%</td><td>4.19 s</td><td>827 ms</td></tr><tr><td>zstd 7</td><td>61.53 MB</td><td>6.5%</td><td>6.6 s</td><td>761 ms</td></tr><tr><td>zstd 8</td><td>60.44 MB</td><td>6.39%</td><td>7.84 s</td><td>746 ms</td></tr><tr><td>zstd 9</td><td>59.58 MB</td><td>6.3%</td><td>9.6 s</td><td>724 ms</td></tr><tr><td>zstd 10</td><td>59.36 MB</td><td>6.28%</td><td>10.29 s</td><td>706 ms</td></tr><tr><td>zstd 11</td><td>59.2 MB</td><td>6.26%</td><td>11.23 s</td><td>717 ms</td></tr><tr><td>zstd 12</td><td>58.51 MB</td><td>6.19%</td><td>15.43 s</td><td>695 ms</td></tr><tr><td>zstd 13</td><td>56.16 MB</td><td>5.94%</td><td>35.55 s</td><td>642 ms</td></tr><tr><td>zstd 14</td><td>55.76 MB</td><td>5.89%</td><td>37.74 s</td><td>627 ms</td></tr><tr><td>zstd 15</td><td>54.65 MB</td><td>5.78%</td><td>1:01</td><td>600 ms</td></tr><tr><td>zstd 16</td><td>50.94 MB</td><td>5.38%</td><td>1:34</td><td>537 ms</td></tr><tr><td>zstd 17</td><td>50.18 MB</td><td>5.30%</td><td>1:44</td><td>542 ms</td></tr><tr><td>zstd 18</td><td>49.91 MB</td><td>5.28%</td><td>2:17</td><td>554 ms</td></tr><tr><td>zstd 19</td><td>46.99 MB</td><td>4.97%</td><td>7:09</td><td>605 ms</td></tr><tr><td>zstd 20</td><td>46.81 MB</td><td>4.95%</td><td>7:08</td><td>608 ms</td></tr><tr><td>zstd 21</td><td>45.77 MB</td><td>4.84%</td><td>13:01</td><td>614 ms</td></tr><tr><td>zstd 22</td><td>45.52 MB</td><td>4.81%</td><td>15:11</td><td>621 ms</td></tr></tbody></table></div>
+<h4 id="4-7-1-archival-mode">4.7.1 Archival mode</h4>
+<p>The <code>update</code> utility supports optional higher levels of data compression, which reduce disk size of traces at the cost of increased compression times. The output files have a reasonable size and are quick to save and load with the default settings. A list of available compression modes and their respective results is available in table 9 and figures 11, 12 and 13. The following command-line options control compression mode selection:</p>
+<ul>
+  <li><code>-4</code> – selects LZ4 algorithm.</li>
+  <li><code>-h</code> – enables LZ4 HC compression.</li>
+  <li><code>-e</code> – uses LZ4 extreme compression.</li>
+  <li><code>-z level</code> – selects Zstandard algorithm, with a specified compression level.</li>
+</ul>
+<p>Trace files created using the <em>lz4</em>, <em>lz4 hc</em> and <em>lz4 extreme</em> modes are optimized for fast decompression and can be further compressed using file compression utilities. For example, using 7-zip results in archives of the following sizes: 77.2 MB, 54.3 MB, 52.4 MB.</p>
+<p>For archival purposes, it is, however, much better to use the <em>zstd</em> compression modes, which are faster, compress trace files more tightly, and are directly loadable by the profiler, without the intermediate decompression step.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p083-64.png" alt="Figure 11: Plot of trace sizes for different compression modes Figure 12: Logarithmic plot of trace compression times for (see table 9). different compression modes (see table 9)." width="674" height="282" loading="lazy">
+  <figcaption class="figure-caption"><strong>Figure 11:</strong> <em>Plot of trace sizes for different compression modes</em> <strong>Figure 12:</strong> <em>Logarithmic plot of trace compression times for</em> <em>(see table 9). different compression modes (see table 9).</em></figcaption>
+</figure>
+<figure class="table-wrap figure-img">
+  <img src="../images/p083-65.png" alt="Figure 13: Plot of trace load times for different compression modes (see table 9)." width="312" height="282" loading="lazy">
+  <figcaption class="figure-caption"><strong>Figure 13:</strong> <em>Plot of trace load times for different compression modes (see table 9).</em></figcaption>
+</figure>
+<div class="table-wrap"><table class="data-table"><caption><strong>Table 10:</strong> <em>The increase in file size for different compression modes, as compared to a single stream.</em></caption><thead><tr><th><strong>Streams</strong> <strong>Mode</strong></th><th><strong>4</strong></th><th><strong>8</strong></th><th><strong>16</strong></th><th><strong>32</strong></th></tr></thead><tbody><tr><td>lz4</td><td>100.30%</td><td>100.30%</td><td>100.61%</td><td>102.73%</td></tr><tr><td>lz4 hc</td><td>100.80%</td><td>101.20%</td><td>101.61%</td><td>102.41%</td></tr><tr><td>lz4 ext</td><td>100.40%</td><td>101.21%</td><td>101.62%</td><td>102.02%</td></tr><tr><td>zstd 1</td><td>100.90%</td><td>101.36%</td><td>101.81%</td><td>102.26%</td></tr><tr><td>zstd 3</td><td>100.51%</td><td>101.02%</td><td>101.53%</td><td>102.04%</td></tr><tr><td>zstd 6</td><td>100.55%</td><td>101.10%</td><td>101.65%</td><td>102.75%</td></tr><tr><td>zstd 9</td><td>101.27%</td><td>103.16%</td><td>105.06%</td><td>108.23%</td></tr><tr><td>zstd 18</td><td>103.08%</td><td>106.15%</td><td>109.23%</td><td>115.38%</td></tr><tr><td>zstd 22</td><td>107.08%</td><td>113.27%</td><td>122.12%</td><td>130.97%</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="data-table"><caption><strong>Table 11:</strong> <em>The speedup (</em>x <em>times faster) in saving time for different modes of compression, as compared to a single stream.</em></caption><thead><tr><th><strong>Streams</strong> <strong>Mode</strong></th><th><strong>4</strong></th><th><strong>8</strong></th><th><strong>16</strong></th><th><strong>32</strong></th></tr></thead><tbody><tr><td>lz4</td><td>2.04</td><td>2.52</td><td>2.11</td><td>3.24</td></tr><tr><td>lz4 hc</td><td>3.56</td><td>6.73</td><td>9.49</td><td>15.26</td></tr><tr><td>lz4 ext</td><td>3.38</td><td>6.53</td><td>9.57</td><td>17.03</td></tr><tr><td>zstd 1</td><td>2.24</td><td>3.68</td><td>3.40</td><td>3.37</td></tr><tr><td>zstd 3</td><td>3.23</td><td>4.13</td><td>4.07</td><td>4.50</td></tr><tr><td>zstd 6</td><td>3.52</td><td>6.00</td><td>6.53</td><td>6.95</td></tr><tr><td>zstd 9</td><td>3.10</td><td>4.26</td><td>5.12</td><td>5.40</td></tr><tr><td>zstd 18</td><td>3.22</td><td>5.41</td><td>8.49</td><td>14.51</td></tr><tr><td>zstd 22</td><td>3.99</td><td>7.47</td><td>11.10</td><td>18.20</td></tr></tbody></table></div>
+<h4 id="4-7-2-compression-streams">4.7.2 Compression streams</h4>
+<p>Saving and loading trace data can be parallelized using the <code>-j streams</code> parameter. Each compression stream runs on its own thread, and it makes little sense to use more streams than you have CPU cores. Note that the number of streams set at save time will also be used at load time, which may affect load performance if you are viewing the trace on a less powerful machine.</p>
+<p>Going overboard with the number of streams is not recommended, especially with the fast compression modes where it will be difficult to keep each stream busy. Also, complex compression codecs (e.g. zstd at level 22) have significantly worse compression rates when the work is divided. This is a fairly nuanced topic, and you are encouraged to do your own measurements, but for a rough guideline on the behavior, you can refer to tables 10 and 11.</p>
+<h4 id="4-7-3-frame-images-dictionary">4.7.3 Frame images dictionary</h4>
+<p>Frame images have to be compressed individually so that there are no delays during random access to the contents of any image. Unfortunately, because of this, there is no reuse of compression state between similar (or even identical) images, which leads to increased memory consumption. The profiler can partially remedy this by enabling the calculation of an optional frame images dictionary with the <code>-d</code> command line parameter.</p>
+<p>Saving a trace with frame images dictionary-enabled will need some extra time, depending on the amount of image data you have captured. Loading such a trace will also be slower, but not by much. How much RAM the dictionary will save depends on the similarity of frame images. Be aware that post-processing effects such as artificial film grain have a subtle impact on image contents, which is significant in this case.</p>
+<p>The dictionary cannot be used when you are capturing a trace.</p>
+<h4 id="4-7-4-data-removal">4.7.4 Data removal</h4>
+<p>In some cases you may want to share just a portion of the trace file, omitting sensitive data such as source file cache, or machine code of the symbols. This can be achieved using the <code>-s flags</code> command line option. To select what kind of data is to be stripped, you need to provide a list of flags selected from the following:</p>
+<ul>
+  <li><code>l</code> – locks.</li>
+  <li><code>m</code> – messages.</li>
+  <li><code>p</code> – plots.</li>
+  <li><code>M</code> – memory.</li>
+  <li><code>i</code> – frame images.</li>
+  <li><code>c</code> – context switches.</li>
+  <li><code>s</code> – sampling data.</li>
+  <li><code>C</code> – symbol code.</li>
+  <li><code>S</code> – source file cache.</li>
+</ul>
+<p>Flags can be concatenated. For example specifying <code>-s CSi</code> will remove symbol code, source file cache, and frame images in the destination trace file.</p>
+<h2 id="4-8-source-file-cache-scan">4.8 Source file cache scan</h2>
+<p>Sometimes access to source files may not be possible during the capture. This may be due to capturing the trace on a machine without the source files on disk, use of paths relative to the build directory, clash of file location schemas (e.g., on Windows, you can have native paths, like <code>C:\directory\file</code> and WSL paths, like <code>/mnt/c/directory/file</code>, pointing to the same file), and so on.</p>
+<p>You may force a recheck of the source file availability during the update process with the <code>-c</code> command line parameter. All the source files missing from the cache will be then scanned again and added to the cache if they do pass the validity checks (see section 5.17).</p>
+<h2 id="4-9-instrumentation-failures">4.9 Instrumentation failures</h2>
+<p>In some cases, your program may be incorrectly instrumented. For example, you could have unbalanced zone begin and end events or report a memory-free event without first reporting a memory allocation event. When Tracy detects such misbehavior, it immediately terminates the connection with the client and displays an error message.</p>
+<div class="footnotes">
+  <p id="fn-76-61"><sup>61</sup> Let’s say around 256 KB sounds reasonable.</p>
+  <p id="fn-78-62"><sup>62</sup> Note that a custom port may be provided here, for example by entering “127.0.0.1:1234”. <a class="footnote-back" href="#ref-fn-78-62" aria-label="Back to text">↩</a></p>
+  <p id="fn-79-63"><sup>63</sup> Only on IPv4 network and only within the broadcast domain. <a class="footnote-back" href="#ref-fn-79-63" aria-label="Back to text">↩</a></p>
+  <p id="fn-79-64"><sup>64</sup> Either as an IP address or as a hostname, if able to resolve. <a class="footnote-back" href="#ref-fn-79-64" aria-label="Back to text">↩</a></p>
+  <p id="fn-80-65"><sup>65</sup> You should take this literally. If a live capture is in progress and a save is performed, some data may be missing from the capture and won’t be saved. <a class="footnote-back" href="#ref-fn-80-65" aria-label="Back to text">↩</a></p>
+  <p id="fn-80-66"><sup>66</sup> While requesting disconnect stops retrieval of any new events, the profiler will wait for any data that is still pending for the current set of events. <a class="footnote-back" href="#ref-fn-80-66" aria-label="Back to text">↩</a></p>
+  <p id="fn-81-67"><sup>67</sup> The operating system can manage memory paging much better than Tracy would be ever able to. <a class="footnote-back" href="#ref-fn-81-67" aria-label="Back to text">↩</a></p>
+</div>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="04-client-markup.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Client markup</span>
+        </a>
+        <a href="06-analyzing-captured-data.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Analyzing captured data</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-i18n="footer.auto">This edition was converted automatically from the book’s source file. Layout, tables, code and figures may contain errors — refer to the original for authoritative content.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

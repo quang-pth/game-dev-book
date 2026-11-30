@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hierarchical Level of Detail and Implicit State — Chapter 6</title>
+<meta name="description" content="Chapter 6: Hierarchical Level of Detail and Implicit State — free online edition reader, EN/JA/VI.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Data-Oriented Design</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html"><span data-lang="en" class="lang-active">Data-Oriented Design</span><span data-lang="ja">データ指向設計</span><span data-lang="vi">Thiết Kế Hướng Dữ Liệu</span></a>
+    <a class="toc-chapter-label" href="#top">06 · Hierarchical Level of Detail and Implicit State</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+        <li><a href="#existence">
+          <span data-lang="en" class="lang-active">Existence from Null to Infinity</span><span data-lang="ja">虚無から無限への存在</span><span data-lang="vi">Sự Tồn Tại Từ Hư Vô Đến Vô Hạn</span>
+        </a></li>
+        <li><a href="#mementos">
+          <span data-lang="en" class="lang-active">Mementos</span><span data-lang="ja">メメント</span><span data-lang="vi">Memento</span>
+        </a></li>
+        <li><a href="#jit-mementos">
+          <span data-lang="en" class="lang-active">JIT mementos</span><span data-lang="ja">JITメメント</span><span data-lang="vi">JIT memento</span>
+        </a></li>
+        <li><a href="#alternative-axes">
+          <span data-lang="en" class="lang-active">Alternative axes</span><span data-lang="ja">別の軸</span><span data-lang="vi">Các trục thay thế</span>
+        </a>
+          <ul>
+            <li><a href="#the-true-measure">
+              <span data-lang="en" class="lang-active">The true measure</span><span data-lang="ja">真の尺度</span><span data-lang="vi">Thước đo thực sự</span>
+            </a></li>
+            <li><a href="#beyond-space">
+              <span data-lang="en" class="lang-active">Beyond space</span><span data-lang="ja">空間を超えて</span><span data-lang="vi">Vượt ra ngoài không gian</span>
+            </a></li>
+          </ul>
+        </li>
+        <li><a href="#collective-lodding">
+          <span data-lang="en" class="lang-active">Collective lodding</span><span data-lang="ja">Collective lodding</span><span data-lang="vi">Collective lodding</span>
+        </a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker">Chapter 6</p>
+      <h1>
+        <span data-lang="en" class="lang-active">Hierarchical Level of Detail and Implicit State</span>
+        <span data-lang="ja">階層的LODと暗黙の状態</span>
+        <span data-lang="vi">LOD Phân Cấp và Trạng Thái Ngầm Định</span>
+      </h1>
+
+      <div data-lang="en" class="lang-active">
+        <p>Consoles and graphics cards are not generally bottlenecked at the polygon rendering stage in the pipeline. Usually, they are bandwidth bound. If there is a lot of alpha blending, it's often fill-rate issues. For the most part, graphics chips spend a lot of their time reading textures, and texture bandwidth often becomes the bottleneck. Because of this, the old way of doing level of detail with multiple meshes with decreasing numbers of polygons is never going to be as good as a technique which takes into account the actual data required of the level of detail used in each renderable. The vast majority of stalls when rendering come from driver side processing, or from processing too much for what you want to actually render. Hierarchical level of detail can fix the problem of high primitive count which causes more driver calls than necessary.</p>
+        <p>The basic approach for art is to make optimisations by grouping and merging many low level of detail meshes into one single low level of detail mesh. This reduces the time spent in the setup of render calls which is beneficial in situations where driver calls are costly. In a typical very large scale environment, a hierarchical level of detail approach to game content can reduce the workload on a game engine by an order of magnitude as the number of entities in the scene considered for processing and rendering drops significantly.</p>
+        <p>Even though the number of polygons rendered may be exactly the same, or maybe even higher, the fact that the engine usually is only handling roughly the same number of entities at once on average increases stability and allows for more accurately targeted optimisations of both art and code.</p>
+      </div>
+      <div data-lang="ja">
+        <p>コンソールやグラフィックスカードは、通常、パイプライン内のポリゴンレンダリング段階がボトルネックになるわけではない。たいていの場合、帯域幅(バンド幅)が律速となっている。アルファブレンディングが多い場合は、フィルレートの問題であることが多い。多くの場合、グラフィックスチップはテクスチャの読み込みに多くの時間を費やしており、テクスチャの帯域幅がボトルネックになりがちである。このため、ポリゴン数を減らした複数のメッシュを用意するという昔ながらのレベル・オブ・ディテール(level of detail、LOD)のやり方は、各レンダリング対象で実際に使われるLODに必要なデータを考慮に入れた手法には決して及ばない。レンダリング時に発生するストールの大部分は、ドライバー側の処理か、実際にレンダリングしたいものに対して処理量が多すぎることに起因する。階層的LOD(hierarchical level of detail)は、必要以上に多くのドライバー呼び出しを引き起こすプリミティブ数の多さという問題を解決できる。</p>
+        <p>アート側での基本的なアプローチは、多数の低LODメッシュをグループ化・統合し、一つの低LODメッシュにまとめることで最適化を行うというものである。これにより、レンダリング呼び出しのセットアップに費やす時間が削減され、ドライバー呼び出しのコストが高い状況において有益となる。典型的な非常に大規模な環境では、ゲームコンテンツに階層的LODのアプローチを適用することで、処理やレンダリングの対象として考慮されるシーン内のエンティティ数が大幅に減少するため、ゲームエンジンにかかる負荷を桁違いに削減できる。</p>
+        <p>レンダリングされるポリゴン数はまったく同じか、あるいはむしろ多くなることさえあるとしても、エンジンが平均して一度に扱うエンティティ数がおおむね同じ程度に保たれるという事実そのものが、安定性を高め、アートとコードの両面において、より的確に狙いを定めた最適化を可能にする。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Console và card đồ họa thường không bị nghẽn ở giai đoạn render polygon trong pipeline. Thông thường, chúng bị giới hạn bởi băng thông (bandwidth). Nếu có nhiều alpha blending, vấn đề thường nằm ở fill-rate. Phần lớn thời gian, chip đồ họa dành để đọc texture, và băng thông texture thường trở thành nút thắt cổ chai. Vì vậy, cách làm level of detail (LOD) kiểu cũ — dùng nhiều mesh với số lượng polygon giảm dần — sẽ không bao giờ tốt bằng một kỹ thuật tính đến dữ liệu thực sự cần thiết cho mức LOD được dùng ở mỗi đối tượng render. Phần lớn các trường hợp bị khựng (stall) khi render đến từ việc xử lý phía driver, hoặc từ việc xử lý quá nhiều so với những gì bạn thực sự muốn render. LOD phân cấp (hierarchical level of detail) có thể khắc phục vấn đề số lượng primitive quá cao gây ra nhiều lệnh gọi driver hơn mức cần thiết.</p>
+        <p>Cách tiếp cận cơ bản về mặt mỹ thuật (art) là tối ưu hóa bằng cách nhóm và gộp nhiều mesh LOD thấp lại thành một mesh LOD thấp duy nhất. Điều này giảm thời gian dùng để thiết lập các lệnh gọi render, có lợi trong những tình huống mà lệnh gọi driver tốn kém. Trong một môi trường điển hình có quy mô rất lớn, cách tiếp cận LOD phân cấp đối với nội dung game có thể giảm khối lượng công việc của game engine đi cả một bậc độ lớn (order of magnitude), vì số lượng entity trong scene được xét đến để xử lý và render giảm đi đáng kể.</p>
+        <p>Ngay cả khi số lượng polygon được render có thể hoàn toàn giống nhau, hoặc thậm chí còn nhiều hơn, thì việc engine thường chỉ phải xử lý một số lượng entity xấp xỉ như nhau tại cùng một thời điểm, tính trung bình, cũng làm tăng tính ổn định và cho phép nhắm mục tiêu tối ưu hóa chính xác hơn cho cả mỹ thuật lẫn mã nguồn.</p>
+      </div>
+
+      <section id="existence">
+        <h2>
+          <span data-lang="en" class="lang-active">Existence from Null to Infinity</span>
+          <span data-lang="ja">虚無から無限への存在</span>
+          <span data-lang="vi">Sự Tồn Tại Từ Hư Vô Đến Vô Hạn</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>If we consider that entities can be implicit based on their attributes, we can utilise the technique of hierarchical level of detail to offer up some optimisations for our code. In traditional level of detail techniques, as we move further away from the object or entity of interest, we lose details and fidelity. We might reduce polygon count, or texture sizes, or even the number of bones in a skeleton that drives the skinned mesh. Game logic can also degrade. Moving away from an entity, it might switch to a much coarser grain time step. It's not unheard of for behaviours of AI to migrate from a 50hz update to a 1hz update. In a hierarchical level of detail implementation, as the entity becomes closer, or more apparent to the player, it might be that only at that point does it even begin to exist.</p>
+        <p>Consider a shooter game where you are defending a base from incoming attacks. You are manning an anti-air turret, and the attackers come in squadrons of aircraft, you can see them all coming at once, over ten thousand aircraft in all, and up to a hundred at once in each squadron. You have to shoot them down or be inundated with gunfire and bombs, taking out both you and the base you are defending.</p>
+        <p>Running full AI, with swarming for motion and avoidance for your slower moving ordnance might be too much if it was run on all ten thousand ships every tick, but you don't need to. The basic assumption made by most AI programmers is that unless they are within attacking range, then they don't need to be running AI. This is true and offers an immediate speedup compared to the naïve approach. Hierarchical LOD provides another way to think about this, by changing the number of entities based on how they are perceived by the player. For want of a better term, <em>collective lodding</em> is a name that describes what is happening behind the scenes a little better. Sometimes there is no hierarchy, and yet, there can still be a change in the manner in which the elements are referenced between the levels of detail. The term collective lodding is inspired by the concept of a collective term. A murder of crows is a computational element, but each crow is a lower level of detail sub-element of the collective.</p>
+        </div>
+        <div data-lang="ja">
+        <p>エンティティがその属性に基づいて暗黙的な存在でありうると考えるなら、階層的LODという手法を活用して、コードにいくつかの最適化を施すことができる。従来のLOD技術では、関心のあるオブジェクトやエンティティから遠ざかるにつれて、詳細さや忠実度が失われていく。ポリゴン数を減らしたり、テクスチャサイズを小さくしたり、あるいはスキンメッシュを駆動するスケルトンのボーン数さえ減らしたりするかもしれない。ゲームロジックも劣化しうる。エンティティから遠ざかると、はるかに粗い時間刻み(タイムステップ)へと切り替わるかもしれない。AIの振る舞いが50Hzの更新から1Hzの更新へと移行するのも、珍しいことではない。階層的LODの実装では、エンティティがプレイヤーに近づいたり、より目立つようになったりして初めて、その時点で存在し始めるということすらありうる。</p>
+        <p>襲撃してくる敵からある基地を防衛する、シューティングゲームを考えてみよう。あなたは対空砲塔を操作しており、攻撃側は編隊(squadron)を組んだ航空機として襲来し、それらすべてが一斉に迫ってくるのが見える。全部で一万機を超え、各編隊には一度に最大百機が含まれる。あなたはそれらを撃墜しなければならず、さもなければ銃撃と爆撃の雨にさらされ、あなた自身と防衛している基地の両方がやられてしまう。</p>
+        <p>動きのための群れ行動(スウォーミング)や、動きの遅い兵装のための回避行動を含むフルAIを、一万隻すべての船に対して毎ティック実行するのはやりすぎかもしれないが、そうする必要はない。ほとんどのAIプログラマーが立てる基本的な仮定は、攻撃可能範囲に入っていない限り、AIを実行する必要はないというものである。これは正しく、素朴なアプローチと比べて即座の高速化をもたらす。階層的LODは、プレイヤーにどう知覚されるかに基づいてエンティティの数を変化させるという、これを考えるための別の方法を提供してくれる。より良い呼び方が見つからないため、<em>collective lodding</em>(コレクティブ・ロッディング)という呼び方が、舞台裏で起きていることをもう少しうまく説明する名前である。時には階層が存在しない場合もあるが、それでもなお、LOD間で要素が参照される方式に変化が生じることはありうる。collective loddingという用語は、集合名詞(collective term)という概念に着想を得ている。カラスの群れを指す英語の集合名詞「a murder of crows」は一つの計算上の要素だが、個々のカラスは、その集合体のより低いLODのサブ要素である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu ta xem entity có thể tồn tại một cách ngầm định (implicit) dựa trên các thuộc tính của chúng, ta có thể tận dụng kỹ thuật LOD phân cấp để mang lại một số tối ưu hóa cho mã nguồn của mình. Trong các kỹ thuật LOD truyền thống, khi ta càng di chuyển ra xa đối tượng hay entity đang quan tâm, ta càng mất đi chi tiết và độ trung thực (fidelity). Ta có thể giảm số lượng polygon, giảm kích thước texture, hay thậm chí giảm số lượng xương (bone) trong bộ khung (skeleton) điều khiển skinned mesh. Logic gameplay cũng có thể suy giảm theo. Khi rời xa một entity, nó có thể chuyển sang một bước thời gian (time step) thô hơn nhiều. Việc hành vi AI chuyển từ cập nhật 50Hz xuống cập nhật 1Hz không phải là chuyện hiếm gặp. Trong một cách hiện thực LOD phân cấp, khi entity đến gần hơn, hoặc trở nên rõ ràng hơn với người chơi, có thể phải đến đúng thời điểm đó nó mới thực sự bắt đầu tồn tại.</p>
+        <p>Hãy hình dung một game bắn súng nơi bạn đang bảo vệ một căn cứ khỏi các đợt tấn công. Bạn đang vận hành một tháp pháo phòng không, và bên tấn công kéo đến theo từng phi đội (squadron) máy bay, bạn có thể thấy tất cả chúng ập đến cùng một lúc, tổng cộng hơn mười nghìn chiếc, và mỗi phi đội có tới cả trăm chiếc cùng lúc. Bạn phải bắn hạ chúng, nếu không sẽ bị vùi dập trong hỏa lực súng máy và bom đạn, hạ gục cả bạn lẫn căn cứ mà bạn đang bảo vệ.</p>
+        <p>Việc chạy AI đầy đủ, với hành vi bầy đàn (swarming) cho chuyển động và né tránh cho các loại vũ khí di chuyển chậm hơn của bạn, có thể là quá nhiều nếu chạy trên cả mười nghìn con tàu ở mỗi tick, nhưng bạn không cần phải làm vậy. Giả định cơ bản mà hầu hết các lập trình viên AI đặt ra là trừ khi chúng nằm trong tầm tấn công, chúng không cần chạy AI. Điều này đúng và mang lại một sự tăng tốc tức thì so với cách tiếp cận ngây thơ (naive). LOD phân cấp cung cấp một cách nghĩ khác về điều này, bằng cách thay đổi số lượng entity dựa trên cách chúng được người chơi cảm nhận. Vì thiếu một thuật ngữ hay hơn, <em>collective lodding</em> là một cái tên mô tả khá tốt những gì đang diễn ra phía sau hậu trường. Đôi khi không hề có một hệ thống phân cấp nào, ấy vậy mà vẫn có thể có một sự thay đổi trong cách các phần tử được tham chiếu giữa các mức LOD. Thuật ngữ collective lodding được lấy cảm hứng từ khái niệm danh từ tập thể (collective term). Cách gọi tập thể trong tiếng Anh cho một đàn quạ, "a murder of crows", là một phần tử tính toán, nhưng mỗi con quạ lại là một phần tử con ở mức LOD thấp hơn của cả tập thể đó.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img22.png" alt="A simple hierarchy diagram: Murder branches down into three Crow nodes, illustrating how a collective term is one computational element containing several lower level of detail sub-elements." width="245" height="135" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Figure 5.1: The collective term as a hierarchy</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img22.png" alt="単純な階層図。Murder(カラスの群れ)が3つのCrow(カラス)ノードへと枝分かれしており、集合名詞が一つの計算要素として複数の低LODサブ要素を内包する様子を示している。" width="245" height="135" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">図5.1:階層構造としての集合名詞</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img22.png" alt="Sơ đồ phân cấp đơn giản: Murder (đàn quạ) phân nhánh xuống ba nút Crow (con quạ), minh họa cách một danh từ tập thể là một phần tử tính toán duy nhất chứa nhiều phần tử con ở mức LOD thấp hơn." width="245" height="135" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Hình 5.1: Danh từ tập thể dưới dạng một hệ thống phân cấp</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>In the collective lodding version of the base defender game, there are a few wave entities which project squadron blips on the radar. The squadrons don't exist as their own entities until they get close enough. Once a wave's squadron is within range, the wave will decrease its squadron count and pop out a new squadron entity. The newly created squadron entity shows blips on the radar for each of its component aircraft. The aircraft don't exist yet, but they are implicit in the squadron in the same way the squadron was implicit in the wave. The wave continues to pop Squadrons as they come into range, and once its internal count has dropped to zero, it can delete itself as it now represents no entities. As a squadron comes into even closer range, it pops out its aircraft into their own entities and eventually deletes itself. As the aircraft get closer, traditional level of detail techniques kick in and their renderables are allowed to switch to higher resolution and their AI is allowed to run at a higher intelligence setting.</p>
+        </div>
+        <div data-lang="ja">
+        <p>この基地防衛ゲームのcollective loddingバージョンでは、レーダー上に編隊のブリップを投影する、ごく少数のwave(波)エンティティが存在する。編隊は、十分に近づくまでは、それ自体のエンティティとしては存在しない。あるwaveの編隊が射程内に入ると、そのwaveは自身の編隊カウントを減らし、新たな編隊エンティティを一つ生成する。新しく生成された編隊エンティティは、それを構成する各航空機についてのブリップをレーダー上に表示する。航空機はまだ存在していないが、編隊がwaveの中で暗黙的な存在であったのと同じように、編隊の中に暗黙的な存在として含まれている。waveは編隊が射程内に入るたびに編隊を生成し続け、内部カウントがゼロになった時点で、もはやどのエンティティも表さなくなるため、自らを削除できる。編隊がさらに近い距離に入ると、その航空機を個別のエンティティとして生成し、やがて自らを削除する。航空機が近づくにつれて、従来型のLOD技術が働き始め、そのレンダリング対象はより高い解像度へと切り替わることが許され、そのAIもより高い知能設定で動作することが許される。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong phiên bản collective lodding của game phòng thủ căn cứ, có một vài entity wave (đợt sóng) chiếu các blip phi đội lên radar. Các phi đội không tồn tại như những entity riêng của chính chúng cho đến khi chúng đến đủ gần. Một khi phi đội của một wave đã nằm trong tầm, wave đó sẽ giảm số lượng phi đội của mình và sinh ra một entity phi đội mới. Entity phi đội vừa được tạo ra sẽ hiển thị các blip trên radar cho từng chiếc máy bay thành phần của nó. Các máy bay chưa tồn tại, nhưng chúng tồn tại một cách ngầm định trong phi đội, giống hệt như cách phi đội từng tồn tại ngầm định trong wave. Wave tiếp tục sinh ra các Phi đội khi chúng tiến vào tầm, và một khi bộ đếm nội bộ của nó giảm về 0, nó có thể tự xóa chính mình vì giờ đây nó không còn đại diện cho entity nào nữa. Khi một phi đội tiến vào tầm gần hơn nữa, nó sinh ra các máy bay của mình thành những entity riêng và cuối cùng tự xóa chính nó. Khi máy bay đến gần hơn, các kỹ thuật LOD truyền thống bắt đầu phát huy tác dụng, cho phép đối tượng render của chúng chuyển sang độ phân giải cao hơn và AI của chúng được phép chạy ở mức độ thông minh cao hơn.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img23.png" alt="A four-level hierarchy diagram: Blip branches into three Squadron nodes; the middle Squadron branches into three Aircraft nodes; the middle Aircraft branches into EjectingPilot, Fuselage and Wing." width="347" height="398" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Figure 5.2: Blip to Squadron to Aircraft to its wreckage parts</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img23.png" alt="4段階の階層図。Blip(ブリップ)が3つのSquadron(編隊)ノードへ枝分かれし、中央のSquadronがさらに3つのAircraft(航空機)ノードへ枝分かれし、中央のAircraftがEjectingPilot(脱出パイロット)、Fuselage(機体)、Wing(翼)へと枝分かれする。" width="347" height="398" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">図5.2:BlipからSquadron、Aircraft、そしてその残骸パーツへ</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img23.png" alt="Sơ đồ phân cấp bốn tầng: Blip phân nhánh thành ba nút Squadron; Squadron ở giữa phân nhánh thành ba nút Aircraft; Aircraft ở giữa phân nhánh thành EjectingPilot, Fuselage và Wing." width="347" height="398" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Hình 5.2: Từ Blip đến Squadron, đến Aircraft, rồi đến các mảnh xác máy bay</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>When the aircraft are shot at, they switch to a taken damage type. They are full health enemy aircraft unless they take damage. If an AI reacts to damage with fear, they may eject, adding another entity to the world. If the wing of the plane is shot off, then that also becomes a new entity in the world. Once a plane has crashed, it can delete its entity and replace it with a smoking wreck entity that will be much simpler to process than an aerodynamic simulation, faked or not.</p>
+        <p>If things get out of hand and the player can't keep the aircraft at bay and their numbers increase in size so much that any normal level of detail system can't kick in to mitigate it, collective lodding can still help by returning aircraft to squadrons and flying them around the base attacking as a group, rather than as individual aircraft. In the board game <em>Warhammer Fantasy Battle</em>, there were often so many troops firing arrows at each other, that players would often think of attacks by squads as being collections of attacks, and not actually roll for each individual soldier, rat, orc or whatever it was, but instead counted up how many troops they had, and rolled that many dice to see how many attacks got through. This is what is meant by attacking as a squadron. The aircraft no longer attack, instead, the likelihood an attack will succeed is calculated, dice are rolled, and that many attacks get through. The level of detail heuristic can be tuned so the nearest and front-most squadron are always the highest level of detail, effectively making them roll individually, and the ones behind the player maintain a very simplistic representation.</p>
+        <p>This is game development smoke and mirrors as a basic game engine element. In the past we have reduced the number of concurrent attacking AI<sup><a href="#fn1-en" id="fnref1-en" class="footnote-ref">1</a></sup>, reduced the number of cars on screen by staggering the lineup over the whole race track<sup><a href="#fn2-en" id="fnref2-en" class="footnote-ref">2</a></sup>, and we've literally combined people together into one person instead of having loads of people on screen at once<sup><a href="#fn3-en" id="fnref3-en" class="footnote-ref">3</a></sup>. This kind of reduction of processing is commonplace. Now consider using it everywhere appropriate, not just when a player is not looking.</p>
+        </div>
+        <div data-lang="ja">
+        <p>航空機は撃たれると、ダメージを受けたタイプへと切り替わる。ダメージを受けない限り、それらは満タンの体力を持つ敵航空機のままである。もしAIがダメージに対して恐怖という反応を示すなら、脱出することがあり、その場合ワールドに新たなエンティティが一つ追加される。機体の翼が撃ち落とされた場合も、それはワールド内の新しいエンティティとなる。飛行機が墜落すると、そのエンティティを削除し、煙を上げる残骸エンティティに置き換えることができ、これは(見せかけであろうとなかろうと)空力シミュレーションよりもはるかに単純に処理できる。</p>
+        <p>事態が手に負えなくなり、プレイヤーが航空機を寄せ付けずにいられなくなって、その数があまりにも増えたために通常のLODシステムでは緩和しきれなくなった場合でも、collective loddingは、航空機を編隊へと戻し、個々の航空機としてではなく集団として基地の周りを飛び回って攻撃させることで、依然として助けとなる。ボードゲーム『<em>Warhammer Fantasy Battle</em>』では、あまりにも多くの部隊が互いに矢を撃ち合うことが多かったため、プレイヤーはしばしば、部隊による攻撃を攻撃の集合として捉え、兵士やネズミ、オークなど個々の一体一体についてダイスを振るのではなく、代わりに自分たちが何体の部隊を持っているかを数え上げ、その数だけダイスを振ってどれだけの攻撃が命中するかを見た。これが編隊として攻撃するということの意味である。航空機はもはや個別に攻撃するのではなく、代わりに攻撃が成功する見込みが計算され、ダイスが振られ、その分だけの攻撃が命中する。LODのヒューリスティックは、最も近く最前列にいる編隊が常に最高LODとなるように調整でき、それによって実質的にその編隊だけを個別にダイスロールさせ、プレイヤーの後方にいるものたちは非常に単純化された表現のままに保たれる。</p>
+        <p>これは、ゲームエンジンの基本要素としての、ゲーム開発におけるまやかしである。これまでにも私たちは、同時に攻撃してくるAIの数を減らしたり<sup><a href="#fn1-ja" id="fnref1-ja" class="footnote-ref">1</a></sup>、レーストラック全体にわたって隊列をずらして並べることで画面上の車の数を減らしたり<sup><a href="#fn2-ja" id="fnref2-ja" class="footnote-ref">2</a></sup>、画面上に大勢の人間を出す代わりに文字通り複数の人間を一人にまとめてしまったりしてきた<sup><a href="#fn3-ja" id="fnref3-ja" class="footnote-ref">3</a></sup>。この種の処理削減はごくありふれたものである。今度は、プレイヤーが見ていないときだけでなく、適切などんな場面でもこれを使うことを考えてみてほしい。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi máy bay bị bắn trúng, chúng chuyển sang kiểu đã chịu sát thương. Chúng là những máy bay địch đầy đủ máu trừ khi bị gây sát thương. Nếu một AI phản ứng với sát thương bằng sự sợ hãi, chúng có thể bung dù thoát hiểm, thêm một entity nữa vào thế giới. Nếu cánh máy bay bị bắn rơi, đó cũng trở thành một entity mới trong thế giới. Một khi máy bay đã rơi, nó có thể xóa entity của mình và thay bằng một entity xác máy bay đang bốc khói, thứ sẽ đơn giản hơn nhiều để xử lý so với một mô phỏng khí động học, dù là giả lập hay không.</p>
+        <p>Nếu tình hình vượt tầm kiểm soát và người chơi không thể giữ máy bay ở khoảng cách an toàn, số lượng của chúng tăng lên nhiều đến mức bất kỳ hệ thống LOD thông thường nào cũng không thể can thiệp để giảm nhẹ, collective lodding vẫn có thể giúp ích bằng cách đưa máy bay trở lại thành các phi đội và cho chúng bay quanh căn cứ tấn công như một nhóm, thay vì như từng máy bay riêng lẻ. Trong board game <em>Warhammer Fantasy Battle</em>, thường có quá nhiều binh lính bắn tên vào nhau đến mức người chơi thường nghĩ về các đợt tấn công theo từng đội hình như những tập hợp đòn tấn công, và không thực sự tung xúc xắc cho từng người lính, chuột, orc hay bất cứ thứ gì riêng lẻ, mà thay vào đó đếm xem họ có bao nhiêu quân, rồi tung từng đó xúc xắc để xem có bao nhiêu đòn tấn công trúng đích. Đây chính là ý nghĩa của việc tấn công theo phi đội. Máy bay không còn tấn công riêng lẻ nữa, thay vào đó, khả năng một đòn tấn công thành công được tính toán, xúc xắc được tung, và từng đó đòn tấn công trúng đích. Có thể tinh chỉnh phép suy nghiệm (heuristic) về LOD sao cho phi đội gần nhất và ở hàng đầu luôn có LOD cao nhất, khiến chúng thực sự tung xúc xắc riêng lẻ, còn những phi đội ở phía sau người chơi vẫn duy trì một cách biểu diễn rất đơn giản.</p>
+        <p>Đây là trò ảo thuật của phát triển game như một yếu tố cơ bản của game engine. Trong quá khứ, ta đã từng giảm số lượng AI tấn công đồng thời<sup><a href="#fn1-vi" id="fnref1-vi" class="footnote-ref">1</a></sup>, giảm số lượng xe hiện trên màn hình bằng cách dàn đội hình lệch nhau trên toàn bộ đường đua<sup><a href="#fn2-vi" id="fnref2-vi" class="footnote-ref">2</a></sup>, và ta đã thực sự gộp nhiều người lại thành một người thay vì có hàng đống người trên màn hình cùng lúc<sup><a href="#fn3-vi" id="fnref3-vi" class="footnote-ref">3</a></sup>. Kiểu giảm tải xử lý này là chuyện thường thấy. Giờ hãy nghĩ đến việc dùng nó ở bất cứ đâu phù hợp, chứ không chỉ khi người chơi không nhìn vào.</p>
+        </div>
+      </section>
+
+      <section id="mementos">
+        <h2>
+          <span data-lang="en" class="lang-active">Mementos</span>
+          <span data-lang="ja">メメント</span>
+          <span data-lang="vi">Memento</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Reducing detail introduces an old problem, though. Changing level of detail in game logic systems, AI and such, brings with it the loss of high detail history. In this case, we need a way to store what is needed to maintain a highly cohesive player experience. If a high detail squadron in front of the player goes out of sight and another squadron takes their place, we still want any damage done to the first group to reappear when they come into sight again. Imagine if you had shot out the glass on all the aircraft and when they came round again, it was all back the way it was when they first arrived. A cosmetic effect, but one that is jarring and makes it harder to suspend disbelief.</p>
+        <p>When a high detail entity drops to a lower level of detail, it should store a memento, a small, well-compressed nugget of data that contains all the necessary information in order to rebuild the higher detail entity from the lower detail one. When the squadron drops out of sight, it stores a memento containing compressed information about the amount of damage, where it was damaged, and rough positions of all the aircraft in the squadron. When the squadron comes into view once more, it can read this data and generate the high detail entities back in the state they were before. Lossy compression is fine for most things, it doesn't matter precisely which windows, or how they were cracked, maybe just that about 2/3 of the windows were broken.</p>
+        </div>
+        <div data-lang="ja">
+        <p>とはいえ、詳細度を下げることは古くからの問題を持ち込むことになる。ゲームロジックのシステムやAIなどにおいてLODを変化させることは、高詳細な履歴の喪失を伴う。この場合、高い一貫性を持つプレイヤー体験を維持するために必要なものを保存しておく方法が必要になる。プレイヤーの前にいる高詳細な編隊が視界の外に出て、別の編隊がその代わりに現れたとき、それでもなお、最初の集団に与えられたダメージが、再び視界に入ってきたときに再現されてほしい。すべての航空機のガラスを撃ち抜いたのに、それらが再び戻ってきたときには最初に現れたときのままの姿になっていた、と想像してみてほしい。それは見た目だけの効果ではあるが、違和感を覚えさせ、不信感を停止させる(suspend disbelief)ことを難しくしてしまう。</p>
+        <p>高詳細なエンティティがより低いLODへと落ちるとき、それは<em>memento(メメント)</em>——低詳細なものから高詳細なエンティティを再構築するために必要なすべての情報を含む、小さくよく圧縮されたデータの塊——を保存しておくべきである。編隊が視界から外れると、それはダメージ量、どこにダメージを受けたか、そして編隊内のすべての航空機のおおよその位置についての圧縮情報を含むメメントを保存する。編隊が再び視界に入ってくると、このデータを読み込み、以前と同じ状態で高詳細なエンティティを再び生成できる。たいていのことについては、非可逆圧縮でも問題ない。正確にどの窓が、どのように割れていたかは重要ではなく、せいぜい窓のおよそ2/3が割れていた、という程度で十分である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Tuy nhiên, việc giảm chi tiết lại đưa vào một vấn đề cũ. Việc thay đổi LOD trong các hệ thống logic gameplay, AI, v.v., kéo theo việc mất đi lịch sử chi tiết cao. Trong trường hợp này, ta cần một cách để lưu lại những gì cần thiết nhằm duy trì trải nghiệm người chơi có tính nhất quán cao. Nếu một phi đội độ chi tiết cao ở trước mặt người chơi đi khuất tầm nhìn và một phi đội khác thế chỗ, ta vẫn muốn bất kỳ sát thương nào đã gây ra cho nhóm đầu tiên xuất hiện trở lại khi chúng vào tầm nhìn một lần nữa. Hãy tưởng tượng nếu bạn đã bắn vỡ kính của tất cả máy bay, và khi chúng quay trở lại, mọi thứ lại trở về y như lúc chúng mới xuất hiện. Đây là một hiệu ứng mang tính hình thức (cosmetic), nhưng lại gây khó chịu và khiến người chơi khó mà "tạm gác sự hoài nghi" (suspend disbelief) hơn.</p>
+        <p>Khi một entity độ chi tiết cao rơi xuống mức LOD thấp hơn, nó nên lưu lại một <em>memento</em> — một mẩu dữ liệu nhỏ, được nén tốt, chứa toàn bộ thông tin cần thiết để dựng lại entity độ chi tiết cao từ entity độ chi tiết thấp. Khi phi đội rời khỏi tầm nhìn, nó lưu lại một memento chứa thông tin đã nén về mức độ sát thương, vị trí bị gây sát thương, và vị trí gần đúng của toàn bộ máy bay trong phi đội. Khi phi đội trở lại tầm nhìn một lần nữa, nó có thể đọc dữ liệu này và tái tạo các entity độ chi tiết cao trở về đúng trạng thái chúng đã có trước đó. Nén có mất mát (lossy) là ổn cho hầu hết mọi thứ, không quan trọng chính xác cửa sổ nào, hay chúng bị nứt vỡ ra sao, có lẽ chỉ cần biết khoảng 2/3 số cửa sổ đã bị vỡ là đủ.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img25.png" alt="A HighDetail entity on the left is converted by a store step into a Memento, and the Memento is converted by an extract step back into a HighDetail entity on the right." width="344" height="140" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Figure 5.3: Storing and extracting a memento</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img25.png" alt="左側のHighDetail(高詳細)エンティティがstore(保存)ステップによってMemento(メメント)に変換され、そのMementoがextract(抽出)ステップによって右側の再びHighDetailエンティティへと変換される。" width="344" height="140" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">図5.3:メメントの保存と抽出</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img25.png" alt="Một entity HighDetail bên trái được chuyển đổi qua bước store thành một Memento, và Memento đó được chuyển đổi qua bước extract trở lại thành entity HighDetail ở bên phải." width="344" height="140" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Hình 5.3: Lưu lại và trích xuất một memento</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Another example is in a city-based free-roaming game. If AIs are allowed to enter vehicles and get out of them, then there is a good possibility you can reduce processing time by removing the AIs from the world when they enter a vehicle. If they are a passenger, then they only need enough information to rebuild them and nothing else. If they are the driver, then you might want to create a new driver type based on some attributes of the pedestrian before making the memento for when they exit the vehicle.</p>
+        <p>If a vehicle reaches a certain distance away from the player, then you can delete it. To keep performance high, you can change the priorities of vehicles that have mementos so they try to lose sight of the player thus allowing for earlier removal from the game. Optimisations like this are hard to coordinate in object-oriented systems as internal inspection of types isn't encouraged. Some games get around it by designing in ways to reset memento data as a gameplay element. The game <em>Zelda: Breath of the Wild</em> resets monsters during a Blood Moon, and by doing so, you as a player, are not surprised when you return to camps to find all the monsters are just as you left them.</p>
+        </div>
+        <div data-lang="ja">
+        <p>別の例として、都市を舞台にした自由に歩き回れるゲームが挙げられる。AIが乗り物に乗り降りできるようにする場合、AIが乗り物に乗り込んだ時点でワールドから取り除いてしまうことで、処理時間を削減できる十分な可能性がある。もしそのAIが同乗者(パッセンジャー)であれば、それを再構築するのに必要な情報だけがあればよく、それ以外は何も必要ない。もしそのAIが運転手であれば、乗り物から降りるときのメメントを作る前に、その歩行者の属性の一部に基づいた新しい運転手タイプを作りたくなるかもしれない。</p>
+        <p>乗り物がプレイヤーから一定の距離に達したら、それを削除してよい。パフォーマンスを高く保つために、メメントを持つ乗り物の優先度を変更し、プレイヤーの視界から外れようとする挙動をとらせることで、ゲームからより早く取り除けるようにすることができる。このような最適化は、オブジェクト指向のシステムでは調整が難しい。型の内部を調べること(internal inspection of types)は推奨されないからである。一部のゲームは、メメントのデータをゲームプレイの一要素としてリセットするような設計にすることで、これを回避している。ゲーム『<em>ゼルダの伝説 ブレス オブ ザ ワイルド</em>』は、ブラッドムーンの間にモンスターをリセットするが、そうすることで、プレイヤーであるあなたは、キャンプに戻ったときにモンスターがすべて去ったときのままであっても驚かされることはない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Một ví dụ khác là trong một game tự do di chuyển (free-roaming) lấy bối cảnh thành phố. Nếu AI được phép lên và xuống phương tiện, thì rất có khả năng bạn có thể giảm thời gian xử lý bằng cách loại bỏ AI khỏi thế giới khi chúng lên phương tiện. Nếu chúng là hành khách, chúng chỉ cần đủ thông tin để dựng lại và không cần gì thêm. Nếu chúng là người lái, bạn có thể muốn tạo ra một kiểu người lái mới dựa trên một số thuộc tính của người đi bộ đó trước khi tạo memento cho lúc họ rời khỏi phương tiện.</p>
+        <p>Nếu một phương tiện đạt đến một khoảng cách nhất định so với người chơi, bạn có thể xóa nó. Để giữ hiệu năng cao, bạn có thể thay đổi độ ưu tiên của các phương tiện đã có memento sao cho chúng cố gắng khuất khỏi tầm nhìn người chơi, nhờ đó cho phép loại bỏ chúng khỏi game sớm hơn. Những tối ưu hóa kiểu này khó điều phối trong các hệ thống hướng đối tượng vì việc kiểm tra nội bộ các kiểu (type) không được khuyến khích. Một số game né tránh vấn đề này bằng cách thiết kế các cách để reset dữ liệu memento như một yếu tố gameplay. Game <em>Zelda: Breath of the Wild</em> reset quái vật vào các đêm Trăng Máu (Blood Moon), và nhờ đó, bạn với tư cách người chơi không bị bất ngờ khi quay lại các trại và thấy toàn bộ quái vật vẫn y như lúc bạn rời đi.</p>
+        </div>
+      </section>
+
+      <section id="jit-mementos">
+        <h2>
+          <span data-lang="en" class="lang-active">JIT mementos</span>
+          <span data-lang="ja">JITメメント</span>
+          <span data-lang="vi">JIT memento</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>If a vehicle that has been created as part of the ambient population is suddenly required to take on a more important role, such as the car being involved in a firefight, it needs to gain detail. This detail must come from somewhere and must be convincing. It is important to generate new entities which don't seem overly generic or unlikely, given what the player knows about the game so far. Generating that data can be thought of as providing a memento to read from just in time. Just in time mementos, or JIT mementos, offers a way to create fake mementos that can provide continuity by utilising pseudo-random generators or hash functions to create suitable information on demand without relying on storing data anywhere. Instead, they rely only on information provided implicitly by the entity in need of it.</p>
+        </div>
+        <div data-lang="ja">
+        <p>周辺の群衆(アンビエントポピュレーション)の一部として生成された乗り物が、突然、銃撃戦に巻き込まれる車のような、より重要な役割を担うことを求められた場合、それは詳細さを獲得する必要がある。この詳細さはどこかから来なければならず、なおかつ説得力のあるものでなければならない。プレイヤーがそのゲームについてそれまでに知っていることを踏まえたうえで、過度に汎用的、あるいはありそうにないと感じさせない新しいエンティティを生成することが重要である。そのデータを生成することは、ジャストインタイムで読み込むためのメメントを提供することだと考えることができる。ジャストインタイムメメント、すなわちJITメメントは、疑似乱数生成器やハッシュ関数を活用して、どこにもデータを保存しておくことなく必要に応じて適切な情報をその場で作り出すことで、一貫性を提供できる偽のメメントを作成する方法を提供する。その代わり、それらはそれを必要としているエンティティによって暗黙的に提供される情報だけに頼る。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu một phương tiện đã được tạo ra như một phần của quần thể nền (ambient population) đột nhiên được yêu cầu đảm nhận một vai trò quan trọng hơn, chẳng hạn như chiếc xe đó bị cuốn vào một cuộc đấu súng, nó cần có thêm chi tiết. Chi tiết này phải đến từ đâu đó và phải thuyết phục. Điều quan trọng là tạo ra các entity mới không tỏ ra quá chung chung hay khó có thật, xét theo những gì người chơi đã biết về game cho đến thời điểm đó. Việc tạo ra dữ liệu đó có thể được xem như việc cung cấp một memento để đọc đúng lúc cần (just in time). Memento đúng lúc cần, hay JIT memento, mang lại một cách tạo ra các memento giả có thể duy trì tính liên tục bằng cách tận dụng bộ sinh giả ngẫu nhiên (pseudo-random generator) hoặc hàm băm (hash function) để tạo ra thông tin phù hợp theo yêu cầu mà không cần lưu trữ dữ liệu ở bất cứ đâu. Thay vào đó, chúng chỉ dựa vào thông tin được cung cấp một cách ngầm định bởi chính entity đang cần đến nó.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Instead of generating new characters from a global random number generator, it is possible to seed the generator with details about the thing that needs generation. For example, you want to generate a driver and some passengers, as you're about to get close enough to a car to need to render the people inside it. Just creating random characters from a set of lookup tables is good, but if you drive past them far enough for them to get out of rendering range, and then return, the people in the car might not look the same anymore as they had to be regenerated. Instead, generate the driver and passengers using some other unique attribute, such as the license plate, as a seed. This way, while you have not affected the result of generating the memento, you have no memory overhead to store it, and no object lifetime to worry about either, as it can always be reproduced from nothing again.</p>
+      </div>
+      <div data-lang="ja">
+        <p>グローバルな乱数生成器から新しいキャラクターを生成する代わりに、生成が必要なものに関する詳細情報を使って、その生成器にシードを与えることができる。例えば、ある車の中の人物をレンダリングする必要が出るほどその車に十分近づこうとしているとき、運転手と何人かの同乗者を生成したいとする。ルックアップテーブルの集合からランダムなキャラクターを作るだけでも十分だが、レンダリング範囲外に出るほど遠くまで通り過ぎ、その後戻ってきた場合、車内の人物は再生成されなければならないため、もう同じ見た目ではなくなっているかもしれない。その代わりに、ナンバープレートのような何か他の一意な属性をシードとして使って、運転手と同乗者を生成するとよい。こうすれば、メメントを生成する結果には影響を与えないまま、それを保存するためのメモリオーバーヘッドもなく、オブジェクトの寿命について気にする必要もなくなる。なぜなら、それは何もない状態から常に再現できるからである。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Thay vì sinh ra các nhân vật mới từ một bộ sinh số ngẫu nhiên toàn cục, ta có thể gieo hạt (seed) cho bộ sinh đó bằng các chi tiết về thứ cần được sinh ra. Ví dụ, bạn muốn sinh ra một người lái và vài hành khách, vì bạn sắp đến đủ gần một chiếc xe để cần render những người bên trong nó. Chỉ tạo các nhân vật ngẫu nhiên từ một tập bảng tra cứu (lookup table) cũng đã tốt, nhưng nếu bạn lái xe qua họ đủ xa để họ ra khỏi tầm render, rồi quay lại, những người trong xe có thể sẽ không còn trông giống như trước nữa vì họ phải được sinh lại. Thay vào đó, hãy sinh ra người lái và hành khách bằng cách dùng một thuộc tính duy nhất khác, chẳng hạn như biển số xe, làm hạt giống (seed). Theo cách này, dù bạn không làm thay đổi kết quả sinh ra memento, bạn cũng không tốn chi phí bộ nhớ để lưu nó, và cũng không phải lo về vòng đời đối tượng, vì nó luôn có thể được tái tạo lại từ hư không một lần nữa.</p>
+      </div>
+
+      <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img26.png" alt="Vehicle seeds a PassengerStub, which is equated to a Character; the PassengerStub also seeds a Memento, and the Memento is extracted back into the Character." width="360" height="259" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Figure 5.4: Seeding a passenger stub from the vehicle</figcaption>
+        </figure>
+      </div>
+      <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img26.png" alt="Vehicle(乗り物)がPassengerStub(乗客スタブ)にシードを与え、それがCharacter(キャラクター)と等価であるとされる。PassengerStubはさらにMemento(メメント)にもシードを与え、そのMementoは再びCharacterへと抽出される。" width="360" height="259" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">図5.4:乗り物から乗客スタブへシードを与える</figcaption>
+        </figure>
+      </div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter6/img26.png" alt="Vehicle gieo hạt cho một PassengerStub, thứ được coi tương đương với một Character; PassengerStub cũng gieo hạt cho một Memento, và Memento đó được trích xuất trở lại thành Character." width="360" height="259" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Hình 5.4: Gieo hạt cho một passenger stub từ phương tiện</figcaption>
+        </figure>
+      </div>
+
+      <div data-lang="en" class="lang-active">
+        <p>This technique is used all the time in landscape generators, where the landscape is seeded from the x,y location in the map, so why not use it when generating the weather for day 107 of the game? When generating Perlin noise, many algorithms call upon a noise function, but to have a reproducible landscape, the noise function must be a repeatable function, so it can create the same results over and over again. If you're generating a landscape, it's preferred for the noise function to be coherent, that is, for small variances in the input function, only small changes should be observed in the output. We don't need such qualities when generating JIT mementos, and a hash function which varies wildly with even the smallest change in the input will suffice.</p>
+      </div>
+      <div data-lang="ja">
+        <p>この手法は、地形の生成器において、地形がマップ上のx, y座標からシードを与えられる形で常に使われているが、それならゲーム内の107日目の天気を生成するときに使わない手はないだろう。パーリンノイズを生成する際、多くのアルゴリズムはノイズ関数を呼び出すが、再現可能な地形を得るためには、そのノイズ関数は反復可能な関数、すなわち同じ結果を何度でも生成できる関数でなければならない。地形を生成しているのであれば、ノイズ関数は一貫性のある(コヒーレントな)ものであることが望ましい。つまり、入力関数のわずかな変動に対しては、出力にもわずかな変化しか観察されないようにするということである。JITメメントを生成する際には、そのような性質は必要なく、入力にごくわずかな変化があるだけで大きく変動するハッシュ関数で十分である。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Kỹ thuật này được dùng suốt trong các bộ sinh địa hình (landscape generator), nơi địa hình được gieo hạt từ tọa độ x, y trên bản đồ, vậy tại sao lại không dùng nó khi sinh ra thời tiết cho ngày thứ 107 của game? Khi sinh nhiễu Perlin (Perlin noise), nhiều thuật toán gọi đến một hàm nhiễu (noise function), nhưng để có một địa hình có thể tái tạo lại được, hàm nhiễu đó phải là một hàm lặp lại được, để nó có thể tạo ra cùng một kết quả lặp đi lặp lại. Nếu bạn đang sinh ra một địa hình, hàm nhiễu nên có tính liên tục (coherent), nghĩa là, với những biến thiên nhỏ ở đầu vào của hàm, chỉ nên quan sát thấy những thay đổi nhỏ ở đầu ra. Ta không cần những tính chất như vậy khi sinh JIT memento, và một hàm băm (hash function) biến động dữ dội chỉ với thay đổi nhỏ nhất ở đầu vào là đã đủ dùng.</p>
+      </div>
+
+      <div data-lang="en" class="lang-active">
+        <p>An example of using this to create a JIT memento might be to generate a house for a given landscape. First, take any normal random number generator and seed it with the location of the building. Given the landscape the house is on, select from a building template and start generating random numbers to answer questions about the house the same way loading a file off disk answers questions about the object. How large is the house? Is it small, medium, large? Generate a random number and select one answer. How many rooms does it have based on the size? 2 or 3 for small, or <code>(int)(7 + rand * 10)</code> for large. The point is, once you have seeded the random number generator, you're going to get the same results back every time you run through the same process. Every time you visit the house at {223.17,-100.5}, you're going to see the same 4 (or more) walls, and it will have the same paint job, broken windows, or perfect idyllic little frog pond in the back garden.</p>
+      </div>
+      <div data-lang="ja">
+        <p>これを使ってJITメメントを作成する例として、あるランドスケープに対して家を一軒生成することが考えられる。まず、任意の通常の乱数生成器を用意し、その建物の位置でシードを与える。家が建っているランドスケープに応じて、建物のテンプレートを一つ選び、ディスクからファイルを読み込むことがそのオブジェクトについての疑問に答えるのとちょうど同じように、家についての疑問に答えるための乱数を生成し始める。家はどのくらいの大きさか?小さいか、中くらいか、大きいか?乱数を一つ生成し、答えを一つ選ぶ。大きさに応じて部屋はいくつあるか?小さければ2か3、大きければ<code>(int)(7 + rand * 10)</code>といった具合である。ポイントは、いったん乱数生成器にシードを与えてしまえば、同じプロセスを実行するたびに毎回同じ結果が返ってくるということである。{223.17, -100.5}にある家を訪れるたびに、あなたは同じ4枚(あるいはそれ以上)の壁を目にすることになり、それは同じ塗装、同じ割れた窓、あるいは裏庭の同じ理想的でのどかな小さなカエルの池を持つことになる。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một ví dụ về việc dùng kỹ thuật này để tạo một JIT memento có thể là sinh ra một ngôi nhà cho một địa hình cho trước. Trước tiên, lấy bất kỳ bộ sinh số ngẫu nhiên thông thường nào và gieo hạt cho nó bằng vị trí của công trình. Dựa vào địa hình nơi ngôi nhà tọa lạc, chọn ra một mẫu công trình (building template) và bắt đầu sinh các số ngẫu nhiên để trả lời các câu hỏi về ngôi nhà, theo cùng cách mà việc tải một tệp từ ổ đĩa trả lời các câu hỏi về đối tượng đó. Ngôi nhà lớn cỡ nào? Nhỏ, vừa, hay lớn? Sinh một số ngẫu nhiên và chọn một đáp án. Nó có bao nhiêu phòng dựa trên kích thước? 2 hoặc 3 phòng nếu nhỏ, hoặc <code>(int)(7 + rand * 10)</code> nếu lớn. Vấn đề mấu chốt là, một khi bạn đã gieo hạt cho bộ sinh số ngẫu nhiên, bạn sẽ nhận lại đúng những kết quả đó mỗi lần chạy qua cùng một quy trình. Mỗi lần bạn ghé thăm ngôi nhà tại tọa độ {223.17, -100.5}, bạn sẽ luôn thấy đúng 4 bức tường (hoặc nhiều hơn) như cũ, và nó sẽ có cùng lớp sơn, cùng những ô cửa sổ vỡ, hay cùng một cái ao ếch nhỏ xinh đẹp như tranh vẽ ở khu vườn sau.</p>
+      </div>
+
+      <div data-lang="en" class="lang-active">
+        <p>JIT mementos can be the basis of a highly textured environment with memento style sheets or style guides which can direct a feel bias for any mementos generated in those virtual spaces. Imagine a city style guide that specifies rules for occupants of cars. The style guide might claim that businessmen might share, but are much less likely to, that families have children in the back seats with an older adult driving. It might declare that young adults tend to drive around in pairs. Style guides help add believability to any generated data. Add in local changes such as having types of car linked to types of drivers. Have convertibles driven by well-dressed types or kids, low riders driven almost exclusively by their stereotypical owner, and imports and modded cars driven by young adults. In a space game, dirty hairy pilots of cargo ships, well turned out officers commanding yachts, rough and ready mercenaries in everything from a single seater to a dreadnought. Then, once you have the flavour in place, allow for a little surprise to bring it to life fully.</p>
+      </div>
+      <div data-lang="ja">
+        <p>JITメメントは、それらの仮想空間内で生成されるあらゆるメメントに対して、雰囲気の傾向(フィールバイアス)を方向づけることのできる、メメントのスタイルシートやスタイルガイドを伴った、質感豊かな環境の基盤となりうる。車の乗員についてのルールを定めた、都市のスタイルガイドを想像してみてほしい。そのスタイルガイドは、ビジネスマンは相乗りすることもあるが、その可能性はかなり低いこと、家族連れは後部座席に子供を乗せ、年配の大人が運転していることを定めているかもしれない。若い成人はペアで乗り回す傾向があると宣言しているかもしれない。スタイルガイドは、生成されるあらゆるデータに信憑性を与える助けとなる。車種を運転手のタイプに結びつけるといった、局所的な変化も加えるとよい。オープンカーはおしゃれな装いの人物や子供に運転させ、ローライダーはほとんど例外なくその典型的な持ち主に運転させ、輸入車や改造車は若い成人に運転させる、といった具合である。宇宙を舞台にしたゲームであれば、貨物船を操る薄汚れたむさ苦しいパイロット、ヨットを指揮するきちんとした身なりの士官、単座機から弩級戦艦(ドレッドノート)まであらゆるものに乗る、荒くれた即戦力の傭兵、といった具合である。そして、いったんその雰囲気(フレーバー)を定着させたら、それを完全に生き生きとさせるための、ちょっとした驚きの余地を残しておくとよい。</p>
+      </div>
+      <div data-lang="vi">
+        <p>JIT memento có thể là nền tảng cho một môi trường giàu chất liệu (texture) với các style sheet hoặc style guide cho memento, những thứ có thể định hướng thiên hướng cảm giác (feel bias) cho bất kỳ memento nào được sinh ra trong những không gian ảo đó. Hãy tưởng tượng một style guide cho một thành phố quy định các luật lệ cho những người ngồi trong xe. Style guide đó có thể quy định rằng dân văn phòng có thể đi chung xe, nhưng khả năng đó thấp hơn nhiều, rằng các gia đình có con nhỏ ngồi ghế sau với một người lớn tuổi cầm lái. Nó có thể quy định rằng các bạn trẻ có xu hướng lái xe đi theo cặp. Style guide giúp tăng thêm độ đáng tin cho bất kỳ dữ liệu được sinh ra nào. Hãy thêm vào những biến đổi cục bộ, chẳng hạn như gắn loại xe với loại người lái. Cho xe mui trần do những người ăn mặc bảnh bao hoặc trẻ em lái, xe low-rider hầu như chỉ do đúng kiểu chủ nhân rập khuôn của nó lái, còn xe nhập khẩu hay độ lại thì do người trẻ tuổi lái. Trong một game không gian, đó có thể là những phi công tàu chở hàng bẩn thỉu, bù xù; những sĩ quan chỉnh tề chỉ huy du thuyền; những lính đánh thuê thô ráp, sẵn sàng chiến đấu trên mọi thứ từ tàu một chỗ ngồi đến thiết giáp hạm (dreadnought). Rồi, một khi đã đặt được cái "chất" đó vào chỗ, hãy chừa lại một chút bất ngờ để làm cho nó thực sự sống động.</p>
+      </div>
+
+      <div data-lang="en" class="lang-active">
+        <p>JIT mementos are a good way to keep the variety up, and style guides bias that so it comes without the impression that everyone is different so everyone is the same. When these biases are played out without being strictly adhered to, you can build a more textured environment. If your environment is heavily populated with completely different people all the time, there is nothing to hold onto, no patterns to recognise. When there are no patterns, the mind tends to see noise or consider it to be a samey soup. Even the most varied virtual worlds look bland when there is too much content all in the same place. Walk along the street and see if you can spot any identical paving slabs. You probably can, but also see the little bits of damage, decay, dirt, mistakes, and blemishes. To make an environment believable, you have to make it look like someone took a lot of effort trying to make it all conform.</p>
+      </div>
+      <div data-lang="ja">
+        <p>JITメメントは多様性を保つのに良い方法であり、スタイルガイドはそこに偏り(バイアス)を与えることで、誰もが違っているせいでかえって誰もが同じに見えてしまうという印象を与えずに済むようにする。こうした偏りが、厳密に守られることなく展開されるとき、より質感豊かな環境を築くことができる。もしあなたの環境が、常にまったく異なる人々でびっしりと埋め尽くされているなら、そこには何もつかまるものがなく、認識できるパターンも存在しない。パターンが存在しないとき、人間の心はそれをノイズとして捉えるか、代わり映えのしないスープのようなものだとみなしがちである。同じ場所にコンテンツが多すぎると、どれほど多様な仮想世界であっても、ありきたりに見えてしまう。通りを歩いて、まったく同じ舗装タイルを見つけられるかどうか確かめてみてほしい。おそらく見つけられるだろうが、同時に、小さな損傷や劣化、汚れ、失敗、傷といったものにも目を留めてほしい。環境を信じられるものにするためには、誰かがそれをすべて整合させようと多大な努力を払ったかのように見せる必要がある。</p>
+      </div>
+      <div data-lang="vi">
+        <p>JIT memento là một cách hay để duy trì sự đa dạng, và style guide tạo thiên hướng (bias) cho điều đó sao cho nó không mang lại cảm giác rằng ai cũng khác biệt đến mức ai cũng giống nhau. Khi những thiên hướng này được thể hiện ra mà không bị tuân theo một cách cứng nhắc, bạn có thể xây dựng một môi trường giàu chất liệu hơn. Nếu môi trường của bạn lúc nào cũng đông đúc những con người hoàn toàn khác nhau, sẽ chẳng có gì để bám vào, chẳng có khuôn mẫu (pattern) nào để nhận ra. Khi không có khuôn mẫu, tâm trí ta có xu hướng nhìn thấy nhiễu hoặc coi đó là một mớ hổ lốn đồng dạng. Ngay cả những thế giới ảo đa dạng nhất cũng trông nhạt nhẽo khi có quá nhiều nội dung dồn vào cùng một chỗ. Hãy đi dọc theo con phố và xem bạn có thể phát hiện ra hai viên gạch lát đường giống hệt nhau hay không. Có lẽ bạn có thể, nhưng cũng hãy để ý những vết hư hại, xuống cấp, bụi bẩn, sai sót và tì vết nhỏ. Để khiến một môi trường trở nên đáng tin, bạn phải làm cho nó trông như thể ai đó đã bỏ ra rất nhiều công sức để cố làm cho mọi thứ đồng nhất.</p>
+      </div>
+      </section>
+
+      <section id="alternative-axes">
+        <h2>
+          <span data-lang="en" class="lang-active">Alternative axes</span>
+          <span data-lang="ja">別の軸</span>
+          <span data-lang="vi">Các trục thay thế</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>As with all things, take away an assumption and you can find other uses for a tool. Whenever you read about, or work with a level of detail system, you will be aware that the constraint on what level of detail is shown has always been some distance function in space. It's now time to take the assumption, discard it, and analyse what is really happening.</p>
+        <p>First, we find that if we take away the assumption of distance, we can infer the conditional as some kind of linear measure. This value normally comes from a function which takes the camera position and finds the relative distance to the entity under consideration. What we may also realise when discarding the distance assumption is a more fundamental understanding of what we are trying to do. We are using a single runtime variable to control the presentation state of the entities of our game. We use runtime variables to control the state of many parts of our game already, but in this case, there is a passive presentation response to the variable, or axis being monitored. The presentation is usually some graphical, or logical level of detail, but it could be something as important to the entity as its own existence.</p>
+        </div>
+        <div data-lang="ja">
+        <p>あらゆる物事と同じように、ある前提を取り除いてみれば、そのツールの別の使い道を見つけられることがある。LODシステムについて読んだり、それを扱ったりするとき、どのLODを表示するかという制約は、常に空間内における何らかの距離関数であったことに気づくだろう。今こそ、その前提を取り上げ、それを捨て去り、実際に何が起きているのかを分析するべき時である。</p>
+        <p>まず、距離という前提を取り除いてみると、その条件を何らかの線形な尺度として捉え直せることがわかる。この値は通常、カメラの位置を受け取り、検討対象のエンティティまでの相対距離を求める関数から得られる。距離という前提を捨てたときに気づくかもしれないもう一つのことは、私たちがしようとしていることについての、より根本的な理解である。私たちは、ゲームのエンティティの提示状態(プレゼンテーション状態)を制御するために、たった一つのランタイム変数を使っているのである。ゲームの多くの部分の状態を制御するために、私たちはすでにランタイム変数を使っているが、この場合には、監視されているその変数、すなわち軸に対する受動的な提示上の応答が存在する。その提示とは、通常は何らかのグラフィカルな、あるいは論理的なLODのことだが、それはエンティティにとってその存在そのものと同じくらい重要な何かでありうる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Cũng như với mọi thứ khác, hãy bỏ đi một giả định và bạn có thể tìm ra những công dụng khác cho một công cụ. Bất cứ khi nào bạn đọc về, hay làm việc với, một hệ thống LOD, bạn sẽ nhận ra rằng ràng buộc về việc LOD nào được hiển thị luôn luôn là một hàm khoảng cách nào đó trong không gian. Giờ là lúc lấy giả định đó ra, loại bỏ nó, và phân tích xem điều gì thực sự đang diễn ra.</p>
+        <p>Trước tiên, ta thấy rằng nếu bỏ đi giả định về khoảng cách, ta có thể suy ra điều kiện đó như một kiểu thước đo tuyến tính nào đó. Giá trị này thường đến từ một hàm nhận vị trí camera và tìm khoảng cách tương đối đến entity đang được xét. Điều ta cũng có thể nhận ra khi bỏ đi giả định về khoảng cách là một cách hiểu nền tảng hơn về những gì ta đang cố làm. Ta đang dùng một biến runtime duy nhất để điều khiển trạng thái trình diễn (presentation state) của các entity trong game. Ta đã dùng các biến runtime để điều khiển trạng thái của nhiều phần trong game rồi, nhưng trong trường hợp này, có một phản hồi trình diễn mang tính thụ động đối với biến, hay trục, đang được theo dõi. Sự trình diễn đó thường là một mức LOD đồ họa hoặc logic nào đó, nhưng nó cũng có thể là thứ quan trọng với entity ngang với chính sự tồn tại của nó.</p>
+        </div>
+
+        <h3 id="the-true-measure">
+          <span data-lang="en" class="lang-active">The true measure</span>
+          <span data-lang="ja">真の尺度</span>
+          <span data-lang="vi">Thước đo thực sự</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>Distance is the measure we normally use to identify what level of detail something should be at, but it's not the metric we really need, it's just very closely related. In fact, it's inversely related. The true metric of level of detail should be how much of our perception an entity is taking up. If an entity is very large, and far away, it takes up as much of our perception as something small and nearby. All this time we have talked about hierarchical level of detail the elephant in the room has been the language used. We had waves on our radar. They took up as much perception attention as a single squadron, and a single squadron took up as much perceptual space as a single aircraft when it was in firing range.</p>
+        <p>Understand this concept: level of detail should be defined by how the player perceives a thing, at the range it is at. If you internalise this, you will be on your way to making good decisions about where the boundaries are between your levels of detail.</p>
+        </div>
+        <div data-lang="ja">
+        <p>距離とは、あるものがどのLODであるべきかを特定するために通常用いる尺度だが、それは私たちが本当に必要としている指標ではなく、単に非常に密接に関連しているだけである。実際のところ、それは逆に関連している。LODの真の指標は、あるエンティティが私たちの知覚のうちどれだけを占めているか、であるべきだ。あるエンティティが非常に大きく、かつ遠くにあるなら、それは小さく近くにあるものと同じだけの知覚を占める。ここまで階層的LODについて語ってきた中で、ずっと見て見ぬふりをされてきた問題(elephant in the room)は、使われてきた言葉そのものだった。私たちのレーダー上にはwaveがあった。それらは単一の編隊と同じだけの知覚上の注意を占め、そして単一の編隊は、それが射程内に入ったときの単一の航空機と同じだけの知覚上の空間を占めていた。</p>
+        <p>この概念を理解してほしい。LODは、プレイヤーがその距離において、そのものをどう知覚するかによって定義されるべきである。これを腹落ちさせることができれば、あなたのLOD同士の境界線をどこに引くべきかについて、良い判断を下せるようになる道を歩んでいることになる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khoảng cách là thước đo mà ta thường dùng để xác định một thứ nên ở mức LOD nào, nhưng đó không phải là chỉ số ta thực sự cần, nó chỉ đơn thuần có liên hệ rất chặt chẽ mà thôi. Trên thực tế, nó có liên hệ nghịch. Chỉ số thực sự của LOD nên là entity đó chiếm bao nhiêu phần trong nhận thức (perception) của ta. Nếu một entity rất lớn nhưng ở xa, nó chiếm nhận thức của ta ngang với một thứ nhỏ mà ở gần. Suốt thời gian qua khi bàn về LOD phân cấp, "con voi trong phòng" (elephant in the room, tức vấn đề hiển nhiên nhưng bị lờ đi) chính là ngôn ngữ mà ta đã dùng. Ta có các wave trên radar. Chúng chiếm sự chú ý về nhận thức ngang với một phi đội đơn lẻ, và một phi đội đơn lẻ chiếm không gian nhận thức ngang với một chiếc máy bay đơn lẻ khi nó ở trong tầm bắn.</p>
+        <p>Hãy hiểu khái niệm này: LOD nên được định nghĩa bởi cách người chơi cảm nhận một thứ, ở khoảng cách mà nó đang ở. Nếu bạn thấm nhuần điều này, bạn sẽ đang trên đường đưa ra những quyết định tốt về việc ranh giới giữa các mức LOD của bạn nên nằm ở đâu.</p>
+        </div>
+
+        <h3 id="beyond-space">
+          <span data-lang="en" class="lang-active">Beyond space</span>
+          <span data-lang="ja">空間を超えて</span>
+          <span data-lang="vi">Vượt ra ngoài không gian</span>
+        </h3>
+        <div data-lang="en" class="lang-active">
+        <p>Let's now consider what other variables we can calculate that present an opportunity to remove details from the game's representation. We should consider anything which presents an opportunity to no longer process data unnecessarily. If some element of a game is not the player's current concern, or will fade from memory soon enough, we can dissolve it away. If we consider the probability of the player caring about a thing as a metric, then we begin to think about recollection and attention as measurable quantities we can use to drive how we end up representing it.</p>
+        </div>
+        <div data-lang="ja">
+        <p>では次に、ゲームの表現から詳細さを取り除く機会をもたらしうる、他にどのような変数を計算できるかを考えてみよう。不要なデータ処理をもはや行わずに済む機会をもたらすものであれば、何であれ考慮に値する。もしゲームのある要素が、プレイヤーの現在の関心事ではないか、いずれ記憶から薄れていくものであるなら、それを解消してしまうことができる。プレイヤーがあるものを気にかけている確率を一つの指標として考えるなら、私たちは、想起(リコレクション)と注意(アテンション)を、最終的にそれをどう表現するかを駆動するために使える測定可能な量として考え始めることになる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Giờ hãy xem xét ta có thể tính toán những biến nào khác, những biến mang lại cơ hội loại bỏ chi tiết khỏi cách biểu diễn của game. Ta nên xem xét bất cứ thứ gì mang lại cơ hội để không còn phải xử lý dữ liệu một cách không cần thiết nữa. Nếu một yếu tố nào đó của game không phải là mối quan tâm hiện tại của người chơi, hoặc sẽ sớm phai nhạt khỏi trí nhớ, ta có thể hòa tan nó đi. Nếu ta xem xác suất người chơi quan tâm đến một thứ như một chỉ số, ta bắt đầu nghĩ về sự hồi tưởng (recollection) và sự chú ý (attention) như những đại lượng có thể đo lường được mà ta có thể dùng để dẫn dắt cách ta cuối cùng biểu diễn nó.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>An entity that you know has the player's attention, but is hidden, maintains a large stake on the player's perception. That stake allows the entity to maintain a higher priority on level of detail than it would otherwise deserve. For example, a character the player is chasing in an assassination game, may be spotted only once at the beginning of the mission, but will have to remain at a high consistency of attribute throughout the mission, as they are the object the player cares about the most, coming second only to primitive needs such as survival. Even if the character slips into the crowd, and is not seen again until much later, they must look just like they did when you first caught sight of them.</p>
+        </div>
+        <div data-lang="ja">
+        <p>プレイヤーの注意を引いているとわかっているが、隠れているエンティティは、プレイヤーの知覚に対する大きな取り分(ステーク)を維持し続ける。その取り分によって、そのエンティティは、本来であれば値しないはずのLODにおける高い優先度を維持することができる。例えば、暗殺ゲームでプレイヤーが追っているキャラクターは、ミッションの冒頭で一度だけ姿を見せるだけかもしれないが、ミッションを通して属性の高い一貫性を保ち続けなければならない。なぜなら、そのキャラクターは、生存といった原始的な欲求に次ぐ、プレイヤーが最も気にかける対象だからである。たとえそのキャラクターが群衆の中に紛れ込み、ずっと後になるまで二度と姿を見せなかったとしても、あなたが最初にその姿を見かけたときとまったく同じように見えなければならない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Một entity mà bạn biết đang được người chơi chú ý, nhưng lại đang ẩn đi, vẫn giữ một phần "cổ phần" lớn trong nhận thức của người chơi. Phần cổ phần đó cho phép entity đó duy trì một mức ưu tiên LOD cao hơn mức nó đáng lẽ xứng đáng có. Ví dụ, một nhân vật mà người chơi đang truy đuổi trong một game ám sát, có thể chỉ được nhìn thấy một lần duy nhất ở đầu nhiệm vụ, nhưng sẽ phải duy trì một mức độ nhất quán cao về thuộc tính trong suốt nhiệm vụ, vì đó là đối tượng mà người chơi quan tâm nhất, chỉ đứng sau những nhu cầu nguyên thủy như sự sống còn. Ngay cả khi nhân vật đó lẩn vào đám đông, và không được nhìn thấy lại cho đến tận sau này, họ vẫn phải trông y hệt như lúc bạn lần đầu bắt gặp họ.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Ask the question, how long until a player forgets about something that might otherwise be important? This information will help reduce memory usage as much as distance. If you have ever played <em>Grand Theft Auto IV</em>, you might have noticed that the cars can disappear just by not looking at them. As you turn around a few times you might notice the cars seem to be different each time you face their way. This is a stunning use of temporal level of detail. Cars which have been bumped into or driven and parked by the player remain where they were, because, in essence, the player put them there. Because the player has interacted with them, they are likely to remember they are there. However, ambient vehicles, whether they are police cruisers or civilian vehicles, are less important and don't normally get to keep any special status so can vanish when the player looks away.</p>
+        </div>
+        <div data-lang="ja">
+        <p>問いを立ててみよう。本来なら重要であったかもしれない何かについて、プレイヤーが忘れてしまうまでにどれくらいかかるだろうか?この情報は、距離と同じくらいメモリ使用量の削減に役立つ。もし『<em>グランド・セフト・オートIV</em>』をプレイしたことがあるなら、車がただ見ていないだけで消えてしまうことに気づいたかもしれない。何度か振り返ってみると、そちらを向くたびに車が違うもののように見えることに気づくかもしれない。これは時間的LODの見事な活用例である。プレイヤーによってぶつけられたり、運転されて駐車されたりした車は、その場に残り続ける。本質的には、プレイヤーがそれをそこに置いたからである。プレイヤーがそれらと関わりを持ったため、そこにあることを覚えている可能性が高い。しかし、周辺の乗り物、それがパトカーであろうと民間車両であろうと、それらはさほど重要ではなく、通常は何ら特別な地位を保持することはないため、プレイヤーが目をそらせば消えてしまうことがある。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Hãy tự hỏi: phải mất bao lâu để người chơi quên đi một thứ mà lẽ ra có thể quan trọng? Thông tin này sẽ giúp giảm mức sử dụng bộ nhớ nhiều ngang với khoảng cách. Nếu bạn từng chơi <em>Grand Theft Auto IV</em>, có thể bạn đã nhận ra rằng xe cộ có thể biến mất chỉ vì bạn không nhìn vào chúng. Khi quay người vài lần, bạn có thể nhận ra xe cộ dường như khác đi mỗi lần bạn quay mặt về hướng đó. Đây là một cách dùng LOD theo thời gian (temporal LOD) đầy ấn tượng. Những chiếc xe từng bị người chơi đâm phải, hoặc được người chơi lái rồi đỗ lại, vẫn nằm nguyên ở đó, vì về bản chất, chính người chơi đã đặt chúng vào đó. Vì người chơi đã tương tác với chúng, họ có nhiều khả năng nhớ rằng chúng ở đó. Tuy nhiên, các phương tiện nền (ambient vehicle), dù là xe cảnh sát hay xe dân sự, kém quan trọng hơn và thường không được giữ bất kỳ vị thế đặc biệt nào, nên có thể biến mất khi người chơi nhìn đi chỗ khác.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>At the opposite end of the scale, some games remember everything you have done. Kill enemies in the first few minutes of your game, loot their corpses, and chuck items around, then come back a hundred hours later and the items are still wherever you left them. Games like this store vast amounts of tiny details, and these details need careful storage otherwise they would cause continual and crushing performance degradation. Using spatially mapped mementos is one approach that can attempt to rationalise this kind of level of attention to player game interaction.</p>
+        </div>
+        <div data-lang="ja">
+        <p>その対極には、プレイヤーがしたことをすべて覚えているゲームもある。ゲーム開始から最初の数分で敵を倒し、その死体を漁り、アイテムをそこら中に放り投げ、それから百時間後に戻ってきても、アイテムはあなたが置いていった場所にそのまま残っている。この種のゲームは膨大な量の細かな詳細を保存しており、こうした詳細は注意深く保存される必要がある。さもなければ、絶え間なく、そして手に負えないほどのパフォーマンス劣化を引き起こしてしまうだろう。空間的にマッピングされたメメントを使うことは、プレイヤーとゲームとの相互作用に対するこの種の注意のレベルを、合理化しようと試みる一つのアプローチである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ở đầu đối lập của thang đo, một số game ghi nhớ mọi thứ bạn đã làm. Giết kẻ địch trong vài phút đầu của game, cướp bóc xác của chúng, và ném đồ đạc vung vãi khắp nơi, rồi quay lại sau một trăm giờ và những món đồ đó vẫn còn nguyên chỗ bạn đã để lại. Những game như vậy lưu trữ một lượng khổng lồ các chi tiết nhỏ nhặt, và những chi tiết này cần được lưu trữ một cách cẩn thận, nếu không chúng sẽ gây ra sự suy giảm hiệu năng liên tục và nghiêm trọng. Sử dụng các memento được ánh xạ theo không gian (spatially mapped) là một cách tiếp cận có thể cố gắng hợp lý hóa kiểu mức độ chú ý này đối với sự tương tác giữa người chơi và game.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>In addition to time-since-seen, some elements may base their level of detail on how far a player has progressed in the game, or how many of something a player has, or how many times they have done it. For example, a typical bartering animation might be cut shorter and shorter as the game uses the axis of <em>how many recent barters</em> to draw back the length of any non-interactive sections which could be caused by the event. This can be done simply, and the player will be thankful. Consider allowing multi-item transactions only after a certain number of single transactions have happened. In effect, you could set up gameplay elements, reactions to situations, triggers for tutorials, reminders, or extensions to gameplay options all through these abstracted level of detail style axes. Handling the idea of player expertise through axes of level of detail of gameplay mechanic depth or complexity.</p>
+        </div>
+        <div data-lang="ja">
+        <p>最後に見られてからの経過時間に加えて、一部の要素は、プレイヤーがゲーム内でどれだけ進行したか、プレイヤーが何かをどれだけ持っているか、あるいはそれを何回行ったかに基づいて、そのLODを決めることがある。例えば、典型的な物々交換のアニメーションは、<em>直近の物々交換の回数</em>という軸を使って、そのイベントによって生じうる非インタラクティブな区間の長さを短く切り詰めることで、だんだんと短くなっていくかもしれない。これは単純な形で実現でき、プレイヤーはそれをありがたく思うだろう。一定回数の単一取引が行われた後にのみ、複数アイテムの取引を許可することを検討してみてほしい。実質的には、これらの抽象化されたLOD様式の軸を通して、ゲームプレイ要素、状況への反応、チュートリアルのトリガー、リマインダー、あるいはゲームプレイオプションの拡張といったものを、すべて設定することができる。ゲームプレイの仕組みの深さや複雑さについてのLODの軸を通じて、プレイヤーの熟練度という考えを扱うことである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bên cạnh thời gian kể từ lần cuối được nhìn thấy, một số yếu tố có thể dựa LOD của chúng vào việc người chơi đã tiến bộ đến đâu trong game, hay người chơi có bao nhiêu thứ gì đó, hay họ đã làm việc đó bao nhiêu lần. Ví dụ, một hoạt cảnh mặc cả (bartering) điển hình có thể bị cắt ngắn dần khi game dùng trục <em>số lần mặc cả gần đây</em> để rút ngắn độ dài của bất kỳ đoạn phi tương tác nào có thể phát sinh từ sự kiện đó. Điều này có thể được thực hiện một cách đơn giản, và người chơi sẽ cảm kích vì điều đó. Hãy cân nhắc chỉ cho phép giao dịch nhiều món hàng sau khi đã xảy ra một số lượng giao dịch đơn lẻ nhất định. Trên thực tế, bạn có thể thiết lập các yếu tố gameplay, các phản ứng trước tình huống, các điểm kích hoạt hướng dẫn (tutorial), lời nhắc, hay các phần mở rộng cho tùy chọn gameplay, tất cả đều thông qua những trục kiểu-LOD được trừu tượng hóa này. Xử lý ý niệm về mức độ thành thạo của người chơi thông qua các trục LOD về độ sâu hay độ phức tạp của cơ chế gameplay.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>This way of manipulating the present state of the game is safer from transition errors. These are errors that happen because going from one state to another may have set something to true when transitioning one direction, but might not set it back to false when transitioning the other way. You can think of the states as being implicit on the axis. When state is modified, it's prone to being modified incorrectly, or not modified at the right time. If state is tied to other variables, that is, if state is a function of other state, then it's less prone to inconsistency.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ゲームの現在の状態をこのように操作する方法は、遷移エラー(トランジションエラー)に対してより安全である。これらは、ある状態から別の状態へ移行する際に、一方向へ遷移するときに何かをtrueに設定してしまい、逆方向へ遷移するときにそれをfalseへ戻し忘れる、といったことが原因で発生するエラーである。これらの状態は、その軸の上に暗黙的に存在していると考えることができる。状態が変更されるとき、それは誤って変更されたり、正しいタイミングで変更されなかったりしがちである。もし状態が他の変数に結びついている、つまり状態が他の状態の関数になっているなら、それは矛盾が生じにくくなる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Cách thao túng trạng thái hiện tại của game như thế này an toàn hơn trước các lỗi chuyển trạng thái (transition error). Đây là những lỗi xảy ra vì việc chuyển từ trạng thái này sang trạng thái khác có thể đã đặt một thứ gì đó thành true khi chuyển theo một hướng, nhưng lại không đặt nó trở về false khi chuyển theo hướng ngược lại. Bạn có thể xem các trạng thái này như đang tồn tại một cách ngầm định trên trục đó. Khi trạng thái bị thay đổi, nó dễ bị thay đổi sai, hoặc không được thay đổi đúng lúc. Nếu trạng thái được gắn với các biến khác, tức là nếu trạng thái là một hàm của trạng thái khác, thì nó ít có khả năng gây ra sự không nhất quán hơn.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>An example of where transition errors occur is in menu systems where all transitions should be reversible, sometimes you may find that going down two levels of menu, but back only one level, takes you back to where you started. For example, entering the options menu, then entering an adjust volume slider, but backing out of the slider might take you out of the options menu altogether. These bugs are common in UI code as there are large numbers of different layers of interaction. Player input is often captured in obscure ways compared to gameplay input response. A common problem with menus is one of ownership of the input for a particular frame. For example, if a player hits both the forward and backward button at the same time, a state machine UI might choose to enter whichever transition response comes first. Another might manage to accept the forward event, only to have the next menu accept the back event, but worst of all might be the unlikely, but seen in the wild, menu transitioning to two different menus at the same time. Sometimes the menu may transition due to external forces, and if there is player input captured in a different thread of execution, the game state can become disjoint and unresponsive. Consider a network game's lobby, where if everyone is ready to play, but the host of the game disconnects while you are entering into the options screen prior to game launch, in a traditional state-machine like approach to menus, where should the player return to once they exit the options screen? The lobby would normally have dropped you back to a server search screen, but in this case, the lobby has gone away to be replaced with nothing. This is where having simple axes instead of state machines can prove to be simpler to the point of being less buggy and more responsive.</p>
+        </div>
+        <div data-lang="ja">
+        <p>遷移エラーが発生する例としては、すべての遷移が可逆であるべきメニューシステムが挙げられる。メニューを2階層下ったのに、1階層しか戻らなかったせいで、開始地点に戻ってしまうことに気づくことがあるかもしれない。例えば、オプションメニューに入り、次に音量調整スライダーに入ったとして、そのスライダーから抜け出す操作が、オプションメニューごと丸ごと抜け出させてしまうかもしれない。こうしたバグはUIのコードにおいてよく見られる。なぜなら、そこには非常に多くの異なるインタラクションの層が存在するからである。プレイヤーの入力は、ゲームプレイの入力応答と比べて、わかりにくい形で捕捉されることが多い。メニューにおけるよくある問題の一つは、ある特定のフレームにおける入力の所有権に関するものである。例えば、プレイヤーが前進ボタンと後退ボタンを同時に押した場合、ステートマシン式のUIは、どちらの遷移応答が先に来たかによってそれを選ぶかもしれない。別のUIでは、前進イベントを受け付けたにもかかわらず、次のメニューが後退イベントを受け付けてしまうかもしれないが、最悪なのは、ありそうにないことではあるが実際に野生で目撃されている、メニューが同時に2つの異なるメニューへ遷移してしまうケースかもしれない。時には、メニューが外部要因によって遷移することもあり、もし別の実行スレッドでプレイヤーの入力が捕捉されているなら、ゲームの状態がばらばらになり、応答しなくなることもありうる。ネットワークゲームのロビーを考えてみてほしい。全員がプレイ準備を整えているのに、ゲーム開始前にオプション画面に入っている最中にホストが切断してしまった場合、従来のステートマシン的なメニューへのアプローチでは、オプション画面を抜けた後、プレイヤーはどこに戻るべきだろうか?ロビーは通常であればサーバー検索画面へと戻してくれるはずだが、この場合、そのロビー自体が消え去り、何もない状態に置き換わってしまっている。まさにここにおいて、ステートマシンの代わりに単純な軸を持つことが、バグが少なく応答性が高いと言える点で、よりシンプルであると証明されうるのである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Một ví dụ về nơi lỗi chuyển trạng thái xảy ra là trong các hệ thống menu, nơi mọi sự chuyển đổi lẽ ra phải có thể đảo ngược được, đôi khi bạn có thể thấy rằng đi xuống hai cấp menu, nhưng chỉ lùi lại một cấp, lại đưa bạn trở về đúng nơi bạn xuất phát. Ví dụ, vào menu tùy chọn, rồi vào một thanh trượt điều chỉnh âm lượng, nhưng thoát ra khỏi thanh trượt đó lại có thể đưa bạn ra khỏi cả menu tùy chọn luôn. Những lỗi này thường gặp trong mã UI vì có rất nhiều lớp tương tác khác nhau. Đầu vào của người chơi thường được bắt theo những cách khó hiểu hơn so với phản hồi đầu vào của gameplay. Một vấn đề thường gặp với menu là vấn đề về quyền sở hữu đầu vào cho một khung hình cụ thể. Ví dụ, nếu người chơi bấm cả nút tiến lẫn nút lùi cùng lúc, một UI dạng máy trạng thái (state machine) có thể chọn đi vào phản hồi chuyển trạng thái nào đến trước. Một UI khác có thể chấp nhận sự kiện tiến, để rồi menu tiếp theo lại chấp nhận sự kiện lùi, nhưng tệ nhất có lẽ là trường hợp hiếm gặp nhưng đã từng xảy ra trong thực tế, khi menu chuyển sang hai menu khác nhau cùng một lúc. Đôi khi menu có thể chuyển trạng thái do các tác nhân bên ngoài, và nếu có đầu vào của người chơi được bắt trên một luồng thực thi khác, trạng thái game có thể trở nên rời rạc và không phản hồi. Hãy hình dung một lobby của một game mạng, nơi mọi người đều đã sẵn sàng chơi, nhưng host của trận đấu lại ngắt kết nối trong lúc bạn đang vào màn hình tùy chọn trước khi game bắt đầu; với cách tiếp cận menu kiểu máy trạng thái truyền thống, người chơi nên quay về đâu sau khi thoát khỏi màn hình tùy chọn? Thông thường, lobby sẽ đưa bạn trở về màn hình tìm server, nhưng trong trường hợp này, chính cái lobby đó đã biến mất, bị thay thế bằng hư không. Đây chính là lúc việc có các trục đơn giản thay vì máy trạng thái có thể chứng tỏ là đơn giản đến mức ít lỗi hơn và phản hồi tốt hơn.</p>
+        </div>
+      </section>
+
+      <section id="collective-lodding">
+        <h2>
+          <span data-lang="en" class="lang-active">Collective lodding — or how to reduce your instance count</span>
+          <span data-lang="ja">Collective lodding——インスタンス数を減らすには</span>
+          <span data-lang="vi">Collective lodding — hay làm sao để giảm số lượng instance của bạn</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>It's an ugly term, and I hope one day someone comes up with a better one, but it's a technique that didn't need a name until people stopped doing it. Over the time it has taken to write this book, games have started to have too many instances. We're not talking about games that have hundreds of enemy spacecraft, battling each other in a desperate fight for superiority, firing off missile after missile, generating visual effects which spawn multiple GPU particles. We're talking about simple seeming games. We're talking about your average gardening simulator, where for some reason, every leaf on your plants is modeled as an instance, and every insect going around pollinating is an instance, and every plot of land in which your plants can grow is an instance, and every seed you sow is an instance, and each have their own lifetimes, components, animations, and their own internal state adding to the ever-growing complexity of the system as a whole.</p>
+        </div>
+        <div data-lang="ja">
+        <p>これは醜い用語であり、いつか誰かがもっと良い名前を思いついてくれることを願っているが、これは、人々がそれをやめるまでは名前すら必要としなかった技術である。本書を書くのにかかった時間の間に、ゲームはインスタンスを持ちすぎるようになってきた。これは、優位を求めた必死の戦いの中で互いに戦い、ミサイルを次々と発射し、複数のGPUパーティクルを生み出す視覚効果を発生させる、何百もの敵宇宙船を持つようなゲームの話をしているのではない。私たちが話しているのは、一見単純そうに見えるゲームのことである。私たちが話しているのは、あなたの平均的なガーデニングシミュレーターのことであり、そこではなぜか、植物の葉の一枚一枚がインスタンスとしてモデル化され、受粉のために飛び回る昆虫の一匹一匹がインスタンスであり、植物が育つことのできる土地の区画の一つ一つがインスタンスであり、あなたが蒔く種の一粒一粒がインスタンスであり、それぞれが独自の寿命、コンポーネント、アニメーション、そして独自の内部状態を持ち、システム全体としての複雑さをどんどん増大させ続けている。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Đây là một thuật ngữ xấu xí, và tôi hy vọng một ngày nào đó ai đó sẽ nghĩ ra một cái tên hay hơn, nhưng đây là một kỹ thuật đã không cần đến một cái tên cho đến khi người ta ngừng làm theo nó. Trong khoảng thời gian viết cuốn sách này, các game đã bắt đầu có quá nhiều instance. Ta không nói về những game có hàng trăm phi thuyền địch, giao chiến với nhau trong một cuộc chiến giành ưu thế đầy tuyệt vọng, bắn hết tên lửa này đến tên lửa khác, tạo ra các hiệu ứng hình ảnh sinh ra hàng loạt particle GPU. Ta đang nói về những game trông có vẻ đơn giản. Ta đang nói về một game mô phỏng làm vườn (gardening simulator) bình thường của bạn, nơi mà vì lý do nào đó, mỗi chiếc lá trên cây của bạn được mô hình hóa như một instance, mỗi con côn trùng bay đi thụ phấn là một instance, mỗi mảnh đất nơi cây của bạn có thể mọc lên là một instance, và mỗi hạt giống bạn gieo xuống là một instance, mỗi thứ đều có vòng đời riêng, component riêng, animation riêng, và trạng thái nội bộ riêng của nó, khiến độ phức tạp của cả hệ thống nói chung ngày một phình to.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>I have a fictional farming game, where I harvest wheat. I have a field which is 100 by 100 tiles, each with wheat growing. In some games, those wheat tiles would be instances, and the wheat on the tiles would be instances too. There's little reason for this, as we can reduce the field down to some very small data. What do we actually need to know about the field and the wheat? Do we need to know the position of the wheat? We don't, because it's in a tiled grid. Do we need to know if the tile has wheat or not? Yes, but it doesn't need an object instance to tell us that. Do we need an object to render the wheat? It needs to blow in the wind, so don't we need to have it keep track of where it is to blow around and maintain momentum? No, because in almost all cases, cheating at this kind of thing is cheap and believable. Grass rendering works fine without an instance per blade of grass. The right data format for a field full of wheat could be as simple as 10,000 unsigned chars, with zero being no wheat, and values from 1 to 100 being how grown it is. The wheat doesn't have positions. The positions have wheat.</p>
+        </div>
+        <div data-lang="ja">
+        <p>私には、小麦を収穫する架空の農業ゲームがある。私は100×100タイルの畑を持っており、そのすべてに小麦が育っている。一部のゲームでは、それらの小麦タイルはインスタンスになり、タイル上の小麦もまたインスタンスになるだろう。畑をごく小さなデータへと縮約できるので、そうする理由はほとんどない。畑と小麦について、私たちが実際に知る必要があるものは何だろうか?小麦の位置を知る必要があるだろうか?タイル状のグリッドの中にあるのだから、その必要はない。タイルに小麦があるかないかを知る必要があるだろうか?それはイエスだが、それを教えてくれるのにオブジェクトのインスタンスは必要ない。小麦をレンダリングするためにオブジェクトが必要だろうか?それは風に吹かれてなびく必要があるので、それがどこにあってどう揺れ動くか、そしてその運動量を維持するかを追跡させておく必要があるのではないだろうか?いや、そうではない。なぜなら、ほとんどすべての場合において、この種のことをごまかすのは安上がりで、しかも十分に説得力があるからである。草のレンダリングは、草の葉一枚ごとにインスタンスを持たなくても問題なく機能する。小麦で埋め尽くされた畑に対する適切なデータ形式は、10,000個のunsigned charという単純なもので済むかもしれない。0は小麦がないことを表し、1から100までの値はどれだけ成長しているかを表す。小麦は位置を持たない。位置が小麦を持つのである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Tôi có một game nông trại hư cấu, nơi tôi thu hoạch lúa mì. Tôi có một cánh đồng gồm 100 x 100 ô, mỗi ô đều có lúa mì đang mọc. Trong một số game, những ô lúa mì đó sẽ là các instance, và lúa mì trên các ô đó cũng sẽ là các instance. Chẳng có mấy lý do để làm vậy, vì ta có thể thu gọn cánh đồng xuống thành một lượng dữ liệu rất nhỏ. Ta thực sự cần biết điều gì về cánh đồng và lúa mì? Ta có cần biết vị trí của lúa mì không? Không, vì nó nằm trong một lưới ô vuông (tiled grid). Ta có cần biết một ô có lúa mì hay không? Có, nhưng điều đó không cần đến một instance đối tượng để cho ta biết. Ta có cần một đối tượng để render lúa mì không? Nó cần đung đưa theo gió, vậy chẳng phải ta cần nó theo dõi vị trí của nó để đung đưa và duy trì động lượng (momentum) hay sao? Không, vì trong hầu hết mọi trường hợp, việc "ăn gian" với kiểu thứ này vừa rẻ vừa vẫn đáng tin. Việc render cỏ vẫn hoạt động tốt mà không cần một instance cho mỗi ngọn cỏ. Định dạng dữ liệu phù hợp cho một cánh đồng đầy lúa mì có thể đơn giản chỉ là 10.000 unsigned char, với 0 nghĩa là không có lúa mì, và các giá trị từ 1 đến 100 thể hiện mức độ đã lớn của nó. Lúa mì không có vị trí. Vị trí mới có lúa mì.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If you have a stack of blocks in Minecraft, you don't have 64 instances in your inventory slot, you just have a type, and a multiple. You have a stack. If you have a stack of plates in a restaurant sim, you don't have 10 plate instances, you have a stack of plates object with an int saying how many plates there currently are.</p>
+        </div>
+        <div data-lang="ja">
+        <p>Minecraftでブロックのスタックを持っているとき、あなたのインベントリスロットには64個のインスタンスがあるわけではなく、単に一つの型と、その個数(倍数)があるだけである。あなたが持っているのはスタックである。レストランシミュレーターで皿のスタックを持っているとき、皿のインスタンスが10個あるわけではなく、現在何枚の皿があるかを示すint型の値を持った、皿のスタックオブジェクトが一つあるだけである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu bạn có một chồng khối trong Minecraft, bạn không có 64 instance trong ô inventory của mình, bạn chỉ có một loại (type), và một số lượng (multiple). Bạn có một chồng (stack). Nếu bạn có một chồng đĩa trong một game mô phỏng nhà hàng, bạn không có 10 instance đĩa, bạn có một đối tượng chồng đĩa với một số nguyên (int) cho biết hiện đang có bao nhiêu chiếc đĩa.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>The underlying principle of this is making sure you have slots in the world, whether hand placed, or generated in a pattern, and keeping track of what's in them, rather than placing things in the world directly. Refer to things by how a stranger would name them. When you ask someone what is in a room, they won't say a sofa, a bookshelf, an armchair, another armchair, a coffee table, a TV stand, more bookshelves. No, they will say furniture. Look at your game from the outside. Use how the players describe what is on screen. Look at how they describe their inventory. Look at how they describe the game, understand their mental model, match that, and you will find a strong correlation to what is taking up the players perception space.</p>
+        </div>
+        <div data-lang="ja">
+        <p>この根底にある原則は、ワールドの中にモノを直接配置するのではなく、手作業で配置されたものであれ、パターンに従って生成されたものであれ、ワールド内にスロットを確保しておき、その中に何が入っているかを追跡するようにすることである。モノを指し示すときは、見知らぬ人がそれをどう呼ぶかという形で参照するとよい。ある人に部屋に何があるかを尋ねたとき、その人はソファ、本棚、肘掛け椅子、もう一つの肘掛け椅子、コーヒーテーブル、テレビ台、さらに本棚、とは言わないだろう。そうではなく、彼らは「家具」と言うだろう。あなたのゲームを外側から眺めてみてほしい。プレイヤーが画面に映っているものをどう表現するかを利用してほしい。彼らが自分のインベントリをどう表現するかに目を向けてほしい。彼らがゲームをどう表現するかに目を向け、彼らのメンタルモデルを理解し、それに合わせれば、プレイヤーの知覚空間を占めているものとの間に強い相関関係を見出せるはずである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nguyên tắc nền tảng của điều này là đảm bảo bạn có các ô chứa (slot) trong thế giới, dù được đặt thủ công hay được sinh ra theo một khuôn mẫu (pattern), và theo dõi xem có gì bên trong chúng, thay vì đặt trực tiếp các thứ vào thế giới. Hãy gọi tên sự vật theo cách mà một người lạ sẽ gọi chúng. Khi bạn hỏi ai đó trong phòng có gì, họ sẽ không nói một cái ghế sofa, một giá sách, một ghế bành, thêm một ghế bành nữa, một bàn cà phê, một kệ TV, thêm mấy giá sách nữa. Không, họ sẽ nói "đồ nội thất". Hãy nhìn game của bạn từ bên ngoài. Hãy tận dụng cách người chơi mô tả những gì trên màn hình. Hãy nhìn cách họ mô tả inventory của mình. Hãy nhìn cách họ mô tả game, hiểu mô hình tinh thần (mental model) của họ, khớp theo đó, và bạn sẽ tìm thấy một mối tương quan chặt chẽ với những gì đang chiếm không gian nhận thức của người chơi.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>When normalising your data, look at how your rows are aligned to some kind of container. If you have any form of grid, from 1D to 4D, it's worth looking at how you can utilise it. Don't ignore other tesselations, such as triangle grids, or hexagon grids. Hexagon grids, in particular, get a bad name, but they can be represented by a square grid with different traversal functions. Don't give up just because the literal grid is irregular either, in some grid-based games, the centres of the cells are perturbed to give a more natural look, but the game code can be strict grid-based, leading to better solution space, and more likely easier for the player to reason about what they can and can't do.</p>
+        </div>
+        <div data-lang="ja">
+        <p>データを正規化するときは、あなたの行が何らかのコンテナにどう対応づけられているかに目を向けてほしい。1次元から4次元まで、何らかの形のグリッドがあるなら、それをどう活用できるかを検討する価値がある。三角形グリッドや六角形グリッドといった、他のテッセレーション(敷き詰め方)も無視しないでほしい。特に六角形グリッドは評判が悪いが、それらは異なる走査関数(トラバーサル関数)を持つ正方形グリッドとして表現することができる。文字通りのグリッドが不規則であるからといって、諦めないでほしい。一部のグリッドベースのゲームでは、より自然な見た目にするためにセルの中心をわずかにずらしているが、ゲームのコード自体は厳密なグリッドベースのままにしておくことができ、それがより良い解空間へとつながり、プレイヤーにとって自分に何ができて何ができないかを推論しやすくなる可能性が高い。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi chuẩn hóa dữ liệu của bạn, hãy xem các hàng của bạn được sắp xếp theo một kiểu container nào đó ra sao. Nếu bạn có bất kỳ hình thức lưới nào, từ 1D đến 4D, việc xem xét cách bạn có thể tận dụng nó là điều đáng làm. Đừng bỏ qua các kiểu chia ô (tessellation) khác, chẳng hạn như lưới tam giác, hay lưới lục giác. Lưới lục giác, đặc biệt, thường mang tiếng xấu, nhưng chúng có thể được biểu diễn bằng một lưới vuông với các hàm duyệt (traversal function) khác nhau. Cũng đừng bỏ cuộc chỉ vì lưới theo nghĩa đen là không đều; trong một số game dựa trên lưới, tâm của các ô được làm lệch đi một chút để tạo cảm giác tự nhiên hơn, nhưng mã game vẫn có thể dựa trên lưới một cách nghiêm ngặt, dẫn đến một không gian giải pháp (solution space) tốt hơn, và nhiều khả năng giúp người chơi dễ suy luận hơn về những gì họ có thể và không thể làm.</p>
+        </div>
+      </section>
+
+      <div class="footnotes" data-lang="en" class="lang-active">
+        <ol>
+          <li id="fn1-en">I believe this was <em>Half-Life</em>. <a href="#fnref1-en">↩</a></li>
+          <li id="fn2-en"><em>Ridge Racer</em> was known for this. <a href="#fnref2-en">↩</a></li>
+          <li id="fn3-en"><em>Populous</em> did this. <a href="#fnref3-en">↩</a></li>
+        </ol>
+      </div>
+      <div class="footnotes" data-lang="ja">
+        <ol>
+          <li id="fn1-ja">これは『<em>Half-Life</em>』だったと思う。 <a href="#fnref1-ja">↩</a></li>
+          <li id="fn2-ja">『<em>Ridge Racer</em>』はこれで知られていた。 <a href="#fnref2-ja">↩</a></li>
+          <li id="fn3-ja">『<em>Populous</em>』がこれを行っていた。 <a href="#fnref3-ja">↩</a></li>
+        </ol>
+      </div>
+      <div class="footnotes" data-lang="vi">
+        <ol>
+          <li id="fn1-vi">Tôi tin đây là <em>Half-Life</em>. <a href="#fnref1-vi">↩</a></li>
+          <li id="fn2-vi"><em>Ridge Racer</em> nổi tiếng vì điều này. <a href="#fnref2-vi">↩</a></li>
+          <li id="fn3-vi"><em>Populous</em> đã làm điều này. <a href="#fnref3-vi">↩</a></li>
+        </ol>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="05-component-based-objects.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span data-lang="en" class="lang-active">Component Based Objects</span>
+          <span data-lang="ja">コンポーネントベースオブジェクト</span>
+          <span data-lang="vi">Đối Tượng Dựa Trên Component</span>
+        </a>
+        <a href="07-searching.html">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span data-lang="en" class="lang-active">Searching</span>
+          <span data-lang="ja">検索</span>
+          <span data-lang="vi">Tìm Kiếm</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial reader edition of “Data-Oriented Design” by Richard Fabian. This is the free, online, reduced version; some inessential chapters are excluded, but the essentials for learning data-oriented design are present. Formatting and translations (Japanese / Vietnamese) on this site are community-made and may contain errors — refer to the original for authoritative wording.</p>
+<p data-lang="ja">本ページはRichard Fabian著『Data-Oriented Design』の非公式リーダー版です。無料公開されている縮小版オンライン版を元にしており、一部の章は省略されていますが、データ指向設計を学ぶための要点は含まれています。本サイトの整形および日本語・ベトナム語訳は有志による翻訳であり、誤りを含む可能性があります。正確な内容は原文をご参照ください。</p>
+<p data-lang="vi">Đây là bản đọc không chính thức của cuốn “Data-Oriented Design” của Richard Fabian. Đây là bản rút gọn, miễn phí, công bố online; một số chương không thiết yếu bị lược bỏ, nhưng phần cốt lõi để học thiết kế hướng dữ liệu vẫn còn đầy đủ. Phần trình bày lại và bản dịch (tiếng Nhật / tiếng Việt) trên trang này do cộng đồng thực hiện và có thể còn sai sót — hãy tham khảo bản gốc để có nội dung chính xác nhất.</p>
+    <p>
+      <a href="https://github.com/raspofabs/dodbooksourcecode/" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Reference source code on GitHub</span><span data-lang="ja">GitHubで参照コードを見る</span><span data-lang="vi">Xem mã nguồn tham khảo trên GitHub</span></a>
+      &nbsp;·&nbsp;
+      <a href="https://www.amazon.com/dp/1916478700" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Buy the paper book on Amazon</span><span data-lang="ja">Amazonで紙の本を購入</span><span data-lang="vi">Mua sách giấy trên Amazon</span></a>
+      &nbsp;·&nbsp;
+      <a href="mailto:support@dataorienteddesign.com"><span data-lang="en" class="lang-active">Send feedback</span><span data-lang="ja">フィードバックを送る</span><span data-lang="vi">Gửi phản hồi</span></a>
+      &nbsp;·&nbsp;
+      <a href="https://www.dataorienteddesign.com/dodbook/node6.html" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Original online edition</span><span data-lang="ja">元のオンライン版</span><span data-lang="vi">Bản online gốc</span></a>
+      &nbsp;·&nbsp;
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

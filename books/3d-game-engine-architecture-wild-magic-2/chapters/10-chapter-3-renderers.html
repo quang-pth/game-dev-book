@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 3 Renderers — 3D Game Engine Design</title>
+<meta name="description" content="Chapter 3 Renderers — 3D Game Engine Design, Eberly, David H.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">3D Game Engine Design</a>
+    <a class="toc-chapter-label" href="#top">10 · Chapter 3 Renderers</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#3-1-software-rendering">3.1 Software Rendering</a>
+<ul>
+  <li><a href="#3-1-1-vertex-shaders">3.1.1 Vertex Shaders</a></li>
+  <li><a href="#3-1-2-back-face-culling">3.1.2 Back-Face Culling</a></li>
+  <li><a href="#3-1-3-clipping">3.1.3 Clipping</a></li>
+  <li><a href="#3-1-4-rasterizing">3.1.4 Rasterizing</a></li>
+  <li><a href="#3-1-5-edge-buffers">3.1.5 Edge Buffers</a></li>
+  <li><a href="#3-1-6-scan-line-processing">3.1.6 Scan Line Processing</a></li>
+  <li><a href="#3-1-7-pixel-shaders">3.1.7 Pixel Shaders</a></li>
+  <li><a href="#3-1-8-stencil-buffering">3.1.8 Stencil Buffering</a></li>
+  <li><a href="#3-1-9-depth-buffering">3.1.9 Depth Buffering</a></li>
+  <li><a href="#3-1-10-alpha-blending">3.1.10 Alpha Blending</a></li>
+  <li><a href="#3-1-11-color-masking">3.1.11 Color Masking</a></li>
+  <li><a href="#3-1-12-texture-sampling">3.1.12 Texture Sampling</a></li>
+  <li><a href="#3-1-13-frame-buffers">3.1.13 Frame Buffers</a></li>
+</ul></li>
+<li><a href="#3-2-hardware-rendering">3.2 Hardware Rendering</a></li>
+<li><a href="#3-3-an-abstract-rendering-api">3.3 An Abstract Rendering API</a>
+<ul>
+  <li><a href="#3-3-1-construction-and-destruction">3.3.1 Construction and Destruction</a></li>
+  <li><a href="#3-3-2-camera-management">3.3.2 Camera Management</a></li>
+  <li><a href="#3-3-3-global-state-management">3.3.3 Global-State Management</a></li>
+  <li><a href="#3-3-4-buffer-clearing">3.3.4 Buffer Clearing</a></li>
+  <li><a href="#3-3-5-object-drawing">3.3.5 Object Drawing</a></li>
+  <li><a href="#3-3-6-text-and-2d-drawing">3.3.6 Text and 2D Drawing</a></li>
+  <li><a href="#3-3-7-miscellaneous">3.3.7 Miscellaneous</a></li>
+  <li><a href="#3-3-8-resource-management">3.3.8 Resource Management</a></li>
+</ul></li>
+<li><a href="#3-4-the-heart-of-the-renderer">3.4 The Heart of the Renderer</a>
+<ul>
+  <li><a href="#3-4-1-drawing-a-scene">3.4.1 Drawing a Scene</a></li>
+  <li><a href="#3-4-2-drawing-a-geometric-primitive">3.4.2 Drawing a Geometric Primitive</a></li>
+  <li><a href="#3-4-3-applying-an-effect">3.4.3 Applying an Effect</a></li>
+  <li><a href="#3-4-4-loading-and-parsing-shader-programs">3.4.4 Loading and Parsing Shader Programs</a></li>
+  <li><a href="#3-4-5-validation-of-shader-programs">3.4.5 Validation of Shader Programs</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">3D Game Engine Design</a> · 10</p>
+      <h1>Chapter 3 Renderers</h1>
+
+      <div lang="en">
+<figure class="table-wrap figure-img">
+  <img src="../images/p170-69.png" alt="" width="561" height="220" loading="lazy">
+</figure>
+<p>Now that we have seen the basics for a graphics system, let us go through the process of drawing geometric primitives in greater detail. Many of these details are handled for you by the drivers that ship with hardware-accelerated graphics cards. Some feedback was solicited from reviewers of the first edition of this book in order to identify what improvements could be made. One of the comments was to focus less on software rendering because graphics hardware is so abundant and most developers will not be exposed to that type of detail when using a graphics API. I have taken the opposite stance for three reasons:</p>
+<ol>
+  <li>Someone has to write the graphics drivers; that might be you. This is not to say that the decisions you make when designing and building drivers for hardware are the same as those for software. On fast dedicated hardware, you tend to choose algorithms that are “dumb and fast”; whereas, on CPUs you typically select algorithms that are “smart” about use of the CPU resources. However, the graphics fundamentals are the same in either case—it is just a question of what your target hardware is (CPU or GPU).</li>
+  <li>Cell phone and mobile technology is ever evolving. New embedded devices might require low-level graphics development, at least until those particular devices are enhanced with hardware support for the graphics.</li>
+  <li>Working through a software renderer—and perhaps more important, writing one—gives you a greater appreciation for what the graphics APIs are really doing for you. As simple as it might seem, when you write a software renderer, you will discover that there are a lot of decisions to make and a lot of details to tend to.</li>
+</ol>
+<p>If anything, hopefully you will get an appreciation for the level of effort a graphics hardware company must put into writing graphics drivers. We are all guilty of cursing about the bugs we discover in those drivers. What comes to my mind, though, is something about “walk a mile in my shoes . . . .”</p>
+<p>The CD-ROM contains a fully functioning software renderer that is based on shader programs. All the sample projects allow you to compile for an OpenGL renderer, a Direct3D renderer, and a software renderer. By no means is this software renderer optimized for speed. My intent is to illustrate the ideas without complicating the code with cryptic routines whose sole intent is to squeeze out a few more cycles. That said, feel free to start replacing a piece of the renderer at a time with optimized modules. For example, I do not use a Bresenham’s line-drawing algorithm for rasterizing the wireframe of a triangle mesh or for rasterizing polylines. The code does determine the correct direction in which to iterate (<em>x</em> - or <em>y</em>-direction), but it uses floating-point arithmetic to evaluate the equation of the line segment connecting points. There is no attempt to avoid the expensive conversion from a floating-point number to an integer. This alone can lead to a significant speedup in a software renderer. Mipmapping is computed on a per-pixel basis. Sometimes you will find that software renderers use cheaper alternatives, such as per-scan-line or per-triangle mipmapping, but these come at a loss of quality in the rendered scene.</p>
+<p>The shader programs to illustrate the concepts were written using Cg from NVIDIA. Most were compiled with Cg 1.4, but some used Cg 1.1 to circumvent some bugs in the 1.4 version. The compiler output is text containing assembly instructions, both for OpenGL and Direct3D. Wild Magic treats these as one of the renderer resources and loads these from disk as needed. I made this choice rather than relying on the Cg Runtime environment so that you are not forced to use a system when you prefer something else. Had I written Wild Magic for a commercial environment, and that environment used Cg or its equivalent, I would most definitely use whatever came with the environment. A consequence of my choice is that you just as readily write HLSL programs for Direct3D and compile them using the command-line HLSL compiler. Naturally, my choice means that I do not use the shader run-time environments provided by Direct3D or OpenGL 2.0. The Direct3D output files have a compound extension, <code>dx9.wmsp</code>; the OpenGL output files have a compound extension, <code>ogl.wmsp</code>; and the software renderer output files have a compound extension, <code>sft.wmsp</code>. I wrote the software shader programs myself, manually translating the Cg programs to C++ code. Nothing prevents you, though, from writing a translator to automatically convert to C++ or even to invent your own software graphics assembly language and write a compiler that converts Cg programs to your assembly.</p>
+<p>Because my intent is to illustrate and educate rather than provide you with all the bells and whistles that a graphics system can have, the rendering libraries have the ability neither to procedurally generate shader programs nor to stitch existing shaders together. These are features you will find in commercial engines. The amount of work to add these to Wild Magic is not that daunting, but will require you to choose someone’s run-time environment in order to compile the generated/stitched shader programs. Alternatively, you can shell out to the operating system and call the Cg compiler or HLSL compiler to produce the text files containing the assembly instructions, and then rely on Wild Magic to load them from disk to memory. My development plan is to incorporate support for generating and stitching shaders in a later minor version of Wild Magic 4.</p>
+<h2 id="3-1-software-rendering">3.1 Software Rendering</h2>
+<p>The job of the scene graph management system is to identify the potentially visible set of objects in each scene graph when drawing is to be performed. This process is described in Section 4.5. Once created, an iteration is made over all the objects in this set. The geometric primitive associated with each object is sent to the renderer for drawing. Let’s start by considering a geometric primitive that is a single triangle. The assumption is made that all the resources needed by the drawing operation have been given to the renderer. The details of how this is done is the topic of Section 3.3.8. All function references in this section are to the software renderer source code on the CD- ROM. The class name is <code>SoftRenderer</code>, but I will omit this in the discussion unless I need to make it clear whether <code>SoftRenderer</code> must make a computation or its base class <code>Renderer</code> does a computation.</p>
+<p>The entry point into the drawing system of the software renderer is the function <code>DrawElements</code>. You can follow along if you like by writing a simple application to draw a triangle and step through with the debugger! The entry point is quite small:</p>
+<pre><code>void DrawElements ()
+{
+    ApplyVertexShader();
+    (this-&gt;*m_aoDrawFunction[m_pkGeometry-&gt;Type])();
+}</code></pre>
+<h3 id="3-1-1-vertex-shaders">3.1.1 Vertex Shaders</h3>
+<p>The triangle has three vertices, each with a position and optional vertex attributes. Some of the vertex attributes need to be computed first; for example, if you are using dynamic lighting, the vertices have been assigned vertex normals, but the vertex colors must be computed. In fact, these colors might be blended with colors from a texture image, in which case the vertices also have texture coordinates assigned to them. The first step in the drawing process is to apply a <em>vertex shader</em> to each vertex. This amounts to calling a <em>vertex program</em> whose inputs are the vertex position and other attributes. The positions are typically passed as model-space coordinates, but this is not necessary. Also passed to the vertex program are matrices to be used for transforming the vertex positions, normals, and other quantities. The program minimally computes the clip-space coordinates of the vertex positions and returns these as outputs to be used by the clipper and rasterizer. If the model-space positions are passed to the program, then you will also pass the matrix for transforming from model space to clip space. The program can return additional outputs, some of them just as a <em>pass-through</em> (texture coordinates or vertex colors passed as inputs are returned as outputs), but others are generated by the program (tangent, normal, and bitangent for bump-mapping; texture coordinates for projected texturing).</p>
+<p>As an example, a Cg program for vertex coloring is listed next. You can find this on the CD-ROM together with other Cg shader programs in the directory</p>
+<pre><code>GeometricTools\WildMagic4\Data\ShaderPrograms\Cg</code></pre>
+<p>The file of interest is <code>VertexColor3.cg</code>. A vertex program in that file is</p>
+<pre><code>void VertexColor3VProgram
+(
+    in float4        kModelPosition  : POSITION,
+    in float3        kModelColor : COLOR,
+    out float4       kClipPosition : POSITION,
+    out float3       kVertexColor : COLOR,
+    uniform float4x4 WVPMatrix)
+{
+    // Transform the position from model space to clip space.
+    kClipPosition = mul(kModelPosition,WVPMatrix);
+
+    // Pass through the vertex color.
+    kVertexColor = kModelColor;
+}</code></pre>
+<p>The program has two inputs. The first input is the vertex position in model-space coordinates. The second input is the vertex color (red, green, blue, but no alpha). The uniform matrix <code>WVPMatrix</code> is the homogeneous transformation that maps modelspace coordinates to clip-space coordinates.</p>
+<p>The first line of code transforms the input position. The matrix itself is the concatenation of a few matrices found in the geometric pipeline; see Equation (2.74), but according to the discussion about API conventions of Section 2.8, my OpenGL, Direct3D, and software renderers all pass matrices to the vertex programs so that the vector-on-the-left convention is used. Thus,</p>
+<p><em>H</em>wvp = <em>H</em>world<em>H</em>view <em>H</em>proj</p>
+<p>is the matrix representing <code>WVPMatrix</code>, where the three matrices on the right are stored for the vector-on-the-left convention (the mathematically written matrices of Section 2.3.7 are all transposed). The transformation is</p>
+<p><strong>X</strong>clip = <strong>X</strong>model<em>H</em>wvp</p>
+<p>where <strong>X</strong><sub>model</sub> is the 1× 4 vector that represents <code>kModelPosition</code>. The <em>w</em>-value for the input point is 1. The <em>(x</em>, <em>y</em>, <em>z)</em>-values for the input point are the model-space coordinates for the vertex position. The point <strong>X</strong><sub>clip</sub> is the 1× 4 vector that represents <code>kClipPosition</code>. If you were to write the HLSL equivalent of this vertex program, your line of code for transforming the input point would be the same, placing the vector on the left and the matrix on the right in the <code>mul</code> operation.</p>
+<p>The second line of code in the vertex program is a pass-through of the vertex color. The rasterizer will interpolate both <code>kClipPosition</code> and <code>kVertexColor</code> to assign colors to the pixels making up the triangle.</p>
+<p>The vertex program call occurs in a shallow wrapper called <code>ApplyVertexShader</code>. At the time of call, the renderer already has an array of vertices to process, and it knows the size of each vertex. The vertex program outputs a chunk of data for each input vertex. The size of that chunk is the same for all the vertices, but what it contains is based on the vertex program itself. For example, if your input is a vertex position, a vertex normal, and information for dynamic lighting (material colors, light parameters, camera parameters, and so on), the output will be the clip-space position and a vertex color. The input has a 3-tuple position and a 3-tuple normal; the output has a 4-tuple position and a 4-tuple color (includes an alpha channel). The software renderer supplies the storage for the outputs, so <code>ApplyVertexShader</code> increases the size of the current output array (if necessary) to store the results passed back from the vertex program. The actual line of code that calls the vertex program is</p>
+<pre><code>m_oVProgram(afRegister,afInVertex,afOutVertex);</code></pre>
+<p>The first parameter is an array of constants. In our previous example, this array stores the matrix <em>H</em><sub>wvp</sub>. The second parameter is the input array of vertices (model-space positions and attributes). The third parameter is the output array of vertices (clipspace positions and attributes).</p>
+<p>Once the output storage is guaranteed to be large enough, the input vertices are iterated, each one passed to the vertex program, and the outputs stored in the output array. The software renderer remembers how many outputs are stored. Eventually, the clipper receives this output array and potentially generates more vertices if the triangle must be truncated by one or more frustum planes. The clipper must know how many vertices are currently in use and then increase the output array size as needed during clipping. New vertices generated by clipping are appended to the current list of output vertices.</p>
+<p>The second function call in <code>DrawElements</code> amounts to selecting the correct function to continue the drawing based on the geometric type of the object (points, polylines, triangle meshes). Since we are working with a single triangle, this function resolves to <code>DrawTriMesh</code>.</p>
+<h3 id="3-1-2-back-face-culling">3.1.2 Back-Face Culling</h3>
+<p>The first portion of <code>DrawTriMesh</code> is an iteration over the triangles of the mesh. The index array consists of triples of integers (each triple corresponding to a single triangle) and the indices used for a lookup into the array of vertices.</p>
+<p>In most circumstances, you want back-face culling to occur. If it is disabled, then you proceed immediately to the clipping stage. If culling is enabled, the default is to eliminate back-facing triangles. However, there are some special effects that require front-facing triangles to be culled. For example, planar reflections need this because the object has counterclockwise-ordered triangles to be back-face culled, but the object’s reflection has, effectively, clockwise-ordered triangles. The <code>CullState</code> class allows you to select how you want culling to occur, if at all.</p>
+<p>Assuming the default is back-face culling, let the triangle vertices be <em>(r</em><sub><em>i</em></sub><sup>′</sup>, <em>u</em><sub><em>i</em></sub><sup>′</sup>, <em>d</em><sub><em>i</em></sub><sup>′</sup>, <em>w</em><sub><em>i</em></sub><sup>′</sup><em>)</em>, 0 ≤ <em>i</em> ≤ 2, which are the clip-space coordinates of the transformed vertex positions. These are the values mentioned in Section 2.3.5, produced by Equations (2.65) through (2.67). The visibility test you are most likely familiar with is in three dimensions, not in 4D clip space. In three dimensions, if the vertices are <strong>P</strong><sub><em>i</em></sub> for 0 ≤ <em>i</em> ≤ 2 and the eye position is <strong>E</strong>, the triangle is visible when the triple scalar product is positive,</p>
+<div class="math-display" role="math" aria-label="δ = (E − P0). (P1 − P0) × (P2 − P0) &gt; 0"><span class="math-row"><span class="mr-l"></span><span class="mr-c">δ = (<b>E</b> − <b>P</b><sub>0</sub>) . (<b>P</b><sub>1</sub>− <b>P</b><sub>0</sub>) × (<b>P</b><sub>2</sub> − <b>P</b><sub>0</sub>) &gt; 0</span><span class="mr-r"></span></span></div>
+<p>The cross product portion of this expression produces a normal vector to the plane of the triangle. The eye point must be on the side of the plane to which this normal is directed, a condition captured by <em>δ &gt;</em> 0. If the triangle vertices were instead clockwise ordered, visibility is guaranteed by <em>δ &lt;</em> 0. The sign of the test is represented by the integer <code>m_iCullSignAdjust</code> in the software renderer code. Its value is modified to be consistent with the current state of the <code>CullState</code> object.</p>
+<p>In view coordinates, the eye point is <em>(r</em>, <em>u</em>, <em>d)</em> = <em>(</em>0, 0, 0<em>)</em> since it is the origin of the camera coordinate system. In clip space, the eye point is <em>(</em>0, 0, −<em>d</em><sub>max</sub> <em>d</em><sub>min</sub><em>/(d</em><sub>max</sub>, 0<em>)</em>. The visibility test is naturally three-dimensional, so it is enough to extract three components from the clip-space coordinates to use in computing <em>δ</em>. In fact, these should be the <em>(r</em> <sup>′</sup>, <em>u</em><sup>′</sup>, <em>w</em><sup>′</sup><em>)</em> components. The presence of the offset in the <em>d</em> <sup>′</sup> component makes <em>(r</em> <sup>′</sup>, <em>u</em><sup>′</sup>, <em>d</em> <sup>′</sup><em>)</em> the wrong choice, because the difference of eye point and triangle vertex is not quite the difference you think it is. In the software renderer source code you see the equivalent of</p>
+<div class="math-display" role="math" aria-label="E1 = (r1′ − r0′, u1′ − u0′, w1′ − w0′), E2 = (r2′ − r0′, u2′ − u0′, w2′ − w0′), N = E1 × E2, δ1 = σ (N. (r0′, u0′, w0′))"><span class="math-align"><span class="ma-p"></span><span class="ma-l"><b>E</b><sub>1</sub></span><span class="ma-r">= <i>(r</i><sub>1</sub><sup>′</sup> − <i>r</i><sub>0</sub><sup>′</sup>, <i>u</i><sub>1</sub><sup>′</sup> − <i>u</i><sub>0</sub><sup>′</sup> , <i>w</i><sub>1</sub><sup>′</sup> − <i>w</i><sub>0</sub><sup>′</sup>), <span class="mgap"></span> <b>E</b><sub>2</sub> = <i>(r</i><sub>2</sub><sup>′</sup> − <i>r</i><sub>0</sub><sup>′</sup>, <i>u</i><sub>2</sub><sup>′</sup> − <i>u</i><sub>0</sub><sup>′</sup> , <i>w</i><sub>2</sub><sup>′</sup> − <i>w</i><sub>0</sub><sup>′</sup>),</span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"><b>N</b></span><span class="ma-r">= <b>E</b><sub>1</sub>× <b>E</b><sub>2</sub>, <span class="mgap"></span> δ<sub>1</sub>= σ (<b>N</b> . <i>(r</i><sub>0</sub><sup>′</sup>, <i>u</i><sub>0</sub><sup>′</sup> , <i>w</i><sub>0</sub><sup>′</sup>))</span><span class="ma-n"></span></span></div>
+<p>where <em>σ</em> is the sign adjustment based on the cull state (and on the handedness of the camera coordinate system). If <em>δ</em><sub>1</sub> ≤ 0, the triangle is back facing and skipped by the drawing system (i.e., culled). The test may be summarized in the equivalent determinant form as</p>
+<div class="math-display" role="math" aria-label="⎡ ⎤ r0′ u0′ w0′ δ1 = σ det ⎣ r1′ u1′ w1′ ⎦ r2′ u2′ w2′ (3.1) = σ (w0′ (r1′ u2′ − r2′ u1′) − w1′ (r0′ u2′ − r2′ u0′) + w2′ (r0′ u1′ − r1′ u0′))"><span class="math-align"><span class="ma-p"></span><span class="ma-l">δ<sub>1</sub></span><span class="ma-r">= σ det <span class="matrix bracket"><table><tr><td><i>r</i><sub>0</sub><sup>′</sup></td><td><i>u</i><sub>0</sub><sup>′</sup></td><td><i>w</i><sub>0</sub><sup>′</sup></td></tr><tr><td><i>r</i><sub>1</sub><sup>′</sup></td><td><i>u</i><sub>1</sub><sup>′</sup></td><td><i>w</i><sub>1</sub><sup>′</sup></td></tr><tr><td><i>r</i><sub>2</sub><sup>′</sup></td><td><i>u</i><sub>2</sub><sup>′</sup></td><td><i>w</i><sub>2</sub><sup>′</sup></td></tr></table></span></span><span class="ma-n"><span class="eqno">(3.1)</span></span><span class="ma-p"></span><span class="ma-l"></span><span class="ma-r">= <i>σ (w</i><sub>0</sub><sup>′</sup><i>(r</i><sub>1</sub><sup>′</sup><i>u</i><sub>2</sub><sup>′</sup> − <i>r</i><sub>2</sub><sup>′</sup><i>u</i><sub>1</sub><sup>′</sup>) − <i>w</i><sub>1</sub><sup>′</sup><i>(r</i><sub>0</sub><sup>′</sup><i>u</i><sub>2</sub><sup>′</sup> − <i>r</i><sub>2</sub><sup>′</sup><i>u</i><sub>0</sub><sup>′</sup>) + <i>w</i><sub>2</sub><sup>′</sup><i>(r</i><sub>0</sub><sup>′</sup><i>u</i><sub>1</sub><sup>′</sup> − <i>r</i><sub>1</sub><sup>′</sup><i>u</i><sub>0</sub><sup>′</sup>))</span><span class="ma-n"></span></span></div>
+<p>The edge differences could be used for the middle and last row, but the determinant value remains the same.</p>
+<p>As always, floating-point round-off errors can cause problems. In the case of back-face culling, the floating-point computations that produce <em>δ</em><sub>1</sub> can lead to misclassifications. A back-facing triangle might be classified as front facing. This is not a serious problem, because for closed surfaces, the front-facing triangles will overdraw a back-facing triangle. The other misclassification is a problem. When a front-facing triangle is misclassified as back facing, it is not drawn when it should be. This leads to small holes in a rendered scene. Assuming no other triangles are drawn to the same pixels of the missing one, you will see the background color through the holes. In the Wild Magic software renderer, when the visibility test indicates that a triangle is back facing, I do some additional work to check if the triangle is really a misclassified front-facing triangle. My choice is to project the vertices to window coordinates, with truncation to integer values, and to formulate the visibility test in those coordinates. However, you must make sure the vertices are all in front of the camera—this is a matter of verifying that all the <em>w</em><sup>′</sup> components are positive. The test without the rounding step is as follows. The projections are</p>
+<div class="math-display" role="math" aria-label="(xi, yi) = (a0 + a1(ri′/wi′), b0 + b1(ui′ /wi′)), 0 ≤ i ≤ 2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>(xi</i>, <i>yi)</i> = <i>(a</i><sub>0</sub> + <i>a</i><sub>1</sub><i>(r</i><sub><i>i</i></sub><sup>′</sup><i>/w</i><sub><i>i</i></sub><sup>′</sup>), <i>b</i><sub>0</sub> + <i>b</i><sub>1</sub><i>(u</i><sub><i>i</i></sub><sup>′</sup><i>/w</i><sub><i>i</i></sub><sup>′</sup>)), <span class="mgap"></span> 0 ≤ <i>i</i> ≤ 2</span><span class="mr-r"></span></span></div>
+<p>where <em>a</em><sub>0</sub>, <em>a</em><sub>1</sub>, <em>b</em><sub>0</sub>, and <em>b</em><sub>1</sub> are constants that depend on the current window width, height, and viewport settings. When the full viewport is in use, the constants are <em>a</em><sub>0</sub> = <em>W/</em>2, <em>a</em><sub>1</sub> = <em>W/</em>2, <em>b</em><sub>0</sub> = <em>H /</em>2, and <em>b</em><sub>1</sub> = −<em>H /</em>2, where <em>W</em> is the window width and <em>H</em> is the window height. The visibility test is</p>
+<div class="math-display" role="math" aria-label="δ2 = σ (x2 − x0, y2 − y0). (x1 − x0, y1 − y0)⊥ (3.2)"><span class="math-row"><span class="mr-l"></span><span class="mr-c">δ<sub>2</sub> = <i>σ (x</i><sub>2</sub> − <i>x</i><sub>0</sub>, <i>y</i><sub>2</sub> − <i>y</i><sub>0</sub>) . <i>(x</i><sub>1</sub>− <i>x</i><sub>0</sub>, <i>y</i><sub>1</sub>− <i>y</i><sub>0</sub>)<sup>⊥</sup></span><span class="mr-r"><span class="eqno">(3.2)</span></span></span></div>
+<p>where <em>(u</em>, <em>v)</em><sup>⊥</sup> = <em>(v</em>, −<em>u)</em>. The triangle is back facing when <em>δ</em><sub>2</sub> ≤ 0. It may be shown that the visibility tests are related by <em>δ</em><sub>2</sub> = −<em>a</em><sub>1</sub><em>b</em><sub>1</sub><em>δ</em><sub>1</sub><em>/(w</em><sub>0</sub><em>w</em><sub>1</sub><em>w</em><sub>2</sub><em>)</em>, where <em>δ</em><sub>1</sub> is defined in Equation (3.1). Thus, Sign<em>(δ</em><sub>1</sub><em>)</em> = Sign<em>(δ</em><sub>2</sub><em>)</em>.</p>
+<p><strong>Exercise 3.1</strong> For a window of width <em>W</em> = 640 and height <em>H</em>, and for <em>σ</em> = 1, verify that Equations (3.1) and (3.2) produce numerically computed values of the same sign for the following points of the form <em>(r</em> <sup>′</sup>, <em>u</em><sup>′</sup>, <em>w</em><sup>′</sup><em>)</em>:</p>
+<div class="math-display" role="math" aria-label="V0 = (−4.4538450, −2.6110454, +5.8253970), V1 = (−4.1239305, −2.5799429, +5.8253970), and V2 = (−4.1239305, −2.6758144, +6.0793653)."><span class="math-align"><span class="ma-p"></span><span class="ma-l"><b>V</b><sub>0</sub></span><span class="ma-r">= (−4.4538450, −2.6110454, +5.8253970),</span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"><b>V</b><sub>1</sub></span><span class="ma-r">= (−4.1239305, −2.5799429, +5.8253970), and</span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"><b>V</b><sub>2</sub></span><span class="ma-r">= (−4.1239305, −2.6758144, +6.0793653).</span><span class="ma-n"></span></span></div>
+<p>Project these points to window coordinates and truncate to integer values. Substitute the integer-valued coordinates into Equation (3.2) and show that the result has the opposite sign of that produced by using the floating-point-valued coordinates. <strong>Exercise 3.2</strong> Construct a triangle for which Equation (3.1) produces a positive value and Equation (3.2) produces a negative value when using floating-point arithmetic and when the second equation uses the floating-point inputs, not the truncated integer inputs. In this case, the two tests disagree about the orientation of the triangle. Similarly, construct a triangle for which Equation (3.1) produces a negative value and Equation (3.2) produces a positive value when using floating-point arithmetic and when the second equation uses the floating-point inputs, not the truncated integer inputs.</p>
+<h3 id="3-1-3-clipping">3.1.3 Clipping</h3>
+<p>Once a triangle is determined to be front facing, it needs to be clipped against the planes of the view frustum. As mentioned in Section 2.4.3, you can implement clipping in a couple of ways. The first is plane-at-a-time clipping, where a list of triangles is maintained. Initially, the list has one triangle—the one just determined to be front facing. Each triangle is tested for intersection with a frustum plane. If it does intersect, the portion on the frustum side of the plane is placed back in the list for clipping against other frustum planes. If the portion is still a triangle, it is immediately placed back in the list. If the portion is a quadrilateral, it is split into two triangles and these are put back in the list.</p>
+<p>The other clipping method was polygon-of-intersection clipping. This method maintains a convex polygon that is initially the front-facing triangle. The polygon is clipped against each of the six frustum planes. The final polygon is then split into a triangle fan, each triangle sent to the rasterizer for drawing. This is the method I choose to implement. The entry point to the clipping system is the function</p>
+<pre><code>void ClipPolygon (int&amp; riQuantity, int aiIndex[SOFT_MAX_CLIP_INDICES],
+    int aiEdge[SOFT_MAX_CLIP_INDICES]);</code></pre>
+<p>On input, <code>riQuantity</code> is 3, which is the number of vertices of the initial polygon (the front-facing triangle). The <code>aiIndex</code> array stores the indices into the vertex array that stores the output from the vertex programs. On output, the value of <code>riQuantity</code> is the number of vertices for the convex polygon that was obtained by clipping the triangle against the frustum planes and against user-defined clipping planes. If new vertices were generated by clipping, they are stored in the output vertex array. The first <code>riQuantity</code> indices in <code>aiIndex</code> represent the vertices of the convex polygon. The array <code>aiEdge</code> is used to store information about the edges of the convex polygon but is used only for the purpose of wireframe drawing. When a wireframe is displayed, you want only edges drawn from the original triangles before clipping. The clipper generates new edges, but we do not want these to be displayed. How the information in <code>aiEdge</code> supports this distinction will be made clear in a moment.</p>
+<p>The <code>ClipPolygon</code> function is a shallow wrapper that iterates over the frustum planes and calls a specialized function of the same name but with one additional parameter—the plane. After the frustum planes are processed, any user-defined clipping planes are processed.</p>
+<p>The specialized function is</p>
+<pre><code>void ClipPolygon (const Vector4f&amp; rkPlane, int&amp; riQuantity,
+    int aiIndex[SOFT_MAX_CLIP_INDICES],
+    int aiEdge[SOFT_MAX_CLIP_INDICES]);</code></pre>
+<p>Its job is to test on which side of the frustum plane the vertices lie. Notice that the input plane is passed in as a 4-tuple, <em>(n</em><sub>0</sub>, <em>n</em><sub>1</sub>, <em>n</em><sub>2</sub>, −<em>d)</em>, where the plane normal is <strong>N</strong> = <em>(n</em><sub>0</sub>, <em>n</em><sub>1</sub>, <em>n</em><sub>2</sub><em>)</em> and the plane constant is <em>d</em>. A clip-space vertex <em>(r</em> <sup>′</sup>, <em>u</em><sup>′</sup>, <em>d</em> <sup>′</sup>, <em>w</em><sup>′</sup><em>)</em> is on the frustum side of the plane whenever</p>
+<div class="math-display" role="math" aria-label="(n0, n1, n2, −d). (r ′, u′, d ′, w′) ≥ 0"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>(n</i><sub>0</sub>, <i>n</i><sub>1</sub>, <i>n</i><sub>2</sub>, −<i>d)</i> . <i>(r</i><sup>′</sup>, <i>u</i><sup>′</sup>, <i>d</i><sup>′</sup>, <i>w</i><sup>′</sup>) ≥ 0</span><span class="mr-r"></span></span></div>
+<p>The function computes <em>p</em>, the number of vertices for which the dot product is positive (vertex is strictly inside the frustum), and <em>n</em>, the number of vertices for which the dot product is negative (vertex is outside the frustum). If <em>k</em> is the number of polygon vertices, then <em>p</em> + <em>n</em> ≤ <em>k</em> (vertices exactly on the frustum plane are not counted).</p>
+<p>If <em>p</em> = 0, then the entire polygon is outside the frustum, possibly with one or more vertices on the frustum plane itself, so the polygon is culled. The returned quantity of vertices is zero so that the calling function knows to terminate clipping; that is, the polygon need not be tested for intersection with any more clipping planes. If <em>p &gt;</em> 0 and <em>n</em> = 0, then the entire polygon is inside the frustum, possibly with one or two vertices on the frustum plane itself, so the polygon does not need clipping. The last case is <em>p &gt;</em> 0 and <em>n &gt;</em> 0, so the polygon is partially inside the frustum and partially outside the frustum. It does require clipping and is passed to the function <code>ClipPolygonAgainstPlane</code>. The code to compute the dot products also computes the first index for which a dot product is positive. This index is used to start an iteration over the edges of the convex polygon during the clipping phase. The first index is also passed to <code>ClipPolygonAgainstPlane</code>.</p>
+<p><strong>Exercise 3.3</strong> You will notice that the source code compares a dot product <em>δ</em> using <em>δ &gt;</em> 0 and <em>δ &lt;</em> 0. That means the test for a vertex occurring on the frustum plane is the exact comparison <em>δ</em> = 0. Normally, such a comparison is not recommended for floating-point arithmetic, because of numerical round-off errors leading to incorrect classifications. If, instead, a small tolerance <em>ε &gt;</em> 0 were used—say, <em>δ &gt; ε</em> to call the dot product positive, <em>δ &lt;</em> −<em>ε</em> to call the dot product negative, and |<em>δ</em>| ≤ <em>ε</em> to call the dot product zero—what are the potential consequences farther down the geometric pipeline?</p>
+<p>Figure 3.1 shows a convex polygon clipped by an edge of a rectangle that represents the view frustum. For the sake of argument, let the current polygon have <em>k</em> vertices. The polygon of Figure 3.1 has a first vertex inside the frustum, <strong>P</strong><sub><em>f</em></sub>, where <em>f</em> ≥ 0. The previous vertex is <strong>P</strong><sub><em>f</em></sub><sub>−1</sub>, where the index is computed modulo <em>k</em>. That is,</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p179-70.png" alt="Figure 3.1 A convex polygon clipped by an edge of a rectangle that represents the view frustum." width="174" height="182" loading="lazy">
+  <figcaption class="figure-caption">Figure 3.1 A convex polygon clipped by an edge of a rectangle that represents the view frustum.</figcaption>
+</figure>
+<p>if <em>f &gt;</em> 0, the previous index is <em>f</em> − 1. If <em>f</em> = 0, the index is <em>k</em> − 1 (the same as−1 modulo <em>k</em>). The polygon also has a last vertex inside the frustum, <strong>P</strong><sub><em>ℓ</em></sub>. Its successor is <strong>P</strong><sub><em>ℓ</em></sub><sub>+1</sub>, where the index is computed modulo <em>k</em>; if <em>ℓ &lt; k</em> − 1, then the next index is <em>ℓ</em> + 1, but if <em>ℓ</em> = <em>k</em> − 1, then the next index is 0 (the same as <em>k</em> modulo <em>k</em>). The edge from the vertex <strong>P</strong><sub><em>f</em></sub><sub>−1</sub> to <strong>P</strong><sub><em>f</em></sub> intersects the frustum plane, so a clip vertex must be generated:</p>
+<div class="math-display" role="math" aria-label="( ) δf −1 C0 = Pf−1 + (Pf − Pf−1) δf −1 − δf"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>C</b><sub>0</sub> = <b>P</b><sub><i>f</i>−1</sub>+ <span class="delim" style="font-size:2.40em">(</span><span class="frac"><span class="num"><i>δf</i><sub>−1</sub></span><span class="den"><i>δf</i><sub>−1</sub>− <i>δf</i></span></span><span class="delim" style="font-size:2.40em">)</span> (<b>P</b><sub><i>f</i></sub> − <b>P</b><sub><i>f</i>−1</sub>)</span><span class="mr-r"></span></span></div>
+<p>where <em>δi</em> is the dot product associated with <strong>P</strong><sub><em>i</em></sub> relative to the current frustum plane. The positions <strong>P</strong><sub><em>i</em></sub> are clip-space coordinates that were computed by the vertex program and stored in the output array. Vertex attributes were computed or passed through and also stored in the output array. These must be interpolated as well so that the new clip vertex has its own attributes. The function <code>ClipInterpolate</code> does this work and appends the new vertex to the output array. Notice that the interpolation is linear, not perspective. The edge from <strong>P</strong><sub><em>ℓ</em></sub> to <strong>P</strong><sub><em>ℓ</em></sub><sub>+1</sub> intersects the frustum plane, so another clip vertex must be generated:</p>
+<div class="math-display" role="math" aria-label="( ) δℓ C1 = Pℓ + (Pℓ+1 − Pℓ) δℓ − δℓ+1"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>C</b><sub>1</sub>= <b>P</b><sub>ℓ</sub> + <span class="delim" style="font-size:2.40em">(</span><span class="frac"><span class="num">δℓ</span><span class="den">δℓ − δℓ<sub>+1</sub></span></span><span class="delim" style="font-size:2.40em">)</span> (<b>P</b><sub>ℓ+1</sub>− <b>P</b><sub>ℓ</sub>)</span><span class="mr-r"></span></span></div>
+<p>Once again, <code>ClipInterpolate</code> has the responsibility for interpolating the vertex positions and attributes.</p>
+<p>The clipped convex polygon has vertices</p>
+<p><strong>C</strong><sub>0</sub>, <strong>P</strong><sub><em>f</em></sub>, . . . , <strong>P</strong><sub><em>ℓ</em></sub>, <strong>C</strong><sub>1</sub></p>
+<p>The edge from <strong>C</strong><sub>1</sub> back to <strong>C</strong><sub>0</sub> is the final edge of the polygon, the other edges strictly inside the frustum. The new clip vertices are stored in the output array (by <code>ClipIn-</code></p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p180-71.png" alt="Figure 3.2 (a) A triangle clipped by one edge of a rectangle. (b) A triangle clipped by two edges of a rectangle." width="490" height="144" loading="lazy">
+  <figcaption class="figure-caption">Figure 3.2 (a) A triangle clipped by one edge of a rectangle. (b) A triangle clipped by two edges of a rectangle.</figcaption>
+</figure>
+<p><code>terpolate</code>); call them <strong>P</strong><sub><em>m</em></sub> and <strong>P</strong><sub><em>m</em></sub><sub>+1</sub>. The polygon indices, in order, are <em>m</em>, <em>f</em>, . . . , <em>ℓ</em>, <em>m</em> + 1. During the clipping, these indices are stored in the temporary array <code>aiCIndex</code>. Once clipping is finished, <code>aiCIndex</code> is copied to <code>aiIndex</code> for use in clipping by the next plane.</p>
+<p>Now for an explanation about the input array <code>aiEdge</code> to the function <code>ClipPolygon</code> and its temporary array counterpart, <code>aiEIndex</code>. Figure 3.2 shows two configurations for a triangle clipped by a rectangle that represents the view frustum. Part (a) of the figure shows a triangle clipped by one edge of the rectangle. The original vertices are <strong>P</strong><sub>0</sub>, <strong>P</strong><sub>1</sub>, and <strong>P</strong><sub>2</sub>. The edge index array is initialized with the indices 0, 1, and 2. These are listed in the figure as <em>e</em> = 0, <em>e</em> = 1, and <em>e</em> = 2. When the clip vertex is computed on the edge from <strong>P</strong><sub>0</sub> to <strong>P</strong><sub>1</sub>, it is assigned the edge index from the first edge vertex. In this case, the clip vertex is <strong>P</strong><sub>3</sub> and is assigned <em>e</em> = 0, which is the edge index for <strong>P</strong><sub>0</sub>. The clip vertex for the edge from <strong>P</strong><sub>2</sub> to <strong>P</strong><sub>0</sub> is <strong>P</strong><sub>4</sub> and is assigned <em>e</em> = 2, which is the edge index for <strong>P</strong><sub>2</sub>. The idea is simple—the clip vertex is assigned the index of the original triangle edge on which it lives.</p>
+<p>The clipped triangle is a quadrilateral, so it is split into two triangles, 〈<strong>P</strong><sub>1</sub>, <strong>P</strong><sub>2</sub>, <strong>P</strong><sub>3</sub>〉 and 〈<strong>P</strong><sub>2</sub>, <strong>P</strong><sub>4</sub>, <strong>P</strong><sub>3</sub>〉. The edges 〈<strong>P</strong><sub>2</sub>, <strong>P</strong><sub>3</sub>〉 and 〈<strong>P</strong><sub>3</sub>, <strong>P</strong><sub>4</sub>〉 were introduced by clipping, so we do not want them to be displayed in wireframe mode. The <code>DrawTriMesh</code> function has a block of code that is entered when wireframe mode is selected:</p>
+<pre><code>for (int j0 = iQuantity - 1, j1 = 0; j1 &lt; iQuantity; j0 = j1++)
+{
+    if (aiIndex[j0] &lt; iVQuantity
+    ||  aiIndex[j1] &lt; iVQuantity
+    ||  aiEdge[j0] == aiEdge[j1])
+    {
+        RasterizeEdge(aiIndex[j0],aiIndex[j1]);
+    }
+}</code></pre>
+<p>The value <code>iVQuantity</code> is the number of vertices in the output vertex array <em>before</em> clipping of any triangles. The value <code>iQuantity</code> is the number of vertices of the convex polygon, which is four in our current example. The vertex indices for the convex polygon are stored in <code>aiIndex</code>, and the indices of the edges on which these vertices live are stored in <code>aiEdge</code>. Edges introduced by the triangle fan are not processed in this loop. In our example, the edge 〈<strong>P</strong><sub>2</sub>, <strong>P</strong><sub>3</sub>〉 was such an edge. The first two Boolean conditions in the loop allow an edge to be drawn if one of its endpoints is an original vertex of the triangle. In Figure 3.2 (a), the edges 〈<strong>P</strong><sub>3</sub>, <strong>P</strong><sub>1</sub>〉, 〈<strong>P</strong><sub>1</sub>, <strong>P</strong><sub>2</sub>〉, and 〈<strong>P</strong><sub>2</sub>, <strong>P</strong><sub>4</sub>〉 satisfy these conditions. However, the edge 〈<strong>P</strong><sub>4</sub>, <strong>P</strong><sub>3</sub>〉 does not.</p>
+<p>In Figure 3.2 (b), only the edges 〈<strong>P</strong><sub>3</sub>, <strong>P</strong><sub>5</sub>〉 and 〈<strong>P</strong><sub>4</sub>, <strong>P</strong><sub>6</sub>〉 should be drawn in wireframe. Neither edge satisfies the condition <code>aiIndex[j0]&lt;iVQuantity</code> nor <code>aiIn-dex[j1]&lt;iVQuantity</code>, but they both satisfy the condition <code>aiEdge[j0]==aiEdge[j1]</code>.</p>
+<h3 id="3-1-4-rasterizing">3.1.4 Rasterizing</h3>
+<p>When the triangle fan of the convex polygon is to be drawn, the block of code in <code>DrawTriMesh</code> to handle this is</p>
+<pre><code>int iNumTriangles = iQuantity - 2;
+for (int j = 1; j &lt;= iNumTriangles; j++)
+{
+    RasterizeTriangle(aiIndex[0],aiIndex[j],aiIndex[j+1]);
+}</code></pre>
+<p>where <code>iQuantity</code> is the number of vertices in the convex polygon. The function <code>RasterizeTriangle</code> has the responsibility to draw the pixels in each of the input triangles, performing perspective interpolation as needed.</p>
+<p>The first portion of <code>RasterizeTriangle</code> accesses the three clip-space coordinates for the triangle vertices and projects them to window space via the function <code>Clip-ToWindow</code>. The returned values from <code>ClipToWindow</code> are <code>fX</code> and <code>fY</code>, which are the floating-point values for the pixel location; <code>fDepth</code>, which is the normalized depth at the pixel (its value is in [0, 1]); and <code>fInverseW</code>, which is the reciprocal of the <em>w</em>-value of the input clip-space coordinate. The depth and inverse <em>w</em>-values are not needed initially; the floating-point window coordinates are truncated to integer values and are used to start the edge buffer construction.</p>
+<p>Before the edge buffer construction, a small block of code is used to trap backfacing triangles. Recall that <code>DrawTriMesh</code> itself has code to detect back-facing triangles and cull them, but that block of code uses floating-point arithmetic. Numerical round-off errors can cause triangles that are back facing but nearly front facing (i.e., they are seen nearly edge-on by the camera) to be classified as front facing. These are sent through the clipper and finally to the triangle rasterizer. A more aggressive algorithm could be used to prevent such triangles from reaching the rasterizer, but most likely you would need exact arithmetic to guarantee correct classification all the time. This is an expense that all triangles would incur, so I chose instead not to penalize the system for all triangles when only a small number have the chance of making their way to the clipper and rasterizer. The rasterizer test for back-facing triangles is an exact test, so any triangles that are rasterized are guaranteed to be front facing.</p>
+<p>Exercise If the back-face culling is removed from the preclipping stage and you allow the afore- 3.4 mentioned block of code to do all the back-face culling, will the rendered results be correct? Justify your answer. You can experiment with this by modifying the software renderer and running either the <code>Terrain</code> or <code>VolumeFog</code> samples.</p>
+<h3 id="3-1-5-edge-buffers">3.1.5 Edge Buffers</h3>
+<p>The edge buffer algorithm is designed to identify the starting and ending <em>x</em> -values on each scan line that contains pixels covered by the triangle. The basic idea is to rasterize the edges connecting the vertices, assigning to each edge pixel the attributes that are obtained by perspective interpolation of the vertex endpoints of the edge. Equation (2.113) is used for the perspective interpolation.</p>
+<p>An optimized software renderer will use Bresenham’s algorithm to generate the pixels along an edge. The Wild Magic software renderer is not optimized, using instead floating-point arithmetic to generate the pixels by evaluating the segment <em>(x</em><sub>0</sub>, <em>y</em><sub>0</sub><em>)</em> + <em>t ((x</em><sub>1</sub>, <em>y</em><sub>1</sub><em>)</em> − <em>(x</em><sub>0</sub>, <em>y</em><sub>0</sub><em>))</em> connecting the edge endpoints <em>(x</em><sub>0</sub>, <em>y</em><sub>0</sub><em>)</em> and <em>(x</em><sub>1</sub>, <em>y</em><sub>1</sub><em>)</em> for appropriate values of <em>t</em>.</p>
+<p>Edge rasterizers need to pay attention to processing the pixels along an edge shared by two triangles. First, Bresenham’s algorithm is not guaranteed to produce the same set of pixels when traversing the edge in both directions. That is, if the pixel identification starts with <em>(x</em><sub>0</sub>, <em>y</em><sub>0</sub><em>)</em> and incrementally generates <em>(x</em>, <em>y)</em> values until it reaches <em>(x</em><sub>1</sub>, <em>y</em><sub>1</sub><em>)</em>, you can get a different set of pixels if you start with <em>(x</em><sub>1</sub>, <em>y</em><sub>1</sub><em>)</em> and incrementally generate pixels until you reach <em>(x</em><sub>0</sub>, <em>y</em><sub>0</sub><em>)</em>. Figure 3.3 shows such an example.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p182-72.png" alt="Figure 3.3 Bresenham’s algorithm can generate different sets of pixels depending on the direction of traversal. (a) The pixels are traversed from the left point (x, y + 1) to the right point (x + 4, y). (b) The pixels are traversed from the right point (x + 4, y) to the left point (x, y + 1)." width="288" height="83" loading="lazy">
+  <figcaption class="figure-caption">Figure 3.3 Bresenham’s algorithm can generate different sets of pixels depending on the direction of traversal. (a) The pixels are traversed from the left point <em>(x</em>, <em>y</em> + 1<em>)</em> to the right point <em>(x</em> + 4, <em>y)</em>. (b) The pixels are traversed from the right point <em>(x</em> + 4, <em>y)</em> to the left point <em>(x</em>, <em>y</em> + 1<em>)</em>.</figcaption>
+</figure>
+<p>One line-drawing algorithm that avoids the problem of traversal direction is the <em>midpoint</em> algorithm. You start with the midpoint <em>(xm</em>, <em>ym)</em> of the endpoints and apply Bresenham’s algorithm twice, once to iterate from <em>(xm</em>, <em>ym)</em> to <em>(x</em><sub>0</sub>, <em>y</em><sub>0</sub><em>)</em> and once to iterate from <em>(xm</em>, <em>ym)</em> to <em>(x</em><sub>1</sub>, <em>y</em><sub>1</sub><em>)</em>. Regardless of the order in which you process the edge endpoints, you will generate the same sets of pixels.</p>
+<p>An alternative, and the one I have implemented, is to guarantee that you always start the pixel iteration from the endpoint of smallest <em>y</em> -value to the endpoint of largest <em>y</em> -value. The function <code>ComputeEdgeBuffers</code> arranges for this to happen by sorting the <em>y</em> -values of the triangle vertices. If the three <em>y</em> -values are distinct, two edges are processed to fill in one edge buffer, and the remaining edge is used to fill in the other edge buffer. In the logic of <code>ComputeEdgeBuffers</code>, a function <code>ThreeBuffers</code> is called to fill the edge buffers. If two <em>y</em> -values are equal, then only two edges need to be processed, one for each edge buffer. A function <code>TwoBuffers</code> is called to fill the edge buffers in this case.</p>
+<p>Both <code>ThreeBuffers</code> and <code>TwoBuffers</code> make calls to the function <code>ComputeEdgeBuffer</code> to fill in the appropriate buffer. This function assigns the endpoint attributes to the edge buffer, calls the function to perspectively interpolate the attributes for the pixels on the edge associated with the edge buffer, and then computes the <em>x</em> -values for those pixels. This information is returned to the triangle rasterizer to be used for perspective interpolation along the scan lines.</p>
+<p>Figure 3.4 shows an example of a triangle and the edge buffers associated with it. The minimum edge buffer (on the left) is generated by one edge of the triangle. The maximum edge buffer (on the right) is generated by two edges of the triangle. Both edge buffers have a minimum <em>y</em> -value of 0 and a maximum <em>y</em> -value of 12. The minimum edge buffer has <em>x</em> -values 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0, and 0, listed from</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p183-73.png" alt="Figure 3.4 A triangle and its associated edge buffers. The minimum edge buffer (on the left) is generated by one edge of the triangle. The maximum edge buffer (on the right) is generated by two edges of the triangle." width="275" height="208" loading="lazy">
+  <figcaption class="figure-caption">Figure 3.4 A triangle and its associated edge buffers. The minimum edge buffer (on the left) is generated by one edge of the triangle. The maximum edge buffer (on the right) is generated by two edges of the triangle.</figcaption>
+</figure>
+<p>minimum <em>y</em> to maximum <em>y</em>. The maximum edge buffer has <em>x</em> -values 6, 7, 8, 9, 10, 11, 12, 13, 14, 11, 8, 5, and 2, listed from minimum <em>y</em> to maximum <em>y</em>. The additional gray squares are those pixels that would be visited using Bresenham’s line-drawing algorithm, but they are not part of the edge buffers. Only the pixels with extreme <em>x</em> - values are part of the edge buffers. The vertices of the triangle are colored red, yellow, and blue. The other nongray colors are obtained by interpolation of the vertex colors.</p>
+<h3 id="3-1-6-scan-line-processing">3.1.6 Scan Line Processing</h3>
+<p>Once the edge buffers are constructed for a triangle, we are ready to interpolate the vertex attributes on each scan line intersecting the triangle. The function <code>Rasterize-Triangle</code> implements the following pseudocode:</p>
+<pre><code>int ymin = &lt;minimum y for edge buffers&gt;;
+int ymax = &lt;maximum y for edge buffers&gt;;
+for (y = ymin; y &lt;= ymax; y++)
+{
+    int xmin = &lt;minimum x for scan line y&gt;;
+    int xmax = &lt;maximum x for scan line y&gt;;
+
+    draw the pixel (xmin,y);
+
+    interpolate attributes at (x,y) for xmin&lt;x&lt; xmax;
+    for (x = xmin+1; x &lt; xmax; x++)
+    {
+        draw the pixel (x,y);
+    }
+
+    draw the pixel (xmax,y);
+}</code></pre>
+<p>Figure 3.4 shows vertex colors at the edge buffer pixels, but when the vertex attributes are computed during edge buffer construction, the pixels are not actually drawn. The attribute information is stored in addition to the edge buffer pixel locations. The drawing takes place in the aforementioned loops. The rasterization of the triangle in Figure 3.4 is shown in Figure 3.5.</p>
+<p>The scan line processing loops have a subtle problem. If two triangles share an edge, the rasterizer will draw the shared pixels twice. Although inefficient, as long as all objects are opaque, the rendered results will be visually correct. However, if any form of blending is used, the results will be incorrect. Figure 3.6 illustrates the problem when the pixel colors generated by the rasterizer are to be added into the current frame buffer. Each pair of triangles has a shared edge. All three triangles share a vertex. As a whole, the three triangles should be drawn as shown in part (b) of the</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p185-74.png" alt="Figure 3.5 The rasterized triangle of Figure 3.4." width="265" height="200" loading="lazy">
+  <figcaption class="figure-caption">Figure 3.5 The rasterized triangle of Figure 3.4.</figcaption>
+</figure>
+<figure class="table-wrap figure-img">
+  <img src="../images/p185-75.png" alt="" width="600" height="182" loading="lazy">
+</figure>
+<ol>
+  <li>Gray scale shows the sharing (b) The desired result (c) The actual result</li>
+</ol>
+<p>Figure 3.6 Three triangles that share edges. The frame buffer has all black pixels. (a) The pixel sharing is shown in shades of gray. The light gray pixels are not shared at all, each belonging to a single triangle. The dark gray pixels correspond to the edge shared by two adjacent triangles. The black pixel corresponds to a vertex shared by the three triangles. (b) The desired result is to add the triangle pixel colors into the frame buffer for the three triangles as a whole. (c) The actual result when the shared pixels are added multiple times to the frame buffer.</p>
+<p>figure. However, they actually are drawn as shown in part (c) of the figure. The vertex color of all the triangle vertices is dark blue. The nonshared pixels have their dark blue color added to the frame buffer. The twice-shared pixels have their colors added twice, producing pixels with a lighter blue color. The pixel shared by all triangles has its color added three times, producing a pixel with the lightest blue color.</p>
+<p>Naturally, this example shows it is desirable to draw a mesh of triangles so that pixels corresponding to shared edges and shared vertices are drawn only once. One method for handling this is to rasterize the triangles using the <em>top-left rule</em>. A description of this in found in [Cor], but it is missing the details of a pathological case that can arise. The floating-point window coordinates for the triangle vertices are used. During rasterization, the pixel centers (the integer-valued window coordinates) are analyzed for containment in the triangle. If a pixel center is strictly inside the current triangle, then the pixel is drawn by the rasterizer. If the pixel center is outside the current triangle, then the pixel is not drawn. If an adjacent triangle contains the pixel center in its interior, the pixel will be drawn when that triangle is rasterized. The difficult case is when a pixel center is on an edge of the triangle. If the edge is shared by two triangles, a decision must be made regarding which triangle should be responsible for drawing each of the pixels that correspond to the edge.</p>
+<p>Let the triangle have vertices <em>(xi</em>, <em>yi)</em> for 0 ≤ <em>i</em> ≤ 2, which are floating-point window coordinates. A <em>top edge</em> of a triangle is one for which two vertices have the same <em>y</em> -value and the other vertex has a <em>y</em> -value that is larger. For example, if <em>y</em><sub>0</sub> = <em>y</em><sub>1</sub> <em>&lt; y</em><sub>2</sub>, the triangle has a top edge. A <em>left edge</em> of a triangle is one that is to the left of the triangle interior in the <em>x</em> -direction. For example, if <em>y</em><sub>0</sub> <em>&lt; y</em><sub>1</sub> <em>&lt; y</em><sub>2</sub> and <em>x</em><sub>1</sub> <em>&lt; x</em><sub>0</sub> <em>&lt; x</em><sub>2</sub>, the edge from <em>(x</em><sub>0</sub>, <em>y</em><sub>0</sub><em>)</em> to <em>(x</em><sub>1</sub>, <em>y</em><sub>1</sub><em>)</em> is a left edge and the edge from <em>(x</em><sub>1</sub>, <em>y</em><sub>1</sub><em>)</em> to <em>(x</em><sub>2</sub>, <em>y</em><sub>2</sub><em>)</em> is a left edge. Another example using the same <em>y</em> -values is <em>x</em><sub>0</sub> <em>&lt; x</em><sub>2</sub> <em>&lt; x</em><sub>1</sub>. The edge from <em>(x</em><sub>0</sub>, <em>y</em><sub>0</sub><em>)</em> to <em>(x</em><sub>2</sub>, <em>y</em><sub>2</sub><em>)</em> is a left edge.</p>
+<p>When a pixel center lies exactly on a triangle edge, the top-left rule is used as a tiebreaker. If the pixel center lies on the top edge of the current triangle, this triangle is responsible for drawing the pixel. An adjacent triangle sharing the edge has a <em>bottom</em> <em>edge</em> but ignores pixels whose centers are exactly on this edge. Similarly, if the pixel center lies on the left edge of the current triangle, this triangle is responsible for drawing the pixel. An adjacent triangle sharing the edge has a <em>right edge</em> but ignores pixels whose centers are exactly on this edge.</p>
+<p><strong>Exercise 3.5</strong> Consider two triangles whose vertices are listed here in floating-point window coordinates. The origin of the window is the upper-left corner, the <em>x</em> -values increase rightward, and the <em>y</em> -values increase downward. The first triangle has vertices <em>(</em>10, 1<em>)</em>, <em>(</em>5, 10<em>)</em>, and <em>(</em>10, 10<em>)</em>. The second triangle has vertices <em>(</em>10, 1<em>)</em>, <em>(</em>10, 10<em>)</em>, and <em>(</em>15, 10<em>)</em>. Each triangle has a bottom edge but not a top edge. The pixel center <em>(</em>10, 1<em>)</em> lies on the edges of both triangles. The pixel center is on the left edges for both triangles. Which triangle is assigned the responsibility for drawing the pixel? (This is the pathological case missing in the description in [Cor].)</p>
+<p>The Wild Magic software renderer uses a simpler mechanism for avoiding the multiple drawing of shared pixels in a mesh of triangles. The rasterizer draws only those pixels <em>(x</em>, <em>y)</em> for which <em>y</em><sub>min</sub> ≤ <em>y &lt; y</em><sub>max</sub> and <em>x</em><sub>min</sub><em>(y)</em> ≤ <em>x &lt; x</em><sub>max</sub> <em>(y)</em>, where the <em>x</em> -bounds are the edge buffer values. That is, the last row and last column in which triangle pixels occur are ignored. If an adjacent triangle shares pixels in the last row (last column) and those pixels are not in the last row (last column) of the adjacent triangle, that triangle will draw the pixels. Omitting the upper bounds is a trivial modification to the edge buffering mechanism. In exchange, the rasterizer never draws the bottommost and rightmost nonshared pixels in a triangle mesh. The rendered scenes still look reasonable; in fact, my experiments show me that they actually resemble the Direct3D and OpenGL renderings more so than when using schemes that fail to omit those pixels. The major visual problem with this approach, though, is that for a rendering that fills the entire window, you lose the pixels on the last row and the last column of the window—the background color appears instead. To avoid this, I modified the edge buffers to store <em>W</em> + 1 rows, where <em>W</em> is the window width. The transformation from clip space to window space clamps <em>x</em> to [0, <em>W</em>] and <em>y</em> to [0, <em>H</em>], where <em>H</em> is the height of the window. The last rows of the edge buffers are computed when a scene fills the window, but pixels of the form <em>(W</em>, <em>y)</em> or <em>(x</em>, <em>H )</em> are never sent to the pixel program, because of the restrictions imposed in the rasterizer: <em>x &lt; x</em><sub>max</sub> and <em>y &lt; y</em><sub>max</sub>. The <code>RasterizePoint</code> and <code>RasterizeEdge</code> functions do not use the edge buffering system. The window coordinates for points and edge vertices can be out of range, so these two functions clamp <em>x</em> to [0, <em>W</em> − 1] and <em>y</em> to [0, <em>H</em> − 1].</p>
+<p><strong>Exercise 3.6</strong> The function <code>RasterizeEdges</code> is used for wireframe mode. The source code does not currently avoid multiple drawing of shared pixels. The potentially shared pixels are the endpoints of the edges. Modify the source code to avoid the overdraw. You may use the <code>SampleGraphics/Lighting</code> to test this. Run the sample as is. Press the A-key to add an ambient light and press the D-key to add a directional light. Toggle to wireframe mode by pressing the w-key. You will see that the vertices are brighter than others because of the overdraw during addition of the two light contributions. When you have the buffer support added to the wireframe drawing, you should no longer see this effect.</p>
+<h3 id="3-1-7-pixel-shaders">3.1.7 Pixel Shaders</h3>
+<p>In <code>RasterizeTriangle</code>, when a pixel is finally determined to be drawable, a call is made to the function <code>ApplyPixelShader</code>. Without concern for depth buffering, stencil buffering, blending, or color masking, this function has the role of applying a <em>pixel</em> <em>shader</em> for the current pixel. This amounts to calling a <em>pixel program</em> whose inputs are (1) the rasterized and interpolated outputs from the vertex program and (2) any constants that are needed to obtain a desired effect. The pixel program must return an RGBA color value.</p>
+<p>Previously, we saw a Cg vertex program for vertex coloring. The output of the vertex program was just the input vertex color. A Cg pixel program that just passes through the color is listed next. You can find this on the CD-ROM together with other Cg shader programs in the directory</p>
+<pre><code>GeometricTools\WildMagic4\Data\ShaderPrograms\Cg</code></pre>
+<p>The file of interest is <code>PassThrough.cg</code>. A pixel program in that file is</p>
+<pre><code>void PassThrough3PProgram
+(
+    in float3  kInPixelColor : COLOR,
+    out float4 kPixelColor : COLOR)
+{
+    kPixelColor.rgb = kInPixelColor;
+    kPixelColor.a = 1.0f;
+}</code></pre>
+<p>The program has one input. This is the color produced by the rasterizer for the current pixel and is an interpolation of the vertex colors at the triangle vertices. The vertex program <code>VertexColor3VProgram</code> passed through only RGB values. The output of the pixel program must assign an alpha value, in this case 1 to produce an opaque color.</p>
+<p>The software version of the pixel program returns the RGBA color as the result of the function. The actual line of code in <code>ApplyPixelShader</code> that calls the pixel program is</p>
+<pre><code>ColorRGBA kSrcColor = m_oPProgram(afRegister,apkSampler,afInPixel);</code></pre>
+<p>The first parameter is an array of constants. In our current example, there are no constants, so the pixel program does not dereference the array pointer. The second parameter is an array of <em>texture samplers</em> to be used for color lookups in texture images. The current program does not use textures, so this array is not dereferenced. Texture samplers are discussed later in this section. The last parameter is the array of interpolated outputs from the vertex program, not including the clip-space position. Each <code>float</code> channel of <code>afInPixel</code> is an interpolation of the corresponding channel of the three vertices of the triangle.</p>
+<p>It is possible that the color returned from the pixel program has channels outside the interval [0, 1]. Eventually, the colors are mapped to 8-bit quantities for the frame buffer, so they need to be clamped first. The relevant software renderer code for this is condensed to</p>
+<pre><code>ColorRGBA kSrcColor = m_oPProgram(afRegister,apkSampler,afInPixel);
+kSrcColor.Clamp();  // clamp to [0,1]
+SetColorBuffer(iIndex,kSrcColor);</code></pre>
+<p>The variable <code>iIndex</code> is the index into the color buffer for the current pixel <em>(x</em>, <em>y)</em>. If <em>W</em> is the window width, the index is <em>i</em> = <em>x</em> + <em>Wy</em>. The color buffer elements are stored in row-major order. The function <code>SetColorBuffer</code> draws the color in the frame buffer (or render target). This operation is hidden from the user because the storage format for the RGBA colors is platform-specific; PCs use little endian, and Macintoshes (those before the switch to Intel CPUs) use big endian.</p>
+<p>As it turns out, the implementation of <code>ApplyPixelShader</code> is more complicated than the few lines of code shown here. Depth buffering, blending, and stencil buffering must be incorporated into the logic of when and how to draw a pixel. In Direct3D, the pixel pipeline involves the following ordered list of operations:</p>
+<p><em>Pixel shader</em>. The pixel program is called first, regardless of whether the result is actually used in the display. That is, the pixel may be rejected by various tests in the pipeline.</p>
+<p><em>Occlusion queries</em>. The occlusion queries keep track of the number of pixels that pass <em>z</em>-testing. This mechanism may be used only when you draw the objects from front to back. I do not include this feature in the software renderer. <em>Scissor test</em>. The scissor test culls pixels outside a specified subrectangle of the render target. The software renderer uses this concept for clearing buffers but does not support the actual culling in the <code>ApplyPixelShader</code> function call. <em>Alpha test</em>. The pixel may be rejected for further processing based on a comparison of its alpha value to a reference value. The <code>AlphaState</code> object has support for this, but the software renderer does not yet implement it.</p>
+<p><em>Stencil test</em>. A stencil buffer may be used to support various special effects such as projected shadows, planar reflections, shadow volumes, and compositing. The software renderer does have support for this. A pixel may be rejected for further processing depending on the state of the stencil buffer.</p>
+<p><em>Depth test</em>. A pixel is determined to be visible (or not) based on its depth value relative to a value stored in a depth buffer. The comparison function is user selectable. The depth buffer can be configured for read-only, write-only, or readwrite.</p>
+<p><em>Fog effects</em>. A fog factor may be computed to blend the pixel color (returned by the pixel shader) and a fog color. The software renderer does not include this stage in its pixel pipeline. It is simple enough to support fog effects within the pixel shader itself.</p>
+<p><em>Alpha blending</em>. The pixel color returned by the pixel shader may be blended with the current render target color at that pixel’s location. Control over the blending factors is provided by the <code>AlphaState</code> object.</p>
+<p><em>Dithering</em>. This was a common method to give the impression that the device supports more colors than physically possible, relying on the human visual system to blend colors it sees. For example, if you juxtapose a red pixel and a blue pixel, your eye would blend these and see a magenta pixel. Given the powerful graphics cards we have these days, the rendering system in Wild Magic does not expose the ability to dither, even if the hardware supports it.</p>
+<p><em>Color masking</em>. Some special effects are possible that require using only some of the color channels of the pixel color. The channels may be masked as needed to guarantee that only the desired channels are read and/or written.</p>
+<p><em>Display</em>. The final pixel color is written to the render target, typically the frame buffer, but often an offscreen chunk of memory.</p>
+<p>As mentioned, the software renderer does not currently support all these features. Moreover, the order of the operations is different from what Direct3D and OpenGL support. The main reason for this is that the pixel shader is the bottleneck in a software rendering system. Most graphics systems are fill-rate limited; it takes a lot of time to process a large number of pixels. Rather than always calling the pixel program at the beginning of the pipeline, the software renderer waits to see if the pixel passes the stencil and depth tests (and the color masking test—there’s nothing to draw if all channels are masked out). If it does, then the pixel program is called and, if enabled, alpha blending is performed between the returned color and the corresponding color in the render target’s color buffer. The pipeline currently is stencil test → depth test → alpha blending → color masking → display</p>
+<p><strong>Exercise 3.7</strong> In the software renderer, implement the following features: scissor test, alpha testing, fog effects.</p>
+<h3 id="3-1-8-stencil-buffering">3.1.8 Stencil Buffering</h3>
+<p>A stencil buffer gives you the ability to store and retrieve information about pixels that have been visited during rasterization. A pixel is rejected for further processing based on a comparison between a reference value and the pixel’s corresponding stencil buffer value. The first block of code in <code>ApplyPixelShader</code> is</p>
+<pre><code>if (m_auiStencilBuffer)
+{
+    StencilState* pkStencilState = GetStencilState();
+    if (pkStencilState-&gt;Enabled)
+    {
+        bool bStencilPass = ApplyStencilCompare(iIndex);
+        if (!bStencilPass)
+        {
+            ApplyStencilOperation(iIndex,pkStencilState-&gt;OnFail);
+            return;
+        }
+    }
+}</code></pre>
+<p>If a stencil buffer exists and is enabled, a comparison is made between the reference value and stencil value by calling <code>ApplyStencilCompare</code>. The comparison expression is abstractly written as</p>
+<pre><code>(reference AND mask) comparison_function (stencil_value AND mask);</code></pre>
+<p>The comparison function is one of <code>never</code>, <code>always</code>, <code>equal</code>, <code>notequal</code>, <code>lessthan</code>, <code>less</code> <code>thanorequal</code>, <code>greaterthan</code>, or <code>greaterthanorequal</code>. If the comparison is <code>never</code>, the comparison expression is <code>false</code> regardless of the values of any variable in the expression. If the comparision is <code>always</code>, the comparison expression is always <code>true</code>. The Boolean value of the expression for the other comparisons is clear. The <code>mask</code> value is part of the stencil state and is a mask for reading the stencil values.</p>
+<p>If the comparison expression is <code>false</code>, the stencil buffer is modified by calling <code>ApplyStencilOperation</code>. The modification occurs according to the stencil operation stored by the <code>OnFail</code> member. The operation is one of the following:</p>
+<p><code>zero</code>. Set the stencil buffer value to zero.</p>
+<p><code>keep</code>. Keep the current stencil buffer value; that is, the stencil buffer is unchanged.</p>
+<p><code>replace</code>. Replace the stencil buffer value by the reference value.</p>
+<p><code>invert</code>. Invert the bits of the stencil buffer value; that is, a 1-bit is changed to a 0-bit and a 0-bit is changed to a 1-bit.</p>
+<p><code>increment</code>. The stencil value is incremented by 1 as long as its current value is smaller than the maximum stencil value.</p>
+<p><code>decrement</code>. The stencil value is decremented by 1 as long as its current value is positive.</p>
+<p>The modification to the stencil buffer is</p>
+<pre><code>oldv = stencil[i];
+newv = &lt;value computed based on the stencil operation&gt;;
+stencil[i] = (oldv AND (NOT wMask)) OR (newv AND wMask);</code></pre>
+<p>where <code>wMask</code> is part of the stencil state and is a mask for writing.</p>
+<p>If the stencil comparison is favorable, the pixel is passed to the next stage in the pixel pipeline. In the software renderer, this stage is the depth test, which also involves a comparison called the <em>z-test</em>. If the pixel fails the <em>z</em>-test and stencil buffering is enabled, the stencil buffer is modified by calling <code>ApplyStencilOperation</code>. The modification occurs according to the stencil operation stored by the <code>OnZFail</code> member. If the pixel passes the <em>z</em>-test, the stencil buffer modification occurs according to the stencil operation stored by the <code>OnZPass</code> member.</p>
+<p>The read and write masks, the reference value, and the stencil operations give you a lot of power to generate interesting special effects. A couple of sample applications illustrate this. In the <code>SampleGraphics</code> folder, look at the <code>PlanarShadows</code> and <code>PlanarReflections</code> samples. In particular, the functions <code>PlanarShadows::Draw</code> and <code>PlanarReflections::Draw</code> use the stencil buffer and contain comments about how it is used.</p>
+<h3 id="3-1-9-depth-buffering">3.1.9 Depth Buffering</h3>
+<p>The depth buffer supports occlusion on a per-pixel basis. The state information is stored in the <code>ZBufferState</code> object. Just like stencil state, there is a comparison function used to decide if the current pixel is rejected from further processing. The depths are the inputs to the comparison. The standard comparison is that a pixel is rejected when its depth is larger than that of any earlier drawn pixels at that same pixel location. However, some special effects use other comparisons.</p>
+<p>The block of code in <code>ApplyPixelShader</code> that does the depth test is</p>
+<pre><code>if (m_auiDepthBuffer)
+{
+    ZBufferState* pkZBufferState = GetZBufferState();
+    unsigned int uiDepth =
+        WM4_UNIT_FLOAT_TO_UINT(fDepth,m_uiMaxDepthValue);
+
+    StencilState* pkStencilState = GetStencilState();
+    if (pkZBufferState-&gt;Enabled)
+    {
+        bool bZPass = ApplyZBufferCompare(iIndex,uiDepth);
+        if (!bZPass)
+        {
+            if (pkStencilState-&gt;Enabled)
+            {
+                ApplyStencilOperation(iIndex,pkStencilState-&gt;OnZFail);
+            }
+            return;
+        }
+    }
+
+    if (pkZBufferState-&gt;Writable)
+    {
+        m_auiDepthBuffer[iIndex] = uiDepth;
+        m_afDepthBuffer[iIndex] = fDepth;
+    }
+
+    if (pkStencilState-&gt;Enabled)
+    {
+        ApplyStencilOperation(iIndex,pkStencilState-&gt;OnZPass);
+    }
+}</code></pre>
+<p>The stencil buffer handling is interleaved with this code. The depth testing logic is to compute the integer-valued depth for the current pixel and compare it to the current value in the depth buffer. If the comparison is unfavorable, the pixel is rejected for further processing (except for the modifications to the stencil buffer, if enabled). If the comparison is favorable, the depth buffer is updated as long as it is writable. Some special effects use the depth buffer as read-only, others use it as write-only, but the typical use is read-and-write.</p>
+<h3 id="3-1-10-alpha-blending">3.1.10 Alpha Blending</h3>
+<p>Once the pixel passes the stencil test (if enabled) and the depth buffer test (if enabled), it is ready to be drawn. The pixel program is called to produce the <em>source color</em> for the pixel. The current color buffer value is called the <em>destination color</em>. If blending is disabled, the source color is written to the color buffer. If blending is enabled, the source color and destination color are combined according to blending parameters specified in the <code>AlphaState</code> object. These parameters control how Equation (2.108) is interpreted. The parameters themselves are described in Tables 2.5 and 2.6.</p>
+<p>A portion of the alpha blending code in <code>ApplyPixelShader</code> is</p>
+<pre><code>ColorRGBA kSrcColor = m_oPProgram(afRegister,apkSampler,afInPixel);
+kSrcColor.Clamp();
+
+AlphaState* pkAlphaState = GetAlphaState();
+if (!pkAlphaState-&gt;BlendEnabled)
+{
+    // No blending, so write the source color to the color buffer.
+    SetColorBuffer(iIndex,kSrcColor);
+    return;
+}
+
+// The current color buffer value.
+ColorRGBA kDstColor = m_akColorBuffer[iIndex];
+
+// The final color after blending.
+ColorRGBA kFinalColor = GetBlendedColor(kSrcColor,kDstColor);
+kFinalColor.Clamp();
+
+SetColorBuffer(iIndex,kFinalColor);</code></pre>
+<p>When blending is disabled, the first call to <code>SetColorBuffer</code> writes the source color, <code>kSrcColor</code>, to the color buffer for display. If blending is enabled, the destination color, <code>kDstColor</code>, is read from the color buffer. The two colors are passed to <code>GetBlended-Color</code> to be combined according to the state in the current <code>AlphaState</code> object. The final color is returned, clamped, and written to the color buffer.</p>
+<h3 id="3-1-11-color-masking">3.1.11 Color Masking</h3>
+<p>The alpha blending code is inside a condition statement</p>
+<pre><code>if (m_auiColorBuffer &amp;&amp; m_uiColorMask != 0)
+{
+   //  ...  alpha blending code  ...
+}</code></pre>
+<p>As long as there is a color buffer and not everything is masked away, the alpha blending code is called. The color mask and the reads and writes to the color buffer are dependent on the platform, specifically on the byte ordering used to store RGBA colors. An application can set the mask via the virtual function <code>SetColorMask</code>. This function is implemented in the renderer for each specific platform. Writing to the color buffer is implemented in the virtual function <code>SetColorBuffer</code> for each derived-class renderer. The color blending is done using the platform-independent class <code>ColorRGBA</code>. The destination color is read from an auxiliary buffer that stores the color buffers using <code>ColorRGBA</code> values. This avoids loss of precision when blending. The channels of <code>ColorRGBA</code> are floating-point numbers in the interval [0, 1]. When a color is written to the color buffer, the channels are converted to 8-bit quantities, which is a loss of precision. If you were to read back the 32-bit color buffer, convert to a <code>ColorRGBA</code>, and blend it with the source color, the final result would not be the same as if you had blended the two original <code>ColorRGBA</code> values.</p>
+<p>The function <code>SetColorBuffer</code> uses the color mask, <code>m_uiColorMask</code>, to correctly access the channels of the color buffer for updating.</p>
+<h3 id="3-1-12-texture-sampling">3.1.12 Texture Sampling</h3>
+<p>When the triangle mesh uses textures, the vertices are assigned texture coordinates. These must be interpolated by the rasterizer and passed to the pixel program to be used as lookups into texture images. The process of determining the color associated with a texture coordinate is called <em>texture sampling</em>.</p>
+<p>Section 2.6.3 has a fairly detailed description of how the lookups occur, including how texture coordinates are interpreted (clamp, repeat, and so on), how images are filtered (nearest, linear), and how mipmaps are computed and sampled (combinations of nearest and linear, and anisotropic filtering).</p>
+<p>The texture sampling system in the Wild Magic software renderer is comprised of the classes whose abstract base class is <code>SoftSampler</code>. The system provides a factory for creating a <code>SoftSampler</code> object from a <code>Texture</code> object. The system also encapsulates mipmap creation and mipmap selection. The base class implements the function <code>GetImageCoordinate</code>, whose job it is to take a channel of a texture coordinate and modify it according to the wrap mode (clamp, clamp to edge, clamp to border, repeat, or mirrored repeat). The returned value is the modification. The sampling itself depends on the type of sampler. The base class specifies the pure virtual function</p>
+<pre><code>virtual ColorRGBA operator() (const float* afCoord) = 0;</code></pre>
+<p>Each derived class implements this according to its needs. A pixel program that uses textures receives an array of samplers. A texture coordinate is passed to a sampler using <code>operator()</code> and the returned value is the color to be used by the pixel program. For a simple base texture effect, the returned color is the pixel color.</p>
+<p>The derived classes <code>SoftSampler1</code>, <code>SoftSampler2</code>, and <code>SoftSampler3</code> implement texture sampling for 1-, 2-, and 3-dimensional textures, respectively. The derived class <code>SoftSamplerCube</code> implements sampling for a cube map, a collection of six images that form a cube and are used for environment mapping. The derived class <code>SoftSam-plerProj</code> implements sampling for a projected texture, which I require to manage a 2D image. The texture coordinate is of the form <em>(s</em>, <em>t</em>, <em>r</em>, <em>q)</em>, a homogeneous point. The actual texture coordinates for the 2D image are <em>(s/q</em>, <em>t/q)</em>, where the perspective division occurs just as for homogeneous points used for vertices of a geometric primitive. If the projected texture is created as a <em>depth texture</em> for effects such as <em>shadow</em> <em>maps</em>, the value <em>r/q</em> represents the distance from the projector source (e.g., a light to cast a shadow) to the point on the shadow caster. This may be compared to the grayscale color corresponding to the depth texture sampled at <em>(s/q</em>, <em>t/q)</em> to decide if the pixel corresponding to the point is shadowed or not.</p>
+<h3 id="3-1-13-frame-buffers">3.1.13 Frame Buffers</h3>
+<p>The software renderer has quite a collection of buffers that are used to control the final results of the rendering. The color buffer stores the actual pixel colors; the depth buffer stores depth for per-pixel occlusion culling; and the stencil buffer is used for interesting special effects. Although a class such as <code>SoftRenderer</code> could have data members for each of these, the buffers are encapsulated by a class <code>SoftFrameBuffer</code>. The base class is <code>FrameBuffer</code>, which is a class defined in the platform-independent graphics library.</p>
+<p>By encapsulating the buffers into a frame buffer, we may easily support the standard frame buffer corresponding to the displayable window, but we may also support <em>offscreen rendering</em>. It is very convenient to render a scene to a chunk of memory that is intended for use as a 2D texture to be applied to another object in the scene. This operation is called <em>render-to-texture</em> and the offscreen frame buffer is called a <em>render</em> <em>target</em>.</p>
+<p>The folder <code>SampleGraphics</code> has a couple of sample applications that illustrate the use of offscreen rendering. The application <code>RenderToTexture</code> displays a triangle mesh in the main window but also the same mesh rendered to a texture that is used for a screen-space polygon occurring in the lower-left corner of the window. The application also renders the mesh to a depth texture. A pseudocolored image is built from the depth texture and displayed in the lower-right corner of the window. The projector used for this is <em>not</em> the camera; rather, it is a source located to the right of the triangle mesh as you are looking at it on the screen. The sample <code>ShadowMaps</code> is a much more complicated use of offscreen rendering.</p>
+<h2 id="3-2-hardware-rendering">3.2 Hardware Rendering</h2>
+<p>Naturally, you purchased this book because of an interest in real-time graphics. As a user of current-generation 3D graphics hardware, most of the rendering system is hidden from you by graphics APIs such as OpenGL or Direct3D. These APIs require you to make various function calls to configure the renderer to draw objects with all the special effects you have in mind. It is not really necessary to know all the details of the internal rendering system, details such as the ones I just presented in the previous section on software rendering.</p>
+<p>Ignoring the shader programming aspects of GPUs, the functions available to you are labeled in total as the <em>fixed-function pipeline</em>. Much of the render-state management is encapsulated by the API calls, allowing you to focus on the higher-level details of your graphics system. In exchange, though, figuring out <em>which</em> functions to call and <em>in what order</em> is your responsibility. The multitude of downloadable SDKs, tutorials, and samples, especially from graphics card manufacturers’ websites, lessens the responsibility to some extent, but as evidenced by many of the questions posted to game developer forums and Usenet newsgroups, the fixed-function pipeline is still misunderstood by many newcomers to the field of graphics. Although you do not have to know most of the internal details involved in the rendering process, studying the implementation of a software renderer might very well give you insight as to <em>why</em> you call the API functions that you do. The Wild Magic software renderer is a simple implementation. For a much richer renderer with more details than you could ever imagine, see Brian Paul’s Mesa 3D Graphics Library [Pau06]. This is a software implementation that is intended to be very similar to OpenGL. The source code is regularly maintained.</p>
+<p>With the introduction of programmable GPUs, we as graphics developers have been given greater power to invent and display sophisticated special effects, accomplished via shader programming. As is always the case, with great power comes great responsibility. The encapsulation of state management by the fixed-function pipeline is now generally your responsibility. For example, setting up light parameters for dynamic lighting used to be a matter of calling a handful of graphics API functions. Now you must pass them to shader programs and implement the lighting equations yourself. On the other hand, you are no longer obligated to use the lighting model that the fixed-function pipeline uses. As another example, enabling texture units for a single-pass multitexture effect is quite generic in the fixed-function pipeline. Now you must write shader programs for each type of single-pass multitexture effect of interest. Because the number of possible combinations is quite large, it would be fruitless to manually create all these. For example, if you have four light types (ambient, directional, point, and spot), the number of shader programs to support any combination of these with at most eight lights is 494.<sup>1</sup> For a graphics system to support a very large number of effects through shader programs, it is helpful to have automatic generation of shader programs and to have <em>shader stitching</em> —the ability to take preexisting shader programs, combine them into a single program, and compile it on the fly. The alternative is to use multipass programming, but this is expensive since each additional pass requires a re-rasterization of the triangles in the mesh.</p>
+<p>To have good performance, the graphics system should also take advantage of the video memory (VRAM) provided by the graphics card. Anything that can be sent to VRAM once and cached for later use should be, whether it is vertex data or texture images. Data that changes infrequently can be stored in <em>accelerated graphics</em> <em>port</em> (AGP) memory to take advantage of the faster transfer from AGP memory to VRAM as compared to the transfer from system memory to VRAM.</p>
+<p>The rendering layer in Wild Magic version 3 and earlier was an attempt to make the abstract renderer API look like the fixed-function pipeline. It provided some function calls that implemented special effects such as bump-mapping, environment mapping, and projected textures. Any time you created a new and complicated effect, particularly one that required multipass rendering, you had to modify the <code>Ren-derer</code> class by adding a pure virtual function for that effect and implementing it in the derived-class renderers for OpenGL and Direct3D. Wild Magic version 3 also supported shader programs, but by requiring you to generate C++ classes, each encapsulating a pair of vertex and pixel programs. Once again, this was an attempt to make the renderer look like it was a fixed-function pipeline. Some performance enhancements were added, namely, the ability to cache vertex buffers in VRAM, but the scene graph management system and the Direct3D renderer were not structured to be friendly to such a system. The OpenGL renderer performed well, but the Direct3D renderer did not.</p>
+<p>The Wild Magic version 4 rendering system is a complete rewrite of the earlier systems. It is designed to be a <em>resource management system</em> for the underlying graphics system (hardware or software). The resources include vertex buffers (storage of vertex positions and attributes), index buffers (storage of indices for mesh topology), vertex and pixel programs, and textures and associated texture coordinates and images. The system also includes support for clearing various buffers (color, depth, stencil). The renderer manages a camera, dynamic lights, transformations for objects, and global render states such as depth buffering and alpha blending. Other functions in the system support various items such as text rendering, font selection, user-defined clip planes, color masking, and depth range.</p>
+<ol>
+  <li>If you have an alphabet with <em>n</em> distinct letters and you want to form distinct words of exactly length <em>ℓ</em>, the number of such words is Choose<em>(n</em> + <em>ℓ</em> − 1, <em>ℓ)</em> = <em>(n</em> + <em>ℓ</em> − 1<em>)</em>!<em>/(ℓ</em>!<em>(n</em> − 1<em>)</em>!<em>)</em>. The number of distinct words with length at most <em>ℓ</em> is ∑<sub><em>i</em></sub><sub>=1</sub> <sup><em>ℓ</em></sup> Choose<em>(n</em> + <em>i</em> − 1, <em>i)</em>. A large set of standard shader constants are supported, including various matrix transformations, light and material parameters, camera parameters, and projector parameters. Functions to set these are not part of the public interface, but are used in the setup for enabling vertex and pixel programs. The drawing system is the heart of the renderer and is the main client of the resource handling. The next section describes the abstract rendering API for Wild Magic 4, including the role that subsystems play in applying shader programs to geometric primitives.</li>
+</ol>
+<h2 id="3-3-an-abstract-rendering-api">3.3 An Abstract Rendering API</h2>
+<p>This section describes the abstract base class <code>Renderer</code>, which acts as a resource manager for drawing objects. The interface is quite large, so instead of showing a code block of the entire class structure, I will list the interface a small portion at a time and describe the role of each portion.</p>
+<h3 id="3-3-1-construction-and-destruction">3.3.1 Construction and Destruction</h3>
+<p>The base class <code>Renderer</code> is abstract because its only constructor is protected and because it specifies quite a few pure virtual functions that must be implemented by derived classes. Function members relevant to construction, destruction, and accessing information passed to the constructor are listed next.</p>
+<pre><code>Renderer (
+    FrameBuffer::FormatType eFormat,
+    FrameBuffer::DepthType eDepth,
+    FrameBuffer::StencilType eStencil,
+    FrameBuffer::BufferingType eBuffering,
+    FrameBuffer::MultisamplingType eMultisampling,
+    int iWidth, int iHeight);
+
+virtual ~Renderer ();
+
+FrameBuffer::FormatType GetFormatType () const;
+FrameBuffer::DepthType GetDepthType () const;
+FrameBuffer::StencilType GetStencilType () const;
+FrameBuffer::BufferingType GetBufferingType () const;
+FrameBuffer::MultisamplingType GetMultisamplingType () const;
+int GetWidth () const;
+int GetHeight () const;
+enum
+{
+    OPENGL,
+    DIRECTX,
+    SOFTWARE,
+    MAX_RENDERER_TYPES
+};
+virtual int GetType () const = 0;</code></pre>
+<p>The constructor accepts inputs that describe what frame buffer components are required by the application. The format is typically 32-bit RGBA or 24-bit RGB. The depth type specifies the number of bits for the depth buffer, currently either none, 16, 24, or 32. If you plan on creating derived classes for graphics systems supporting a different number of bits (e.g., SGI O2 machines have a 15-bit format), then you must add new constants to the <code>FrameBuffer::DepthType</code> enumeration. The stencil type specifies the number of bits for the stencil buffer, currently none or 8. The buffering type is either single or double. For real-time applications, you want double buffering. The multisampling type refers to the ability to generate multiple samples per pixel during rasterization. Your options for number of samples are none, 2, or 4. The width and height of the buffers are also specified at construction time.</p>
+<p>Member accessors are provided for the width, height, and the frame buffer parameters. Also listed here is the function <code>GetType</code>, a simple form of run-time type information (RTTI). The only derived classes currently supported by the engine are <code>OpenGLRenderer</code> (enumeration <code>OPENGL</code>), <code>Dx9Renderer</code> (enumeration <code>DIRECTX</code>), and <code>SoftRenderer</code> (enumeration <code>SOFTWARE</code>). The OpenGL and software renderers run on platforms other than those with Microsoft Windows. Each platform derives classes from these to provide for a small amount of platform-dependent behavior. For example, the Microsoft Windows OpenGL renderer is class <code>WglRenderer</code>, which is derived from <code>OpenGLRenderer</code>. The abstract rendering API does not need to know about this level of derivation, only that the renderer is based on OpenGL; thus, there are no enumerations other than those listed here.</p>
+<h3 id="3-3-2-camera-management">3.3.2 Camera Management</h3>
+<p>To draw anything, the renderer needs a camera in order to define the region of space to be rendered and to define the viewing model (perspective or orthographic). The relevant interface for the camera is</p>
+<pre><code>void SetCamera (Camera* pkCamera);
+Camera* GetCamera () const;
+virtual void OnFrameChange ();
+virtual void OnFrustumChange ();
+virtual void OnViewportChange () = 0;</code></pre>
+<p>The function <code>SetCamera</code> tells the renderer to use the specified camera for drawing. This call establishes two-way communication between the renderer and the camera— the renderer has a pointer to the camera and the camera in turn has a pointer to the renderer. When the camera is moved, reoriented, or has its frustum parameters changed, the renderer is automatically notified via the functions <code>OnFrameChange</code>, <code>On-FrustumChange</code>, and <code>OnViewportChange</code>. In Wild Magic 3, the derived-class renderers had to implement all three of these, making calls to the graphics APIs to update the homogeneous matrices associated with the camera coordinate system, camera viewing model, and viewport. The observations made in Section 2.8 allow me to set the matrices the way I want them, not the way a graphics API sets them via its convenience functions, so the matrix storage and much of the matrix handling was factored out of the derived classes and placed in the base class. The world matrix, view matrix, and projection matrix are maintained explicitly by <code>Renderer</code>. The derived classes have a small amount of work to do, namely, to tell the graphics APIs what their matrices should be.</p>
+<h3 id="3-3-3-global-state-management">3.3.3 Global-State Management</h3>
+<p>The renderer maintains a list of the currently active global states for alpha blending, culling (how to cull triangles), fog, materials, polygon offset (how to deal with depth aliasing problems), stenciling, wireframe, and depth buffering. The accessors are</p>
+<pre><code>virtual void SetAlphaState (AlphaState* pkState);
+virtual void SetCullState (CullState* pkState);
+virtual void SetFogState (FogState* pkState);
+virtual void SetMaterialState (MaterialState* pkState);
+virtual void SetPolygonOffsetState (PolygonOffsetState* pkState);
+virtual void SetStencilState (StencilState* pkState);
+virtual void SetWireframeState (WireframeState* pkState);
+virtual void SetZBufferState (ZBufferState* pkState);
+AlphaState* GetAlphaState ();
+CullState* GetCullState ();
+FogState* GetFogState ();
+MaterialState* GetMaterialState ();
+PolygonOffsetState* GetPolygonOffsetState ();
+StencilState* GetStencilState ();
+WireframeState* GetWireframeState ();
+ZBufferState* GetZBufferState ();
+void SetReverseCullFace (bool bReverseCullFace);
+bool GetReverseCullFace () const;
+
+void SetGlobalState (GlobalStatePtr aspkState[]);
+void RestoreGlobalState (GlobalStatePtr aspkState[]);
+void SetLight (int i, Light* pkLight);
+Light* GetLight (int i);</code></pre>
+<p>The <code>Set/Get</code> functions for the global states are straightforward, accessing an array of pointers to the currently active states. The functions <code>SetReverseCullFace</code> and <code>GetReverseCullFace</code> are used for special effects involving mirroring, whereby the triangle vertex order of the mirrored image is the reverse of that for a normal image.</p>
+<p>The functions <code>SetGlobalState</code> and <code>GetGlobalState</code> are for internal use by the drawing system. These are used on a per-object basis when drawing. In particular, if an object itself has global states attached to it, these override the currently active global states during drawing, but after drawing the previous global states are restored.</p>
+<p>The <code>SetLight</code> and <code>GetLight</code> functions are simple accessors for an array of pointers to <code>Light</code> objects. These functions are also for internal use when drawing objects that use lights in support of special effects.</p>
+<h3 id="3-3-4-buffer-clearing">3.3.4 Buffer Clearing</h3>
+<p>Before drawing a collection of objects, the various buffers making up the frame buffer might have to be cleared. The relevant interface is listed here.</p>
+<pre><code>virtual void SetBackgroundColor (const ColorRGBA&amp; rkColor);
+const ColorRGBA&amp; GetBackgroundColor () const;
+
+virtual void ClearBackBuffer () = 0;
+virtual void ClearZBuffer () = 0;
+virtual void ClearStencilBuffer () = 0;
+virtual void ClearBuffers () = 0;
+virtual void DisplayBackBuffer () = 0;
+
+virtual void ClearBackBuffer (int iXPos, int iYPos, int iWidth,
+    int iHeight) = 0;
+virtual void ClearZBuffer (int iXPos, int iYPos, int iWidth,
+    int iHeight) = 0;
+virtual void ClearStencilBuffer (int iXPos, int iYPos, int iWidth,
+    int iHeight) = 0;
+virtual void ClearBuffers (int iXPos, int iYPos, int iWidth,
+    int iHeight) = 0;</code></pre>
+<p>Typically, all buffers are cleared. Double-buffered rendering amounts to rendering the scene to a back buffer (a color buffer), followed by a swap to the front buffer (the color buffer displayed on the screen). The swap occurs through a call to <code>DisplayBackBuffer</code>. The functions named <code>ClearBackBuffer</code> clear the back buffer by setting all its values to the current background color. You may set the background color using <code>SetBackgroundColor</code>. The depth buffer is cleared by the functions named <code>ClearZBuffer</code>, and the stencil buffer is cleared by the functions <code>ClearStencilBuffer</code>. All three buffers are cleared by the functions named <code>ClearBuffers</code>. The clear functions in the first block are used to clear the entire buffer, but the clear functions in the second block are used to clear a subrectangle of the buffer.</p>
+<p>The typical order of operations is</p>
+<pre><code>clear all buffers;
+render the scene;
+display back buffer;</code></pre>
+<p>However, this is not required. For example, if you have a sky dome whose contents fill the window, and then the scene objects are rendered after the sky dome is rendered, there is no need to clear the back buffer. You might also have a level with pre-rendered static geometry that produces both a color buffer and a depth buffer. The intent is that these buffers are loaded from disk and written to the hardware via graphics API calls each frame. Additional (dynamic) objects are then rendered. In this case, you would not need to clear the back buffer or depth buffer.</p>
+<p>Clearing of buffers and swapping the back buffer to the front buffer are all platform- and API-specific operations, so the virtual functions are pure and derived classes must implement them.</p>
+<h3 id="3-3-5-object-drawing">3.3.5 Object Drawing</h3>
+<p>The drawing of objects is supported by the following interface functions:</p>
+<pre><code>virtual bool BeginScene ();
+virtual void EndScene ();
+void DrawScene (VisibleSet&amp; rkVisibleSet);
+void Draw (Geometry* pkGeometry);
+virtual void DrawElements () = 0;
+void ApplyEffect (ShaderEffect* pkEffect, bool&amp; rbPrimaryEffect);</code></pre>
+<p>The functions <code>BeginScene</code> and <code>EndScene</code> bound any block of code that contains drawing calls. Some graphics APIs might require predraw setup and postdraw cleanup. The main drawing routine in the sample applications is <code>DrawScene</code>. The input is the set of potentially visible objects. This set is generated by the scene graph culling system; see Section 4.5 for details. The function <code>Draw</code> is called indirectly by <code>DrawScene</code> for each geometric primitive of the scene, but <code>Draw</code> is a public function that can be used for drawing screen-space polygons; for example, GUI elements to be drawn on top of a rendered scene. The function <code>ApplyEffect</code> is called only by <code>Draw</code>. The object that is being drawn can have multiple special effects attached to it. The <code>ApplyEffect</code> function is called for each effect. It is also called when lights are active. The function <code>DrawElements</code> is implemented by each derived-class renderer. It is called once all the resources are loaded and enabled for the geometric primitive.</p>
+<p>The functions <code>Draw</code> and <code>ApplyEffect</code> are discussed in greater detail in Section 3.4. They hide a lot of the drawing subsystem, including loading and enabling resources, constructing vertex and index buffers, validating shader programs, setting shader constants, and setting up the texture samplers.</p>
+<h3 id="3-3-6-text-and-2d-drawing">3.3.6 Text and 2D Drawing</h3>
+<p>Displaying text on top of a rendered scene is quite common. The renderer API has a few basic functions to support this.</p>
+<pre><code>virtual int LoadFont (const char* acFace, int iSize, bool bBold,
+    bool bItalic) = 0;
+virtual void UnloadFont (int iFontID) = 0;
+virtual bool SelectFont (int iFontID) = 0;
+virtual void Draw (int iX, int iY, const ColorRGBA&amp; rkColor,
+    const char* acText) = 0;
+virtual void Draw (const unsigned char* aucBuffer) = 0;</code></pre>
+<p>A minimal amount of font handling is provided. Classes <code>WglRenderer</code> and <code>Dx9-Renderer</code> use Microsoft Windows API calls to select fonts. Class <code>AglRenderer</code> (Macintosh) has only a default font; no support has been added yet to select other fonts. Class <code>GlxRenderer</code> (Linux/Unix) uses bitmapped fonts. Interfacing with the windowing system is not the emphasis of this book.</p>
+<p>The last function <code>Draw</code> allows you to write an already created color buffer to the back buffer. I use this only to support 2D graphics applications. The renderers write 2D primitives to a memory buffer, which is then passed to <code>Draw</code> and swapped to the front buffer. The samples contain a few 2D applications if you want to see the details. The 2D system has only a minimum amount of support for drawing primitives (points, line segments, circles, rectangles, text).</p>
+<h3 id="3-3-7-miscellaneous">3.3.7 Miscellaneous</h3>
+<p>The functions listed next support miscellaneous operations of interest.</p>
+<pre><code>virtual void SetColorMask (bool bAllowRed, bool bAllowGreen,
+    bool bAllowBlue, bool bAllowAlpha);
+virtual void GetColorMask (bool&amp; rbAllowRed, bool&amp; rbAllowGreen,
+    bool&amp; rbAllowBlue, bool&amp; rbAllowAlpha);
+
+virtual void SetDepthRange (float fZMin, float fZMax) = 0;
+
+virtual void EnableUserClipPlane (int i, const Plane3f&amp; rkPlane) = 0;
+virtual void DisableUserClipPlane (int i) = 0;
+virtual void SetPostWorldTransformation (const Matrix4f&amp; rkMatrix);
+virtual void RestorePostWorldTransformation ();
+
+virtual void SetWorldTransformation ();
+virtual void RestoreWorldTransformation ();
+
+void SetProjector (Camera* pkProjector);
+Camera* GetProjector ();
+
+virtual const char* GetExtension () const = 0;
+virtual char GetCommentCharacter () const = 0;</code></pre>
+<p>The functions <code>SetColorMask</code> and <code>GetColorMask</code> allow you to specify which color channels are to be updated by the pixel shader; see Section 3.1.11 for details.</p>
+<p>The function <code>SetDepthRange</code> allows you to modify the default depth range [0, 1] to be something different. This is useful in some special effects; for example, the <code>PlanarReflections</code> sample sets the depth range to be [1, 1] so that the depth buffer values are set to the maximum depth when rendering the plane containing the mirror. This allows other objects to be rendered correctly (in depth) when they are drawn on top of (or in front of) the mirror.</p>
+<p>The six frustum planes are used for clipping, but the user can specify additional clipping planes. The functions <code>EnableUserClipPlane</code> and <code>DisableUserClipPlane</code> allow you to specify clipping planes. The input plane must be in model coordinates. It is transformed internally to camera coordinates to support clipping in clip space. The <code>PlanarReflections</code> sample also manipulates user-defined clip planes.</p>
+<p>The model-to-clip transformation is a composition applied to a model-space point,</p>
+<p><strong>X</strong>model<em>H</em>world<em>H</em>view <em>H</em>proj</p>
+<p>Some special effects have a need to transform the world-space points before they are further processed in view space or in clip space. This is accomplished by inserting an addition transformation into the composition,</p>
+<p><strong>X</strong>model<em>H</em>world<em>H</em>postworld<em>H</em>view <em>H</em>proj</p>
+<p>The effect provides <em>H</em><sub>postworld</sub> at the time it needs it. The functions <code>SetPostWorld-Transformation</code> and <code>RestorePostWorldTransformation</code> are the hooks to allow you to specify such a transformation. The <code>PlanarReflections</code> sample uses this mechanism to insert a reflection matrix into the composition. The <code>PlanarShadows</code> sample uses the mechanism to insert a projection matrix into the composition. This matrix is the projection relative to the light source that generates the shadow.</p>
+<p>The functions <code>SetWorldTransformation</code> and <code>RestoreWorldTransformation</code> are used internally by <code>Draw</code>. These set the world matrix stored in <code>Renderer</code>. The derived classes also inform the graphics API about the new world matrix. The functions <code>SetProjector</code> and <code>GetProjector</code> are used by special effects that need to inform the renderer about a projector source, such as for projected textures, projected shadows, and shadow maps.</p>
+<p>The functions <code>GetExtension</code> and <code>GetCommentCharacter</code> are implemented by the derived classes to provide information used for loading shader programs from disk and parsing them. All shader programs have an extension of <code>.wmsp</code> (Wild Magic Shader Program), but each graphics API has its own version of a program. The OpenGL versions have the compound extension<code>.ogl.wmsp</code>. The <code>GetExtension</code> function for this renderer returns <code>ogl</code>. The Direct3D renderer function returns <code>dx9</code> and the software renderer returns <code>sft</code>. The programs are parsed to obtain information about input variables, output variables, and shader constants, including which registers have been assigned to them. This information occurs in comments in the program files, each comment line starting with a specific character. This character is returned by a call to <code>GetCommentCharacter</code>. The OpenGL renderer returns the character <code>#</code>. The Direct3D and software renderers return the character <code>/</code>.</p>
+<h3 id="3-3-8-resource-management">3.3.8 Resource Management</h3>
+<p>The majority of <code>Renderer</code> is designed and built for resource management. Minimally, the derived-class renderers must specify the maximum number of various objects supported by the graphics hardware. These numbers are accessible by the interface functions</p>
+<pre><code>int GetMaxLights () const;
+int GetMaxColors () const;
+int GetMaxTCoords () const;
+int GetMaxVShaderImages () const;
+int GetMaxPShaderImages () const;
+int GetMaxStencilIndices () const;
+int GetMaxUserClipPlanes () const;</code></pre>
+<p>In the fixed-function pipeline, the number of lights was usually limited to eight. However, shader programming allows you to have as many lights as you want. That said, I implemented the renderers to limit the number of lights to eight, not that I want to limit you to a fixed number, but I cannot imagine a situation where you need so many dynamic lights affecting a single geometric primitive at one time.</p>
+<p>The maximum number of colors is two for all the renderers. Vertex colors were typically stored as a single array of RGBA colors, but the evolution of graphics hardware led to APIs providing primary storage for diffuse colors and secondary storage for specular colors. From a practical perspective, I view these as providing two sets of vertex colors, so shader programs can be written to use the two sets. Processing of colors by the graphics APIs has potential pitfalls to be aware of. For example, the Wild Magic colors are stored as <code>ColorRGB</code> or <code>ColorRGBA</code>, both having floating-point channels with values in [0, 1]. The OpenGL and software renderers want vertex data with color channels in [0, 1]. However, the Direct3D renderer wants the colors packed into a 32-bit quantity, 8 bits per channel. You must watch out for side effects that the graphics API generates when handling colors, such as internally clamping color values that are out of range. If you are using the vertex colors just for storage of noncolor quantities, it might be better to use texture coordinates for storage instead.</p>
+<p>The function <code>GetMaxTCoords</code> specifies how many sets of texture coordinates are allowed in the vertex and pixel programs. The function <code>GetMaxPShaderImages</code> specifies how many texture image units a pixel program supports. Although you might think these are the same, they need not be. For example, on an NVIDIA GeForce 6800 graphics card, the number of texture coordinate sets is eight but the number of texture image units is 16. If you use nine or more images, you must share some of the texture coordinate sets. The function <code>GetMaxVShaderImages</code> specifies how many texture image units a <em>vertex program</em> supports. Originally, vertex programs had no access to texture samplers—now they do.</p>
+<p>The function <code>GetMaxStencilIndices</code> tells you how many distinct stencil values you can have. If you have an 8-bit stencil buffer, this number is 256. The function <code>GetMaxUserClipPlanes</code> returns the number of user-defined clip planes that you may enable. OpenGL reports six or more, but usually only six. This number is in addition to the six frustum planes, so in most cases the OpenGL renderer allows 12 clipping planes of which you can supply six.</p>
+<h4 id="resource-loading-and-releasing">Resource Loading and Releasing</h4>
+<p>Resources needed for rendering can exist in many places on a computer. The art content for scenes resides on disk (hard disk, CD-ROM, DVD, and so on). It is loaded into system memory, a relatively slow process. Eventually, some of this data must be sent to the graphics hardware to reside in video memory (VRAM). On many desktop computers, you have AGP memory. Transfers from AGP memory to VRAM are faster than transfers from system memory to VRAM. Generally, static geometry is cached in VRAM to avoid the bottleneck of constantly sending data across a bus to the graphics hardware. Dynamic geometry that changes infrequently can be stored in AGP memory; the idea is that you can modify the data as quickly as you can when it is in system memory, but the transfer time from AGP memory to VRAM is shorter than from system memory. The key to performance is to have your data in the right form, in the right place, and at the right time when it is needed for rendering.</p>
+<p>The resource management system of <code>Renderer</code> is designed to help you with this. The relevant interface functions are</p>
+<pre><code>typedef void (Renderer::*ReleaseFunction)(Bindable*);
+typedef void (Renderer::*ReleasePassFunction)(int,Bindable*);
+void LoadAllResources (Spatial* pkScene);
+void ReleaseAllResources (Spatial* pkScene);
+void LoadResources (Geometry* pkGeometry);
+void ReleaseResources (Geometry* pkGeometry);
+void LoadResources (ShaderEffect* pkEffect);
+void ReleaseResources (ShaderEffect* pkEffect);
+void LoadVProgram (VertexProgram* pkVProgram);
+void ReleaseVProgram (Bindable* pkVProgram);
+void LoadPProgram (PixelProgram* pkPProgram);
+void ReleasePProgram (Bindable* pkPProgram);
+void LoadTexture (Texture* pkTexture);
+void ReleaseTexture (Bindable* pkTexture);
+void LoadVBuffer (int iPass, const Attributes&amp; rkIAttr,
+    VertexBuffer* pkVBuffer);
+void ReleaseVBuffer (int iPass, Bindable* pkVBuffer);
+void LoadIBuffer (IndexBuffer* pkIBuffer);
+void ReleaseIBuffer (Bindable* pkIBuffer);
+
+virtual void OnLoadVProgram (ResourceIdentifier*&amp; rpkID,
+    VertexProgram* pkVProgram) = 0;
+virtual void OnReleaseVProgram (ResourceIdentifier* pkID) = 0;
+virtual void OnLoadPProgram (ResourceIdentifier*&amp; rpkID,
+    PixelProgram* pkPProgram) = 0;
+virtual void OnReleasePProgram (ResourceIdentifier* pkID) = 0;
+virtual void OnLoadTexture (ResourceIdentifier*&amp; rpkID,
+    Texture* pkTexture) = 0;
+virtual void OnReleaseTexture (ResourceIdentifier* pkID) = 0;
+virtual void OnLoadVBuffer (ResourceIdentifier*&amp; rkpID,
+    const Attributes&amp; rkIAttr, VertexBuffer* pkVBuffer) = 0;
+virtual void OnReleaseVBuffer (ResourceIdentifier* pkID) = 0;
+virtual void OnLoadIBuffer (ResourceIdentifier*&amp; rpkID,
+    IndexBuffer* pkIBuffer) = 0;
+virtual void OnReleaseIBuffer (ResourceIdentifier* pkID) = 0;</code></pre>
+<p>The important resources are vertex buffers, index buffers, vertex programs, pixel programs, and textures. All of these are represented by classes shown here together with their base classes:</p>
+<pre><code>VertexBuffer  : Object, Bindable
+IndexBuffer   : Object, Bindable
+VertexProgram : Program : Object, Bindable
+PixelProgram  : Program : Object, Bindable
+Texture       : Bindable</code></pre>
+<p>The graphics APIs allow you to load a resource into VRAM for later use. Each API provides you with a handle so that when you need the resource at a later time, you just let the API know the handle. The form of the handle depends on the API. I have hidden that by the class <code>Bindable</code>. This class also provides a two-way communication channel between the renderer and the resource. If the resource is released by the application, whether explicitly or because the resource is being destroyed, the renderer must be informed that the resource is going away so that the renderer can free up any internal data that was associated with the resource.</p>
+<p>The <code>Load*</code> and <code>Release*</code> functions exist for each type of resource. The functions associated with vertex buffers have an input called <code>iPass</code>. This refers to the index of a pass within a multipass drawing operation. Each pass might have different vertex attribute requirements, so the format of a vertex buffer potentially varies per pass. This set of load and release functions is used internally by the <code>Draw</code> and <code>ApplyEffect</code> functions.</p>
+<p>The load and release functions for the resources are called automatically by the drawing system; thus, a load occurs late in the drawing process. Once loaded, the resource is never loaded again unless in the meantime you have released it. In an application with a large amount of data to load, you most likely will see a slowdown of the frame rate. This is undesirable, so the interface also has higher-level load and release functions. These are designed to allow you to load and release at any time you like. For example, you might preload an entire level of a game while the user is watching a cut scene to keep him distracted. The interface allows you to load the resources associated with a single effect (shader programs and textures), with a geometry object (vertex and index buffers, resources associated with effects attached to the object), and with an entire scene (resources associated with every geometry object in the scene).</p>
+<p>As an example of loading, consider the vertex program loader</p>
+<pre><code>void Renderer::LoadVProgram (VertexProgram* pkVProgram)
+{
+    ResourceIdentifier* pkID = pkVProgram-&gt;GetIdentifier(this);
+    if (!pkID)
+    {
+        OnLoadVProgram(pkID,pkVProgram);
+        pkVProgram-&gt;OnLoad(this,&amp;Renderer::ReleaseVProgram,pkID);
+    }
+}</code></pre>
+<p>The first line of code involves a call to the <code>Bindable</code> function <code>GetIdentifier</code>. The input is the renderer since a resource can be bound to multiple renderers. The return value is a pointer to a resource identifier. The identifier is opaque—you should not care what it is, only that the pointer is null or nonnull. If the vertex program had been loaded earlier by the renderer, the returned pointer is nonnull and there is no work to be done. On the first load, though, the return value is null. In this case, the vertex program must be loaded. Loading from disk to system memory is independent of platform in Wild Magic, but loading from system memory to VRAM (or AGP memory) is dependent on platform. Each derived class implements the virtual function <code>OnLoadVProgram</code> to load from system memory to VRAM. The final call is to the <code>Bindable</code> function <code>OnLoad</code>. The renderer (pointer) and identifier are passed to the function, but so is a function pointer. This function is called whenever the resource is about to be deleted, say, during a destructor call, to give the renderer a chance to free any associated data with the resource.</p>
+<p>My intent is not to focus on the details within the graphics APIs, but just to give you an idea of how they compare, the implementations for <code>OnLoadVProgram</code> are listed here (without some error-handling details). The OpenGL implementation is</p>
+<pre><code>void OpenGLRenderer::OnLoadVProgram (ResourceIdentifier*&amp; rpkID,
+    VertexProgram* pkVProgram)
+{
+    VProgramID* pkResource = WM4_NEW VProgramID;
+    rpkID = pkResource;
+    const char* acProgramText =
+        pkVProgram-&gt;GetProgramText().c_str();
+    int iProgramLength = (int)strlen(acProgramText);
+    glEnable(GL_VERTEX_PROGRAM_ARB);
+    glGenProgramsARB(1,&amp;pkResource-&gt;ID);
+    glBindProgramARB(GL_VERTEX_PROGRAM_ARB,pkResource-&gt;ID);
+    glProgramStringARB(GL_VERTEX_PROGRAM_ARB,
+        GL_PROGRAM_FORMAT_ASCII_ARB,iLength,acProgram);
+    glDisable(GL_VERTEX_PROGRAM_ARB);
+}</code></pre>
+<p>The Direct3D implementation is</p>
+<pre><code>void Dx9Renderer::OnLoadVProgram (ResourceIdentifier*&amp; rpkID,
+    VertexProgram* pkVProgram)
+{
+    VProgramID* pkResource = WM4_NEW VProgramID;
+    rpkID = pkResource;
+    const char* acProgramText =
+        pkVProgram-&gt;GetProgramText().c_str();
+    int iProgramLength = (int)strlen(acProgramText);
+
+    LPD3DXBUFFER pkCompiledShader = 0;
+    LPD3DXBUFFER pkErrors = 0;
+    D3DXAssembleShader(acProgramText,iProgramLength,0,0,0,
+         &amp;pkCompiledShader,&amp;pkErrors);
+    m_pqDevice-&gt;CreateVertexShader(
+        (DWORD*)(pkCompiledShader-&gt;GetBufferPointer()),
+        &amp;pkResource-&gt;ID);
+
+    if (pkCompiledShader)
+    {
+        pkCompiledShader-&gt;Release();
+    }
+    if (pkErrors)
+    {
+        pkErrors-&gt;Release();
+    }
+}</code></pre>
+<p>The software renderer implementation is</p>
+<pre><code>void SoftRenderer::OnLoadVProgram (ResourceIdentifier*&amp; rpkID,
+    VertexProgram* pkVProgram)
+{
+    VProgramID* pkResource = WM4_NEW VProgramID;
+    rpkID = pkResource;
+    pkResource-&gt;OAttr = pkVProgram-&gt;GetOutputAttributes();
+    stdext::hash_map&lt;std::string,VProgram&gt;::iterator pkIter =
+        ms_pkVPrograms-&gt;find(pkVProgram-&gt;GetName());
+    pkResource-&gt;ID = pkIter-&gt;second;
+}</code></pre>
+<p>Releasing a resource is handled similarly.</p>
+<pre><code>void Renderer::ReleaseVProgram (Bindable* pkVProgram)
+{
+    ResourceIdentifier* pkID = pkVProgram-&gt;GetIdentifier(this);
+    if (pkID)
+    {
+        OnReleaseVProgram(pkID);
+        pkVProgram-&gt;OnRelease(this);
+    }
+}</code></pre>
+<p>If the return value from <code>GetIdentifier</code> is null, the resource is not currently loaded in the graphics system, so there is nothing to release. If the return value is nonnull, the resouce must be released, the mechanism dependent on platform. Each derived class implements the virtual function <code>OnReleaseVProgram</code>. The final call is to the <code>Bindable</code> function <code>OnRelease</code>, which just deletes the binding between the resource and the renderer.</p>
+<p>The other load and release functions are similar except for the loading of vertex buffers. That function is</p>
+<pre><code>void Renderer::LoadVBuffer (int iPass,
+    const Attributes&amp; rkIAttr, VertexBuffer* pkVBuffer)
+{
+    // Search for a compatible vertex buffer that was used
+    // during previous passes.
+    ResourceIdentifier* pkID;
+    for (int i = 0; i &lt;= iPass; i++)
+    {
+        pkID = pkVBuffer-&gt;GetIdentifier(this,i);
+        if (pkID)
+        {
+            if (rkIAttr.IsSubsetOf(*(Attributes*)pkID))
+            {
+                // Found a compatible vertex buffer in video
+                // memory.
+                return;
+            }
+        }
+    }
+
+    // The vertex buffer is encountered the first time.
+    const Attributes&amp; rkVBAttr = pkVBuffer-&gt;GetAttributes();
+    assert(rkIAttr.GetPChannels() == 3 &amp;&amp;
+        rkVBAttr.GetPChannels() == 3);
+    if (rkIAttr.HasNormal())
+    {
+        assert(rkIAttr.GetNChannels() == 3 &amp;&amp;
+            rkVBAttr.GetNChannels() == 3);
+    }
+
+    OnLoadVBuffer(pkID,rkIAttr,pkVBuffer);
+    pkVBuffer-&gt;OnLoad(this,iPass,&amp;Renderer::ReleaseVBuffer,
+        pkID);
+}</code></pre>
+<p>A multipass effect might require different vertex attributes per pass. In this case, a single vertex buffer does not suffice. It is possible that two or more passes can share a single vertex buffer, so the first part of the load function iterates over the bindings between the vertex buffer and the resources associated with the renderer. If a compatible resource is found, that one is used as the internal vertex buffer.</p>
+<h4 id="resource-enabling-and-disabling">Resource Enabling and Disabling</h4>
+<p>Once a resource is loaded, it needs to be enabled for use by the graphics system. The enabling is done on each drawing pass. Once the object is drawn, the resources are disabled. The relevant interface functions are</p>
+<pre><code>void EnableVProgram (VertexProgram* pkVProgram);
+void DisableVProgram (VertexProgram* pkVProgram);
+void EnablePProgram (PixelProgram* pkPProgram);
+void DisablePProgram (PixelProgram* pkPProgram);
+void EnableTexture (Texture* pkTexture);
+void DisableTexture (Texture* pkTexture);
+ResourceIdentifier* EnableVBuffer (int iPass,
+    const Attributes&amp; rkIAttr);
+void DisableVBuffer (int iPass, ResourceIdentifier* pkID);
+void EnableIBuffer ();
+void DisableIBuffer ();
+
+virtual void OnEnableVProgram (ResourceIdentifier* pkID) = 0;
+virtual void OnDisableVProgram (ResourceIdentifier* pkID) = 0;
+virtual void OnEnablePProgram (ResourceIdentifier* pkID) = 0;
+virtual void OnDisablePProgram (ResourceIdentifier* pkID) = 0;
+virtual void OnEnableTexture (ResourceIdentifier* pkID) = 0;
+virtual void OnDisableTexture (ResourceIdentifier* pkID) = 0;
+virtual void OnEnableVBuffer (ResourceIdentifier* pkID) = 0;
+virtual void OnDisableVBuffer (ResourceIdentifier* pkID) = 0;
+virtual void OnEnableIBuffer (ResourceIdentifier* pkID) = 0;
+virtual void OnDisableIBuffer (ResourceIdentifier* pkID) = 0;</code></pre>
+<p>The first block of functions consists of wrappers that load or release the resources. For example, the function for enabling a texture has the simple form</p>
+<pre><code>void Renderer::EnableTexture (Texture* pkTexture)
+{
+    LoadTexture(pkTexture);
+    ResourceIdentifier* pkID = pkTexture-&gt;GetIdentifier(this);
+    OnEnableTexture(pkID);
+}</code></pre>
+<p>The <code>On*</code> virtual functions are implemented by the derived-class renderers. For example, the function <code>OnEnableTexture</code> has the responsibility of informing the graphics APIs about the texture state, such as filter mode, mipmap mode, wrap mode, border color, and so on. The function <code>OnDisableTexture</code> does nothing in the OpenGL and software renderers, but the Direct3D renderer disables the appropriate texture unit.</p>
+<p>The enabling of shader programs involves an initial block of code, as shown for textures. This block lets the graphics API know the text string representation of the program. However, additional work must be performed to set the registers with the actual shader constants. The interface support for this subsystem is quite extensive.</p>
+<pre><code>enum  // ConstantType
+{
+    CT_RENDERER,
+    CT_NUMERICAL,
+    CT_USER
+};
+
+virtual void SetVProgramConstant (int eCType,
+    int iBaseRegister, int iRegisterQuantity,
+    float* afData) = 0;
+
+virtual void SetPProgramConstant (int eCType,
+    int iBaseRegister, int iRegisterQuantity,
+    float* afData) = 0;
+
+enum { SC_QUANTITY = 38 };
+typedef void (Renderer::*SetConstantFunction)(int,float*);
+static SetConstantFunction ms_aoSCFunction[SC_QUANTITY];
+void SetRendererConstant (RendererConstant::Type eRCType,
+    float* afData);
+
+// The operations are
+//   0 = matrix
+//   1 = transpose of matrix
+//   2 = inverse of matrix
+//   3 = inverse transpose of matrix
+void GetTransform (Matrix4f&amp; rkMat, int iOperation,
+    float* afData);
+void SetConstantWMatrix (int iOperation, float* afData);
+void SetConstantVMatrix (int iOperation, float* afData);
+void SetConstantPMatrix (int iOperation, float* afData);
+void SetConstantWVMatrix (int iOperation, float* afData);
+void SetConstantVPMatrix (int iOperation, float* afData);
+void SetConstantWVPMatrix (int iOperation, float* afData);
+// These functions do not use the option parameter, but the
+// parameter is included to allow for a class-static array
+// of function pointers to handle all shader constants.
+void SetConstantMaterialEmissive (int, float* afData);
+void SetConstantMaterialAmbient (int, float* afData);
+void SetConstantMaterialDiffuse (int, float* afData);
+void SetConstantMaterialSpecular (int, float* afData);
+void SetConstantFogColor (int, float* afData);
+void SetConstantFogParameters (int, float* afData);
+void SetConstantCameraModelPosition (int, float* afData);
+void SetConstantCameraModelDirection (int, float* afData);
+void SetConstantCameraModelUp (int, float* afData);
+void SetConstantCameraModelRight (int, float* afData);
+void SetConstantCameraWorldPosition (int, float* afData);
+void SetConstantCameraWorldDirection (int, float* afData);
+void SetConstantCameraWorldUp (int, float* afData);
+void SetConstantCameraWorldRight (int, float* afData);
+void SetConstantProjectorModelPosition (int, float* afData);
+void SetConstantProjectorModelDirection (int, float* afData);
+void SetConstantProjectorModelUp (int, float* afData);
+void SetConstantProjectorModelRight (int, float* afData);
+void SetConstantProjectorWorldPosition (int, float* afData);
+void SetConstantProjectorWorldDirection (int, float* afData);
+void SetConstantProjectorWorldUp (int, float* afData);
+void SetConstantProjectorWorldRight (int, float* afData);
+void SetConstantProjectorMatrix (int, float* afData);
+
+// These functions set the light state.  The index iLight is
+// between 0 and 7 (eight lights are currently supported).
+void SetConstantLightModelPosition (int iLight, float* afData);
+void SetConstantLightModelDirection (int iLight, float* afData);
+void SetConstantLightWorldPosition (int iLight, float* afData);
+void SetConstantLightWorldDirection (int iLight, float* afData);
+void SetConstantLightAmbient (int iLight, float* afData);
+void SetConstantLightDiffuse (int iLight, float* afData);
+void SetConstantLightSpecular (int iLight, float* afData);
+void SetConstantLightSpotCutoff (int iLight, float* afData);
+void SetConstantLightAttenuation (int iLight, float* afData);</code></pre>
+<p>Shader constants come in three flavors:</p>
+<ol>
+  <li><em>Renderer constants.</em> These include matrix transformations such as the world, view, and projection matrices. Any compositions are allowed, as well as transposes, inverses, and inverse transposes. These also include light and material parameters, fog parameters, and camera and projector coordinate frame information. The 38 functions mentioned in the previous code block implement setting the registers for these constants. The current values of the renderer constants are automatically used.</li>
+</ol>
+<p>The vertex program enabler is</p>
+<pre><code>void Renderer::EnableVProgram (VertexProgram* pkVProgram)
+{
+    LoadVProgram(pkVProgram);
+    ResourceIdentifier* pkID = pkVProgram-&gt;GetIdentifier(this);
+    OnEnableVProgram(pkID);
+
+    // Process the renderer constants.
+    int i;
+    for (i = 0; i &lt; pkVProgram-&gt;GetRCQuantity(); i++)
+    {
+        RendererConstant* pkRC = pkVProgram-&gt;GetRC(i);
+        SetRendererConstant(pkRC-&gt;GetType(),pkRC-&gt;GetData());
+        SetVProgramConstant(CT_RENDERER,pkRC-&gt;GetBaseRegister(),
+            pkRC-&gt;GetRegisterQuantity(),pkRC-&gt;GetData());
+    }
+
+    // Process the numerical constants.
+    for (i = 0; i &lt; pkVProgram-&gt;GetNCQuantity(); i++)
+    {
+        NumericalConstant* pkNC = pkVProgram-&gt;GetNC(i);
+        SetVProgramConstant(CT_NUMERICAL,pkNC-&gt;GetRegister(),1,
+            pkNC-&gt;GetData());
+    }
+
+    // Process the user-defined constants.
+    for (i = 0; i &lt; pkVProgram-&gt;GetUCQuantity(); i++)
+    {
+        UserConstant* pkUC = pkVProgram-&gt;GetUC(i);
+        SetVProgramConstant(CT_USER,pkUC-&gt;GetBaseRegister(),
+            pkUC-&gt;GetRegisterQuantity(),pkUC-&gt;GetData());
+    }
+}</code></pre>
+<p>The program is loaded to VRAM (if not already there) and enabled for use. The remainder of the code loops over three arrays of constants, making calls to <code>SetVPro-gramConstant</code>. This function is pure virtual, so each derived class implements it. Each graphics API has functions that are called to actually set the registers associated with the constants.</p>
+<p>The first loop sets the renderer constants and has more work to do than the other loops. It is necessary to determine which renderer constant needs to be set. When the vertex program is loaded from disk, it is parsed to obtain information about the renderer constants, including what type they are. The class that stores information about the constants to be used by the parser is <code>RendererConstant</code>. The interface is large but contains mainly enumerations for the various types (e.g., matrix, camera parameter, light parameter). The class also stores strings that name the renderer constants. These strings are used by the parser. As it turns out, naming conventions are necessary for renderer constants when writing Cg or HLSL shader programs. The static array</p>
+<pre><code>std::string RendererConstant::ms_kStringMap[];</code></pre>
+<p>stores the strings. If your shader program requires as input the matrix that maps model-space points to clip space, the corresponding shader constant must be named <code>WVPMatrix</code>. When the parser encounters this name, it will find a corresponding entry in <code>ms_kStringMap</code> and assign the associated enumeration to the <code>RendererConstant</code> object. This enumeration is passed to the <code>Renderer</code> function <code>SetRendererConstant</code> via <code>pkRC-&gt;GetType()</code>, and the matching <code>Renderer::SetConstant*</code> function is looked up and called.</p>
+<h4 id="catalogs">Catalogs</h4>
+<p>When resources are loaded from disk to system memory to satisfy the needs of an object, it is possible that other objects share these resources. When one of these objects is encountered, it is an inefficient use of time to load the resource again. It is also an inefficient use of memory because you would have two copies of the resource in memory, which means you are not really sharing it.</p>
+<p>To support sharing, the engine provides various <em>catalogs</em> of resources. The managed resources are vertex programs, pixel programs, and images. The related classes are <code>VertexProgramCatalog</code>, <code>PixelProgramCatalog</code>, and <code>ImageCatalog</code>, respectively.</p>
+<p>All catalogs provide the ability to insert and remove items. Although you may do so explicitly, the engine will automatically handle the catalog management. For example, if you create an <code>Image</code> object, you are required to provide a name for it. The <code>Image</code> object is automatically inserted into the image catalog. When the <code>Image</code> object is destroyed, the catalog is updated accordingly. Shader programs are handled in the same manner.</p>
+<p>When a resource must be loaded from system memory to VRAM (or AGP memory), the catalog is searched first. If the resource is found in the catalog, it exists in system memory and is loaded to VRAM. If the resource is not found, an attempt is made to load it from disk to system memory. If this is successful, then the resource is loaded from system memory to VRAM. If the resource is not found on disk, a default resource is used. In the case of images, the default is an awful magenta color, something that hopefully will catch your attention during development and testing. The default vertex program only transforms the model-space position to clip space. The default pixel program creates a magenta color.</p>
+<p>The idea of this system is to have a <em>memory hierarchy</em>. The levels are disk, system memory, and video memory. AGP memory is used at the discretion of the graphics drivers, so you tend not to have control over this level. For drawing purposes, if a resource is already in video memory, the renderer is good to go. If it is not in video memory but in system memory, a load to video memory must occur first. If it is not in system memory but on disk, a load from disk to system memory occurs, followed by a load from system memory to video memory. Finally, if it is not on disk, a default is used. Hopefully, this only occurs during development—a bug in your application that needs to be fixed before shipping the final product. The load and release functions described previously allow you to guarantee that resources are in video memory when needed, but you can also rely on loading to occur automatically on demand.</p>
+<p>You can have multiple catalogs for each type of resource, but only one of these catalogs may be active at a single time. Each catalog class has a static data member that stores a pointer to the active catalog. This was a design choice just to get some type of catalog system working. It is possible to enhance the design by searching multiple catalogs rather than just the active one.</p>
+<h2 id="3-4-the-heart-of-the-renderer">3.4 The Heart of the Renderer</h2>
+<p>The driving force behind the design of the rendering system is the need for a generalpurpose and powerful drawing function for a geometric primitive. This function is <code>Renderer::Draw(Geometry*)</code>. It must support the following:</p>
+<p>Allow primitives with any topology such as points, polylines, triangle meshes.</p>
+<p>Allow for a primitive to override any currently active global render state.</p>
+<p>Set up the transformations in the geometric pipeline regardless of whether a perspective or orthographic projection is used.</p>
+<p>Support dynamic lighting when lights are present in the scene. These lights are in addition to any specifically used within a user-written shader program.</p>
+<p>Allow the geomtric primitive to have one or more special effects. Each effect can implement a single-pass drawing operation or a multipass drawing operation.</p>
+<p>Achieving these goals is the heart of the rendering system.</p>
+<p>In version 3 and earlier of Wild Magic, geometric primitives were required to have a single effect attached to them, each effect implementing a single-pass drawing operation. Adding a multipass effect to the engine required you to create an <code>Effect</code> object <em>and</em> add a new pure virtual function to <code>Renderer</code> for that effect. Each derived-class renderer had to implement this virtual function. Examples that shipped with the engine included bump-mapping, spherical environment mapping, projected shadows, and planar reflections. The problem with this approach is that it is quite cumbersome to add multipass effects to the engine; that is, the engine is not easily extensible when it comes to adding new effects to it. Moreover, the rendering system can change frequently. It is desirable to have a core rendering system that supports multipass operations and multiple effects per primitive without having to modify the renderers.</p>
+<p>Wild Magic version 4 implements such a rendering system. Prior to version 4, an <code>Effect</code>-derived class stored the function pointer to the <code>Renderer</code> function whose job it was to draw the geometric primitive with that effect. The roles are reversed now. If an <code>Effect</code>-derived class has special needs for multipass drawing, it implements a <code>Draw</code> function that is called by the renderer. This drawing function is called by the core rendering system and it calls <code>Renderer</code> functions as needed. This section provides a detailed description of the system from a top-down approach, which motivates why you would want each of the subsystems you encounter along the way.</p>
+<h3 id="3-4-1-drawing-a-scene">3.4.1 Drawing a Scene</h3>
+<p>The top-level data structure for organizing objects to be drawn is a <em>scene graph</em>. For the purposes of this section, just think of the scene graph as a tree of nodes, where the leaf nodes represent the geometric primitives and the interior nodes represent a grouping of primitives based on spatial proximity. More details about scene graphs are found in Chapter 4. During program execution, scene graphs are passed to the culling system to produce potentially visible sets of objects. Each set is passed to the renderer for drawing. The top-level function for drawing is</p>
+<pre><code>void Renderer::DrawScene (VisibleSet&amp; rkVisibleSet);</code></pre>
+<p>At its simplest level, the potentially visible set is a collection of geometric primitives whose order is determined by the depth-first traversal of the scene by the culler. <code>DrawScene</code> iterates over this set, calling <code>Renderer::Draw(Geometry*)</code> for each object.</p>
+<p>Sophisticated effects, though, require a more complex system than just iterating over the geometric primitives. For example, projected planar shadows have the concept of a shadow caster (e.g., a biped character) and a plane to receive the shadow. Multiple passes must be made over the relevant portions of the scene. The shadow</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p219-76.png" alt="" width="398" height="279" loading="lazy">
+</figure>
+<p>Figure 3.7 A scene graph with nine geometric primitives (leaf nodes) labeled <em>A</em> through <em>I</em>. Three interior nodes have global effects labeled <em>X</em>, <em>Y</em>, and <em>Z</em>. Primitives <em>A</em> through <em>H</em> are influenced by effect <em>X</em>. Primitives <em>B</em>, <em>C</em>, and <em>D</em> are influenced by effect <em>Y</em>. Primitives <em>G</em> and <em>H</em> are influenced by effect <em>Z</em>. Primitive <em>I</em> is not influenced by a global effect.</p>
+<p>is generated from the perspective of a light projector, but the shadow caster must be drawn from the perspective of the camera. An effect that is assigned (attached) to a geometric primitive, which is represented as a leaf node of a scene, is thought of as a <em>local effect</em>. An effect such as projected shadows is assigned (attached) to a grouped set of primitives, which is represented as a subtree of a scene. The root node of the subtree is what the effect is attached to. Thus, the subtree is in the scope of the effect. This type of effect is thought of as a <em>global effect</em>.</p>
+<p>The culler essentially flattens a scene graph into a list of objects to draw. When one or more global effects are present, the list must contain additional information to help control how the renderer draws the objects in the list. Figure 3.7 shows a scene graph with multiple global effects. The ensuing discussion explains how the global effects are stored in the list.</p>
+<p>The potentially visible set computed by the culler is listed next as an array. A subscript of 0 on a global effect indicates the start of the scope of the effect. A subscript of 1 indicates the end of the scope. For example, objects <em>B</em>, <em>C</em>, and <em>D</em> are between <em>Y</em><sub>0</sub> and <em>Y</em><sub>1</sub>, so they are influenced by the global effect <em>Y</em>. They are also between <em>X</em><sub>0</sub> and <em>X</em><sub>1</sub>, so they are influenced as well by the global effect <em>X</em>. The set elements <em>Xi</em>, <em>Yi</em>, and <em>Zi</em> are <em>sentinels</em>, not drawable objects. The sentinels are used by the renderer to control the rendering of drawable objects.</p>
+<p>Index 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 Object <em>X</em><sub>0</sub> <em>A Y</em><sub>0</sub> <em>B C D Y</em><sub>1</sub> <em>E F Z</em><sub>0</sub> <em>G H Z</em><sub>1</sub> <em>X</em><sub>1</sub> <em>I</em></p>
+<p><code>DrawScene</code> implements the traversal of the potentially visible set and passes subsets of objects to the <code>Draw</code> functions of the global effects. The incremental steps are listed using pseudocode.</p>
+<pre><code>globalEffectStack = {};
+startIndexStack = {};
+globalEffectStack = {X};        // found X0, push
+startIndexStack = {1};          // push first index scope X
+finalIndex = 1;                 // last index scope X
+globalEffectStack = {Y,X};      // found Y0, push
+startIndexStack = {3,1};        // push first index scope Y
+finalIndex = 3;                 // last index scope Y
+finalIndex = 4;                 // last index scope Y
+finalIndex = 5;                 // last index scope Y
+globalEffectStack = {X};        // found Y1, pop
+startIndex = 3;                 // pop startIndexStack
+startIndexStack = {1};          // ...
+Y.Draw(startIndex,finalIndex);  // draw objects 3 to 5
+finalIndex = 7;                 // last index scope X
+finalIndex = 8;                 // last index scope X
+globalEffectStack = {Z,X};      // found Z0, push
+startIndexStack = {10,1};       // push first index scope Z
+finalIndex = 11;                // last index scope Z
+globalEffectStack = {X};        // found Z1, pop
+startIndex = 10;                // pop startIndexStack
+startIndexStack = {1};          // ...
+Z.Draw(startIndex,finalIndex);  // draw objects 10 and 11
+globalEffectStack = {};         // found X1, pop
+startIndex = 1;                 // pop startIndexStack
+startIndexStack = {};           // ...
+X.Draw(startIndex,finalIndex);  // draw objects 1 to 11
+finalIndex = 14;                // no global scope
+Draw(finalIndex);               // draw object 14 (local)</code></pre>
+<p>Exercise Without looking at the <code>Renderer</code> source code, write pseudocode for the general 3.8 process of handling global effects in a scene graph.</p>
+<h3 id="3-4-2-drawing-a-geometric-primitive">3.4.2 Drawing a Geometric Primitive</h3>
+<p>The <code>Renderer::Draw(Geometry*)</code> function is listed next. I will explain it a piece at a time.</p>
+<pre><code>void Renderer::Draw (Geometry* pkGeometry)
+{
+    m_pkGeometry = pkGeometry;
+
+    SetGlobalState(m_pkGeometry-&gt;States);
+    SetWorldTransformation();
+
+    EnableIBuffer();
+
+    bool bPrimaryEffect = true;
+    if (m_pkGeometry-&gt;LEffect)
+    {
+        ApplyEffect(m_pkGeometry-&gt;LEffect,bPrimaryEffect);
+    }
+
+    const int iEffectQuantity = m_pkGeometry-&gt;GetEffectQuantity();
+    for (int iEffect = 0; iEffect &lt; iEffectQuantity; iEffect++)
+    {
+        ShaderEffect* pkEffect =
+            DynamicCast&lt;ShaderEffect&gt;(m_pkGeometry-&gt;GetEffect(iEffect));
+        ApplyEffect(pkEffect,bPrimaryEffect);
+    }
+
+    DisableIBuffer();
+
+    RestoreWorldTransformation();
+    RestoreGlobalState(m_pkGeometry-&gt;States);
+
+    m_pkGeometry = 0;
+}</code></pre>
+<p>A member pointer, <code>m_pkGeometry</code>, is used to temporarily reference the geometric primitive that is being drawn. This is simply for convenience. The functions that set the matrix renderer constants need to access the transformations associated with the primitive. The enabling of vertex buffers also needs to access the primitive to get its vertex buffer.</p>
+<p>The renderer maintains a set of the active global states (alpha blending, depth buffering, materials, and so on). The geometric primitive might have a need to override some of these. The call to <code>SetGlobalStates</code> allows the override. The call to <code>RestoreGlobalState</code> restores the global state that was active before the drawing call was initiated.</p>
+<p>The geometric primitive stores its model-space to world-space transformation. <code>SetWorldTransformation</code> passes this information to the graphics APIs so they may set their internal matrices. <code>RestoreWorldTransformation</code> restores the internal matrices to their values before the drawing call.</p>
+<p>The topology of the geometric primitive (i.e., the index array) does not change during a drawing call and is independent of the number of drawing passes. The index buffer for the geometric primitive is loaded (if necessary) and enabled in the graphics APIs via the call to <code>EnableIBuffer</code>. After drawing, the index buffer is disabled by the call to <code>DisableIBuffer</code>.</p>
+<p>If the geometric primitive is affected by lights in the scene, independent of the shader effects attached to the primitive, the lighting is applied first to the primitive. The data member <code>LEffect</code> is nonnull when dynamic lighting is needed. That effect is applied to the primitive via the call to <code>ApplyEffect</code>. When multiple effects must be applied to a primitive, the first effect is invariably applied so that the color buffer values are replaced by the effect colors. However, the effects occurring after the first one must be blended into the color buffer. The only way for an effect to know this is to pass it a Boolean flag, <code>bPrimaryEffect</code>, letting it know whether or not it is the first effect (primary effect).</p>
+<p>The special effects directly attached to the geometric primitive are applied one at a time. These are necessarily <code>ShaderEffect</code> objects, which themselves directly use shader programs. Global effects are derived from the base class <code>Effect</code>. Each effect is applied to the primitive via the call to <code>ApplyEffect</code>. The Boolean flag <code>bPrimaryEffect</code> lets each effect know whether or not it is the first effect to be drawn.</p>
+<h3 id="3-4-3-applying-an-effect">3.4.3 Applying an Effect</h3>
+<p>The <code>Renderer:ApplyEffect</code> encapsulates most of the resource management that was described earlier in this chapter. The source code follows. I will explain it a piece at a time.</p>
+<pre><code>void Renderer::ApplyEffect (ShaderEffect* pkEffect,
+    bool&amp; rbPrimaryEffect)
+{
+    const int iPassQuantity = pkEffect-&gt;GetPassQuantity();
+    for (int iPass = 0; iPass &lt; iPassQuantity; iPass++)
+    {
+        pkEffect-&gt;LoadPrograms(iPass,m_iMaxColors,
+            m_iMaxTCoords,m_iMaxVShaderImages,
+            m_iMaxPShaderImages);
+
+        pkEffect-&gt;SetGlobalState(iPass,this,rbPrimaryEffect);
+        VertexProgram* pkVProgram =
+            pkEffect-&gt;GetVProgram(iPass);
+        EnableVProgram(pkVProgram);
+
+        PixelProgram* pkPProgram =
+            pkEffect-&gt;GetPProgram(iPass);
+        EnablePProgram(pkPProgram);
+
+        const int iPTQuantity =
+            pkEffect-&gt;GetPTextureQuantity(iPass);
+        int iTexture;
+        for (iTexture = 0; iTexture &lt; iPTQuantity; iTexture++)
+        {
+            EnableTexture(
+                pkEffect-&gt;GetPTexture(iPass,iTexture));
+        }
+
+        const Attributes&amp; rkIAttr =
+            pkVProgram-&gt;GetInputAttributes();
+        ResourceIdentifier* pkID = EnableVBuffer(iPass,rkIAttr);
+
+        DrawElements();
+
+        DisableVBuffer(iPass,pkID);
+
+        for (iTexture = 0; iTexture &lt; iPTQuantity; iTexture++)
+        {
+            DisableTexture(
+                pkEffect-&gt;GetPTexture(iPass,iTexture));
+        }
+
+        DisablePProgram(pkPProgram);
+
+        DisableVProgram(pkVProgram);
+
+        pkEffect-&gt;RestoreGlobalState(iPass,this,
+            rbPrimaryEffect);
+    }
+
+    rbPrimaryEffect = false;
+}</code></pre>
+<p>The function is designed to support multipass operations. The number of passes is read into <code>iPassQuantity</code>, which is 1 for a single-pass effect. Let’s take a look at what happens for each pass.</p>
+<p>The first statement in the loop has the effect of loading its shader programs for the specified pass. The programs must be loaded first because (1) the vertex buffer for the pass is enabled based on the program inputs and (2) the global-state setting that occurs in the second statement might need to access the samplers related to the program. The resource limits are passed to the <code>LoadPrograms</code> function because it is written to be independent of renderer type and platform. The shader programs about to be loaded might require more resources than the active renderer can provide. In this case, some action is required on the effect’s part to deal with the problem. My choice for now is just to use the default shader programs. A commercial engine should provide some fallback mechanism to shaders that produce similar results, probably of lesser quality, but ones that can be obtained with the renderer’s limited resources.</p>
+<p>After the programs are loaded, the effect is given a chance to set global render state. The most common operation is to set alpha blending functions, especially when the effect is not the primary one. Notice that the Boolean flag <code>bPrimaryEffect</code> is passed to the effect’s <code>SetGlobalState</code> function so that it can decide whether or not it needs to enable alpha blending. The global state must be set before enabling programs because the programs set sampler state for samplers about to be enabled.</p>
+<p>Next, the vertex and pixel programs are enabled (and loaded to VRAM the first time if necessary). Any textures associated with the effect are enabled. These can be specific to each pass. Similarly, the vertex buffer associated with the geometric primitive for this specific pass is enabled.</p>
+<p>Once all the resources are loaded and enabled, we are ready to tell the graphics APIs to draw the geometric primitive. This occurs in the <code>DrawElements</code> call. The OpenGL and Direct3D implementations for <code>DrawElements</code> are very short, but they hide a lot of details. These details were discussed in terms of software rendering in Section 3.1.</p>
+<p>After drawing, all the resources are disabled, global state is restored to its previous state, and the effect processing is complete.</p>
+<h3 id="3-4-4-loading-and-parsing-shader-programs">3.4.4 Loading and Parsing Shader Programs</h3>
+<p>The entry point to loading and parsing shader programs for an effect is the function <code>ShaderEffect::LoadPrograms</code> that is called in the <code>Renderer::ApplyEffect</code> function. The first part of the source code is</p>
+<pre><code>void ShaderEffect::LoadPrograms (int iPass, int iMaxColors,
+    int iMaxTCoords, int iMaxVShaderImages,
+    int iMaxPShaderImages)
+{
+    Program* pkVProgram = m_kVShader[iPass]-&gt;GetProgram();
+    Program* pkPProgram = m_kPShader[iPass]-&gt;GetProgram();
+    assert((pkVProgram != 0) == (pkPProgram != 0));
+    if (pkVProgram)
+    {
+        // The programs have already been loaded.
+        return;
+    }
+
+    VertexProgramPtr spkVProgram =
+        VertexProgramCatalog::GetActive()-&gt;Find(
+        m_kVShader[iPass]-&gt;GetShaderName());
+
+    PixelProgramPtr spkPProgram =
+        PixelProgramCatalog::GetActive()-&gt;Find(
+        m_kPShader[iPass]-&gt;GetShaderName());
+
+    &lt;remainder of implementation&gt;
+}</code></pre>
+<p>The function checks to see if the shader programs have already been loaded. In the common case they should be, since loading should occur only once, because of either the first attempt to draw or an explicit resource load forced by the application code.</p>
+<p>When the programs have not been loaded, the function checks the catalogs for the vertex and pixel programs. For example, the <code>Find</code> function for vertex programs is</p>
+<pre><code>VertexProgram* VertexProgramCatalog::Find (
+    const std::string&amp; rkProgramName)
+{
+    if (rkProgramName == ms_kNullString
+    ||  rkProgramName == ms_kDefaultString)
+    {
+        return StaticCast&lt;VertexProgram&gt;(
+            m_spkDefaultVProgram);
+    }
+
+    // Attempt to find the program in the catalog.
+    stdext::hash_map&lt;std::string,VertexProgram*&gt;::iterator
+        pkIter = m_kEntry.find(rkProgramName);
+    if (pkIter != m_kEntry.end())
+    {
+        // The program exists in the catalog, so return it.
+        return pkIter-&gt;second;
+    }
+
+    // Attempt to load the program from disk.
+    assert(m_cCommentChar);
+    VertexProgram* pkProgram = VertexProgram::Load(
+        rkProgramName,m_kRendererType,m_cCommentChar);
+    if (pkProgram)
+    {
+        // The program exists on disk.  Insert it into the
+        // catalog.
+        m_kEntry.insert(
+            std::make_pair(rkProgramName,pkProgram));
+        return pkProgram;
+    }
+
+    // The program does not exist.  Use the default program.
+    return StaticCast&lt;VertexProgram&gt;(m_spkDefaultVProgram);
+}</code></pre>
+<p>The catalog maintains a hash map of pairs of string names and vertex programs in order to guarantee fast lookups. As the comments indicate, if the string name specifies a program already in the map, that program had been loaded earlier and the pointer to it is returned by the <code>Find</code> function. If it does not exist in the map, it must be loaded from disk. An attempt is made to load it. If it is loaded from disk, the program is inserted into the hash map so it may be shared later by other effects. If it cannot be found on disk, the default vertex program is returned.</p>
+<p>The catalogs are designed to allow any type renderer to be used so that they may store programs for OpenGL, Direct3D, or the software renderer. The platformspecific information is stored in the data members <code>m_kRendererType</code>, which is one of <code>ogl</code>, <code>dx9</code>, or <code>sft</code>. The data member <code>m_cCommentChar</code> is either <code>#</code> for OpenGL or <code>/</code> for Direct3D and the software renderer. The application layer provides default catalogs so that you do not have to know the catalog system even exists. The catalogs are created premain, but the renderer has not yet been created. Assignment of the catalog data members is deferred until the renderer is created in the function <code>WindowApplica-tion::OnInitialize</code>. The catalog classes provide the function <code>SetInformation</code> to support the deferred assignment. The inputs to this function are obtained via calls to <code>Ren-</code></p>
+<pre><code>derer::GetExtension for m_kRendererType and to Renderer::GetCommentCharacter</code></pre>
+<p>for <code>m_cCommentChar</code>.</p>
+<p>The function source code for the vertex program load is</p>
+<pre><code>VertexProgram* VertexProgram::Load (
+    const std::string&amp; rkProgramName,
+    const std::string&amp; rkRendererType,
+    char cCommentPrefix)
+{
+    std::string kFilename = std::string(&quot;v_&quot;) +
+        rkProgramName + std::string(&quot;.&quot;) + rkRendererType +
+        std::string(&quot;.wmsp&quot;);
+    VertexProgram* pkProgram = WM4_NEW VertexProgram;
+    bool bLoaded = Program::Load(kFilename,cCommentPrefix,
+        pkProgram);
+    if (!bLoaded)
+    {
+        WM4_DELETE pkProgram;
+        return 0;
+    }
+
+    pkProgram-&gt;SetName(rkProgramName.c_str());
+    VertexProgramCatalog::GetActive()-&gt;Insert(pkProgram);
+    return pkProgram;
+}</code></pre>
+<p>The first line of code creates the full name for the disk file that stores the vertex program. All such programs have the prefix <code>v_</code>. The pixel programs have the prefix <code>p_</code>. If you create your own shader programs, you need to follow this convention for file names.</p>
+<p>A vertex program is created using the default constructor.<sup>2</sup> The static member function <code>Program::Load</code> fills in the data members of the vertex program by actually loading the file and parsing it. Assuming a successful load, the vertex program is inserted into the catalog for access by other effects sharing that program, and the vertex program is returned to the calling function.</p>
+<p>That brings us to the workhorse of the loading system, the function <code>Program::Load</code>. The class <code>Program</code> is designed solely to support loading a shader program from disk and parsing it to identify its inputs, outputs, shader constants and associated registers, and texture samplers. The public interface for the class is</p>
+<pre><code>class Program : public Object, public Bindable
+{
+    // Abstract base class.
+    virtual ~Program ();
+
+    // Member read-only access.
+    const std::string&amp; GetProgramText () const;
+    const Attributes&amp; GetInputAttributes () const;
+    const Attributes&amp; GetOutputAttributes () const;</code></pre>
+<ol>
+  <li>If you look at the source code for <code>VertexProgram</code> and <code>Program</code>, you will notice that the default constructors are protected. From an application’s perspective, the only way to create a shader program is by loading from disk. Eventually, I will add the subsystem for procedurally generated shader programs and for shader stitching.</li>
+</ol>
+<pre><code>    // Access to renderer constants.
+    int GetRCQuantity () const;
+    RendererConstant* GetRC (int i);
+    RendererConstant* GetRC (RendererConstant::Type eType);
+
+    // Access to numerical constants.
+    int GetNCQuantity () const;
+    NumericalConstant* GetNC (int i);
+
+    // Access to user constants.
+    int GetUCQuantity () const;
+    UserConstant* GetUC (int i);
+    UserConstant* GetUC (const std::string&amp; rkName);
+
+    // Access to samplers.
+    int GetSIQuantity () const;
+    SamplerInformation* GetSI (int i);
+    SamplerInformation* GetSI (const std::string&amp; rkName);
+}</code></pre>
+<p>The class is abstract, but designed to support only two derived classes: <code>Vertex-Program</code> and <code>PixelProgram</code>. Once the protected <code>Load</code> function is called and the parsing successful, you have access to the program text string, the input attributes, and the output attributes. As mentioned previously, there are three types of shader constants: renderer constants, numerical constants (Direct3D only), and user-defined constants. These are all accessible through the public interface. Finally, you can access the number of samplers required by the program (possibly none) and the information for each sampler.</p>
+<p>The parsing code in <code>Program::Load</code> is quite lengthy, so I will not go into details here. I wrote the code manually, inferring the grammar rules for the assembly text files by inspection. The parser is not complete. Currently, it does not support shader programs whose inputs are arrays. The manual creation of a parser for shader programs is probably not the best approach in a production environment. Better to use tools such as Lex, Yacc, Flex, and Bison (e.g., <em>http://dinosaur.compilertools.net</em>) to automatically generate the parser code from a grammar. That way you can focus on maintaining the grammar rules as shader programs evolve or to support many types of shader programs instead of just Cg or HLSL.</p>
+<p><strong>Exercise 3.9</strong> Modify the parsing code to support shader program inputs that are arrays of values.</p>
+<h4 id="attributes">Attributes</h4>
+<p>When you look at sample shader programs, regardless of which language they are written in, you see that you must pass in various quantities such as positions, normals, colors, and texture coordinates. Wild Magic encapsulates the concept of attributes in a class called, well, <code>Attributes</code>. This turns out to be a very convenient class. It is used to store input and output attributes for shader programs, but it is also used for specifying the structure of a vertex buffer that is attached to a geometric primitive. The class also allows for comparing two sets of attributes to see if they are equal or at least compatible (in the sense of subset inclusion).</p>
+<p>The <code>Attributes</code> class allows you to set the number of channels for positions, normals, colors, and texture coordinates. Currently, you may have positions and normals with three or four channels. The three-channel values are the usual 3D quantities you have in your models, <em>(x</em>, <em>y</em>, <em>z)</em>. The four-channel values are to support homogeneous points and vectors, <em>(x</em>, <em>y</em>, <em>z</em>, <em>w)</em>. These are set via</p>
+<pre><code>// 3 or 4 channels, (xyz,xyzw)
+void Attributes::SetPChannels (int iPChannels);
+void Attributes::SetNChannels (int iNChannels);</code></pre>
+<p>You are allowed an arbitrary number of color attributes, even though the shader programs currently support up to two colors. You specify each <em>unit</em> and the number of channels the unit supports, which is one through four.</p>
+<pre><code>// 1 to 4 channels, (r,rg,rgb,rgba)
+void Attributes::SetCChannels (int iUnit, int iCChannels);</code></pre>
+<p>Similarly, you are allowed an arbitrary number of texture coordinate attributes. You specify each unit and the number of channels the unit supports, which is one through four.</p>
+<pre><code>// 1 to 4 channels, (s,st,str,strq)
+void Attributes::SetTChannels (int iUnit, int iTChannels);</code></pre>
+<p>The attributes are organized internally to have the ordering</p>
+<pre><code>position, normal, color[0], color[1],..., tcoord[0], tcoord[1],...</code></pre>
+<p>The organization occurs automatically, so you need not worry about calling the <code>Attributes</code> functions in any particular order.</p>
+<h4 id="renderer-constants">Renderer Constants</h4>
+<p>The renderer constants were discussed previously. The class <code>RendererConstant</code> has a set of enumerations that name the renderer constants that a shader program will use. The class also has a corresponding set of string names for these constants. The parser in <code>Program::Load</code> compares the names of shader constants found in the shader program file to the string names of <code>RendererConstant</code>. When it finds a match, the constant is added to an array of <code>RendererConstant</code> objects in the <code>Program</code> object. In addition to storing the value of the constant, the parser also discovers which register (or registers) has been assigned to the constant and stores that information. The shader constants and registers are accessed by the renderers when enabling a shader program and setting the registers it needs with the constant values.</p>
+<h4 id="numerical-constants">Numerical Constants</h4>
+<p>The class <code>NumericalConstant</code> represents a numerical value that is needed in a shader program. Only the Direct3D renderer requires you to specify explicitly the numerical constants. OpenGL and the software renderer automatically process numerical constants. The parser in <code>Program::Load</code> creates <code>NumericalConstant</code> objects, even for OpenGL and the software renderer, and stores them in an array that the <code>Program</code> object manages. The stored information includes both the constant values and the registers assigned to them. The numerical constants are accessed by the renderers when enabling a shader program.</p>
+<h4 id="user-defined-constants">User-Defined Constants</h4>
+<p>The class <code>UserConstant</code> represents a user-defined constant that is needed in a shader program. Renderer constants and numerical constants are automatically assigned to registers when a shader program is enabled; the application code has no responsibility to make this happen. However, user-defined constants are quantities that the application wants to modify as needed. Thus, the <code>UserConstant</code> class has a richer interface than <code>RendererConstant</code> or <code>NumericalConstant</code> to allow communication between the application and the internal storage of the user-defined constants.</p>
+<p>The constructor for the user-defined constant requires you to supply a string name for the constant. The string name allows an application program to query a shader program to obtain a handle to the user-defined constant. The application may then modify that constant as needed. The question, though, is, Where is the constant stored?</p>
+<p>The <code>Shader</code> class provides storage for the user-defined constants. This is a natural thing to do for the following reasons. A <code>Program</code> object may be shared by multiple shaders. What needs to be shared is the <em>program text string</em>, which is the assembly source code for the program. Just like a C function or a C++ function, the shader function is “called” by the graphics system for the currently active geometric primitive. The inputs to the function depend on the geometric primitive. Moreover, those inputs include shader constants that can vary per call to the shader program. The <code>Program</code> function cannot store the constants—they must be passed to the program by a client of that program, in our case a <code>Shader</code> object.</p>
+<p>Multiple instances of a <code>Shader</code> class may be created by the application and attached to different geometric primitives. The instances share the <code>Program</code> object, but each instance can have its own set of user-defined constants. Thus, the <code>Shader</code> class stores the <code>Program</code> object and an array of floating-point values for storage associated with the user-defined constants. The class also stores arrays of <code>Texture</code> objects and associated <code>Image</code> objects. The reason for this is the same as that for user-defined constants. A shader program that has texture sampler inputs will use whatever textures and images are currently enabled. The textures and images vary per object, even though the shader program does not.</p>
+<h4 id="sampler-information">Sampler Information</h4>
+<p>The texture samplers in a shader program have various information that needs to be identified by the parser in <code>Program::Load</code>. First, each sampler in a program has a name associated with it so you can use the sampler within the program. Second, it is necessary to know what type of sampler is required. The types include samplers for 1D, 2D, and 3D textures. A couple of types support some common effects. A <em>cube sampler</em> supports cube environment maps. Essentially, this is a collection of six 2D samplers to handle the six faces of the cube map. A <em>projector sampler</em> supports projected textures and shadow maps. Essentially, this is a 2D sampler, but the texture coordinates are in homogeneous points. Third, the compiled shader program includes the texture/sampler unit that will do the actual sampling when the program is called. The unit number must be remembered so that the graphics engine can set up the unit accordingly when the textures are enabled during a drawing call.</p>
+<p>The class that stores all this information is <code>SamplerInformation</code>. The <code>Program</code> class maintains an array of these objects that are associated with the program itself.</p>
+<h4 id="associating-data-with-the-program">Associating Data with the Program</h4>
+<p>Once <code>Program::Load</code> has loaded and parsed the program, the <code>Program</code> object has the following:</p>
+<p>A program text string containing the assembly instructions to be executed by the graphics system.</p>
+<p>A set of inputs stored as an <code>Attributes</code> object.</p>
+<p>A set of outputs stored as an <code>Attributes</code> object.</p>
+<p>An array of <code>RendererConstant</code> objects, which always has at least one element— a transformation that maps the input positions to clip space since the rasterizer needs this information. Each object has a type identifier, data storage, and the registers to be loaded with the data.</p>
+<p>An array of <code>NumericalConstant</code> objects, which the Direct3D renderer needs (but which OpenGL and the software renderer handle automatically). An array of <code>UserConstant</code> objects. Each object has a name for ease of access by an application, a pointer to the storage location for the data, and the registers to be loaded with the data.</p>
+<p>An array of <code>SamplerInformation</code> objects. Each object has a name for the sampler, the type of the sampler, and the texture unit number that refers to the actual unit that will do the sampling.</p>
+<p>Each <code>Program</code> object is managed by a <code>Shader</code> object; specifically, a <code>VertexProgram</code> object is managed by a <code>VertexShader</code> object and a <code>PixelProgram</code> object is managed by a <code>PixelShader</code> object. The <code>Shader</code> object has the following:</p>
+<p>A string name (mainly for lookup in the program catalogs). A <code>Program</code> object.</p>
+<p>Storage for user-defined constants that the program uses. An array of image names. The images themselves are actually stored in an image catalog. The names are used to look up the images in the catalog. An array of <code>Texture</code> objects. These are the textures associated with the samplers of the program.</p>
+<p>A <code>ShaderEffect</code> object manages arrays of <code>VertexShader</code> and <code>PixelShader</code> objects. Each pair of vertex and pixel shaders corresponds to a drawing pass. The <code>ShaderEf-fect</code> object also manages an array of <code>AlphaState</code> objects, each specifying how a pass is blended into the rendered results of previous passes.</p>
+<p>The question now is, How do the user-defined shader constants, the textures, and the images become associated with the shader program? This brings us full circle to where we began—loading a shader effect during a drawing operation. Let’s summarize what we have so far. A geometric primitive is to be drawn. The global state, transformations, and index buffer have been set up. Now we apply a <code>ShaderEffect</code> to the primitive via the function <code>ApplyEffect</code>. For each pass, the following steps are taken.</p>
+<p>The <code>ShaderEffect</code> object has a <code>VertexShader</code> object and a <code>PixelShader</code> object. The <code>VertexShader</code> object has a <code>VertexProgram</code> object, and the <code>PixelShader</code> object has a <code>PixelProgram</code> object. An attempt is made to load the programs via the function</p>
+<pre><code>ShaderEffect::Load.</code></pre>
+<p>The load function fetches the programs from the program catalogs, which either already have them stored in memory or must load them from disk. When the programs are loaded from disk, they are parsed to identify the input and output attributes, the renderer constants, the numerical constants, the userdefined constants, and the texture samplers.</p>
+<p>Then we associate actual attributes, constants, textures, and images with the programs. And finally, the last part of <code>ShaderEffect::Load</code> is</p>
+<pre><code>void ShaderEffect::LoadPrograms (int iPass, int iMaxColors,
+    int iMaxTCoords, int iMaxVShaderImages,
+    int iMaxPShaderImages)
+{
+    &lt;first portion of implementation&gt;
+
+    m_kVShader[iPass]-&gt;OnLoadProgram(spkVProgram);
+    m_kPShader[iPass]-&gt;OnLoadProgram(spkPProgram);
+    OnLoadPrograms(iPass,spkVProgram,spkPProgram);
+}</code></pre>
+<p>After the programs are loaded, each is given a chance to perform postload operations via the <code>OnLoadProgram</code> function. This function associates the data with the program. The source code is</p>
+<pre><code>void Shader::OnLoadProgram (Program* pkProgram)
+{
+    assert(!m_spkProgram &amp;&amp; pkProgram);
+    m_spkProgram = pkProgram;
+
+    // The data sources must be set for the user constants.
+    // Determine how many float channels are needed for the
+    // storage.
+    int iUCQuantity = m_spkProgram-&gt;GetUCQuantity();
+    int i, iChannels;
+    UserConstant* pkUC;
+    for (i = 0, iChannels = 0; i &lt; iUCQuantity; i++)
+    {
+        pkUC = m_spkProgram-&gt;GetUC(i);
+        assert(pkUC);
+        iChannels += 4*pkUC-&gt;GetRegisterQuantity();
+    }
+    m_kUserData.resize(iChannels);
+    // Set the data sources for the user constants.
+    for (i = 0, iChannels = 0; i &lt; iUCQuantity; i++)
+    {
+        pkUC = m_spkProgram-&gt;GetUC(i);
+        assert(pkUC);
+        pkUC-&gt;SetDataSource(&amp;m_kUserData[iChannels]);
+        iChannels += 4*pkUC-&gt;GetRegisterQuantity();
+    }
+
+    // Load the images into the textures.  If the image is
+    // already in system memory (in the image catalog), it
+    // is ready to be used.  If it is not in system memory,
+    // an attempt is made to load it from disk storage.  If
+    // the image file does not exist on disk, a default
+    // magenta image is used.
+    int iSIQuantity = m_spkProgram-&gt;GetSIQuantity();
+    m_kImageNames.resize(iSIQuantity);
+    m_kTextures.resize(iSIQuantity);
+    for (i = 0; i &lt; iSIQuantity; i++)
+    {
+        Image* pkImage = ImageCatalog::GetActive()-&gt;Find(
+            m_kImageNames[i]);
+        assert(pkImage);
+        m_kTextures[i].SetImage(pkImage);
+        m_kTextures[i].SetSamplerInformation(
+            m_spkProgram-&gt;GetSI(i));
+    }
+}</code></pre>
+<p>The first part of the code iterates over the <code>UserConstant</code> objects and determines exactly how many floating-point channels are needed to store the data for the userdefined constants. The storage in <code>Shader</code> is resized to handle this amount.</p>
+<p>The second part of the code sets the pointers in the <code>UserConstant</code> objects to point to the correct locations in the array where their data is stored. When the application needs to access this data, it must make the appropriate query using the constant’s string name to obtain a pointer to the data’s storage location.</p>
+<p>The third part of the code resizes the image and texture arrays to be large enough to handle what the program requires. The texture images are loaded by querying the active image catalog. This catalog behaves similarly to the program catalogs. If the image is already in memory, a pointer is returned to that image. If the image is not in memory, an attempt is made to load it from disk. If the attempt is successful, the image is placed in a hash map to allow sharing, and the image pointer is returned. If the image is not found on disk, the default image is returned (a magenta color). Each <code>Texture</code> object is given its texture image and corresponding sampler information. The image and sampler information are accessed by the graphics system when the texture is loaded/enabled for drawing.</p>
+<p>There is also a companion function to <code>OnLoadProgram</code> named <code>OnReleaseProgram</code>. This function simply decrements its reference to the shader program. If the shader object is the last object to have a reference to the program, the program is automatically destroyed.</p>
+<p>The last line of code in <code>ShaderEffect::Load</code> is a call to a virtual function <code>Shader-Effect::OnLoadPrograms</code>. This gives objects from a <code>ShaderEffect</code>-derived class to perform postload operations. The most common operation is to provide local storage for user-defined constants. For example, if you look at the sample application file,</p>
+<pre><code>GeometricTools\WildMagic4\SampleGraphics\Iridescence\IridescenceEffect.cpp</code></pre>
+<p>you will see that the <code>IridescenceEffect</code> class has implemented this virtual function:</p>
+<pre><code>void IridescenceEffect::OnLoadPrograms (int, Program* pkVProgram, Program*)
+{
+    pkVProgram-&gt;GetUC(&quot;InterpolateFactor&quot;)-&gt;SetDataSource(m_afInterpolate);
+}</code></pre>
+<p>The first input parameter is the drawing pass index. This class implements a singlepass effect, so the pass index is always zero. It is not needed here, so according to the ANSI standards, the formal parameter name is omitted. The second input parameter is the vertex program, which we access in this program. The last input parameter is the pixel program, but we do not access it here, so the formal parameter is omitted.</p>
+<p>The <code>IridescenceEffect</code> class stores a user-defined constant named <code>m_afInter-polate</code>. The constant is one of the inputs to the Cg shader program, namely, the input</p>
+<pre><code>InterpolateFactor:
+
+void IridescenceVProgram
+(
+    in float4        kModelPosition : POSITION,
+    in float3        kModelNormal : NORMAL,
+    in float2        kInBaseTCoord : TEXCOORD0,
+    out float4       kClipPosition : POSITION,
+    out float2       kOutBaseTCoord : TEXCOORD0,
+    out float        fOutInterpolateFactor : TEXCOORD1,
+    out float3       kWorldNormal : TEXCOORD2,
+    out float3       kEyeDirection : TEXCOORD3,
+    uniform float4x4 WVPMatrix,
+    uniform float4x4 WMatrix,
+    uniform float3   CameraWorldPosition,
+    uniform float    InterpolateFactor)
+{
+    //  ...  code goes here  ...
+}</code></pre>
+<p>The parser in <code>Program::Load</code> stored the name <code>InterpolateFactor</code> in a <code>UserCon-stant</code> object. The <code>ShaderEffect::OnLoadProgram</code> function provided storage for this constant and set a pointer in the <code>UserConstant</code> object to point to this storage. However, the function <code>IridescenceEffect::OnLoadPrograms</code> overrides this. It queries for the <code>UserConstant</code> object with the name <code>InterpolateFactor</code>, and reassigns the data pointer to point to the local copy <code>m_afInterpolate</code>. Now every time your application code needs the user-defined constant to change value, it does so by modifying <code>m_afInterpolate</code> through the member accessor <code>IridescenceEffect::SetInterpo-late</code>. This is more efficient than having <code>SetInterpolate</code> query for the user-defined constant, access its data pointer, and assign the new value; that is, the query is an additional cost you want to avoid.</p>
+<p>If the query is inefficient, why provide storage for user-defined constants in <code>Shader</code> in the first place? The <code>IridescenceEffect</code> class is created at development time, so it is easy enough to specify the user-defined constants within the class. However, for procedurally generated shader programs and for generic setup of effects through <code>ShaderEffect</code> (no relevant derived classes for you to manipulate), you need to have some storage automatically provided. Classes derived from <code>ShaderEffect</code> may be thought of as part of a fixed-function pipeline, but it is actually possible for Wild Magic to process all shader programming through <code>ShaderEffect</code> without any derived classes.</p>
+<h3 id="3-4-5-validation-of-shader-programs">3.4.5 Validation of Shader Programs</h3>
+<p>In the previous discussion, I talked about the first and last parts of <code>ShaderEffect::Load</code>. The first part loads the shader programs and the last part associates user-defined constants, textures, and images with the programs. I omitted discussion about the middle part of the program. Its job is to perform <em>validation</em>. There are three things you need to validate:</p>
+<ol>
+  <li>The geometric primitive’s vertex buffer data must contain the input vertex attributes required by the vertex program.</li>
+  <li>The vertex program’s output attributes must match the pixel program’s input attributes.</li>
+  <li>The resources required by the vertex and pixel programs do not exceed the limits imposed by the renderer.</li>
+</ol>
+<p>The first validation occurs in <code>Renderer::LoadVBuffer</code>, a function I mentioned in Section 3.3 without raising the issue of validation. That function has the block of code</p>
+<pre><code>ResourceIdentifier* pkID;
+for (int i = 0; i &lt;= iPass; i++)
+{
+    pkID = pkVBuffer-&gt;GetIdentifier(this,i);
+    if (pkID)
+    {
+        if (rkIAttr.IsSubsetOf(*(Attributes*)pkID))
+        {
+            // Found a compatible vertex buffer in video memory.
+            return;
+        }
+    }
+}</code></pre>
+<p>The parameter <code>rkIAttr</code> is the <code>Attributes</code> object corresponding to the input attributes for the vertex program. The resource identifier is safely typecast to an <code>Attributes</code> object. This object corresponds to the attributes for the vertex buffer associated with the geometric primitive. The function <code>Attributes::IsSubsetOf</code> tests to see if the caller, <code>rkIAttr</code>, has attributes that are contained by the input to the function. That is, a check is made to see if the primitive’s vertex buffer has at least the attributes required by the vertex program. If it does, then the vertex buffer may be used to load vertex data to video memory. Later, in <code>LoadVBuffer</code> there was a line of code</p>
+<pre><code>OnLoadVBuffer(pkID,rkIAttr,pkVBuffer);</code></pre>
+<p>The derived-class renderers have implementations for this function. They make a call to</p>
+<pre><code>int iChannels;
+float* afCompatible;
+pkVBuffer-&gt;BuildCompatibleArray(rkIAttr,false,iChannels,afCompatible);</code></pre>
+<p>At the time this is called, we know that the program input attributes, <code>rkIAttr</code>, are a subset of the vertex buffer’s attributes. The vertex buffer is instructed to call <code>At-tributes::BuildCompatibleArray</code>, which allocates an array <code>afCompatible</code> and fills it with data according to the attributes in <code>rkIAttr</code>. The <code>false</code> input has to do with how color data is packaged: Direct3D wants 8-bit color channels packed into a 32- bit quantity. OpenGL and the software renderer store the floating-point channels (in [0, 1]) directly. The packaged array is then handed to the graphics APIs to be uploaded to VRAM, returning to you a resource identifier that is used for later lookups of this vertex buffer.</p>
+<p>The second and third items in the list of validations are performed by <code>ShaderEf-fect::Load</code>. The second item is implemented by the code block</p>
+<pre><code>std::string kDefault(&quot;Default&quot;);
+const Attributes&amp; rkVOAttr =
+    spkVProgram-&gt;GetOutputAttributes();
+const Attributes&amp; rkPIAttr =
+    spkPProgram-&gt;GetInputAttributes();
+if (!rkVOAttr.Matches(rkPIAttr,false,true,true,true))
+{
+    // The output attributes of the vertex program and the
+    // input attributes of the pixel program are incompatible.
+    // Use the default shader objects.
+    if (spkVProgram-&gt;GetName() != kDefault)
+    {
+        m_kVShader[iPass] = WM4_NEW VertexShader(kDefault);
+        spkVProgram =
+            VertexProgramCatalog::GetActive()-&gt;Find(kDefault);
+    }
+
+    if (spkPProgram-&gt;GetName() != kDefault)
+    {
+        m_kPShader[iPass] = WM4_NEW PixelShader(kDefault);
+        spkPProgram =
+            PixelProgramCatalog::GetActive()-&gt;Find(kDefault);
+    }
+}</code></pre>
+<p>The function <code>Attributes::Matches</code> compares the attributes of the vertex program output attributes, <code>rkVOAttr</code>, and the pixel program input attributes, <code>rkPIAttr</code>. The four Boolean inputs to this function indicate whether you should compare positions, normals, colors, or textures. Notice that the first Boolean input is <code>false</code>. The vertex program outputs clip-space coordinates for the vertex position to be used by the rasterizer. The pixel program has no need for this information, so the <code>Matches</code> function is instructed to ignore positions. However, the pixel program does potentially care about the normals, colors, and texture coordinates.</p>
+<p>Mismatches between the geometric primitive’s vertex buffer and the vertex program inputs may be handled by the graphics engine, but since the shader system of the graphics APIs does not allow intervention in the rasterization and feeding of the pixel programs, it is not possible programmatically to deal with mismatches between vertex program outputs and pixel program inputs. It is possible that the graphics drivers will deal with this. Regardless, my implementation handles a mismatch by ignoring the loaded shader programs, instead attaching the default shader programs. Once you have a pair of compatible vertex and pixel programs, the final validation step checks to make sure that enough resources exist. The code block that handles this is</p>
+<pre><code>const Attributes&amp; rkVIAttr = spkVProgram-&gt;GetInputAttributes();
+if (rkVIAttr.GetMaxColors()  &gt; iMaxColors
+||  rkVIAttr.GetMaxTCoords() &gt; iMaxTCoords
+||  rkVOAttr.GetMaxColors()  &gt; iMaxColors
+||  rkVOAttr.GetMaxTCoords() &gt; iMaxTCoords
+||  rkPIAttr.GetMaxColors()  &gt; iMaxColors
+||  rkPIAttr.GetMaxTCoords() &gt; iMaxTCoords
+||  spkVProgram-&gt;GetSIQuantity() &gt; iMaxVShaderImages
+||  spkPProgram-&gt;GetSIQuantity() &gt; iMaxPShaderImages)
+{
+    // The renderer cannot support the requested resources.
+    if (spkVProgram-&gt;GetName() != kDefault)
+    {
+        m_kVShader[iPass] = WM4_NEW VertexShader(kDefault);
+        spkVProgram =
+            VertexProgramCatalog::GetActive()-&gt;Find(kDefault);
+    }
+
+    if (spkPProgram-&gt;GetName() != kDefault)
+    {
+        m_kPShader[iPass] = WM4_NEW PixelShader(kDefault);
+        spkPProgram =
+            PixelProgramCatalog::GetActive()-&gt;Find(kDefault);
+    }
+}</code></pre>
+<p>This is why the active renderer’s resource limits are passed to the <code>ShaderEffect::Load</code> function. The program inputs, outputs, and sampler information is compared to what the renderer can handle. If any resource exceeds the limits, the loaded shader programs are ignored and the default shader programs are used.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="09-chapter-2-the-graphics-system.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Chapter 2 The Graphics System</span>
+        </a>
+        <a href="11-chapter-4-scene-graphs.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Chapter 4 Scene Graphs</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-i18n="footer.auto">This edition was converted automatically from the book’s source file. Layout, tables, code and figures may contain errors — refer to the original for authoritative content.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

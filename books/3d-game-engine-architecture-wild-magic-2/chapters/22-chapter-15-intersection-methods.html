@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 15 Intersection Methods — 3D Game Engine Design</title>
+<meta name="description" content="Chapter 15 Intersection Methods — 3D Game Engine Design, Eberly, David H.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">3D Game Engine Design</a>
+    <a class="toc-chapter-label" href="#top">22 · Chapter 15 Intersection Methods</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#15-1-linear-components-and-convex-objects">15.1 Linear Components and Convex Objects</a></li>
+<li><a href="#15-2-linear-component-and-planar-component">15.2 Linear Component and Planar Component</a></li>
+<li><a href="#15-3-linear-component-and-oriented-box">15.3 Linear Component and Oriented Box</a>
+<ul>
+  <li><a href="#15-3-1-test-intersection-query">15.3.1 Test-Intersection Query</a></li>
+  <li><a href="#15-3-2-find-intersection-query">15.3.2 Find-Intersection Query</a></li>
+</ul></li>
+<li><a href="#15-4-linear-component-and-sphere">15.4 Linear Component and Sphere</a>
+<ul>
+  <li><a href="#15-4-1-line-and-sphere">15.4.1 Line and Sphere</a></li>
+  <li><a href="#15-4-2-ray-and-sphere">15.4.2 Ray and Sphere</a></li>
+  <li><a href="#15-4-3-segment-and-sphere">15.4.3 Segment and Sphere</a></li>
+</ul></li>
+<li><a href="#15-5-line-and-sphere-swept-volume">15.5 Line and Sphere-Swept Volume</a>
+<ul>
+  <li><a href="#15-5-1-line-and-capsule">15.5.1 Line and Capsule</a></li>
+  <li><a href="#15-5-2-line-and-lozenge">15.5.2 Line and Lozenge</a></li>
+</ul></li>
+<li><a href="#15-6-line-and-quadric-surface">15.6 Line and Quadric Surface</a>
+<ul>
+  <li><a href="#15-6-1-line-and-ellipsoid">15.6.1 Line and Ellipsoid</a></li>
+  <li><a href="#15-6-2-line-and-cylinder">15.6.2 Line and Cylinder</a></li>
+  <li><a href="#15-6-3-line-and-cone">15.6.3 Line and Cone</a></li>
+</ul></li>
+<li><a href="#15-7-culling-objects-by-planes">15.7 Culling Objects by Planes</a>
+<ul>
+  <li><a href="#15-7-1-oriented-boxes">15.7.1 Oriented Boxes</a></li>
+  <li><a href="#15-7-2-spheres">15.7.2 Spheres</a></li>
+  <li><a href="#15-7-3-capsules">15.7.3 Capsules</a></li>
+  <li><a href="#15-7-4-lozenges">15.7.4 Lozenges</a></li>
+  <li><a href="#15-7-5-ellipsoids">15.7.5 Ellipsoids</a></li>
+  <li><a href="#15-7-6-cylinders">15.7.6 Cylinders</a></li>
+  <li><a href="#15-7-7-cones">15.7.7 Cones</a></li>
+  <li><a href="#15-7-8-convex-polygons-or-convex-polyhedra">15.7.8 Convex Polygons or Convex Polyhedra</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">3D Game Engine Design</a> · 22</p>
+      <h1>Chapter 15 Intersection Methods</h1>
+
+      <div lang="en">
+<figure class="table-wrap figure-img">
+  <img src="../images/p704-228.png" alt="" width="561" height="220" loading="lazy">
+</figure>
+<p>The distance methods of Chapter 14 may be used to detect intersections of objects. Of course, a distance of zero means the objects are intersecting. The distance functions compute a pair of closest points, but if two objects are overlapping, the number of intersection points may be infinite. This chapter presents some commonly used intersection methods that are not based on distance. The first part is dedicated to line-object intersections and the last part is dedicated to object-object intersections. In all cases, objects are treated as <em>solids</em>. A planar component such as a triangle or rectangle and a spatial component such as a sphere or box are defined to be the set of boundary and interior points.</p>
+<p>An intersection query is classified as a <em>test-intersection query</em> or a <em>find-intersection</em> <em>query</em>. The test-intersection query cares only if the two objects intersect, not where. The find-intersection query does involve computing the set of intersection (or a subset of intersection, if this suffices for an application). In many cases, a test-intersection query is less expensive to compute than a find-intersection query.</p>
+<h2 id="15-1-linear-components-and-convex-objects">15.1 Linear Components and Convex Objects</h2>
+<p>The test-intersection and find-intersection queries for linear components and objects are all structured to return a Boolean value that is <code>true</code> if and only if there is an intersection. The find-intersection query returns additional information about the intersection set. Generally, this set can be arbitrarily complicated, but we restrict our attention to convex objects that are bounded; see the introduction to Chapter 8 and Figure 8.1. The convexity and boundedness of the object guarantee that the intersection set of a line and the object is either the empty set, a single point, or a line segment. We may use this fact to compute ray-object and segment-object intersections by first computing the <em>t</em> -values for the line-object intersections, and then refining them based on the <em>t</em> -interval constraints for the ray or segment. The findintersection queries involving linear components, say, <strong>P</strong> + <em>t</em> <strong>D</strong>, and convex objects may therefore be structured to return an array of <em>q</em> values for <em>t</em>, where 0 ≤ <em>q</em> ≤ 2. If <em>q</em> = 0, the intersection set is empty and the <em>t</em> array has no valid entries. If <em>q</em> = 1, the set of intersection is a single point and the <em>t</em> array has the valid entry <em>t</em> [0]. If <em>q</em> = 2, the set of intersection is a line segment and the <em>t</em> array has two valid entries <em>t</em> [0] and <em>t</em> [1]. It is guaranteed that <em>t</em> [0] <em>&lt; t</em> [1].</p>
+<p>Abstractly, let the find-intersection queries have the prototypes</p>
+<pre><code>bool Find (Line line, Object object, int&amp; quantity, float tvalue[2]);
+bool Find (Ray ray, Object object, int&amp; quantity, float tvalue[2]);
+bool Find (Segment segment, Object object, int&amp; quantity, float tvalue[2]);</code></pre>
+<p>All the mathematical analysis goes into the implementation for the line-object query. The ray-object query is implemented as</p>
+<pre><code>bool Find (Ray ray, Object object, int&amp; quantity, float tvalue[2])
+{
+    Line line = &lt;convert ray to line&gt;;
+    Find(line,object,quantity,tvalue);
+
+    if (quantity == 2)
+    {
+        // Intersect the line-object interval [t0,t1] with [0,infinity).
+        if (tvalue[1] &lt; 0)
+        {
+            quantity = 0;
+        }
+        else if (tvalue[1] &gt; 0)
+        {
+            quantity = 2;
+            if (tvalue[0] &lt; 0)
+            {
+                tvalue[0] = 0;
+            }
+        }
+        else
+        {
+            quantity = 1;
+            tvalue[0] = 0;
+        }
+    }
+    else if (quantity == 1)
+    {
+        // Intersect the line-object parameter t0 with [0,infinity).
+        if (tvalue[0] &lt; 0)
+        {
+            quantity = 0;
+        }
+    }
+
+    return quantity &gt; 0;
+}</code></pre>
+<p>The segment-object query is implemented as</p>
+<pre><code>bool Find (Segment segment, Object object, int&amp; quantity, float tvalue[2])
+{
+    Line line = &lt;convert segment to line&gt;;
+    Find(line,object,quantity,tvalue));
+
+    if (quantity == 2)
+    {
+        // Intersect the line-object interval [t0,t1] with [-e,e].
+        if (tvalue[0] &gt; segment.e || tvalue[1] &lt; -segment.e)
+        {
+            quantity = 0;
+        }
+        else if (tvalue[1] &gt; -segment.e)
+        {
+            if (tvalue[0] &lt; segment.e)
+            {
+                if (tvalue[0] &lt; -segment.e)
+                {
+                    tvalue[0] = -segment.e;
+                }
+
+                if (tvalue[1] &gt; segment.e)
+                {
+                    tvalue[1] = segment.e;
+                }
+
+                if (tvalue[0] &lt; tvalue[1])
+                {
+                    quantity = 2;
+                }
+                else
+                {
+                    quantity = 1;
+                }
+            }
+            else  // tvalue[0] == segment.e
+            {
+                quantity = 1;
+            }
+        }
+        else  // tvalue[1] == -segment.e
+        {
+            quantity = 1;
+            tvalue[0] = tvalue[1];
+        }
+    }
+    else if (quantity == 1)
+    {
+        // Intersect the line-object parameter t0 with [-e,e].
+        if (fabs(tvalue[0]) &gt; segment.e)
+        {
+            quantity = 0;
+        }
+    }
+
+    return quantity &gt; 0;
+}</code></pre>
+<p>The next sections describe the various line-object intersection algorithms for the purposes of the find-intersection queries. However, the test-intersection queries in many cases can take advantage of the special nature of the linear component and object, so these are also discussed.</p>
+<h2 id="15-2-linear-component-and-planar-component">15.2 Linear Component and Planar Component</h2>
+<p>The general strategy for computing intersections between a linear component and a planar object is</p>
+<p>Compute the intersection point (if any) of the linear component and plane.</p>
+<p>Test if the intersection point is inside the object. This is a 2D problem.</p>
+<p>For triangles or rectangles, the distance methods discussed in Sections 14.4 and 14.6 had subproblems that amounted to computing the intersection points with the plane. These are essentially the idea of [M¨ol97]. The pseudocode needs only slight modification. Moreover, it is usually the case that triangle or rectangle parameters are not needed at the point of intersection. For example, the line-triangle find-intersection query is</p>
+<pre><code>bool Find (Line line, Triangle triangle, int&amp; quantity, float tvalue[2])
+{
+    const float epsilon = &lt;small tolerance, say, 1e-06&gt;;
+    Vector3 E0 = triangle.Q[1] - triangle.Q[0];
+    Vector3 E1 = triangle.Q[2] - triangle.Q[0];
+    Vector3 N = UnitCross(E0,E1);  // normalized cross product
+    float NdD = Dot(N,line.D);
+    if (|NdD| &gt; epsilon)
+    {
+        // The line and triangle are not parallel. Compute
+        // the intersection point.
+        Vector3 PmQ0 = line.P - triangle.Q[0];
+        float UdE0 = Dot(line.U,E0);
+        float UdE1 = Dot(line.U,E1);
+        float UdPmQ0 = Dot(line.U,PmQ0);
+        float VdE0 = Dot(line.V,E0);
+        float VdE1 = Dot(line.V,E1);
+        float VdPmQ0 = Dot(line.V,PmQ0);
+        float invDet = 1/(UdE0 * VdE1 - UdE1 * VdE0);
+        float b1 = (VdE1 * UdPmQ0 - UdE1 * VdPmQ0) * invDet;
+        float b2 = (UdE0 * VdPmQ0 - VdE0 * UdPmQ0) * invDet;
+        float b0=1-b1-b2;
+        if(b0&gt;=0&amp;&amp;b1&gt;=0&amp;&amp;b2&gt;=0)
+        {
+             // The intersection point is inside the triangle.
+             tvalue[0] = -Dot(N,PmQ0)/NdD;
+             return true;
+        }
+    }
+
+    // What to do here?
+    return false;
+}</code></pre>
+<p>If the line and triangle are parallel, the pseudocode reports that there is no intersection. This is correct when the line and triangle are not coplanar. However, it they are coplanar, it is possible that the two objects intersect. In many 3D applications, skipping the coplanar case is usually a safe thing to do. For example, if you were in the midst of a picking operation, grazing pick-rays are not of much interest. You tend to pick an object by clicking on a pixel well inside the object. Another example is firing a laser gun at an opponent’s character. Who is to say that a grazing laser strike really hit the character? Simply require that the character must be struck firmly inside his boundaries. That said, if you want to handle the grazing contact, then</p>
+<p><strong>Exercise 15.1</strong> Modify the line-triangle intersection code to handle the case when the line and triangle are coplanar.</p>
+<p>Similar pseudocode may be extracted from the distance functions in Sections 14.4 and 14.6 for ray-triangle, segment-triangle, line-rectangle, ray-rectangle, and segment-rectangle. You can also just rely on the generic code mentioned previously that allows you to put the core of the algorithms in the line-object code, and then handle ray-object and segment-object by clamping the line parameter appropriately.</p>
+<h2 id="15-3-linear-component-and-oriented-box">15.3 Linear Component and Oriented Box</h2>
+<p>Let the oriented box have center <strong>C</strong>, orthonormal axis directions <strong>U</strong><sub><em>i</em></sub>, and extents <em>ei</em> for 0 ≤ <em>i</em> ≤ 2. The linear component is <strong>P</strong> + <em>t</em> <strong>D</strong>.</p>
+<h3 id="15-3-1-test-intersection-query">15.3.1 Test-Intersection Query</h3>
+<p>The test-intersection queries use the method of separating axes; see Section 8.1. This method is based on Minkowski differences of sets; in our current case these are linear components and an oriented box.</p>
+<h4 id="lines-and-obbs">Lines and OBBs</h4>
+<p>The application of the method of separating axes to a line and an OBB is described here. The Minkowski difference of the OBB and the line is an infinite convex polyhedron obtained by extruding the OBB along the line and placing it appropriately in space. Figure 15.1 illustrates this process in two dimensions. Four of the OBB edges are perpendicular to the plane of the page. Two of those edges are highlighted with points and labeled as <em>E</em><sub>0</sub> and <em>E</em><sub>1</sub>. The edge <em>E</em><sub>0</sub> is extruded along the line direction <strong>D</strong>. The resulting face, labeled <em>F</em><sub>0</sub>, is an infinite planar strip with a normal vector <strong>U</strong><sub>0</sub> × <strong>D</strong>, where <strong>U</strong><sub>0</sub> is the unit-length normal of the face of the OBB that is coplanar with the page. The edge <em>E</em><sub>1</sub> is extruded along the line direction to produce face <em>F</em><sub>1</sub>. Because edges <em>E</em><sub>0</sub> and <em>E</em><sub>1</sub> are parallel, face <em>F</em><sub>1</sub> also has a normal vector <strong>U</strong><sub>0</sub>. The maximum number of faces that the infinite polyhedron can have is six (project the OBB onto a plane with normal <strong>D</strong> and obtain a hexagon), one for each of the independent OBB edge directions. These directions are the same as the OBB face normal directions,</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p710-229.png" alt="Figure 15.1 An OBB and a line. The OBB is extruded along the line in the direction D. The illustration is based on the OBB having its center at the origin. If the center were not at the origin, the extruded object would be translated from its current location." width="253" height="128" loading="lazy">
+  <figcaption class="figure-caption">Figure 15.1 An OBB and a line. The OBB is extruded along the line in the direction <strong>D</strong>. The illustration is based on the OBB having its center at the origin. If the center were not at the origin, the extruded object would be translated from its current location.</figcaption>
+</figure>
+<p>so the six faces are partitioned into three pairs of parallel faces with normal vectors <strong>U</strong><sub><em>i</em></sub> × <strong>D</strong>.</p>
+<p>Now that we have the potential separating axis directions, the separation tests are</p>
+<div class="math-display" role="math" aria-label="|U0 . D × Δ| &gt; e1|D. U2| + e2|D. U1| |U1 . D × Δ| &gt; e0|D. U2| + e2|D. U0| |U2 . D × Δ| &gt; e0|D. U1| + e1|D. U0|"><span class="math-align"><span class="ma-p"></span><span class="ma-l">|<b>U</b><sub>0</sub>. <b>D</b> × <b>Δ</b>|</span><span class="ma-r"><i>&gt; e</i><sub>1</sub>|<b>D</b> . <b>U</b><sub>2</sub>| + <i>e</i><sub>2</sub>|<b>D</b> . <b>U</b><sub>1</sub>|</span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l">|<b>U</b><sub>1</sub>. <b>D</b> × <b>Δ</b>|</span><span class="ma-r"><i>&gt; e</i><sub>0</sub>|<b>D</b> . <b>U</b><sub>2</sub>| + <i>e</i><sub>2</sub>|<b>D</b> . <b>U</b><sub>0</sub>|</span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l">|<b>U</b><sub>2</sub>. <b>D</b> × <b>Δ</b>|</span><span class="ma-r"><i>&gt; e</i><sub>0</sub>|<b>D</b> . <b>U</b><sub>1</sub>| + <i>e</i><sub>1</sub>|<b>D</b> . <b>U</b><sub>0</sub>|</span><span class="ma-n"></span></span></div>
+<p>where <strong><em>Δ</em></strong> = <strong>P</strong> − <strong>C</strong>. The term <strong>U</strong><sub><em>i</em></sub> . <strong>D</strong> × <strong><em>Δ</em></strong> is used instead of the mathematically equivalent <strong>U</strong><sub><em>i</em></sub> × <strong>D</strong>. <strong><em>Δ</em></strong> in order for the implementation to compute <strong>D</strong> × <strong><em>Δ</em></strong> once, leading to a reduced operation count for all three separation tests. The implementation of <code>IntrLine3Box3::Test</code> using this method is straightforward:</p>
+<pre><code>bool Test (Line line, Box box)
+{
+    float AWdU[3], AWxDdU[3], rhs;
+
+    Vector3 diff = line.P - box.C;
+    Vector3 WxD = Cross(line.D,diff);
+
+    AWdU[1] = |Dot(line.D,box.U[1])|;
+    AWdU[2] = |Dot(line.D,box.U[2])|;
+    AWxDdU[0] = |Dot(WxD,box.U[0])|;
+    rhs = box.e[1] * AWdU[2] + box.e[2] * AWdU[1];
+    if (AWxDdU[0] &gt; rhs)
+    {
+        return false;
+    }
+    AWdU[0] = |Dot(line.D,box.U[0])|;
+    AWxDdU[1] = |Dot(WxD,box.U[1])|;
+    rhs = box.e[0] * AWdU[2] + box.e[2] * AWdU[0];
+    if (AWxDdU[1] &gt; rhs)
+    {
+        return false;
+    }
+
+    AWxDdU[2] = |Dot(WxD,box.U[2])|;
+    rhs = box.e[0] * AWdU[1] + box.e[1] * AWdU[0];
+    if (AWxDdU[2] &gt; rhs)
+    {
+        return false;
+    }
+
+    return true;
+}</code></pre>
+<h4 id="rays-and-obbs">Rays and OBBs</h4>
+<p>The infinite convex polyhedron that corresponds to the Minkowski difference of a line and an OBB becomes a semi-infinite object in the case of a ray and an OBB. Figure 15.2 illustrates in two dimensions. The semi-infinite convex polyhedron has the same three pairs of parallel faces as for the line, but the polyhedron has the OBB as an end cap. The OBB contributes three additional faces and corresponding normal vectors. Thus, we have six potential separating axes. The separation tests are</p>
+<div class="math-display" role="math" aria-label="|U0 . D × Δ| &gt; e1|D. U2| + e2|D. U1| |U1 . D × Δ| &gt; e0|D. U2| + e2|D. U0| |U2 . D × Δ| &gt; e0|D. U1| + e1|D. U0| |U0 . Δ| &gt; e0, (U0 . ΔΔ)(U0 . D) ≥ 0 |U1 . Δ| &gt; e1, (U1 . ΔΔ)(U1 . D) ≥ 0 |U2 . Δ| &gt; e2, (U2 . ΔΔ)(U2 . D) ≥ 0"><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>0</sub>. <b>D</b> × <b>Δ</b>| <i>&gt; e</i><sub>1</sub>|<b>D</b> . <b>U</b><sub>2</sub>| + <i>e</i><sub>2</sub>|<b>D</b> . <b>U</b><sub>1</sub>|</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>1</sub>. <b>D</b> × <b>Δ</b>| <i>&gt; e</i><sub>0</sub>|<b>D</b> . <b>U</b><sub>2</sub>| + <i>e</i><sub>2</sub>|<b>D</b> . <b>U</b><sub>0</sub>|</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>2</sub>. <b>D</b> × <b>Δ</b>| <i>&gt; e</i><sub>0</sub>|<b>D</b> . <b>U</b><sub>1</sub>| + <i>e</i><sub>1</sub>|<b>D</b> . <b>U</b><sub>0</sub>|</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>0</sub>. <b>Δ</b>| <i>&gt; e</i><sub>0</sub>, <span class="mgap"></span> (<b>U</b><sub>0</sub>. <b>Δ</b>Δ)(<b>U</b><sub>0</sub>. <b>D</b>) ≥ 0</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>1</sub>. <b>Δ</b>| <i>&gt; e</i><sub>1</sub>, <span class="mgap"></span> (<b>U</b><sub>1</sub>. <b>Δ</b>Δ)(<b>U</b><sub>1</sub>. <b>D</b>) ≥ 0</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>2</sub>. <b>Δ</b>| <i>&gt; e</i><sub>2</sub>, <span class="mgap"></span> (<b>U</b><sub>2</sub>. <b>Δ</b>Δ)(<b>U</b><sub>2</sub>. <b>D</b>) ≥ 0</span><span class="mr-r"></span></span></div>
+<p>The first three are the same as for a line. The last three use the OBB face normals for the separation tests. To illustrate these tests, see Figure 15.3.</p>
+<p>The projected OBB is the finite interval [−<em>ei</em>, <em>ei</em>]. The projected ray is a semiinfinite interval on the <em>t</em> -axis. The origin is <strong><em>Δ</em></strong>. <strong>U</strong><sub><em>i</em></sub>, and the direction (a signed scalar) is <strong>D</strong>. <strong>U</strong><sub><em>i</em></sub>. The top portion of the figure shows a positive signed direction and an origin that satisfies <strong><em>Δ</em></strong>. <strong>U</strong><sub><em>i</em></sub> <em>&gt; ei</em>. The finite interval and the semi-infinite interval are disjoint, in which case the original OBB and ray are separated. If instead the projected ray</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p712-230.png" alt="Figure 15.2 An OBB and a ray. The OBB is extruded along the ray in the direction D. The faces F0 and F1 are generated by OBB edges and D. The faces F2 and F3 are contributed from the OBB." width="249" height="133" loading="lazy">
+  <figcaption class="figure-caption">Figure 15.2 An OBB and a ray. The OBB is extruded along the ray in the direction <strong>D</strong>. The faces <em>F</em><sub>0</sub> and <em>F</em><sub>1</sub> are generated by OBB edges and <strong>D</strong>. The faces <em>F</em><sub>2</sub> and <em>F</em><sub>3</sub> are contributed from the OBB.</figcaption>
+</figure>
+<figure class="table-wrap figure-img">
+  <img src="../images/p712-231.png" alt="" width="257" height="53" loading="lazy">
+</figure>
+<figure class="table-wrap figure-img">
+  <img src="../images/p712-232.png" alt="" width="252" height="53" loading="lazy">
+</figure>
+<p>Figure 15.3 Projections of an OBB and a ray onto the line with direction <strong>U</strong><sub><em>i</em></sub> (a normal to an OBB face). The OBB center <strong>C</strong> is subtracted from the OBB as well as the ray origin <strong>P</strong>. The translated OBB projects to the interval [−<em>ei</em>, <em>ei</em>], where <em>ei</em> is the OBB extent associated with <strong>U</strong><sub><em>i</em></sub>. The translated ray is <strong><em>Δ</em></strong> + <em>t</em> <strong>D</strong>, where <strong><em>Δ</em></strong> = <strong>P</strong> − <strong>C</strong>, and projects to <strong>U</strong><sub><em>i</em></sub> . <strong><em>Δ</em></strong> + <em>t</em> <strong>U</strong><sub><em>i</em></sub> . <strong>D</strong>.</p>
+<p>direction is negative, <strong>D</strong>. <strong>U</strong><sub><em>i</em></sub> <em>&lt;</em> 0, the semi-infinite interval overlaps the finite interval. The original OBB and ray are not separated by the axis with direction <strong>U</strong><sub><em>i</em></sub>. Two similar configurations exist when <strong><em>Δ</em></strong>. <strong>U</strong><sub><em>i</em></sub> <em>&lt;</em> −<em>ei</em>. The condition |<strong>U</strong><sub><em>i</em></sub> . <strong><em>Δ</em></strong>| <em>&gt; ei</em> says that the projected ray origin is farther away from zero than the projected box extents. The condition <em>(</em><strong>U</strong><sub><em>i</em></sub> . <strong><em>Δ</em></strong><em>Δ)(</em><strong>U</strong><sub><em>i</em></sub> . <strong>D</strong><em>) &gt;</em> 0 guarantees that the projected ray points away from the projected OBB.</p>
+<p>The implementation of the test-intersection query is</p>
+<pre><code>bool Test (Ray ray, Box box)
+{
+    float WdU[3], AWdU[3], DdU[3], ADdU[3], AWxDdU[3], rhs;
+
+    Vector3 diff = ray.P - box.C;
+    WdU[0] = Dot(ray.D,box.U[0]);
+    AWdU[0] = |WdU[0]|;
+    DdU[0] = Dot(diff,box.U[0]);
+    ADdU[0] = |DdU[0]|;
+    if (ADdU[0] &gt; box.e[0] and DdU[0] * WdU[0] &gt;= 0)
+    {
+        return false;
+    }
+
+    WdU[1] = Dot(ray.D,box.U[1]);
+    AWdU[1] = |WdU[1]|;
+    DdU[1] = Dot(diff,box.U[1]);
+    ADdU[1] = |DdU[1]|;
+    if (ADdU[1] &gt; box.e[1] and DdU[1] * WdU[1] &gt;= 0)
+    {
+        return false;
+    }
+
+    WdU[2] = Dot(ray.D,box.U[2]);
+    AWdU[2] = |WdU[2]|;
+    DdU[2] = Dot(diff,box.U[2]);
+    ADdU[2] = |DdU[2]|;
+    if (ADdU[2] &gt; box.e[2] and DdU[2] * WdU[2] &gt;= 0)
+    {
+        return false;
+    }
+
+    Vector3 WxD = Cross(ray.D,diff);
+
+    AWxDdU[0] = |Dot(WxD,box.U[0])|;
+    rhs = box.e[1] * AWdU[2] + box.e[2] * AWdU[1];
+    if (AWxDdU[0] &gt; rhs)
+    {
+        return false;
+    }
+
+    AWxDdU[1] = |Dot(WxD,box.U[1])|;
+    rhs = box.e[0] * AWdU[2] + box.e[2] * AWdU[0];
+    if (AWxDdU[1] &gt; rhs)
+    {
+        return false;
+    }
+
+    AWxDdU[2] = |Dot(WxD,box.U[2])|;
+    rhs = box.e[0] * AWdU[1] + box.e[1] * AWdU[0];
+    if (AWxDdU[2] &gt; rhs)
+    {
+        return false;
+    }
+
+    return true;
+}</code></pre>
+<h4 id="segments-and-obbs">Segments and OBBs</h4>
+<p>The semi-infinite convex polyhedron that corresponds to the Minkowski difference of a ray and an OBB becomes a finite object in the case of a segment and an OBB. Figure 15.4 illustrates in two dimensions. The infinite convex polyhedron has the same three pairs of parallel faces as for the ray and line, but the polyhedron has the OBB as an end cap on both ends of the segment. The OBB contributes three additional faces and corresponding normal vectors, a total of six potential separating axes. The separation tests are</p>
+<div class="math-display" role="math" aria-label="|U0 . D × Δ| &gt; e1|D. U2| + e2|D. U1| |U1 . D × Δ| &gt; e0|D. U2| + e2|D. U0| |U2 . D × Δ| &gt; e0|D. U1| + e1|D. U0| |U0 . Δ| &gt; e0 + e|U0 . D| |U1 . Δ| &gt; e1 + e|U1 . D| |U2 . Δ| &gt; e2 + e|U1 . D|"><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>0</sub>. <b>D</b> × <b>Δ</b>| <i>&gt; e</i><sub>1</sub>|<b>D</b> . <b>U</b><sub>2</sub>| + <i>e</i><sub>2</sub>|<b>D</b> . <b>U</b><sub>1</sub>|</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>1</sub>. <b>D</b> × <b>Δ</b>| <i>&gt; e</i><sub>0</sub>|<b>D</b> . <b>U</b><sub>2</sub>| + <i>e</i><sub>2</sub>|<b>D</b> . <b>U</b><sub>0</sub>|</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>2</sub>. <b>D</b> × <b>Δ</b>| <i>&gt; e</i><sub>0</sub>|<b>D</b> . <b>U</b><sub>1</sub>| + <i>e</i><sub>1</sub>|<b>D</b> . <b>U</b><sub>0</sub>|</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>0</sub>. <b>Δ</b>| <i>&gt; e</i><sub>0</sub> + <i>e</i>|<b>U</b><sub>0</sub>. <b>D</b>|</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>1</sub>. <b>Δ</b>| <i>&gt; e</i><sub>1</sub>+ <i>e</i>|<b>U</b><sub>1</sub>. <b>D</b>|</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c">|<b>U</b><sub>2</sub>. <b>Δ</b>| <i>&gt; e</i><sub>2</sub> + <i>e</i>|<b>U</b><sub>1</sub>. <b>D</b>|</span><span class="mr-r"></span></span></div>
+<p>where <em>e</em> is the extent of the segment. Figure 15.5 shows a typical separation of the projections on some separating axis. The intervals are separated when <strong>W</strong>. <strong><em>Δ</em></strong>− <em>e</em>|<strong>W</strong>. <strong>D</strong>| <em>&gt; r</em> or when <strong>W</strong>. <strong><em>Δ</em></strong> + <em>e</em>|<strong>W</strong>. <strong>D</strong>| <em>&lt;</em> −<em>r</em>. These may be combined into a joint statement: |<strong>W</strong>. <strong><em>Δ</em></strong>| <em>&gt; r</em> + <em>e</em>|<strong>W</strong>. <strong>D</strong>|. The implementation of the test-intersection query is</p>
+<pre><code>bool Test (Segment segment, Box box)
+{
+    float AWdU[3], ADdU[3], AWxDdU[3], rhs;
+
+    Vector3 diff = segment.P - box.C;
+
+    AWdU[0] = |Dot(segment.D,box.U[0])|;
+    ADdU[0] = |Dot(diff,box.U[0])|;
+    rhs = box.e[0] + segment.e * AWdU[0];</code></pre>
+<figure class="table-wrap figure-img">
+  <img src="../images/p715-233.png" alt="Figure 15.4 An OBB and a segment. The OBB is extruded along the segment in the direction D. The faces F0 and F1 are generated by OBB edges and D. The faces F2 and F3 are contributed from the OBB at one endpoint; the faces F4 and F5 are contributed from the OBB at the other endpoint." width="260" height="153" loading="lazy">
+  <figcaption class="figure-caption">Figure 15.4 An OBB and a segment. The OBB is extruded along the segment in the direction <strong>D</strong>. The faces <em>F</em><sub>0</sub> and <em>F</em><sub>1</sub> are generated by OBB edges and <strong>D</strong>. The faces <em>F</em><sub>2</sub> and <em>F</em><sub>3</sub> are contributed from the OBB at one endpoint; the faces <em>F</em><sub>4</sub> and <em>F</em><sub>5</sub> are contributed from the OBB at the other endpoint.</figcaption>
+</figure>
+<figure class="table-wrap figure-img">
+  <img src="../images/p715-234.png" alt="Figure 15.5 Projections of an OBB and a segment onto a line with direction W. The OBB center C is subtracted from the OBB as well as the segment origin P. The translated OBB projects to an interval [−r, r]. The translated segment is Δ + t D, where Δ = P − C, and projects to W. Δ + t W. D." width="314" height="63" loading="lazy">
+  <figcaption class="figure-caption">Figure 15.5 Projections of an OBB and a segment onto a line with direction <strong>W</strong>. The OBB center <strong>C</strong> is subtracted from the OBB as well as the segment origin <strong>P</strong>. The translated OBB projects to an interval [−<em>r</em>, <em>r</em>]. The translated segment is <strong><em>Δ</em></strong> + <em>t</em> <strong>D</strong>, where <strong><em>Δ</em></strong> = <strong>P</strong> − <strong>C</strong>, and projects to <strong>W</strong>. <strong><em>Δ</em></strong> + <em>t</em> <strong>W</strong>. <strong>D</strong>.</figcaption>
+</figure>
+<pre><code>    if (ADdU[0] &gt; rhs)
+    {
+        return false;
+    }
+
+    AWdU[1] = |Dot(segment.D,box.U[1])|;
+    ADdU[1] = |Dot(diff,box.U[1])|;
+    rhs = box.e[1] + segment.e * AWdU[1];
+    if (ADdU[1] &gt; rhs)
+    {
+        return false;
+    }
+
+    AWdU[2] = |Dot(segment.D,box.U[2])|;
+    ADdU[2] = |Dot(diff,box.U[2])|;
+    rhs = box.e[2] + segment.e * AWdU[2];
+    if (ADdU[2] &gt; rhs)
+    {
+        return false;
+    }
+
+    Vector3 WxD = Cross(segment.D,diff);
+
+    AWxDdU[0] = |Dot(WxD,box.U[0])|;
+    rhs = box.e[1] * AWdU[2] + box.e[2] * AWdU[1];
+    if (AWxDdU[0] &gt; rhs)
+    {
+        return false;
+    }
+
+    AWxDdU[1] = |Dot(WxD,box.U[1])|;
+    rhs = box.e[0] * AWdU[2] + box.e[2] * AWdU[0];
+    if (AWxDdU[1] &gt; rhs)
+    {
+        return false;
+    }
+
+    AWxDdU[2] = |Dot(WxD,box.U[2])|;
+    rhs = box.e[0] * AWdU[1] + box.e[1] * AWdU[0];
+    if (AWxDdU[2] &gt; rhs)
+    {
+        return false;
+    }
+
+    return true;
+}</code></pre>
+<h3 id="15-3-2-find-intersection-query">15.3.2 Find-Intersection Query</h3>
+<p>The line-box find-intersection query is based on Liang-Barsky clipping [LB84, FvDFH90] of parametric lines against the box faces one at a time. The idea is to start with a <em>t</em> interval [<em>t</em><sub>0</sub>, <em>t</em><sub>1</sub>] representing the current linear component. Initially, the interval is infinite: <em>t</em><sub>0</sub> = −∞ and <em>t</em><sub>1</sub> = ∞. The line is converted to the box coordinate system. The line origin <strong>P</strong> is mapped to <strong>P</strong><sup>′</sup> = <em>(xp</em>, <em>yp</em>, <em>zp)</em> in the box coordinate system via</p>
+<div class="math-display" role="math" aria-label="P = C + xpU0 + ypU1 + zpU2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>P</b> = <b>C</b> + <i>xp</i><b>U</b><sub>0</sub> + <i>yp</i><b>U</b><sub>1</sub>+ <i>zp</i><b>U</b><sub>2</sub></span><span class="mr-r"></span></span></div>
+<figure class="table-wrap figure-img">
+  <img src="../images/p717-235.png" alt="Figure 15.6 Line clipping against the x -faces of the box." width="455" height="266" loading="lazy">
+  <figcaption class="figure-caption">Figure 15.6 Line clipping against the <em>x</em> -faces of the box.</figcaption>
+</figure>
+<p>Thus, <em>xp</em> = <strong>U</strong><sub>0</sub> . <em>(</em><strong>P</strong> − <strong>C</strong><em>)</em>, <em>yp</em> = <strong>u</strong><sub>1</sub> . <em>(</em><strong>P</strong> − <strong>C</strong><em>)</em>, and <em>zp</em> = <strong>u</strong><sub>2</sub> . <em>(</em><strong>P</strong> − <strong>C</strong><em>)</em>. The line direction <strong>D</strong> is mapped to <strong>D</strong><sup>′</sup> = <em>(xd</em>, <em>yd</em>, <em>zd)</em> in the box coordinate system via</p>
+<div class="math-display" role="math" aria-label="D = xd U0 + yd U1 + zd U2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>D</b> = <i>xd</i><b>U</b><sub>0</sub> + <i>yd</i><b>U</b><sub>1</sub>+ <i>zd</i><b>U</b><sub>2</sub></span><span class="mr-r"></span></span></div>
+<p>Thus, <em>xd</em> = <strong>U</strong><sub>0</sub> . <strong>D</strong>, <em>yp</em> = <strong>U</strong><sub>1</sub> . <strong>D</strong>, and <em>zd</em> = <strong>U</strong><sub>2</sub> . <strong>D</strong>. In the box coordinate system, the box is naturally axis aligned. If <em>(x</em>, <em>y</em>, <em>z)</em> is a box point, then |<em>x</em> | ≤ <em>e</em><sub>0</sub>, |<em>y</em> | ≤ <em>e</em><sub>1</sub>, and |<em>z</em>| ≤ <em>e</em><sub>2</sub>.</p>
+<p>Figure 15.6 illustrates the clipping of the line <em>(xp</em>, <em>yp</em>, <em>zp)</em> + <em>t (xd</em>, <em>yd</em>, <em>zd)</em> against the <em>x</em> -faces of the box. The top three images in the figure show clipping against the face <em>x</em> = −<em>e</em><sub>0</sub>, and the bottom three images show clipping against the face <em>x</em> = <em>e</em><sub>0</sub>. The clipping algorithm depends on the orientation of the line’s direction vector relative to the <em>x</em> -axis. For a plane <em>x</em> = <em>a</em>, the intersection point of the line and plane is determined by</p>
+<div class="math-display" role="math" aria-label="xp + txd = a"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>xp</i> + <i>txd</i> = <i>a</i></span><span class="mr-r"></span></span></div>
+<p>We need to solve for <em>t</em>. The three cases are <em>xd &gt;</em> 0, <em>xd &lt;</em> 0, and <em>xd</em> = 0.</p>
+<p>Consider <em>xd &gt;</em> 0. In Figure 15.6, the linear components of interest are those with the arrow showing the components pointing generally in the positive <em>x</em> -direction. The <em>t</em> -value for the intersection is <em>t</em> = <em>(</em>−<em>e</em><sub>0</sub> − <em>xp)/xd</em>. The decision on clipping is illustrated in the pseudocode:</p>
+<pre><code>if (t &gt; t1) then
+    cull the linear component;  // Figure 15.6 (a)
+else if (t &gt; t0) then
+    t0 = t;                     // Figure 15.6 (b)
+else
+    do nothing;                 // Figure 15.6 (c)</code></pre>
+<p>If <em>xd &lt;</em> 0, the relevant linear components in Figure 15.6 are those with the arrow showing the components pointing generally in the negative <em>x</em> -direction. The pseudocode is</p>
+<pre><code>if (t &lt; t0) then
+    cull the linear component;  // Figure 15.6 (a)
+else if (t &lt; t1) then
+    t1 = t;                     // Figure 15.6 (b)
+else
+    do nothing;                 // Figure 15.6 (c)</code></pre>
+<p>Finally, if <em>xd</em> = 0, the linear component is parallel to the <em>x</em> -faces. The component is either outside the box, in which case it is culled, or inside or on the box, in which case no clipping against the <em>x</em> -faces needs to be performed. The pseudocode is</p>
+<pre><code>n = -e0 - xp;
+if (n &gt; 0) then
+    cull the linear component;
+else
+    do nothing;</code></pre>
+<p>A similar construction applies for the face <em>x</em> = <em>e</em><sub>0</sub>, except that the sense of direction is reversed. The bottom three images of Figure 15.6 apply here. The equation to solve is <em>xp</em> + <em>txd</em> = <em>e</em><sub>0</sub>. If <em>xd</em> ≠ 0, the solution is <em>t</em> = <em>(e</em><sub>0</sub> − <em>xp)/td</em>. If <em>xd &gt;</em> 0, the pseudocode is</p>
+<pre><code>if (t &lt; t0) then
+    cull the linear component;  // Figure 15.6 (f)
+else if (t &lt; t1) then
+    t1 = t;                     // Figure 15.6 (e)
+else
+    do nothing;                 // Figure 15.6 (d)</code></pre>
+<p>If <em>xd &lt;</em> 0, the pseudocode is</p>
+<pre><code>if (t &gt; t1) then
+    cull the linear component;  // Figure 15.6 (f)
+else if (t &gt; t0) then
+    t0 = t;                     // Figure 15.6 (e)
+else
+    do nothing;                 // Figure 15.6 (d)</code></pre>
+<p>If <em>xd</em> = 0, the linear component is parallel to the <em>x</em> -faces. The component is either outside the box, in which case it is culled, or inside or on the box, in which case no clipping against the <em>x</em> -faces needs to be performed. The pseudocode is</p>
+<pre><code>n=e0-xp;
+if (n &lt; 0) then
+    cull the linear component;
+else
+    do nothing;</code></pre>
+<p>A goal of the construction is to keep the clipping code to a minimum. With this in mind, notice that the clipping code for the case <em>x</em> = <em>e</em><sub>0</sub> and <em>xd &gt;</em> 0 is the same as that for the case <em>x</em> = −<em>e</em><sub>0</sub> and <em>xd &lt;</em> 0. The clipping code for the case <em>x</em> = <em>e</em><sub>0</sub> and <em>xd &lt;</em> 0 is the same as that for the case <em>x</em> = −<em>e</em><sub>0</sub> and <em>xd &gt;</em> 0. The cases when <em>xd</em> = 0 differ only by the test of <em>n</em>—in one case tested for positivity, in the other for negativity. We may consolidate the six code blocks into three by processing the <em>x</em> = <em>e</em><sub>0</sub> cases using −<em>xd</em> and −<em>n</em> = <em>xp</em> − <em>e</em><sub>0</sub>. The following pseudocode shows the consolidated code. One optimization occurs: a division is performed to compute <em>t</em> only if the linear component is not culled.</p>
+<pre><code>bool Clip(float denom, float numer, float&amp; t0, float&amp; t1)
+{
+    if (denom &gt; 0)
+    {
+        if (numer &gt; denom * t1)
+            return false;
+        if (numer &gt; denom * t0)
+            t0 = numer / denom;
+        return true;
+    }
+
+    if (denom &lt; 0)
+    {
+        if (numer &gt; denom * t0)
+            return false;
+        if (numer &gt; denom * t1)
+            t1 = numer / denom;
+        return true;
+    }
+
+    return numer &lt;= 0;
+}</code></pre>
+<p>The return value is <code>false</code> if the current linear component is culled; otherwise, the return value is <code>true</code>, indicating that the linear component was clipped or just kept as is.</p>
+<p>The clipping against all the faces is encapsulated by the line-box find-intersection query function.</p>
+<pre><code>bool Find (Line line, Box box, int&amp; quantity, float tvalue[2])
+{
+    // Convert line to box coordinates.
+    Point delta = line.P - box.C;
+    Point P, D;
+    for(i=0;i&lt;3; i++)
+    {
+        P[i] = Dot(delta,box.U[i]);
+        D[i] = Dot(line.D,box.U[i]);
+    }
+
+    float t0 = -infinity, t1 = +infinity;
+    bool notCulled =
+        Clip(+D.x, -P.x - box.e[0], t0, t1) &amp;&amp;
+        Clip(-D.x, +P.x - box.e[0], t0, t1) &amp;&amp;
+        Clip(+D.y, -P.y - box.e[1], t0, t1) &amp;&amp;
+        Clip(-D.y, +P.y - box.e[1], t0, t1) &amp;&amp;
+        Clip(+D.z, -P.z - box.e[2], t0, t1) &amp;&amp;
+        Clip(-D.z, +P.z - box.e[2], t0, t1);
+
+    if (notCulled)
+    {
+        if (t1 &gt; t0)
+        {
+            quantity = 2;
+            tvalue[0] = t0;
+            tvalue[1] = t1;
+        }
+        else
+        {
+            quantity = 1;
+            tvalue[0] = t0;
+        }
+    }
+    else
+    {
+        quantity = 0;
+    }
+
+    return quantity &gt; 0;
+}</code></pre>
+<h2 id="15-4-linear-component-and-sphere">15.4 Linear Component and Sphere</h2>
+<p>Both the test-intersection and find-intersection queries are discussed here.</p>
+<h3 id="15-4-1-line-and-sphere">15.4.1 Line and Sphere</h3>
+<p>Consider the general case of intersection between a line and a sphere. A sphere with center <strong>C</strong> and radius <em>r</em> is specified by |<strong>X</strong> − <strong>C</strong>|<sup>2</sup> − <em>r</em> <sup>2</sup> = 0. Replacing <strong>X</strong> by <strong>P</strong> + <em>t</em> <strong>D</strong> leads to the quadratic equation</p>
+<p>0 = |<em>t</em> <strong>D</strong> + <strong>P</strong> − <strong>C</strong>|<sup>2</sup> − <em>r</em> <sup>2</sup> = <em>t</em> <sup>2</sup> + 2<em>t</em> <strong>D</strong>. <em>(</em><strong>P</strong> − <strong>C</strong><em>)</em> + |<strong>P</strong> − <strong>C</strong>|<sup>2</sup> − <em>r</em> <sup>2</sup> = <em>t</em> <sup>2</sup> + 2<em>a</em><sub>1</sub><em>t</em> + <em>a</em><sub>0</sub> = <em>q(t)</em></p>
+<p>The quadratic formula may be used to solve the equation formally:</p>
+<div class="math-display" role="math" aria-label="√ t = −a1 ± a12 − a0"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>t</i> = −<i>a</i><sub>1</sub>± √<span class="radicand"><i>a</i><sub>1</sub><sup>2</sup> − <i>a</i><sub>0</sub></span></span><span class="mr-r"></span></span></div>
+<p>Let <em>Δ</em> = <em>a</em><sub>1</sub><sup>2</sup> − <em>a</em><sub>0</sub>, called the <em>discriminant</em> of the quadratic equation. The classification of intersection is</p>
+<p><em>Δ &lt;</em> 0. The roots are complex-valued, so the line does not intersect the sphere.</p>
+<p><em>Δ</em> = 0. The equation has a repeated real-valued root, so the line intersects the sphere in a single point. Necessarily the line is tangent to the sphere.</p>
+<p><em>Δ &gt;</em> 0. The equation has two distinct real-valued roots, so the line intersects the sphere in two points. The intersections are transverse in the sense that the line passes from outside to inside the sphere and inside to outside the sphere at the two points.</p>
+<p>Regarding the test-intersection query, we could just directly apply the quadratic formula and classify the roots to determine the intersection of linear components and spheres, but some additional analysis allows us to avoid the expensive square root calculation in that formula.</p>
+<p>The sign of <em>a</em><sub>0</sub> = |<strong>P</strong> − <strong>C</strong>|<sup>2</sup> − <em>r</em> <sup>2</sup> determines whether or not <strong>P</strong> is inside the sphere (<em>a</em><sub>0</sub> <em>&lt;</em> 0), on the sphere (<em>a</em><sub>0</sub> = 0), or outside the sphere (<em>a</em><sub>0</sub> <em>&gt;</em> 0). This allows a quick out in the test-intersection query: If <em>a</em><sub>0</sub> ≤ 0, then the line intersects the sphere because <strong>P</strong> is inside or on the sphere.</p>
+<pre><code>bool Test (Line line, Sphere sphere)
+{
+    Point delta = line.P - sphere.C;
+    float a0 = Dot(delta, delta) - sphere.r * sphere.r;
+    if (a0 &lt;= 0)
+    {
+        // line.P is inside or on the sphere.
+        return true;
+    }
+    // Else: line.P is outside the sphere.
+
+    float a1 = Dot(line.D, delta);
+    float discr = a1 * a1 - a0;
+    return discr &gt;= 0;
+}</code></pre>
+<p>The find-intersection query is a straightforward implementation of the construction of the quadratic roots.</p>
+<pre><code>    bool Find (Line line, Sphere sphere, int&amp; quantity, float tvalue[2])
+    {
+        Point delta = line.P - sphere.C;
+        float a0 = Dot(delta, delta) - sphere.r * sphere.r;
+        float a1 = Dot(line.D, delta);
+        float discr = a1 * a1 - a0;
+
+        if (discr &lt; 0)
+        {
+            // two complex-valued roots, no intersections
+            quantity = 0;
+        }
+        else if (discr &gt;= epsilon)
+        {
+            // two distinct real-valued roots, two intersections
+            float root = sqrt(discr);
+            tvalue[0] = -a1 - root;
+            tvalue[1] = -a1 + root;
+            quantity = 2;
+        }
+        else  // discr is effectively zero.
+        {
+            // one repeated real-valued root, one intersection
+            tvalue[0] = -a1;
+            quantity = 1;
+        }
+        return quantity &gt; 0;
+    }
+}</code></pre>
+<h3 id="15-4-2-ray-and-sphere">15.4.2 Ray and Sphere</h3>
+<p>The test-intersection query for a ray versus a sphere is similar to the test-intersection query for a line versus a sphere, except that there is an additional quick out. If the ray origin is inside the sphere (<em>a</em><sub>0</sub> ≤ 0), then the ray intersects the sphere. Otherwise, the ray origin is outside the sphere. It is possible that as you move along the ray, you are moving away from the sphere, in which case there is no intersection when <em>t</em> ≥ 0. This geometric condition is equivalent to the squared distance <em>q(t)</em> increasing for all <em>t</em> ≥ 0. To be increasing, the derivative <em>q</em> <sup>′</sup><em>(t)</em> = 2<em>(t</em> + <em>a</em><sub>1</sub><em>)</em> must satisfy <em>q</em> <sup>′</sup><em>(t)</em> ≥ 0. It is sufficient for <em>a</em><sub>1</sub> ≥ 0 to guarantee that this happens. The condition <em>a</em><sub>1</sub> ≥ 0 is therefore a quick out for a no-intersection result.</p>
+<pre><code>bool Test (Ray ray, Sphere sphere)
+{
+    Point delta = ray.P - sphere.C;
+    float a0 = Dot(delta, delta) - sphere.r * sphere.r;
+    if (a0 &lt;= 0)
+    {
+        // ray.P is inside or on the sphere.
+        return true;
+    }
+    // Else: ray.P is outside the sphere.
+
+    float a1 = Dot(ray.D, delta);
+    if (a1 &gt;= 0)
+    {
+        // Ray is directed away from the sphere.
+        return false;
+    }
+
+    float discr = a1 * a1 - a0;
+    return discr &gt;= 0;
+}</code></pre>
+<h3 id="15-4-3-segment-and-sphere">15.4.3 Segment and Sphere</h3>
+<p>The test-intersection query for a segment versus sphere is slightly more complicated algebraically than that of ray or line versus sphere, but the end result requires only a minimum of calculation time. If <em>a</em><sub>0</sub> ≤ 0, then the segment center <strong>P</strong> is inside the sphere and we have an intersection. Otherwise, <strong>P</strong> is outside the sphere. If <em>Δ</em> = <em>a</em><sub>1</sub><sup>2</sup> − <em>a</em><sub>0</sub> <em>&lt;</em> 0, the line containing the segment does not intersect the sphere, so neither does the segment. If both of these tests do not provide a quick out, we have <em>q(</em>0<em>)</em> = <em>a</em><sub>0</sub> <em>&gt;</em> 0, and <em>q(t)</em> has at least one real-valued root. If <em>q(e)</em> ≤ 0 or <em>q(</em>−<em>e)</em> ≤ 0, then <em>q(t)</em> has a root on the interval [−<em>e</em>, <em>e</em>], and the segment intersects the sphere. Otherwise, one of the four configurations must occur as shown in Figure 15.7.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/p724-236.png" alt="Figure 15.7 The four configurations for the graph of q(t)." width="334" height="329" loading="lazy">
+  <figcaption class="figure-caption">Figure 15.7 The four configurations for the graph of <em>q(t)</em>.</figcaption>
+</figure>
+<p>Notice that <em>a</em><sub>1</sub> = <em>q</em> <sup>′</sup><em>(</em>0<em>)</em>, which is the slope of the graph of <em>q(t)</em> at <em>t</em> = 0. The minimum point of the graph occurs when <em>q</em> <sup>′</sup><em>(t)</em> = 2<em>(t</em> + <em>a</em><sub>1</sub><em>)</em> = 0, namely, at the time <em>T</em> = −<em>a</em><sub>1</sub>. The top two configurations occur when <em>T</em> = −<em>a</em><sub>1</sub> <em>&gt;</em> 0, the bottom two when <em>T</em> = −<em>a</em><sub>1</sub> <em>&lt;</em> 0. The test for intersection may be structured as</p>
+<pre><code>if (a1 &lt; 0)
+{
+    // Evaluate q(e).
+    qp = segment.e * segment.e+2*a1* segment.e + a0;
+
+    // q(e) &lt;= 0  or  T &lt;= e
+    if (qp &lt;= 0 || -a1 &lt;= segment.e)
+        return true;
+}
+else
+{
+    // evaluate q(-e)
+    qm = segment.e * segment.e-2*a1* segment.e + a0;
+
+    // q(-e) &lt;= 0  or  T &gt;= -e
+    if (qm &lt;= 0 || -a1 &gt;= -segment.e)
+        return true;
+}
+return false;</code></pre>
+<p>However, these may be combined into a smaller number of lines of code. The full test-intersection query is</p>
+<pre><code>bool Test (Segment segment, Sphere sphere)
+{
+    Point delta = segment.P - sphere.C;
+    float a0 = Dot(delta, delta) - sphere.r * sphere.r;
+    if (a0 &lt;= 0)
+    {
+        // P is inside or on the sphere.
+        return true;
+    }
+    // Else: P is outside the sphere.
+
+    float a1 = Dot(segment.D, delta);
+    float discr = a1 * a1 - a0;
+    if (discr &lt; 0)
+    {
+        // two complex-valued roots, no intersections
+        return false;
+    }
+
+    float absA1 = fabs(a1);
+    float qval = segment.e * (segment.e-2* absA1) + a0;
+    return qval &lt;= 0 || absA1 &lt;= segment.e;
+}</code></pre>
+<h2 id="15-5-line-and-sphere-swept-volume">15.5 Line and Sphere-Swept Volume</h2>
+<p>The only sphere-swept volumes of interest here are capsules and lozenges. The testintersection queries are trivial, but the find-intersection queries involve tedious details when implementing them.</p>
+<h3 id="15-5-1-line-and-capsule">15.5.1 Line and Capsule</h3>
+<p>The line has the representation <strong>P</strong> + <em>t</em> <strong>D</strong>. The capsule segment has center <strong>C</strong>, unitlength direction <strong>W</strong>, and extent <em>e</em>. Let the capsule radius be <em>r</em>. A coordinate system may be associated with the capsule. The origin of the system is <strong>C</strong> and one axis has direction <strong>W</strong>. Choose two more axis direction vectors <strong>U</strong> and <strong>V</strong> so that the set {<strong>U</strong>, <strong>V</strong>, <strong>D</strong>} is a right-handed orthonormal set. That is, the vectors are unit length and mutually orthogonal, and <strong>W</strong> = <strong>U</strong> × <strong>V</strong>. Any point <strong>P</strong> is written in this coordinate system as</p>
+<div class="math-display" role="math" aria-label="P = C + x U + y V + zW"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>P</b> = <b>C</b> + <i>x</i><b>U</b> + <i>y</i><b>V</b> + <i>z</i><b>W</b></span><span class="mr-r"></span></span></div>
+<p>Within this coordinate system, the capsule has a cylinder wall defined by <em>x</em> <sup>2</sup> + <em>y</em> <sup>2</sup> = <em>r</em> <sup>2</sup> with |<em>z</em>| ≤ <em>e</em>. It also has two hemispherical caps, the top cap defined by <em>x</em> <sup>2</sup> + <em>y</em> <sup>2</sup>+ <em>(z</em> − <em>e)</em><sup>2</sup> = <em>r</em> <sup>2</sup> for <em>z</em> ≥ <em>e</em> and the bottom cap defined by <em>x</em> <sup>2</sup> + <em>y</em> <sup>2</sup> + <em>(z</em> + <em>e)</em><sup>2</sup> = <em>r</em> <sup>2</sup> for <em>z</em> ≤ −<em>e</em>.</p>
+<p>The line-capsule test-intersection query is conceptually easy. The line intersects the capsule whenever the distance between the line and the capsule segment is smaller or equal to the capsule radius. For computational efficiency in avoiding square roots, the squared distance and the squared radius are compared.</p>
+<pre><code>bool Test (Line line, Capsule capsule)
+{
+    float sqrDistance = SqrDistance(line,capsule.segment);
+    float sqrRadius = capsule.r * capsule.r;
+    return sqrDistance &lt;= sqrRadius;
+}</code></pre>
+<p>See Section 14.2.3 for the details about the line-segment squared-distance calculator. The ray-capsule test-intersection query is similar to the line-capsule query. The ray and capsule intersect if and only if the distance between the ray and the capsule segment is less than or equal to the capsule radius. For computational efficiency in avoiding square roots, the squared distance and the squared radius are compared.</p>
+<pre><code>bool Test (Ray ray, Capsule capsule)
+{
+    float sqrDistance = SqrDistance(ray,capsule.segment);
+    float sqrRadius = capsule.r * capsule.r;
+    return sqrDistance &lt;= sqrRadius;
+}</code></pre>
+<p>The segment-capsule test-intersection query is also similar to the line-capsule query. The segment and capsule intersect if and only if the distance between the segment and the capsule segment is less than or equal to the capsule radius. For computational efficiency in avoiding square roots, the squared distance and the squared radius are compared.</p>
+<pre><code>bool Test (Segment segment, Capsule capsule)
+{
+    float sqrDistance = SqrDistance(segment,capsule.segment);
+    float sqrRadius = capsule.r * capsule.r;
+    return sqrDistance &lt;= sqrRadius;
+}</code></pre>
+<p>The line-capsule find-intersection query is somewhat lengthy to describe. At a high level, the line origin and direction are converted to the coordinate system of the capsule. If the line is parallel (or nearly parallel) to the capsule axis, the intersections of the line with the capsule, if any, must occur on the hemispherical caps. If the line is not parallel to the capsule axis, intersections are computed with the infinite cylinder. If such a point of intersection is within the range |<em>z</em>| ≤ <em>e</em>, the point is on the capsule’s cylinder wall. If we find two such points, the intersection query is finished. If not, an attempt is made to compute the intersection of the line with each of the hemispherical caps. At any time in the construction, if we have two intersection points, the query terminates.</p>
+<p>The line origin <strong>P</strong> is mapped to <strong>P</strong><sup>′</sup> = <em>(xp</em>, <em>yp</em>, <em>zp)</em> in the capsule coordinate system via</p>
+<div class="math-display" role="math" aria-label="P = C + xpU + ypV + zpW"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>P</b> = <b>C</b> + <i>xp</i><b>U</b> + <i>yp</i><b>V</b> + <i>zp</i><b>W</b></span><span class="mr-r"></span></span></div>
+<p>where <em>xp</em> = <strong>U</strong>. <em>(</em><strong>P</strong> − <strong>C</strong><em>)</em>, <em>yp</em> = <strong>V</strong>. <em>(</em><strong>P</strong> − <strong>C</strong><em>)</em>, and <em>zp</em> = <strong>W</strong>. <em>(</em><strong>P</strong> − <strong>C</strong><em>)</em>. The line direction <strong>D</strong> is mapped to <strong>D</strong><sup>′</sup> = <em>(xd</em>, <em>yd</em>, <em>zd)</em> in the capsule coordinate system via</p>
+<div class="math-display" role="math" aria-label="D = xd U + yd V + zd W"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>D</b> = <i>xd</i><b>U</b> + <i>yd</i><b>V</b> + <i>zd</i><b>W</b></span><span class="mr-r"></span></span></div>
+<p>where <em>xd</em> = <strong>U</strong>. <strong>D</strong>, <em>yp</em> = <strong>V</strong>. <strong>D</strong>, and <em>zd</em> = <strong>W</strong>. <strong>D</strong>.</p>
+<h4 id="line-parallel-to-capsule-axis">Line Parallel to Capsule Axis</h4>
+<p>The line is parallel to the capsule axis when |<em>zd</em> | = 1. For numerical robustness, choose a small threshold <em>ε &gt;</em> 0 and decide that the parallel case occurs when |<em>zd</em> | ≥ 1− <em>ε</em>. The line intersects the capsule when it is contained by the infinite solid cylinder bounding the capsule. This cylinder is <em>x</em> <sup>2</sup> + <em>y</em> <sup>2</sup> ≤ <em>r</em> <sup>2</sup>. An intersection occurs, therefore, when <em>x</em><sub><em>p</em></sub><sup>2</sup> + <em>y</em><sub><em>p</em></sub><sup>2</sup> ≤ <em>r</em> <sup>2</sup>. In the event this condition is satisfied, the two points of intersection are on the hemispherical caps. The intersection with the top hemispherical cap is <em>(xp</em>, <em>yp</em>, <em>z</em><sub>1</sub><em>)</em>, where <em>x</em><sub><em>p</em></sub><sup>2</sup> + <em>y</em><sub><em>p</em></sub><sup>2</sup> + <em>(z</em><sub>1</sub> − <em>e)</em><sup>2</sup> = <em>r</em> <sup>2</sup> with <em>z</em><sub>1</sub> ≥ <em>e</em>. The solution is</p>
+<div class="math-display" role="math" aria-label="√ z1 = e + r 2 − xp2 − yp2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>z</i><sub>1</sub>= <i>e</i> + √<span class="radicand"><i>r</i><sup>2</sup> − <i>x</i><sub><i>p</i></sub><sup>2</sup> − <i>y</i><sub><i>p</i></sub><sup>2</sup></span></span><span class="mr-r"></span></span></div>
+<p>The intersection with the bottom hemispherical cap is <em>(xp</em>, <em>yp</em>, <em>z</em><sub>0</sub><em>)</em>, where <em>x</em><sub><em>p</em></sub><sup>2</sup> + <em>y</em><sub><em>p</em></sub><sup>2</sup> + <em>(z</em><sub>0</sub> + <em>e)</em><sup>2</sup> = <em>r</em> <sup>2</sup> with <em>z</em><sub>0</sub> ≤ −<em>e</em>. The solution is</p>
+<div class="math-display" role="math" aria-label="√ z0 = −e − r 2 − xp2 − yp2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>z</i><sub>0</sub> = −<i>e</i> − √<span class="radicand"><i>r</i><sup>2</sup> − <i>x</i><sub><i>p</i></sub><sup>2</sup> − <i>y</i><sub><i>p</i></sub><sup>2</sup></span></span><span class="mr-r"></span></span></div>
+<p>The find-intersection query needs to compute the <em>t</em> -values corresponding to the line. In the capsule coordinate system, the line is parameterized by <em>(xp</em>, <em>yp</em>, <em>zp)</em> + <em>t (</em>0, 0, ±1<em>)</em>. If <em>zd</em> = 1, then the intersection with the bottom hemispherical cap satisfies</p>
+<div class="math-display" role="math" aria-label="(xp, yp, zp) + t0(0, 0, 1) = (xp, yp, z0) → t0 = z0 − zp ( √ ) = −zp − e + r 2 − xp2 − yp2"><span class="math-align"><span class="ma-p"></span><span class="ma-l"><i>(xp</i>, <i>yp</i>, <i>zp)</i> + <i>t</i><sub>0</sub>(0, 0, 1)</span><span class="ma-r">= <i>(xp</i>, <i>yp</i>, <i>z</i><sub>0</sub>) → <i>t</i><sub>0</sub> = <i>z</i><sub>0</sub> − <i>zp</i></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"></span><span class="ma-r">= −<i>zp</i> − (<i>e</i> + √<span class="radicand"><i>r</i><sup>2</sup> − <i>x</i><sub><i>p</i></sub><sup>2</sup> − <i>y</i><sub><i>p</i></sub><sup>2</sup></span><span class="delim" style="font-size:1.76em">)</span></span><span class="ma-n"></span></span></div>
+<p>The intersection with the top hemispherical cap satisfies</p>
+<div class="math-display" role="math" aria-label="(xp, yp, zp) + t1(0, 0, 1) = (xp, yp, z1) → t1 = z1 − zp ( √ ) = −zp + e + r 2 − xp2 − yp2"><span class="math-align"><span class="ma-p"></span><span class="ma-l"><i>(xp</i>, <i>yp</i>, <i>zp)</i> + <i>t</i><sub>1</sub>(0, 0, 1)</span><span class="ma-r">= <i>(xp</i>, <i>yp</i>, <i>z</i><sub>1</sub>) → <i>t</i><sub>1</sub>= <i>z</i><sub>1</sub>− <i>zp</i></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"></span><span class="ma-r">= −<i>zp</i> + (<i>e</i> + √<span class="radicand"><i>r</i><sup>2</sup> − <i>x</i><sub><i>p</i></sub><sup>2</sup> − <i>y</i><sub><i>p</i></sub><sup>2</sup></span><span class="delim" style="font-size:1.76em">)</span></span><span class="ma-n"></span></span></div>
+<p>The <em>t</em> -values are chosen so that <em>t</em><sub>0</sub> <em>&lt; t</em><sub>1</sub>. If <em>zd</em> = −1, the intersection with the top hemispherical cap satisfies</p>
+<div class="math-display" role="math" aria-label="(xp, yp, zp) + t0(0, 0, −1) = (xp, yp, z1) → t0 = zp − z1 ( √ ) = zp − e + r 2 − xp2 − yp2"><span class="math-align"><span class="ma-p"></span><span class="ma-l"><i>(xp</i>, <i>yp</i>, <i>zp)</i> + <i>t</i><sub>0</sub>(0, 0, −1)</span><span class="ma-r">= <i>(xp</i>, <i>yp</i>, <i>z</i><sub>1</sub>) → <i>t</i><sub>0</sub> = <i>zp</i> − <i>z</i><sub>1</sub></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"></span><span class="ma-r">= <i>zp</i> − (<i>e</i> + √<span class="radicand"><i>r</i><sup>2</sup> − <i>x</i><sub><i>p</i></sub><sup>2</sup> − <i>y</i><sub><i>p</i></sub><sup>2</sup></span><span class="delim" style="font-size:1.76em">)</span></span><span class="ma-n"></span></span></div>
+<p>The intersection with the bottom hemispherical cap satisfies</p>
+<div class="math-display" role="math" aria-label="(xp, yp, zp) + t1(0, 0, −1) = (xp, yp, z0) → t1 = zp − z0 ( √ ) = zp + e + r 2 − xp2 − yp2"><span class="math-align"><span class="ma-p"></span><span class="ma-l"><i>(xp</i>, <i>yp</i>, <i>zp)</i> + <i>t</i><sub>1</sub>(0, 0, −1)</span><span class="ma-r">= <i>(xp</i>, <i>yp</i>, <i>z</i><sub>0</sub>) → <i>t</i><sub>1</sub>= <i>zp</i> − <i>z</i><sub>0</sub></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"></span><span class="ma-r">= <i>zp</i> + (<i>e</i> + √<span class="radicand"><i>r</i><sup>2</sup> − <i>x</i><sub><i>p</i></sub><sup>2</sup> − <i>y</i><sub><i>p</i></sub><sup>2</sup></span><span class="delim" style="font-size:1.76em">)</span></span><span class="ma-n"></span></span></div>
+<p>The <em>t</em> -values are chosen so that <em>t</em><sub>0</sub> <em>&lt; t</em><sub>1</sub>.</p>
+<h4 id="line-not-parallel-to-capsule-axis">Line Not Parallel to Capsule Axis</h4>
+<p>The parametric line in capsule coordinates is <em>(xp</em>, <em>yp</em>, <em>zp)</em> + <em>t (xd</em>, <em>yd</em>, <em>zd)</em>. The intersection of this line with the infinite cylinder amounts to solving a quadratic equation <em>x</em> <sup>2</sup> + <em>y</em><sub>2</sub> = <em>r</em> <sup>2</sup> with <em>x</em> = <em>xp</em> + <em>txd</em> and <em>y</em> = <em>yp</em> + <em>tyd</em>. The equation is</p>
+<div class="math-display" role="math" aria-label="a2t 2 + 2a1t + a0 = (xd2 + yd2)t 2 + 2(xpxd + ypyd)t + (xp2 + yp2 − r 2) = 0"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>a</i><sub>2</sub><i>t</i><sup>2</sup> + 2<i>a</i><sub>1</sub><i>t</i> + <i>a</i>0 = <i>(x</i><sub><i>d</i></sub><sup>2</sup> + <i>y</i><sub><i>d</i></sub><sup>2</sup><i>)t</i><sup>2</sup> + 2<i>(xpxd</i> + <i>ypyd)t</i> + <i>(x</i><sub><i>p</i></sub><sup>2</sup> + <i>y</i><sub><i>p</i></sub><sup>2</sup> − <i>r</i><sup>2</sup>) = 0</span><span class="mr-r"></span></span></div>
+<p>We know that <em>a</em><sub>2</sub> <em>&gt;</em> 0 since the line is not parallel to the capsule axis. For if it were the case that <em>a</em><sub>2</sub> = 0, then <em>xd</em> = <em>yd</em> = 0 and |<em>zd</em> | = 1, a contradiction to the nonparallelism. From a numerical perspective, if <em>a</em><sub>2</sub> is nearly zero, that can cause robustness problems in the root finding. We had tested parallelism by |<em>zd</em> | ≥ 1− <em>ε</em> for a small <em>ε &gt;</em> 0. In the nonparallel case, we know |<em>zd</em> | <em>&lt; ε</em>, in which case</p>
+<div class="math-display" role="math" aria-label="a2 = xd2 + yd2 = 1− zd 2 &gt; 1− (1− ε)2 = ε(2 − ε) ≐ 2ε"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>a</i><sub>2</sub> = <i>x</i><sub><i>d</i></sub><sup>2</sup> + <i>y</i><sub><i>d</i></sub><sup>2</sup> = 1− <i>z</i><sub><i>d </i></sub><sup>2</sup> &gt; 1− (1− ε)<sup>2</sup> = ε(2 − ε) ≐ 2ε</span><span class="mr-r"></span></span></div>
+<p>As long as the root finder is not susceptible to problems with a leading coefficient on the order of 2<em>ε</em>, the intersection algorithm should behave correctly.</p>
+<p>The implementation uses the quadratic equation for root finding:</p>
+<div class="math-display" role="math" aria-label="√ −a1 ± a12 − a0a2 t = a2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>t</i> = −<i>a</i><sub>1</sub>± √<span class="radicand"><i>a</i><sub>1</sub><sup>2</sup> − <i>a</i><sub>0</sub><i>a</i><sub>2</sub> <i>a</i><sub>2</sub></span></span><span class="mr-r"></span></span></div>
+<p>Define <em>Δ</em> = <em>a</em><sub>1</sub><sup>2</sup> − <em>a</em><sub>0</sub><em>a</em><sub>2</sub>. If <em>Δ &lt;</em> 0, the line does not intersect the infinite cylinder, and consequently it cannot intersect the capsule’s cylinder wall or hemispherical caps. If <em>Δ</em> ≥ 0, the line intersects the infinite cylinder in one or two points. However, these points need to be checked such that their <em>z</em>-values satisfy |<em>z</em>| ≤ <em>e</em>. If <em>T</em> is a root of the quadratic equation, then the <em>z</em>-value for the intersection point is <em>z</em> = <em>zp</em> + <em>T zd</em>. If |<em>zp</em> + <em>T zd</em> | ≤ <em>e</em>, then <em>T</em> is included in the array of parameter values to be returned to the caller. If <em>Δ &gt;</em> 0 and there are two points of intersection satisfying this condition, there is no need to compare the line against the hemispherical caps.</p>
+<p>If we have not yet found two intersection points at this time, we need to test for line-hemisphere intersection. The bottom hemisphere is <em>x</em> <sup>2</sup> + <em>y</em> <sup>2</sup> + <em>(z</em> + <em>e)</em><sup>2</sup> − <em>r</em> <sup>2</sup> = 0 for <em>z &lt;</em>= −<em>e</em>. Substituting the parametric line equation into this equation:</p>
+<div class="math-display" role="math" aria-label="0 = (xp + txd)2 + (yp + tyd)2 + (zp + e + tzd)2 − r 2 = t 2 + 2(xpxd + ypyd + (zp + e)zd)t + (xp2 + yp2 + (zp + e)2 − r 2) = t 2 + 2a1t + a0"><span class="math-align"><span class="ma-p"></span><span class="ma-l">0</span><span class="ma-r">= <i>(xp</i> + <i>txd)</i><sup>2</sup> + <i>(yp</i> + <i>tyd)</i><sup>2</sup> + <i>(zp</i> + <i>e</i> + <i>tzd)</i><sup>2</sup> − <i>r</i><sup>2</sup></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"></span><span class="ma-r">= <i>t</i><sup>2</sup> + 2<i>(xpxd</i> + <i>ypyd</i> + <i>(zp</i> + <i>e)zd)t</i> + <i>(x</i><sub><i>p</i></sub><sup>2</sup> + <i>y</i><sub><i>p</i></sub><sup>2</sup> + <i>(zp</i> + <i>e)</i><sup>2</sup> − <i>r</i><sup>2</sup>)</span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"></span><span class="ma-r">= <i>t</i><sup>2</sup> + 2<i>a</i><sub>1</sub><i>t</i> + <i>a</i><sub>0</sub></span><span class="ma-n"></span></span></div>
+<p>The quadratic equation is applied to compute the roots:</p>
+<div class="math-display" role="math" aria-label="√ t = −a1 ± a12 − a0."><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>t</i> = −<i>a</i><sub>1</sub>± √<span class="radicand"><i>a</i><sub>1</sub><sup>2</sup> − <i>a</i><sub>0</sub></span>.</span><span class="mr-r"></span></span></div>
+<p>If <em>T</em> is a root, the corresponding hemisphere <em>z</em>-value is <em>z</em> = <em>zp</em> + <em>T zd</em>. If <em>z</em> ≤ −<em>e</em>, then <em>T</em> is stored in the array of <em>t</em> -values to be returned to the caller.</p>
+<p>If two intersection points are still not found at this time, we test for intersection with the top hemisphere. The equation for the hemisphere is <em>x</em> <sup>2</sup> + <em>y</em> <sup>2</sup> + <em>(z</em> − <em>e)</em><sup>2</sup> − <em>r</em> <sup>2</sup> = 0 for <em>z</em> ≥ <em>e</em>. Substituting the parametric line equation into this equation:</p>
+<div class="math-display" role="math" aria-label="0 = (xp + txd)2 + (yp + tyd)2 + (zp − e + tzd)2 − r 2 = t 2 + 2(xpxd + ypyd + (zp − e)zd)t + (xp2 + yp2 + (zp − e)2 − r 2) = t 2 + 2a1t + a0"><span class="math-align"><span class="ma-p"></span><span class="ma-l">0</span><span class="ma-r">= <i>(xp</i> + <i>txd)</i><sup>2</sup> + <i>(yp</i> + <i>tyd)</i><sup>2</sup> + <i>(zp</i> − <i>e</i> + <i>tzd)</i><sup>2</sup> − <i>r</i><sup>2</sup></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"></span><span class="ma-r">= <i>t</i><sup>2</sup> + 2<i>(xpxd</i> + <i>ypyd</i> + <i>(zp</i> − <i>e)zd)t</i> + <i>(x</i><sub><i>p</i></sub><sup>2</sup> + <i>y</i><sub><i>p</i></sub><sup>2</sup> + <i>(zp</i> − <i>e)</i><sup>2</sup> − <i>r</i><sup>2</sup>)</span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"></span><span class="ma-r">= <i>t</i><sup>2</sup> + 2<i>a</i><sub>1</sub><i>t</i> + <i>a</i><sub>0</sub></span><span class="ma-n"></span></span></div>
+<p>The quadratic equation is applied to compute the roots:</p>
+<div class="math-display" role="math" aria-label="√ t = −a1 ± a12 − a0."><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>t</i> = −<i>a</i><sub>1</sub>± √<span class="radicand"><i>a</i><sub>1</sub><sup>2</sup> − <i>a</i><sub>0</sub></span>.</span><span class="mr-r"></span></span></div>
+<p>If <em>T</em> is a root, the corresponding hemisphere <em>z</em>-value is <em>z</em> = <em>zp</em> + <em>T zd</em>. If <em>z</em> ≥ <em>e</em>, then <em>T</em> is stored in the array of <em>t</em> -values to be returned to the caller.</p>
+<p>If there are two <em>t</em> -values ready to be returned to the caller, they should be sorted as <em>t</em> [0] <em>&lt; t</em> [1]. The order of checking intersections with the infinite cylinder, the bottom hemisphere, and the top hemisphere does not guarantee that the <em>t</em> -values will be sorted.</p>
+<p>An implementation of this algorithm is lengthy, but is provided on the CD-ROM for the book.</p>
+<p><strong>Exercise 15.2</strong> A small improvement can be made to the algorithm. The selection of which hemisphere to test should be made by looking at the <em>z</em>-values of the intersection of the line with the infinite cylinder. For example, if such a <em>z</em>-value satisfies <em>z &gt; e</em>, and if the line does intersect a capsule hemisphere, it must do so on the top hemisphere. If the other <em>z</em>-value also satisfies <em>z &gt; e</em>, then there is no need to test the bottom hemisphere. But if the other <em>z</em>-value satisfies <em>z &lt;</em> −<em>e</em>, then you must test the bottom hemisphere. Modify the line-capsule intersection code to use this improvement.</p>
+<h3 id="15-5-2-line-and-lozenge">15.5.2 Line and Lozenge</h3>
+<p>The lozenge’s rectangle has center point <strong>C</strong>, unit-length directions <strong>D</strong><sub>0</sub> and <strong>D</strong><sub>1</sub> that are perpendicular, and extents <em>e</em><sub>0</sub> and <em>e</em><sub>1</sub>. The lozenge radius is <em>r</em>. A third vector is <strong>N</strong> = <strong>D</strong><sub>0</sub> × <strong>D</strong><sub>1</sub> and is used with the center and directions to form a coordinate system for the lozenge. Any point <strong>Q</strong> may be written as</p>
+<div class="math-display" role="math" aria-label="Q = C + x D0 + y D1 + zN"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>Q</b> = <b>C</b> + <i>x</i><b>D</b><sub>0</sub> + <i>y</i><b>D</b><sub>1</sub>+ <i>z</i><b>N</b></span><span class="mr-r"></span></span></div>
+<p>Within this coordinate system, the lozenge is bounded by two planes, four truncated half-cylinders, and four quarter-spheres. The plane equations are <em>z</em> = ±<em>r</em>. The cylinder equations are</p>
+<div class="math-display" role="math" aria-label="(x − e0)2 + z2 = r 2, x ≥ e0, |z| ≤ r (x + e0)2 + z2 = r 2, x ≤ −e0, |z| ≤ r (y − e1)2 + z2 = r 2, y ≥ e1, |z| ≤ r (y + e1)2 + z2 = r 2, y ≤ −e1, |z| ≤ r"><span class="math-align"><span class="ma-p"></span><span class="ma-l"><i>(x</i> − <i>e</i><sub>0</sub>)<sup>2</sup> + <i>z</i><sup>2</sup></span><span class="ma-r">= <i>r</i><sup>2</sup>, <span class="mgap"></span> <i>x</i> ≥ <i>e</i><sub>0</sub>, |<i>z</i>| ≤ <i>r</i></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"><i>(x</i> + <i>e</i><sub>0</sub>)<sup>2</sup> + <i>z</i><sup>2</sup></span><span class="ma-r">= <i>r</i><sup>2</sup>, <i>x</i> ≤ −<i>e</i><sub>0</sub>, |<i>z</i>| ≤ <i>r</i></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"><i>(y</i> − <i>e</i><sub>1</sub>)<sup>2</sup> + <i>z</i><sup>2</sup></span><span class="ma-r">= <i>r</i><sup>2</sup>, <span class="mgap"></span> <i>y</i> ≥ <i>e</i><sub>1</sub>, |<i>z</i>| ≤ <i>r</i></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"><i>(y</i> + <i>e</i><sub>1</sub>)<sup>2</sup> + <i>z</i><sup>2</sup></span><span class="ma-r">= <i>r</i><sup>2</sup>, <i>y</i> ≤ −<i>e</i><sub>1</sub>, |<i>z</i>| ≤ <i>r</i></span><span class="ma-n"></span></span></div>
+<p>The sphere equations are</p>
+<div class="math-display" role="math" aria-label="(x − e0)2 + (y − e1)2 + z2 = r 2, x ≥ e0, y ≥ e1 (x + e0)2 + (y − e1)2 + z2 = r 2, x ≤ −e0, y ≥ e1 (x − e0)2 + (y + e1)2 + z2 = r 2, x ≥ e0, y ≤ −e1 (x + e0)2 + (y + e1)2 + z2 = r 2, x ≤ −e0, y ≤ −e1"><span class="math-align"><span class="ma-p"></span><span class="ma-l"><i>(x</i> − <i>e</i><sub>0</sub>)<sup>2</sup> + <i>(y</i> − <i>e</i><sub>1</sub>)<sup>2</sup> + <i>z</i><sup>2</sup></span><span class="ma-r">= <i>r</i><sup>2</sup>, <i>x</i> ≥ <i>e</i><sub>0</sub>, <span class="mgap"></span> <i>y</i> ≥ <i>e</i><sub>1</sub></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"><i>(x</i> + <i>e</i><sub>0</sub>)<sup>2</sup> + <i>(y</i> − <i>e</i><sub>1</sub>)<sup>2</sup> + <i>z</i><sup>2</sup></span><span class="ma-r">= <i>r</i><sup>2</sup>, <i>x</i> ≤ −<i>e</i><sub>0</sub>, <i>y</i> ≥ <i>e</i><sub>1</sub></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"><i>(x</i> − <i>e</i><sub>0</sub>)<sup>2</sup> + <i>(y</i> + <i>e</i><sub>1</sub>)<sup>2</sup> + <i>z</i><sup>2</sup></span><span class="ma-r">= <i>r</i><sup>2</sup>, <i>x</i> ≥ <i>e</i><sub>0</sub>, <span class="mgap"></span> <i>y</i> ≤ −<i>e</i><sub>1</sub></span><span class="ma-n"></span><span class="ma-p"></span><span class="ma-l"><i>(x</i> + <i>e</i><sub>0</sub>)<sup>2</sup> + <i>(y</i> + <i>e</i><sub>1</sub>)<sup>2</sup> + <i>z</i><sup>2</sup></span><span class="ma-r">= <i>r</i><sup>2</sup>, <i>x</i> ≤ −<i>e</i><sub>0</sub>, <i>y</i> ≤ −<i>e</i><sub>1</sub></span><span class="ma-n"></span></span></div>
+<p>The line is <strong>P</strong> + <em>t</em> <strong>D</strong>. It is converted to lozenge coordinates <strong>P</strong><sup>′</sup> = <em>(xp</em>, <em>yp</em>, <em>zp)</em> and <strong>D</strong><sup>′</sup> = <em>(xd</em>, <em>yd</em>, <em>zd)</em>, just as we did for capsules. If the line <strong>P</strong><sup>′</sup> + <em>t</em> <strong>D</strong><sup>′</sup> intersects the lozenge, it does so either on the two planes, the four truncated half-cylinders, or the four quarter-spheres. An implementation is similar to that for a line and capsule, but it is a tedious exercise.</p>
+<p><strong>Exercise 15.3</strong> Implement the find-intersection query for a line and a lozenge.</p>
+<p>The test-intersection queries for linear components versus a lozenge are trivial, just as they were for capsules.</p>
+<pre><code>bool Test (Line line, Lozenge lozenge)
+{
+    float sqrDistance = SqrDistance(line,lozenge.rectangle);
+    float sqrRadius = lozenge.r * lozenge.r;
+    return sqrDistance &lt;= sqrRadius;
+}
+bool Test (Ray ray, Lozenge lozenge)
+{
+    float sqrDistance = SqrDistance(ray,lozenge.rectangle);
+    float sqrRadius = lozenge.r * lozenge.r;
+    return sqrDistance &lt;= sqrRadius;
+}
+
+bool Test (Segment segment, Lozenge lozenge)
+{
+    float sqrDistance = SqrDistance(segment,lozenge.rectangle);
+    float sqrRadius = lozenge.r * lozenge.r;
+    return sqrDistance &lt;= sqrRadius;
+}</code></pre>
+<h2 id="15-6-line-and-quadric-surface">15.6 Line and Quadric Surface</h2>
+<p>Generally, a quadric surface is implicitly defined by a quadratic equation <strong>X</strong><sup>T</sup><em>A</em><strong>X</strong> + <strong>B</strong><sup>T</sup><strong>X</strong> + <em>c</em> = 0. If the line is <strong>X</strong><em>(t)</em> = <strong>P</strong> + <em>t</em> <strong>D</strong>, substituting it into the quadratic equation of three variables produces an equation in the parameter <em>t</em>:</p>
+<div class="math-display" role="math" aria-label="( ) ( ) 0 = k2t 2 + 2k1t + k0 = DTAD t 2 + DT (2AP + B) + PTAP + BTP + c"><span class="math-row"><span class="mr-l"></span><span class="mr-c">0 = <i>k</i><sub>2</sub><i>t</i><sup>2</sup> + 2<i>k</i><sub>1</sub><i>t</i> + <i>k</i><sub>0</sub> = <span class="delim" style="font-size:1.76em">(</span><b>D</b><sup>T</sup><i>A</i><b>D</b><span class="delim" style="font-size:1.76em">)</span> <i>t</i><sup>2</sup> + <b>D</b><sup>T</sup> (2<i>A</i><b>P</b> + <b>B</b>) + <span class="delim" style="font-size:1.76em">(</span><b>P</b><sup>T</sup><i>A</i><b>P</b> + <b>B</b><sup>T</sup><b>P</b> + <i>c</i><span class="delim" style="font-size:1.76em">)</span></span><span class="mr-r"></span></span></div>
+<p>The coefficient <em>k</em><sub>2</sub> may or may not be zero, depending on the type of surface the original equation defines.</p>
+<h3 id="15-6-1-line-and-ellipsoid">15.6.1 Line and Ellipsoid</h3>
+<p>When the original quadratic equation represents an ellipsoid, it is guaranteed that <em>k</em><sub>2</sub> ≠ 0, so the <em>t</em> -equation is quadratic itself. The find-intersection query is similar to that of a line-sphere query. If the ellipsoid is in standard form,</p>
+<div class="math-display" role="math" aria-label="(X − C)TM(X − C) = 1"><span class="math-row"><span class="mr-l"></span><span class="mr-c">(<b>X</b> − <b>C</b>)<sup>T</sup><i>M(</i><b>X</b> − <b>C</b>) = 1</span><span class="mr-r"></span></span></div>
+<p>the quadratic equation in <em>t</em> is</p>
+<div class="math-display" role="math" aria-label="( ) ( ) ( ) DTM D t 2 + 2 DTM(P − C) t + (P − C)TM(P − C) − 1 = 0"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><span class="delim" style="font-size:1.76em">(</span><b>D</b><sup>T</sup><i>M</i><b>D</b><span class="delim" style="font-size:1.76em">)</span> <i>t</i><sup>2</sup> + 2 <span class="delim" style="font-size:1.76em">(</span><b>D</b><sup>T</sup><i>M(</i><b>P</b> − <b>C</b>)<span class="delim" style="font-size:1.76em">)</span> <i>t</i> + <span class="delim" style="font-size:1.76em">(</span>(<b>P</b> − <b>C</b>)<sup>T</sup><i>M(</i><b>P</b> − <b>C</b>) − 1<span class="delim" style="font-size:1.76em">)</span> = 0</span><span class="mr-r"></span></span></div>
+<p>It is simple enough to solve for <em>t</em> using the quadratic formula. If there are no realvalued roots, the line does not intersect the ellipsoid. If there is a single real-valued root, the line is tangent to the ellipsoid (a single point of intersection). If there are two distinct real-valued roots, the line intersects the ellipsoid in two points.</p>
+<h3 id="15-6-2-line-and-cylinder">15.6.2 Line and Cylinder</h3>
+<p>The cylinders here are assumed to be finite with center <strong>C</strong>, axis direction <strong>W</strong>, height <em>h</em> (extent <em>h/</em>2), and radius <em>r</em>. The line-cylinder find-intersection query has a similar structure to the line-capsule find-intersection query. For capsules, the algorithm required computing intersections of the line with hemispheres. For cylinders, that part of the algorithm is replaced by computing intersections of lines with the planar disks that cap the ends of the cylinder. The hemispheres were defined by <em>x</em> <sup>2</sup> + <em>y</em> <sup>2</sup> + <em>(z</em> ± <em>e)</em><sup>2</sup> = <em>r</em> <sup>2</sup>. Substituting in the line equation led to a quadratic equation in the line parameter <em>t</em>. The planar disks are <em>z</em> = ±<em>r</em> with <em>x</em> <sup>2</sup> + <em>y</em> <sup>2</sup> ≤ <em>r</em> <sup>2</sup>, so you need only compute the intersection of the line with the <em>z</em>-planes and test that those points are inside the disks.</p>
+<p>If your cylinder is infinite and you care only about the test-intersection query, let the line be represented in cylinder coordinates by <strong>P</strong><sup>′</sup> = <em>(xp</em>, <em>yp</em>, <em>zp)</em> and <strong>D</strong><sup>′</sup> = <em>(xd</em>, <em>yd</em>, <em>zd)</em>. The line does not intersect the cylinder <em>x</em> <sup>2</sup> + <em>y</em> <sup>2</sup> ≤ <em>r</em> <sup>2</sup> when the distance from <em>(xp</em>, <em>yp)</em> to <em>(</em>0, 0<em>)</em> is larger than <em>r</em>.</p>
+<h3 id="15-6-3-line-and-cone">15.6.3 Line and Cone</h3>
+<p>In Section 10.4.4, we saw that the double-sided cone is defined by the quadratic equation</p>
+<div class="math-display" role="math" aria-label="(X − C)T(AAT − (cos θ)2I )(X − C) = 0"><span class="math-row"><span class="mr-l"></span><span class="mr-c">(<b>X</b> − <b>C</b>)<sup>T</sup>(<b>AA</b><sup>T</sup> − (cos θ)<sup>2</sup><i>I )(</i><b>X</b> − <b>C</b>) = 0</span><span class="mr-r"></span></span></div>
+<p>where the cone vertex is <strong>C</strong>, the cone axis has direction <strong>A</strong>, and the cone angle is <em>θ</em> (measured from the cone axis). Substituting the line equation <strong>P</strong> + <em>t</em> <strong>D</strong> into the cone equation produces a quadratic function of <em>t</em> that may be solved in the same manner as the ones for spheres and ellipsoids.</p>
+<p>For a single-sided cone, if <em>T</em> is a root of the quadratic function in <em>t</em>, you must verify that the corresponding point is on your half of the double-sided cone, <em>δ</em> = <strong>A</strong>. <em>(T</em> <strong>D</strong> + <strong>P</strong> − <strong>C</strong><em>)</em> ≥ 0. If the cone is also truncated by the plane <strong>A</strong>. <em>(</em><strong>X</strong> − <strong>C</strong><em>)</em> = <em>h</em>, where <em>h &gt;</em> 0 is the truncated cone height, then you must additionally verify that <em>δ</em> ≤ <em>h</em>. Moreover, you must check for an intersection of the line with the truncating plane.</p>
+<h2 id="15-7-culling-objects-by-planes">15.7 Culling Objects by Planes</h2>
+<p>One of the performance gains when drawing a scene graph is to eliminate subtrees of the scene that are outside the view frustum. This process is called object culling; see Section 2.4. Each node of the subtree has a bounding volume that is compared to each of the six frustum planes. If the bounding volume is outside any of these planes, it is outside the frustum and, therefore, not visible. In this case, the subtree rooted at the node does not need to be traversed during the drawing pass.</p>
+<p>Object culling may be viewed as a test-intersection query, with the minor modification that if the bounding volume does not intersect a culling plane, we want to know which side of the plane it is on. This section discusses algorithms for culling of planar components and various bounding volumes. All such components and bounding volumes are assumed to be convex.</p>
+<p>In all cases, the strategy is simply to project the objects onto a normal line to the plane and determine if the projection set intersects the plane, lies completely on one side of the plane, or lies completely on the other side of the plane. The plane equation used in all sections is <strong>N</strong>. <strong>X</strong> = <em>d</em>, where <strong>N</strong> is unit length and <em>d</em> is the plane constant. For culling purposes, the frustum is on the positive side of the plane, which is the side to which <strong>N</strong> points. The normal line for the projection is <em>t</em> <strong>N</strong>, so the plane itself projects to <em>t</em> = <em>d</em>. Since the objects to be projected are convex, the projection must be a single interval [<em>t</em><sub>0</sub>, <em>t</em><sub>1</sub>]. The object is culled whenever <em>t</em><sub>1</sub> <em>&lt; d</em>. It suffices now to compute the projection interval for each object of interest.</p>
+<h3 id="15-7-1-oriented-boxes">15.7.1 Oriented Boxes</h3>
+<p>Let the oriented box have center <strong>C</strong>, orthonormal axis directions <strong>U</strong><sub><em>i</em></sub>, and extents <em>ei</em> for 0 ≤ <em>i</em> ≤ 2. The box is culled if all its vertices are outside the plane. The obvious algorithm of testing if all eight vertices are on the negative side of the plane requires eight comparisons of the form <strong>N</strong>. <strong>P</strong> <em>&lt; d</em>. The vertices are written in box coordinates as</p>
+<div class="math-display" role="math" aria-label="P = C ± e0U0 ± σ1e1U1 ± e2U2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>P</b> = <b>C</b> ± <i>e</i><sub>0</sub><b>U</b><sub>0</sub> ± σ<sub>1</sub><i>e</i><sub>1</sub><b>U</b><sub>1</sub>± <i>e</i><sub>2</sub><b>U</b><sub>2</sub></span><span class="mr-r"></span></span></div>
+<p>The projections are</p>
+<div class="math-display" role="math" aria-label="N. P = N. C ± e0N. U0 ± e1N. U1 ± e2N. U2 (15.1)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>N</b> . <b>P</b> = <b>N</b> . <b>C</b> ± <i>e</i><sub>0</sub><b>N</b> . <b>U</b><sub>0</sub> ± <i>e</i><sub>1</sub><b>N</b> . <b>U</b><sub>1</sub>± <i>e</i><sub>2</sub><b>N</b> . <b>U</b><sub>2</sub></span><span class="mr-r"><span class="eqno">(15.1)</span></span></span></div>
+<p>The four dot products are computed once, each dot product using three multiplications and two additions. Each test requires an additional three multiplications and four additions. The eight tests therefore require 76 operations. The projection interval is computed by selecting the minimum and maximum values for <strong>N</strong>. <strong>P</strong>.</p>
+<p>A faster algorithm is to determine the extreme points for the box in the direction of <strong>N</strong>. Geometrically, the extreme points are corners if <strong>N</strong> is not parallel to any box axis; an entire edge when <strong>N</strong> is perpendicular to one axis but not to the other two axes; or an entire face when <strong>N</strong> is parallel to a box axis. In all cases, (at least) two vertices are extreme. Algebraically, the idea is to analyze the expression for <strong>N</strong>. <strong>P</strong>. To make <strong>N</strong>. <strong>P</strong> as large as possible, in Equation (15.1) choose the signs on each of the three terms to make <em>xi</em> <strong>N</strong>. <strong>U</strong><sub><em>i</em></sub> as large as possible. It is not actually necessary to write code to do this. What matters to us is the largest value, which must be the absolute values of the terms. The same is true for the smallest value. The interval of projection is</p>
+<div class="math-display" role="math" aria-label="[N. C − r, N. C + r], r = e0|N. U0| + e1|N. U1| + e2|N. U2|"><span class="math-row"><span class="mr-l"></span><span class="mr-c">[<b>N</b> . <b>C</b> − <i>r</i>, <b>N</b> . <b>C</b> + <i>r</i>], <span class="mgap"></span> <i>r</i> = <i>e</i><sub>0</sub>|<b>N</b> . <b>U</b><sub>0</sub>| + <i>e</i><sub>1</sub>|<b>N</b> . <b>U</b><sub>1</sub>| + <i>e</i><sub>2</sub>|<b>N</b> . <b>U</b><sub>2</sub>|</span><span class="mr-r"></span></span></div>
+<p>Computing <em>r</em> requires four dot products, three multiplications, and three additions for a total operation count of 26, clearly less expensive than projecting all the vertices and selecting the extreme values. The pseudocode is</p>
+<pre><code>bool Culled (Box box, Plane plane)
+{
+    r = box.e[0] * |Dot(plane.N,box.U[0])| +
+        box.e[1] * |Dot(plane.N,box.U[1])| +
+        box.e[2] * |Dot(plane.N,box.U[2])|;
+
+    return Dot(plane.N,box.C)+r&lt; plane.d;
+}</code></pre>
+<h3 id="15-7-2-spheres">15.7.2 Spheres</h3>
+<p>Let the sphere have center <strong>C</strong> and radius <em>r</em>. The extreme points of the sphere in the normal direction are <strong>C</strong> ± <em>r</em> <strong>N</strong>. The projection of the sphere onto a normal line is</p>
+<div class="math-display" role="math" aria-label="[N. C − r, N. C + r]"><span class="math-row"><span class="mr-l"></span><span class="mr-c">[<b>N</b> . <b>C</b> − <i>r</i>, <b>N</b> . <b>C</b> + <i>r</i>]</span><span class="mr-r"></span></span></div>
+<p>The pseudocode is</p>
+<pre><code>bool Culled (Sphere sphere, Plane plane)
+{
+    return Dot(plane.N,sphere.C) + sphere.r &lt; plane.d;
+}</code></pre>
+<h3 id="15-7-3-capsules">15.7.3 Capsules</h3>
+<p>Let the capsule segment have center <strong>C</strong>, direction <strong>D</strong>, and extent <em>e</em>. Let the capsule radius be <em>r</em>. Since the capsule is a convex object, the minimum and maximum projected values are determined by the projections of the spheres at the endpoints of the segment. Each sphere has two extreme points in the normal direction, all four represented by</p>
+<div class="math-display" role="math" aria-label="C ± eD ± r N"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>C</b> ± <i>e</i><b>D</b> ± <i>r</i><b>N</b></span><span class="mr-r"></span></span></div>
+<p>The projection interval is</p>
+<div class="math-display" role="math" aria-label="[N. C − e|N. D| − r, N. C + e|N. D| + r]"><span class="math-row"><span class="mr-l"></span><span class="mr-c">[<b>N</b> . <b>C</b> − <i>e</i>|<b>N</b> . <b>D</b>| − <i>r</i>, <b>N</b> . <b>C</b> + <i>e</i>|<b>N</b> . <b>D</b>| + <i>r</i>]</span><span class="mr-r"></span></span></div>
+<p>The pseudocode is</p>
+<pre><code>bool Culled (Capsule capsule, Plane plane)
+{
+    float r = capsule.r + capsule.e * |Dot(plane.N,capsule.D)|;
+    return Dot(plane.N,capsule.C)+r&lt; plane.d;
+}</code></pre>
+<h3 id="15-7-4-lozenges">15.7.4 Lozenges</h3>
+<p>Let the lozenge rectangle have center <strong>C</strong>, directions <strong>D</strong><sub>0</sub> and <strong>D</strong><sub>1</sub>, and extents <em>e</em><sub>0</sub> and <em>e</em><sub>1</sub>. Let the lozenge radius be <em>r</em>. Since the lozenge is a convex object, the minimum and maximum projected values are determined by the projections of the spheres at the corners of the rectangle. Each sphere has two extreme points in the normal direction, all eight represented by</p>
+<div class="math-display" role="math" aria-label="C ± e0D0 ± e1D1 ± r N"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>C</b> ± <i>e</i><sub>0</sub><b>D</b><sub>0</sub> ± <i>e</i><sub>1</sub><b>D</b><sub>1</sub>± <i>r</i><b>N</b></span><span class="mr-r"></span></span></div>
+<p>The projection interval is</p>
+<div class="math-display" role="math" aria-label="[N. C − e0|N. D0| − e1|N. D1| − r, N. C + e0|N. D0| + e1|N. D1| + r]"><span class="math-row"><span class="mr-l"></span><span class="mr-c">[<b>N</b> . <b>C</b> − <i>e</i><sub>0</sub>|<b>N</b> . <b>D</b><sub>0</sub>| − <i>e</i><sub>1</sub>|<b>N</b> . <b>D</b><sub>1</sub>| − <i>r</i>, <b>N</b> . <b>C</b> + <i>e</i><sub>0</sub>|<b>N</b> . <b>D</b><sub>0</sub>| + <i>e</i><sub>1</sub>|<b>N</b> . <b>D</b><sub>1</sub>| + <i>r</i>]</span><span class="mr-r"></span></span></div>
+<p>The pseudocode is</p>
+<pre><code>bool Culled (Lozenge lozenge, Plane plane)
+{
+    float r = lozenge.r +
+        lozenge.e[0] * |Dot(plane.N,lozenge.D[0])| +
+        lozenge.e[1] * |Dot(plane.N,lozenge.D[1])|;
+
+    return Dot(plane.N,lozenge.C) + r  &lt; plane.d;
+}</code></pre>
+<h3 id="15-7-5-ellipsoids">15.7.5 Ellipsoids</h3>
+<p>An ellipsoid is represented by the quadratic equation</p>
+<div class="math-display" role="math" aria-label="Q(X) = (X − C)TM(X − C) = 1"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>Q(</i><b>X</b>) = (<b>X</b> − <b>C</b>)<sup>T</sup><i>M(</i><b>X</b> − <b>C</b>) = 1</span><span class="mr-r"></span></span></div>
+<p>where <strong>C</strong> is the center of the ellipsoid, <em>M</em> is a positive definite matrix, and <strong>X</strong> is any point on the ellipsoid. Figure 15.8 shows the projected interval for an ellipsoid but translated by subtracting the plane constant.</p>
+<p>The projection interval is</p>
+<div class="math-display" role="math" aria-label="[N. C − r, N. C + r]"><span class="math-row"><span class="mr-l"></span><span class="mr-c">[<b>N</b> . <b>C</b> − <i>r</i>, <b>N</b> . <b>C</b> + <i>r</i>]</span><span class="mr-r"></span></span></div>
+<figure class="table-wrap figure-img">
+  <img src="../images/p737-237.png" alt="Figure 15.8 Projection of ellipsoid and frustum plane, no-cull case." width="352" height="267" loading="lazy">
+  <figcaption class="figure-caption">Figure 15.8 Projection of ellipsoid and frustum plane, no-cull case.</figcaption>
+</figure>
+<p>The construction of <em>r</em> is as follows. The points <strong>X</strong> that project to the endpoints of the interval must occur where the normals to the ellipsoid are parallel to <strong>N</strong>. The gradient of <em>Q(</em><strong>X</strong><em>)</em> is a normal direction for the point, ∇ <em>Q</em> = 2<em>M(</em><strong>X</strong> − <strong>C</strong><em>)</em>. Thus, <strong>X</strong> must be a solution to <em>M(</em><strong>X</strong> − <strong>C</strong><em>)</em> = <em>λ</em><strong>N</strong> for some scalar <em>λ</em>. Inverting <em>M</em> and multiplying yields <strong>X</strong> − <strong>C</strong> = <em>λM</em> <sup>−1</sup><strong>N</strong>. Replacing this in the quadratic equation yields</p>
+<div class="math-display" role="math" aria-label="1= λ2(M −1N)TM(M −1N) = λ2NTM −1N"><span class="math-row"><span class="mr-l"></span><span class="mr-c">1= λ<sup>2</sup><i>(M</i><sup>−1</sup><b>N</b>)<sup>T</sup><i>M(M</i><sup>−1</sup><b>N</b>) = λ<sup>2</sup><b>N</b><sup>T</sup><i>M</i><sup>−1</sup><b>N</b></span><span class="mr-r"></span></span></div>
+<p>Finally,</p>
+<div class="math-display" role="math" aria-label="r = N. (X − C) = λNTM −1N"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>r</i> = <b>N</b> . (<b>X</b> − <b>C</b>) = λ<b>N</b><sup>T</sup><i>M</i><sup>−1</sup><b>N</b></span><span class="mr-r"></span></span></div>
+<p>so <em>r</em> = √<strong>(N</strong><sup>T</sup><em>M</em> <sup>−1</sup><strong>N)</strong>. The pseudocode is</p>
+<pre><code>bool Culled (Ellipsoid ellipsoid, Plane plane)
+{
+    float NdCmD = Dot(plane.N,ellipsoid.C) - plane.d;
+    if (NdCmD &lt; 0)
+    {
+        float rSqr = Dot(plane.N,ellipsoid.Minverse * plane.N);
+        return NdCmD * NdCmD &gt;= rSqr;
+    }
+    return false;
+}</code></pre>
+<p>The pseudocode is structured to compute <em>r</em> <sup>2</sup> to avoid the square root calculation and to avoid computing <em>r</em> <sup>2</sup> at all if the center of the ellipsoid is on the frustum side of the plane. The inverse of <em>M</em> is assumed to have been precomputed for use in such queries.</p>
+<h3 id="15-7-6-cylinders">15.7.6 Cylinders</h3>
+<p>The finite cylinder has center <strong>C</strong>, axis direction <strong>D</strong>, height <em>h</em>, and radius <em>ρ</em>. Points in the cylinder are parameterized by</p>
+<div class="math-display" role="math" aria-label="X(t, θ) = C + t D + ρ((cos θ)U + (sin θ)V)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>X</b><i>(t</i>, θ) = <b>C</b> + <i>t</i><b>D</b> + ρ((cos θ)<b>U</b> + (sin θ)<b>V</b>)</span><span class="mr-r"></span></span></div>
+<p>for |<em>t</em> | ≤ <em>h/</em>2 and <em>θ</em> ∈ [0, 2<em>π)</em>, and where {<strong>U</strong>, <strong>V</strong>, <strong>D</strong>} is an orthonormal set. The projections onto the normal line are</p>
+<div class="math-display" role="math" aria-label="N. X(t, θ) = N. C + t N. D + ρ((cos θ)N. U + (sin θ)N. V)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>N</b> . <b>X</b><i>(t</i>, θ) = <b>N</b> . <b>C</b> + <i>t</i><b>N</b> . <b>D</b> + ρ((cos θ)<b>N</b> . <b>U</b> + (sin θ)<b>N</b> . <b>V</b>)</span><span class="mr-r"></span></span></div>
+<p>The projection interval is</p>
+<div class="math-display" role="math" aria-label="[N. C − r, N. C + r]"><span class="math-row"><span class="mr-l"></span><span class="mr-c">[<b>N</b> . <b>C</b> − <i>r</i>, <b>N</b> . <b>C</b> + <i>r</i>]</span><span class="mr-r"></span></span></div>
+<p>where</p>
+<div class="math-display" role="math" aria-label="√ √ r = (h/2)|N. D| + ρ (N. U)2 + (N. V)2 = (h/2)|N. D| + ρ 1− (N. D)2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>r</i> = <i>(h/</i>2)|<b>N</b> . <b>D</b>| + ρ√<span class="radicand">(<b>N</b> . <b>U</b>)<sup>2</sup> + (<b>N</b> . <b>V</b>)<sup>2</sup></span> = <i>(h/</i>2)|<b>N</b> . <b>D</b>| + ρ√<span class="radicand">1− (<b>N</b> . <b>D</b>)<sup>2</sup></span></span><span class="mr-r"></span></span></div>
+<p>The square root term appears because the choice for <em>(</em>cos <em>θ</em>, sin <em>θ)</em> to maximize the dot product</p>
+<div class="math-display" role="math" aria-label="(cos θ, sin θ). (N. U, N. V)"><span class="math-row"><span class="mr-l"></span><span class="mr-c">(cos θ, sin θ) . (<b>N</b> . <b>U</b>, <b>N</b> . <b>V</b>)</span><span class="mr-r"></span></span></div>
+<p>is a unit-length vector in the direction of the other vector:</p>
+<div class="math-display" role="math" aria-label="(N. U, N. V) √ (cos θ, sin θ) = = (N. U, N. V) |(N. U, N. V)|"><span class="math-row"><span class="mr-l"></span><span class="mr-c">(cos θ, sin θ) = <span class="frac"><span class="num">(<b>N</b> . <b>U</b>, <b>N</b> . <b>V</b>)</span><span class="den">|(<b>N</b> . <b>U</b>, <b>N</b> . <b>V</b>)|</span></span> = √<span class="radicand">(<b>N</b> . <b>U</b>, <b>N</b> . <b>V</b>)</span></span><span class="mr-r"></span></span></div>
+<p>I have also used the identity <em>(</em><strong>N</strong>. <strong>U</strong><em>)</em><sup>2</sup> + <em>(</em><strong>N</strong>. <strong>V</strong><em>)</em><sup>2</sup> + <em>(</em><strong>N</strong>. <strong>D</strong><em>)</em><sup>2</sup> = 1 since <strong>N</strong> is unit length in any orthonormal coordinate system. The pseudocode for the culling is</p>
+<pre><code>bool Culled (Cylinder cylinder, Plane plane)
+{
+    float NdD = Dot(plane.N,cylinder.D);
+    floatr=0.5*h* |NdD| + cylinder.r * sqrt(1 - NdD * NdD);
+    return Dot(plane.N,cylinder.C)+r&lt; plane.d;
+}</code></pre>
+<figure class="table-wrap figure-img">
+  <img src="../images/p739-238.png" alt="" width="367" height="208" loading="lazy">
+</figure>
+<ol>
+  <li><strong>C</strong> extreme (b) <strong>C</strong> not extreme</li>
+</ol>
+<p>Figure 15.9 (a) The cone vertex (<strong>C</strong>) is an extreme point in the normal direction. (b) The cone vertex is not an extreme point in the normal direction.</p>
+<h3 id="15-7-7-cones">15.7.7 Cones</h3>
+<p>The truncated cone has vertex <strong>C</strong>, axis direction <strong>D</strong>, angle <em>θ</em>, and height <em>h</em>. The truncating plane is <strong>D</strong>. <em>(</em><strong>X</strong> − <strong>C</strong><em>)</em> = <em>h</em>. The radius of the end disk on the truncation plane is <em>ρ</em> = <em>h</em> tan <em>θ</em>. The cone points are parameterized by</p>
+<div class="math-display" role="math" aria-label="X(t, φ) = P + t D + (t tan θ)(cos φU + sin φV)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>X</b><i>(t</i>, φ) = <b>P</b> + <i>t</i><b>D</b> + <i>(t</i> tan θ)(cos φ<b>U</b> + sin φ<b>V</b>)</span><span class="mr-r"></span></span></div>
+<p>for 0 ≤ <em>t</em> ≤ <em>h</em> and <em>φ</em> ∈ [0, 2<em>π)</em>, and where {<strong>U</strong>, <strong>V</strong>, <strong>D</strong>} is an orthonormal set. The projections onto the normal line are</p>
+<div class="math-display" role="math" aria-label="N. X(t, φ) = N. C + t N. D + (t tan θ)((cos φ)N. U + (sin φ)N. V)"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>N</b> . <b>X</b><i>(t</i>, φ) = <b>N</b> . <b>C</b> + <i>t</i><b>N</b> . <b>D</b> + <i>(t</i> tan θ)((cos φ)<b>N</b> . <b>U</b> + (sin φ)<b>N</b> . <b>V</b>)</span><span class="mr-r"></span></span></div>
+<p>The extreme values are slightly more complicated to extract. They depend on whether the cone vertex projects to one of the extrema. Figure 15.9 illustrates the possibilities. The extreme points of the cone depend on the angle that <strong>D</strong> forms with the unit-length vector <strong>N</strong><sup>⊥</sup>, which is a vector perpendicular to <strong>N</strong> and has the property <strong>D</strong>. <strong>N</strong><sup>⊥</sup> ≥ 0. In fact, some vector algebra shows that</p>
+<div class="math-display" role="math" aria-label="√ D. N⊥ = 1− (N. D)2"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>D</b> . <b>N</b><sup>⊥</sup>= √<span class="radicand">1− (<b>N</b> . <b>D</b>)<sup>2</sup></span></span><span class="mr-r"></span></span></div>
+<p>The intersection of the cone axis and the cone disk cap is the point <strong>K</strong> = <strong>C</strong> + <em>h</em><strong>D</strong>. The scalar values in the figure are</p>
+<div class="math-display" role="math" aria-label="√ s = (h tan θ) 1− (N. D)2, r = h|N. D| + s"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>s</i> = <i>(h</i> tan θ)√<span class="radicand">1− (<b>N</b> . <b>D</b>)<sup>2</sup></span>, <span class="mgap"></span> <i>r</i> = <i>h</i>|<b>N</b> . <b>D</b>| + <i>s</i></span><span class="mr-r"></span></span></div>
+<p>The projection interval <em>I</em> is</p>
+<div class="math-display" role="math" aria-label="⎧ ⎨ [N. C − r, N. C] , D. N⊥ &lt; cos θ, D. N &lt; 0 I = [N. C, N. C + r] , D. N⊥ &lt; cos θ, D. N &gt; 0 ⎩ ⊥ [N. K − s, N. K + s] , D. N ≥ cos θ"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><i>I</i> = <span class="matrix cases"><table><tr><td>[<b>N</b> . <b>C</b> − <i>r</i>, <b>N</b> . <b>C</b>] ,</td><td><b>D</b> . <b>N</b><sup>⊥</sup> &lt; cos θ,</td><td><b>D</b> . <b>N</b> &lt; 0</td></tr><tr><td>[<b>N</b> . <b>C</b>, <b>N</b> . <b>C</b> + <i>r</i>] ,</td><td><b>D</b> . <b>N</b><sup>⊥</sup> &lt; cos θ,</td><td><b>D</b> . <b>N</b> &gt; 0</td></tr><tr><td>[<b>N</b> . <b>K</b> − <i>s</i>, <b>N</b> . <b>K</b> + <i>s</i>] ,</td><td><b>D</b> . <b>N</b><sup>⊥</sup>≥ cos θ</td></tr></table></span></span><span class="mr-r"></span></span></div>
+<p>The pseudocode for culling is</p>
+<pre><code>bool Culled (Cone cone, Plane plane)
+{
+    float NdC = Dot(plane.N,cone.C);
+    float NdD = Dot(plane.N,cone.D);
+    if (root &gt;= cone.cosTheta &amp;&amp; NdD &lt; 0)
+    {
+        return NdC &lt; plane.D;
+    }
+    float root = sqrt(1 - NdD * NdD);
+    floatr=h*NdD+ cone.h * cone.tanTheta * root;
+    return NdC+r&lt; plane.d;
+}</code></pre>
+<p><strong>Exercise</strong> Prove that</p>
+<div class="math-display" role="math" aria-label="15.4 D. N⊥ = √1− (N. D)2"><span class="math-row"><span class="mr-l"></span><span class="mr-c">15.4</span><span class="mr-r"></span></span><span class="math-row"><span class="mr-l"></span><span class="mr-c"><b>D</b> . <b>N</b><sup>⊥</sup>= √<span class="radicand">1− (<b>N</b> . <b>D</b>)<sup>2</sup></span></span><span class="mr-r"></span></span></div>
+<p><em>Hint:</em> Project out the <strong>N</strong> component from <strong>D</strong> and normalize the result to obtain <strong>N</strong><sup>⊥</sup>.</p>
+<h3 id="15-7-8-convex-polygons-or-convex-polyhedra">15.7.8 Convex Polygons or Convex Polyhedra</h3>
+<p>The projection interval for these objects may be computed by projecting the vertices and selecting the extreme values. The projection interval is</p>
+<div class="math-display" role="math" aria-label="[ ] min N. Pi, max N. Pi i i"><span class="math-row"><span class="mr-l"></span><span class="mr-c"><span class="delim" style="font-size:2.30em">[</span>min<sub><i>i</i></sub> <b>N</b> . <b>P</b><sub><i>i</i></sub>, max<sub><i>i</i></sub> <b>N</b> . <b>P</b><sub><i>i</i></sub><span class="delim" style="font-size:1.76em">]</span></span><span class="mr-r"></span></span></div>
+<p>The object is culled whenever</p>
+<p>max <strong>N</strong>. <strong>P</strong><sub><em>i</em></sub> <em>&lt; d</em> <em>i</em></p>
+<p>where <em>d</em> is the plane constant. If the convex polyhedron has a sufficiently large number of vertices, then the BSP-tree-based extremal query discussed in Section 8.1.1 may be used to compute the projection interval.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="21-chapter-14-distance-methods.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Chapter 14 Distance Methods</span>
+        </a>
+        <a href="23-chapter-16-numerical-methods.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Chapter 16 Numerical Methods</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-i18n="footer.auto">This edition was converted automatically from the book’s source file. Layout, tables, code and figures may contain errors — refer to the original for authoritative content.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

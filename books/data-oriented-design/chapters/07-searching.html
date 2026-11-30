@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Searching — Chapter 7</title>
+<meta name="description" content="Chapter 7: Searching — free online edition reader, EN/JA/VI.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Data-Oriented Design</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html"><span data-lang="en" class="lang-active">Data-Oriented Design</span><span data-lang="ja">データ指向設計</span><span data-lang="vi">Thiết Kế Hướng Dữ Liệu</span></a>
+    <a class="toc-chapter-label" href="#top">07 · Searching</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+        <li><a href="#indexes">
+          <span data-lang="en" class="lang-active">Indexes</span><span data-lang="ja">インデックス</span><span data-lang="vi">Index</span>
+        </a></li>
+        <li><a href="#data-oriented-lookup">
+          <span data-lang="en" class="lang-active">Data-oriented Lookup</span><span data-lang="ja">データ指向のルックアップ</span><span data-lang="vi">Tra Cứu Hướng Dữ Liệu</span>
+        </a></li>
+        <li><a href="#finding-low-and-high">
+          <span data-lang="en" class="lang-active">Finding lowest or highest is a sorting problem</span><span data-lang="ja">最小値・最大値を見つけるのはソートの問題である</span><span data-lang="vi">Tìm Giá Trị Nhỏ Nhất Hoặc Lớn Nhất Là Một Bài Toán Sắp Xếp</span>
+        </a></li>
+        <li><a href="#finding-random">
+          <span data-lang="en" class="lang-active">Finding random is a hash/tree issue</span><span data-lang="ja">ランダムに見つけるのはハッシュ/木の問題である</span><span data-lang="vi">Tìm Ngẫu Nhiên Là Vấn Đề Của Hash/Cây</span>
+        </a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker">Chapter 7</p>
+      <h1>
+        <span data-lang="en" class="lang-active">Searching</span>
+        <span data-lang="ja">検索</span>
+        <span data-lang="vi">Tìm Kiếm</span>
+      </h1>
+
+      <div data-lang="en" class="lang-active">
+        <p>When looking for specific data, it's very important to remember why you're doing it. If the search is not necessary, then that's your biggest possible saving. Finding if a row exists in a table will be slow if approached naïvely. You can manually add searching helpers such as binary trees, hash tables, or just keep your table sorted by using ordered insertion whenever you add to the table. If you're looking to do the latter, this could slow things down, as ordered inserts aren't normally concurrent, and adding extra helpers is normally a manual task. In this chapter, we find ways to combat all these problems.</p>
+      </div>
+      <div data-lang="ja">
+        <p>特定のデータを探すときには、なぜそれをしているのかを忘れないことが非常に重要である。もしその検索が本当は必要ないのであれば、それこそが得られる最大の節約である。あるテーブルに行が存在するかどうかを調べるのは、素朴なやり方で臨めば遅くなってしまう。二分木(binary tree)やハッシュテーブル(hash table)といった検索補助を手作業で追加することもできるし、テーブルに何かを追加するたびに順序付き挿入(ordered insertion)を行うことでテーブルをソート済みのまま保つこともできる。後者を行おうとする場合、それは物事を遅くしてしまう可能性がある。なぜなら、順序付き挿入は通常は並行(concurrent)には行えず、追加の補助手段を加えることも通常は手作業でのタスクになるからである。本章では、これらすべての問題に立ち向かう方法を見つけていく。</p>
+      </div>
+      <div data-lang="vi">
+        <p>Khi tìm kiếm một dữ liệu cụ thể, việc nhớ lý do vì sao bạn làm điều đó là rất quan trọng. Nếu việc tìm kiếm là không cần thiết, thì đó chính là khoản tiết kiệm lớn nhất có thể có được. Việc tìm xem một hàng có tồn tại trong một bảng hay không sẽ chậm nếu tiếp cận một cách ngây thơ (naive). Bạn có thể thủ công thêm vào các công cụ hỗ trợ tìm kiếm như cây nhị phân (binary tree), bảng băm (hash table), hoặc đơn giản là giữ cho bảng của mình luôn được sắp xếp bằng cách dùng chèn có thứ tự (ordered insertion) mỗi khi thêm vào bảng. Nếu bạn định làm theo cách thứ hai, điều này có thể làm chậm mọi thứ, vì các phép chèn có thứ tự thường không thể chạy đồng thời (concurrent), và việc thêm các công cụ hỗ trợ khác thường là một việc phải làm thủ công. Trong chương này, ta sẽ tìm ra những cách để đối phó với tất cả những vấn đề này.</p>
+      </div>
+
+      <section id="indexes">
+        <h2>
+          <span data-lang="en" class="lang-active">Indexes</span>
+          <span data-lang="ja">インデックス</span>
+          <span data-lang="vi">Index</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>Database management systems have long held the concept of an index. Traditionally, they were automatically added when a DBMS noticed a particular query had been run a large number of times. We can use this idea and implement a just-in-time indexing system in our games to provide the same kinds of performance improvement.</p>
+        </div>
+        <div data-lang="ja">
+        <p>データベース管理システム(DBMS)は、長らくインデックス(index)という概念を持ってきた。伝統的には、それらはDBMSが特定のクエリ(query)が数多く実行されたことに気づいたときに、自動的に追加されるものであった。このアイデアを利用して、私たちのゲームにジャストインタイム(just-in-time)なインデックスシステムを実装し、同様の性能向上をもたらすことができる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Các hệ quản trị cơ sở dữ liệu (DBMS) từ lâu đã có khái niệm về index. Theo truyền thống, chúng được tự động thêm vào khi một DBMS nhận thấy một truy vấn (query) cụ thể đã được chạy một số lượng lớn lần. Ta có thể tận dụng ý tưởng này và hiện thực một hệ thống đánh index kiểu tức thời (just-in-time) trong game của mình để mang lại những cải thiện hiệu năng tương tự.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>In SQL, every time you want to find out if an element exists, or even just generate a subset like when you need to find all the entities in a certain range, you will have to build it as a query. The query exists as an entity of a kind, and helps build intuition into the DBMS.</p>
+        </div>
+        <div data-lang="ja">
+        <p>SQLでは、ある要素が存在するかどうかを調べたいときは常に、あるいは、ある範囲に含まれるすべてのエンティティを見つける必要があるときのように単に部分集合を生成したいだけのときでさえ、それをクエリとして組み立てなければならない。クエリは一種のエンティティとして存在し、DBMSについての直感を築く助けとなる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong SQL, mỗi khi bạn muốn biết một phần tử có tồn tại hay không, hay thậm chí chỉ đơn giản là sinh ra một tập con, chẳng hạn như khi bạn cần tìm tất cả các entity trong một khoảng nhất định, bạn sẽ phải xây dựng nó dưới dạng một truy vấn. Truy vấn tồn tại như một kiểu entity, và giúp xây dựng trực giác về DBMS.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>The query that creates the row or table generation can be thought of as an object which can hang around in case it's used again, and can transform itself depending on how it's used over time. Starting out as a simple linear search query (if the data is not already sorted), the process can find out that it's being used quite often through internal telemetry, and be able to discover that it generally returns a simply tunable set of results, such as the first N items in a sorted list. After some predefined threshold number of operations, lifetime, or other metric, it would be valuable for the query object to hook itself into the tables it references. Hooking into the insertion, modification, and deletion would allow the query to update its answers, rather than run the full query again each time it's asked.</p>
+        </div>
+        <div data-lang="ja">
+        <p>行やテーブルの生成を作り出すクエリは、再び使われる場合に備えてそのまま残っておくことができ、時間をかけてどう使われるかに応じて自らを変容させることのできるオブジェクトだと考えることができる。単純な線形探索クエリとして始まったとしても(データがまだソートされていない場合)、その処理は、内部のテレメトリ(telemetry)を通じて自分が非常に頻繁に使われていることを発見でき、そして自分が一般に、ソート済みリストの先頭N件のような、単純に調整可能な結果集合を返していることを見出せるようになる。あらかじめ定められた操作回数や寿命、その他の指標のしきい値を超えた後には、そのクエリオブジェクトが、自分が参照しているテーブルへと自らをフックすることに価値が出てくる。挿入・変更・削除にフックすることで、クエリは、尋ねられるたびに完全なクエリを再実行するのではなく、自分の答えを更新できるようになる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Truy vấn tạo ra việc sinh hàng hay bảng có thể được xem như một đối tượng có thể ở lại đâu đó phòng khi nó được dùng lại, và có thể tự biến đổi tùy theo cách nó được dùng theo thời gian. Bắt đầu như một truy vấn tìm kiếm tuyến tính (linear search) đơn giản (nếu dữ liệu chưa được sắp xếp), quy trình đó có thể phát hiện ra, thông qua đo lường nội bộ (telemetry), rằng nó đang được dùng khá thường xuyên, và có thể nhận ra rằng nó thường trả về một tập kết quả có thể điều chỉnh một cách đơn giản, chẳng hạn như N phần tử đầu tiên trong một danh sách đã sắp xếp. Sau khi vượt qua một ngưỡng định trước nào đó về số lượng thao tác, vòng đời, hay chỉ số khác, sẽ có giá trị nếu đối tượng truy vấn tự móc nối (hook) mình vào các bảng mà nó tham chiếu đến. Việc móc nối vào các thao tác chèn, sửa đổi, và xóa sẽ cho phép truy vấn cập nhật câu trả lời của nó, thay vì phải chạy lại toàn bộ truy vấn mỗi lần được hỏi đến.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>This kind of smart object is what object-oriented programming can bring to data-oriented design. It can be a significant saving in some cases, but it can also be safe, due to its optionality.</p>
+        </div>
+        <div data-lang="ja">
+        <p>この種のスマートなオブジェクトこそが、オブジェクト指向プログラミングがデータ指向設計にもたらしうるものである。場合によっては大きな節約になりうるが、それが任意選択的(optional)なものであることによって、安全なものにもなりうる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Kiểu đối tượng thông minh này chính là thứ mà lập trình hướng đối tượng có thể mang lại cho thiết kế hướng dữ liệu. Trong một số trường hợp nó có thể là một khoản tiết kiệm đáng kể, nhưng nó cũng có thể an toàn, nhờ vào tính tùy chọn (optionality) của nó.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If we build generalised backends to handle building queries into these tables, they can provide multiple benefits. Not only can we expect garbage collection of indexes which aren't in use, but they can also make the programs in some way self-documenting and self-profiling. If we study the logs of what tables had pushed for building indexes for their queries, then we can see data hotspots and where there is room for improvement. It may even be possible to have the code self-document what optimisation steps should be taken.</p>
+        </div>
+        <div data-lang="ja">
+        <p>これらのテーブルへのクエリの構築を扱う汎用的なバックエンドを構築すれば、複数の利点をもたらすことができる。使われていないインデックスのガベージコレクション(garbage collection)が期待できるだけでなく、プログラムをある意味で自己文書化的(self-documenting)かつ自己プロファイリング的(self-profiling)なものにすることもできる。どのテーブルが自分のクエリのためにインデックス構築を要求してきたかというログを調べれば、データのホットスポット(hotspot)や改善の余地がどこにあるかを見て取ることができる。どのような最適化ステップを取るべきかをコード自身に自己文書化させることさえ可能かもしれない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu ta xây dựng các backend tổng quát để xử lý việc xây dựng truy vấn vào các bảng này, chúng có thể mang lại nhiều lợi ích. Ta không chỉ có thể kỳ vọng việc dọn rác (garbage collection) cho các index không còn được dùng đến, mà chúng còn có thể khiến chương trình, theo một cách nào đó, trở nên tự ghi chép (self-documenting) và tự lập hồ sơ hiệu năng (self-profiling). Nếu ta nghiên cứu các log về việc bảng nào đã yêu cầu xây dựng index cho truy vấn của mình, ta có thể thấy được các điểm nóng dữ liệu (data hotspot) và những chỗ còn có thể cải thiện. Thậm chí có thể để chính đoạn mã tự ghi lại những bước tối ưu hóa nào nên được thực hiện.</p>
+        </div>
+      </section>
+
+      <section id="data-oriented-lookup">
+        <h2>
+          <span data-lang="en" class="lang-active">Data-oriented Lookup</span>
+          <span data-lang="ja">データ指向のルックアップ</span>
+          <span data-lang="vi">Tra Cứu Hướng Dữ Liệu</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>The first step in any data-oriented approach to searching is to understand the difference between the search criteria, and the data dependencies of the search criteria. Object-oriented solutions to searching often ask the object whether or not it satisfies some criteria. Because the object is asked a question, there can be a lot of code required, memory indirectly accessed, and cache lines filled but hardly utilised. Even outside of object-oriented code-bases, there's still a lot of poor utilisation of memory bandwidth. In listing 6.1, there is an example of simple binary search for a key in a naïve implementation of an animation container. This kind of data access pattern is common in animation libraries, but also in many hand-rolled structures which look up entries that are trivially sorted along an axis.</p>
+        </div>
+        <div data-lang="ja">
+        <p>検索に対するデータ指向アプローチにおける最初のステップは、検索条件と、その検索条件が持つデータへの依存関係との違いを理解することである。検索に対するオブジェクト指向的な解決策は、しばしばオブジェクトに対して、それがある条件を満たすかどうかを尋ねる。オブジェクトに問いが投げかけられるため、大量のコードが必要になったり、メモリが間接的にアクセスされたり、キャッシュラインが埋まってもほとんど活用されなかったりすることがある。オブジェクト指向のコードベースの外であっても、メモリ帯域幅の利用効率が悪いことは依然として多い。リスト6.1には、アニメーションコンテナの素朴な実装において、あるキーを求める単純な二分探索(binary search)の例が示されている。この種のデータアクセスパターンは、アニメーションライブラリでよく見られるが、ある軸に沿って自明にソートされたエントリを検索する、多くの自作の構造体においても見られる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bước đầu tiên trong bất kỳ cách tiếp cận hướng dữ liệu nào đối với việc tìm kiếm là hiểu được sự khác biệt giữa tiêu chí tìm kiếm, và các phụ thuộc dữ liệu của tiêu chí tìm kiếm đó. Các giải pháp hướng đối tượng cho việc tìm kiếm thường hỏi đối tượng xem nó có thỏa mãn một tiêu chí nào đó hay không. Vì đối tượng bị hỏi một câu hỏi, nên có thể cần đến rất nhiều mã, bộ nhớ được truy cập gián tiếp, và các cache line được nạp đầy nhưng hầu như không được tận dụng. Ngay cả ngoài phạm vi các codebase hướng đối tượng, vẫn còn rất nhiều trường hợp sử dụng băng thông bộ nhớ kém hiệu quả. Trong listing 6.1, có một ví dụ về tìm kiếm nhị phân (binary search) đơn giản cho một key, trong một cách hiện thực ngây thơ (naive) của một container hoạt ảnh (animation). Kiểu mẫu hình truy cập dữ liệu này thường gặp trong các thư viện hoạt ảnh, nhưng cũng gặp trong nhiều cấu trúc tự viết tay, những cấu trúc tra cứu các mục đã được sắp xếp một cách hiển nhiên theo một trục nào đó.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img27.png" alt="C++ code for FullAnimKey (a struct holding time, translation, scale and rotation together) and FullAnim, whose GetKeyAtTimeBinary function binary-searches the keys array directly by each key's own time field." width="595" height="270" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 6.1: Binary search through objects</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img27.png" alt="FullAnimKey(時間・並進・スケール・回転を一つにまとめて保持する構造体)とFullAnimのC++コード。そのGetKeyAtTimeBinary関数は、各キー自身のtimeフィールドを使って、keys配列に対して直接二分探索を行う。" width="595" height="270" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト6.1:オブジェクトを介した二分探索</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img27.png" alt="Mã C++ cho FullAnimKey (một struct gộp chung thời gian, tịnh tiến, tỉ lệ và xoay) và FullAnim, với hàm GetKeyAtTimeBinary tìm kiếm nhị phân trực tiếp trên mảng keys bằng trường time của từng key." width="595" height="270" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 6.1: Tìm kiếm nhị phân qua các đối tượng</figcaption>
+        </figure>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>We can improve on this very quickly by understanding the dependence on the producer and the consumer of the process. Listing 6.2, is a quick rewrite that saves us a lot of memory requests by moving out to a partial structure-of-arrays approach. The data layout stems from recognising what data is needed to satisfy the requirements of the program.</p>
+        </div>
+        <div data-lang="ja">
+        <p>この処理の生産者(producer)と消費者(consumer)の依存関係を理解することで、これをごく手早く改善できる。リスト6.2は、部分的な配列の構造体(structure-of-arrays、SoA)アプローチへと移行することで、多くのメモリ要求を節約する手早い書き直しである。このデータレイアウトは、プログラムの要件を満たすためにどのデータが必要かを見極めることに端を発している。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ta có thể cải thiện điều này rất nhanh chóng bằng cách hiểu được sự phụ thuộc giữa bên sản xuất (producer) và bên tiêu thụ (consumer) của quy trình. Listing 6.2 là một bản viết lại nhanh, giúp tiết kiệm rất nhiều yêu cầu bộ nhớ bằng cách chuyển sang một cách tiếp cận structure-of-arrays (SoA) một phần. Cách bố trí dữ liệu này bắt nguồn từ việc nhận ra dữ liệu nào là cần thiết để đáp ứng các yêu cầu của chương trình.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img28.png" alt="C++ code for DataOnlyAnimKey (translation, scale and rotation, with time pulled out) and DataOnlyAnim, whose GetKeyAtTimeBinary function binary-searches a separate keyTime array and then indexes into keys." width="595" height="270" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 6.2: Binary search through values</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img28.png" alt="DataOnlyAnimKey(並進・スケール・回転のみを保持し、timeを外に出した構造体)とDataOnlyAnimのC++コード。そのGetKeyAtTimeBinary関数は、別に用意されたkeyTime配列に対して二分探索を行い、その結果を使ってkeysへのインデックスを求める。" width="595" height="270" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト6.2:値を介した二分探索</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img28.png" alt="Mã C++ cho DataOnlyAnimKey (tịnh tiến, tỉ lệ và xoay, với time được tách riêng ra) và DataOnlyAnim, với hàm GetKeyAtTimeBinary tìm kiếm nhị phân trên một mảng keyTime riêng rồi lập chỉ mục vào keys." width="595" height="270" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 6.2: Tìm kiếm nhị phân qua các giá trị</figcaption>
+        </figure>
+        </div>
+        <div data-lang="en" class="lang-active">
+        <p>First, we consider what we have to work with as inputs, and then what we need to provide as outputs. The only input we have is a time value in the form of a float, and the only value we need to return in this instance is an animation key. The animation key we need to return is dependent on data internal to our system, and we are allowing ourselves the opportunity to rearrange the data any way we like. As we know the input will be compared to the key times, but not any of the rest of the key data, we can extract the key times to a separate array. We don't need to access just one part of the animation key when we find the one we want to return, but instead, we want to return the whole key. Given that, it makes sense to keep the animation key data as an array of structures so we access fewer cache lines when returning the final value.</p>
+        </div>
+        <div data-lang="ja">
+        <p>まず、入力として何を扱うことになるのかを考え、次に出力として何を提供する必要があるのかを考える。私たちが持っている入力は、float型の時間値ただ一つであり、この場合に返す必要がある値もまた、アニメーションキーただ一つである。返す必要のあるアニメーションキーは、私たちのシステム内部のデータに依存しており、私たちは、そのデータを好きなように並べ替える余地を自分たちに与えている。入力が比較されるのはキーのtimeだけであり、キーのそれ以外のデータとは比較されないとわかっているので、キーのtimeを別の配列に抽出することができる。求めているものを見つけたとき、アニメーションキーのある一部分だけにアクセスする必要はなく、むしろキー全体を返したいのである。それを踏まえると、最終的な値を返す際にアクセスするキャッシュラインの数を減らせるように、アニメーションキーのデータを構造体の配列(array of structures、AoS)として保持しておくのが理にかなっている。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trước tiên, ta xem xét những gì ta có để làm việc dưới dạng đầu vào, rồi sau đó những gì ta cần cung cấp dưới dạng đầu ra. Đầu vào duy nhất ta có là một giá trị thời gian dưới dạng float, và giá trị duy nhất ta cần trả về trong trường hợp này là một animation key. Animation key mà ta cần trả về phụ thuộc vào dữ liệu nội bộ trong hệ thống của ta, và ta đang tự cho phép mình cơ hội sắp xếp lại dữ liệu theo bất kỳ cách nào ta muốn. Vì ta biết đầu vào sẽ được so sánh với các key time, nhưng không so sánh với bất kỳ phần dữ liệu nào khác của key, ta có thể tách các key time ra thành một mảng riêng. Ta không cần truy cập chỉ một phần của animation key khi tìm ra cái mình muốn trả về, mà thay vào đó, ta muốn trả về toàn bộ key đó. Với điều đó, việc giữ dữ liệu animation key dưới dạng một mảng cấu trúc (array of structures, AoS) là hợp lý, để ta truy cập ít cache line hơn khi trả về giá trị cuối cùng.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>It is faster on most hardware, but why is it faster? The first impression most people get is that we've moved the keys from nearby the returned data, ensuring we have another fetch before we have the chance to return. Sometimes it pays to think a bit further than what looks right at first glance. Let's look at the data layout of the AnimKeys.</p>
+        </div>
+        <div data-lang="ja">
+        <p>これはほとんどのハードウェアにおいて高速だが、なぜ高速なのだろうか?ほとんどの人がまず抱く印象は、キーを返すべきデータの近くから移動させてしまったせいで、返す機会を得る前にもう一度フェッチ(fetch)が必要になっているはずだ、というものである。時には、一見して正しそうに見えるものよりも、もう少し先まで考えてみることが報われることがある。AnimKeyのデータレイアウトを見てみよう。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nó nhanh hơn trên hầu hết phần cứng, nhưng tại sao nó lại nhanh hơn? Ấn tượng đầu tiên mà hầu hết mọi người có được là ta đã di chuyển các key ra xa khỏi dữ liệu được trả về, khiến ta phải thực hiện thêm một lần fetch trước khi có cơ hội trả về kết quả. Đôi khi, việc suy nghĩ xa hơn một chút so với những gì trông có vẻ đúng thoạt nhìn lại là điều đáng làm. Hãy cùng xem cách bố trí dữ liệu của AnimKeys.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <div class="table-wrap">
+          <table>
+            <caption>AnimKeys, packed as an array of structures — each row is one 11-float key, laid end to end in memory with no padding</caption>
+            <thead><tr><th>Key</th><th>t</th><th>tx</th><th>ty</th><th>tz</th><th>sx</th><th>sy</th><th>sz</th><th>rs</th><th>ri</th><th>rj</th><th>rk</th></tr></thead>
+            <tbody>
+              <tr><td>0</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr style="background:var(--color-code-bg);"><td>1</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr><td>2</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr style="background:var(--color-code-bg);"><td>3</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr><td>&hellip;</td><td colspan="11">&hellip;</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="table-note">Table: each AnimKey is 11 consecutive floats (44 bytes); the array is just this row repeated with no gap between keys, which is why a 64-byte cache line only ever holds one or two whole "t" fields.</p>
+        </div>
+        <div data-lang="ja">
+        <div class="table-wrap">
+          <table>
+            <caption>構造体の配列(AoS)として詰め込まれたAnimKeys——各行が1つの11-floatキーであり、メモリ上ではパディングなしに隙間なく並んでいる</caption>
+            <thead><tr><th>Key</th><th>t</th><th>tx</th><th>ty</th><th>tz</th><th>sx</th><th>sy</th><th>sz</th><th>rs</th><th>ri</th><th>rj</th><th>rk</th></tr></thead>
+            <tbody>
+              <tr><td>0</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr style="background:var(--color-code-bg);"><td>1</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr><td>2</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr style="background:var(--color-code-bg);"><td>3</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr><td>&hellip;</td><td colspan="11">&hellip;</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="table-note">表:各AnimKeyは連続する11個のfloat(44バイト)であり、この配列は単にこの1行がキーの間に隙間なく繰り返されているだけである。だからこそ、64バイトのキャッシュラインには「t」フィールドが1つか2つ分しか収まらない。</p>
+        </div>
+        <div data-lang="vi">
+        <div class="table-wrap">
+          <table>
+            <caption>AnimKeys được đóng gói dưới dạng array of structures — mỗi hàng là một key gồm 11 số float, xếp liền nhau trong bộ nhớ, không có khoảng đệm</caption>
+            <thead><tr><th>Key</th><th>t</th><th>tx</th><th>ty</th><th>tz</th><th>sx</th><th>sy</th><th>sz</th><th>rs</th><th>ri</th><th>rj</th><th>rk</th></tr></thead>
+            <tbody>
+              <tr><td>0</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr style="background:var(--color-code-bg);"><td>1</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr><td>2</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr style="background:var(--color-code-bg);"><td>3</td><td>t</td><td>tx</td><td>ty</td><td>tz</td><td>sx</td><td>sy</td><td>sz</td><td>rs</td><td>ri</td><td>rj</td><td>rk</td></tr>
+              <tr><td>&hellip;</td><td colspan="11">&hellip;</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="table-note">Bảng: mỗi AnimKey là 11 số float liên tiếp (44 byte); mảng này chỉ đơn giản là hàng này lặp lại, không có khoảng trống giữa các key — đó là lý do vì sao một cache line 64 byte chỉ chứa được trọn vẹn một hoặc hai trường "t".</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Primarily, the processing we want to be doing is all about finding the index of the key by hunting for through values in a list of times. In the extracted times code, we're no longer looking for a whole struct by one of its members in an array of structs. This is faster because the cache will be filled with mostly pertinent data during the hunt phase. In the original layout, we one or two key times per cache line. In the updated code, we see 16 key times per cache line.</p>
+        </div>
+        <div data-lang="ja">
+        <p>本来私たちが行いたい処理は、もっぱら、timeのリストの中の値を探し回ることでキーのインデックスを見つけることに尽きる。timeを抽出したコードでは、構造体の配列の中から、あるメンバーによって構造体全体を探すということはもはや行っていない。ハント(hunt)フェーズの間、キャッシュのほとんどが関連性の高いデータで埋まることになるため、これはより高速である。元のレイアウトでは、1つのキャッシュラインあたり1つか2つのキーtimeしか含まれていなかった。更新後のコードでは、1つのキャッシュラインあたり16個のキーtimeが見られる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Về cơ bản, quá trình xử lý mà ta muốn thực hiện chỉ xoay quanh việc tìm ra chỉ số (index) của key bằng cách săn lùng qua các giá trị trong một danh sách các mốc thời gian (time). Trong đoạn mã đã tách riêng các time, ta không còn tìm cả một struct thông qua một trong các thành viên của nó trong một mảng struct nữa. Điều này nhanh hơn vì cache sẽ được lấp đầy chủ yếu bằng dữ liệu có liên quan trong suốt giai đoạn săn lùng (hunt). Ở cách bố trí ban đầu, ta chỉ có một hoặc hai key time trên mỗi cache line. Ở đoạn mã đã cập nhật, ta thấy có tới 16 key time trên mỗi cache line.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <div class="table-wrap">
+          <table>
+            <caption>Extracted key times, packed tightly — 16 fit in one 64-byte cache line</caption>
+            <tbody>
+              <tr><td>t0</td><td>t1</td><td>t2</td><td>t3</td><td>t4</td><td>t5</td><td>t6</td><td>t7</td></tr>
+              <tr><td>t8</td><td>t9</td><td>t10</td><td>t11</td><td>t12</td><td>t13</td><td>t14</td><td>t15</td></tr>
+            </tbody>
+          </table>
+        </div>
+        </div>
+        <div data-lang="ja">
+        <div class="table-wrap">
+          <table>
+            <caption>ぎっしりと詰め込まれた抽出済みのキーtime——64バイトのキャッシュライン1つに16個が収まる</caption>
+            <tbody>
+              <tr><td>t0</td><td>t1</td><td>t2</td><td>t3</td><td>t4</td><td>t5</td><td>t6</td><td>t7</td></tr>
+              <tr><td>t8</td><td>t9</td><td>t10</td><td>t11</td><td>t12</td><td>t13</td><td>t14</td><td>t15</td></tr>
+            </tbody>
+          </table>
+        </div>
+        </div>
+        <div data-lang="vi">
+        <div class="table-wrap">
+          <table>
+            <caption>Các key time đã được tách riêng, đóng gói khít nhau — 16 giá trị vừa đủ một cache line 64 byte</caption>
+            <tbody>
+              <tr><td>t0</td><td>t1</td><td>t2</td><td>t3</td><td>t4</td><td>t5</td><td>t6</td><td>t7</td></tr>
+              <tr><td>t8</td><td>t9</td><td>t10</td><td>t11</td><td>t12</td><td>t13</td><td>t14</td><td>t15</td></tr>
+            </tbody>
+          </table>
+        </div>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>There are ways to organise the data better still, but any more optimisation requires a complexity or space time trade off. A basic binary search will home in on the correct data quite quickly, but each of the first steps will cause a new cache line to be read in. If you know how big your cache line is, then you can check all the values that have been loaded for free while you wait for the next cache line to load in. Once you have got near the destination, most of the data you need is in the cache and all you're doing from then on is making sure you have found the right key. In a cache line aware engine, all this can be done behind the scenes with a well-optimised search algorithm usable all over the game code. It is worth mentioning again, every time you break out into larger data structures, you deny your proven code the chance to be reused.</p>
+        </div>
+        <div data-lang="ja">
+        <p>データをさらにうまく整理する方法もあるが、それ以上の最適化には、複雑さと空間・時間のトレードオフが伴う。基本的な二分探索は、正しいデータへとかなり素早く近づいていくが、その最初の各ステップは、新しいキャッシュラインの読み込みを引き起こしてしまう。自分のキャッシュラインの大きさを知っていれば、次のキャッシュラインが読み込まれるのを待っている間に、すでに読み込まれているすべての値を無償でチェックすることができる。目的地の近くまで来てしまえば、必要なデータのほとんどはすでにキャッシュに入っており、それ以降にしていることといえば、正しいキーを見つけたことを確認するだけである。キャッシュラインを意識したエンジンでは、これらすべてを、ゲームコード全体で使い回せるよく最適化された検索アルゴリズムによって、裏側で行うことができる。改めて述べておく価値があるが、より大きなデータ構造へと踏み出すたびに、実績のあるコードが再利用される機会を失わせてしまうのである。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Vẫn còn những cách để tổ chức dữ liệu tốt hơn nữa, nhưng bất kỳ sự tối ưu hóa thêm nào cũng đòi hỏi một sự đánh đổi (trade off) về độ phức tạp hoặc về không gian-thời gian. Một phép tìm kiếm nhị phân cơ bản sẽ nhanh chóng tiến sát đến đúng dữ liệu, nhưng mỗi bước trong số các bước đầu tiên sẽ khiến một cache line mới phải được nạp vào. Nếu bạn biết cache line của mình lớn cỡ nào, bạn có thể kiểm tra miễn phí tất cả các giá trị đã được nạp sẵn trong lúc chờ cache line tiếp theo được nạp vào. Một khi bạn đã đến gần đích, phần lớn dữ liệu bạn cần đã nằm trong cache, và từ đó trở đi, tất cả những gì bạn làm chỉ là đảm bảo rằng mình đã tìm đúng key. Trong một engine có ý thức về cache line, tất cả những điều này có thể được thực hiện phía sau hậu trường bằng một thuật toán tìm kiếm được tối ưu tốt, có thể dùng được ở khắp mọi nơi trong mã nguồn của game. Cũng đáng để nhắc lại một lần nữa, mỗi lần bạn tách ra dùng các cấu trúc dữ liệu lớn hơn, bạn lại tước đi cơ hội được tái sử dụng của đoạn mã đã được kiểm chứng của mình.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>A binary search is one of the best search algorithms for using the smallest number of <em>instructions</em> to find a key value. But if you want the fastest algorithm, you must look at what takes time, and often, it's not the instructions. Loading a whole cache line of information and doing as much as you can with that would be a lot more helpful than using the smallest number of instructions. It is worth considering that two different data layouts for an algorithm could have more impact than the algorithm used.</p>
+        </div>
+        <div data-lang="ja">
+        <p>二分探索は、あるキー値を見つけるために必要な<em>命令(instructions)</em>数を最小にするという点で、最良の検索アルゴリズムの一つである。しかし、最速のアルゴリズムを求めるなら、何が時間を食っているのかに目を向けなければならず、それはしばしば命令数ではない。1つのキャッシュライン分の情報を丸ごと読み込み、それを使ってできる限りのことをする方が、命令数を最小にすることよりも、はるかに役に立つだろう。あるアルゴリズムに対する2種類の異なるデータレイアウトが、使われるアルゴリズムそのものよりも大きな影響を及ぼしうる、ということは考慮に値する。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Tìm kiếm nhị phân là một trong những thuật toán tìm kiếm tốt nhất về việc dùng số lượng <em>chỉ thị (instructions)</em> ít nhất để tìm ra một giá trị key. Nhưng nếu bạn muốn thuật toán nhanh nhất, bạn phải xem xét điều gì thực sự tốn thời gian, và thường thì đó không phải là số lượng chỉ thị. Việc nạp toàn bộ một cache line thông tin và làm được càng nhiều việc càng tốt với dữ liệu đó sẽ hữu ích hơn nhiều so với việc dùng số lượng chỉ thị ít nhất. Đáng để cân nhắc rằng hai cách bố trí dữ liệu khác nhau cho cùng một thuật toán có thể có tác động lớn hơn cả chính thuật toán được dùng.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>As a comparison to the previous animation key finding code, a third solution was developed which attempted to utilise the remaining cache line space in the structure. The structure that contained the number of keys, and the two pointers to the times and the key data, had quite a bit of space left on the cache line. One of the biggest costs on the PS3 and Xbox360 was poor cache line utilisation, or CLU. In modern CPUs, it's not quite as bad, partially because the cache lines are smaller, but it's still worth thinking about what you get to read for free with each request. In this particular case, there was enough cache line left to store another 11 floating point values, which are used as a place to store something akin to skip-list.</p>
+        </div>
+        <div data-lang="ja">
+        <p>これまでのアニメーションキー検索コードとの比較として、構造体内に残っているキャッシュラインの空間を活用しようと試みる、3つ目の解決策が開発された。キーの数と、timeおよびキーデータへの2つのポインタを保持する構造体には、キャッシュライン上にかなりの空きスペースが残っていた。PS3やXbox360における最大級のコストの一つは、キャッシュラインの利用効率の悪さ、すなわちCLU(cache line utilisation)であった。最近のCPUでは、キャッシュラインが小さくなっていることも部分的な理由で、それほどひどくはなくなっているが、それでもなお、各リクエストで無償で読める分について考えておく価値はある。この特定のケースでは、スキップリスト(skip-list)に似た何かを格納する場所として使える、さらに11個の浮動小数点値を格納するのに十分なキャッシュラインの余地が残っていた。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Để so sánh với đoạn mã tìm animation key trước đó, một giải pháp thứ ba đã được phát triển, cố gắng tận dụng phần không gian cache line còn dư trong struct. Struct chứa số lượng key, cùng hai con trỏ trỏ đến các time và dữ liệu key, còn khá nhiều chỗ trống trên cache line. Một trong những chi phí lớn nhất trên PS3 và Xbox360 là việc tận dụng cache line kém, hay còn gọi là CLU (cache line utilisation). Trên các CPU hiện đại, tình hình không tệ đến vậy nữa, một phần vì cache line nhỏ hơn, nhưng vẫn đáng để suy nghĩ về việc bạn được đọc miễn phí những gì với mỗi yêu cầu. Trong trường hợp cụ thể này, phần cache line còn lại đủ để lưu thêm 11 giá trị dấu phẩy động (floating point), được dùng làm nơi lưu trữ một thứ gì đó tương tự như skip-list.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <div class="table-wrap">
+          <table>
+            <caption>ClumpedAnim's cache line: two pointers, a count, and 11 spare floats reused as a skip-list</caption>
+            <tbody>
+              <tr><td colspan="2">times (pointer)</td><td colspan="2">keys (pointer)</td><td>n</td><td>s0</td><td>s1</td><td>s2</td></tr>
+              <tr><td>s3</td><td>s4</td><td>s5</td><td>s6</td><td>s7</td><td>s8</td><td>s9</td><td>s10</td></tr>
+            </tbody>
+          </table>
+        </div>
+        </div>
+        <div data-lang="ja">
+        <div class="table-wrap">
+          <table>
+            <caption>ClumpedAnimのキャッシュライン:2つのポインタ、1つの個数、そしてスキップリストとして再利用される11個の余りfloat</caption>
+            <tbody>
+              <tr><td colspan="2">times(ポインタ)</td><td colspan="2">keys(ポインタ)</td><td>n</td><td>s0</td><td>s1</td><td>s2</td></tr>
+              <tr><td>s3</td><td>s4</td><td>s5</td><td>s6</td><td>s7</td><td>s8</td><td>s9</td><td>s10</td></tr>
+            </tbody>
+          </table>
+        </div>
+        </div>
+        <div data-lang="vi">
+        <div class="table-wrap">
+          <table>
+            <caption>Cache line của ClumpedAnim: hai con trỏ, một biến đếm, và 11 float dư ra được tái sử dụng làm skip-list</caption>
+            <tbody>
+              <tr><td colspan="2">times (con trỏ)</td><td colspan="2">keys (con trỏ)</td><td>n</td><td>s0</td><td>s1</td><td>s2</td></tr>
+              <tr><td>s3</td><td>s4</td><td>s5</td><td>s6</td><td>s7</td><td>s8</td><td>s9</td><td>s10</td></tr>
+            </tbody>
+          </table>
+        </div>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img30.png" alt="C++ code for ClumpedAnim, whose struct packs numKeys, a firstStage skip-list array and pointers to keyTime/keys together, and whose GetKeyAtTimeLinear function uses firstStage to jump straight to the right lump before linearly scanning within it." width="595" height="374" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 6.3: Better cache line utilisation</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img30.png" alt="ClumpedAnimのC++コード。その構造体はnumKeys、スキップリストであるfirstStage配列、そしてkeyTime/keysへのポインタを一つにまとめており、そのGetKeyAtTimeLinear関数はfirstStageを使って正しいlumpへと直接ジャンプしてから、その中を線形に走査する。" width="595" height="374" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト6.3:キャッシュライン利用効率の改善</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img30.png" alt="Mã C++ cho ClumpedAnim, với struct gộp chung numKeys, một mảng skip-list firstStage, và các con trỏ đến keyTime/keys, với hàm GetKeyAtTimeLinear dùng firstStage để nhảy thẳng đến đúng lump trước khi quét tuyến tính bên trong nó." width="595" height="374" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 6.3: Cải thiện việc tận dụng cache line</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Using the fact that these keys would be loaded into memory, we give ourselves the opportunity to interrogate some data for free. In listing 6.3 you can see it uses a linear search instead of a binary search, and yet it still manages to make the original binary search look slow by comparison, and we must assume, as with most things on modern machines, it is because the path the code is taking is using the resources better, rather than being better in a theoretical way, or using fewer instructions.</p>
+        </div>
+        <div data-lang="ja">
+        <p>これらのキーがメモリに読み込まれるという事実を利用することで、私たちは無償で一部のデータを調べる機会を自分たちに与えている。リスト6.3では、二分探索の代わりに線形探索が使われているのがわかるが、それでもなお、それと比較すると元の二分探索が遅く見えてしまうほどの結果を出している。そして、最近のマシンにおけるたいていの事柄と同様に、これは理論的な意味で優れているからでも、命令数が少ないからでもなく、コードがたどっている経路がリソースをより良く使っているからだと考えざるを得ない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bằng cách tận dụng thực tế rằng các key này sẽ được nạp vào bộ nhớ, ta tự cho mình cơ hội tra vấn (interrogate) một số dữ liệu miễn phí. Trong listing 6.3, bạn có thể thấy nó dùng tìm kiếm tuyến tính thay vì tìm kiếm nhị phân, ấy vậy mà nó vẫn khiến phép tìm kiếm nhị phân ban đầu trông chậm chạp khi so sánh, và ta phải cho rằng, cũng như hầu hết mọi thứ trên các máy hiện đại, đó là vì con đường mà đoạn mã đang đi đang tận dụng tài nguyên tốt hơn, chứ không phải vì nó tốt hơn về mặt lý thuyết, hay dùng ít chỉ thị hơn.</p>
+        </div>
+
+        <pre><code>i5-4430 @ 3.00GHz
+Average 13.71ms [Full anim key - linear search]
+Average 11.13ms [Full anim key - binary search]
+Average  8.23ms [Data only key - linear search]
+Average  7.79ms [Data only key - binary search]
+Average  1.63ms [Pre-indexed - binary search]
+Average  1.45ms [Pre-indexed - linear search]</code></pre>
+
+        <div data-lang="en" class="lang-active">
+        <p>If the reason for your search is simpler, such as checking for existence, then there are even faster alternatives. Bloom filters offer a constant time lookup. Even though it produces some false positives, it can be tweaked to generate a reasonable answer hit rate for very large sets. In particular, if you are checking for which table a row exists in, then bloom filters work very well, by providing data about which tables to look in, usually only returning the correct table, but sometimes more than one. The engineers at Google have used bloom filters to help mitigate the costs of something of a write-ahead approach with their BigTable technology, and use bloom filters to quickly find out if data requests should lookup their values in recent change tables, or should go straight to the backing store.</p>
+        </div>
+        <div data-lang="ja">
+        <p>もし検索の理由が、存在確認のようなもっと単純なものであれば、さらに高速な代替手段がある。ブルームフィルタ(Bloom filter)は、定数時間でのルックアップを提供する。いくらかの偽陽性(false positive)を生じるとはいえ、非常に大きな集合に対して妥当なヒット率を生み出すように調整することができる。特に、ある行がどのテーブルに存在するかを調べたい場合、ブルームフィルタは、どのテーブルを見ればよいかについてのデータを提供することで非常にうまく機能し、通常は正しいテーブルのみを返すが、時には複数のテーブルを返すこともある。Googleのエンジニアたちは、自社のBigTable技術における一種のライトアヘッド(write-ahead)方式のコストを緩和する助けとしてブルームフィルタを利用しており、あるデータリクエストが最近の変更テーブルの中で値をルックアップすべきか、それとも直接バッキングストア(backing store)へ行くべきかを素早く判断するためにブルームフィルタを使っている。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu lý do bạn tìm kiếm đơn giản hơn, chẳng hạn như kiểm tra sự tồn tại, thì có những giải pháp thay thế còn nhanh hơn nữa. Bộ lọc Bloom (Bloom filter) mang lại khả năng tra cứu với thời gian hằng số (constant time). Dù nó tạo ra một số dương tính giả (false positive), nó có thể được điều chỉnh để tạo ra một tỉ lệ trúng hợp lý cho các tập dữ liệu rất lớn. Đặc biệt, nếu bạn đang kiểm tra xem một hàng tồn tại trong bảng nào, thì bộ lọc Bloom hoạt động rất tốt, bằng cách cung cấp dữ liệu về việc nên tìm trong bảng nào, thường chỉ trả về đúng một bảng, nhưng đôi khi trả về nhiều hơn một. Các kỹ sư tại Google đã dùng bộ lọc Bloom để giúp giảm bớt chi phí của một kiểu cách tiếp cận write-ahead trong công nghệ BigTable của họ, và dùng bộ lọc Bloom để nhanh chóng biết được liệu các yêu cầu dữ liệu nên tra giá trị của chúng trong các bảng thay đổi gần đây, hay nên đi thẳng đến kho lưu trữ chính (backing store).</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>In relational databases, indexes are added to tables at runtime when there are multiple queries that could benefit from their presence. For our data-oriented approach, there will always be some way to speed up a search but only by looking at the data. If the data is not already sorted, then an index is a simple way to find the specific item we need. If the data is already sorted, but needs even faster access, then a search tree optimised for the cache line size would help.</p>
+        </div>
+        <div data-lang="ja">
+        <p>リレーショナルデータベースでは、その存在から恩恵を受けられる複数のクエリが存在する場合、実行時にインデックスがテーブルへと追加される。私たちのデータ指向アプローチにおいても、検索を高速化する何らかの方法は必ず存在するが、それはデータを見ることによってのみ可能になる。データがまだソートされていない場合、インデックスは、私たちが必要とする特定の項目を見つけるための単純な方法である。データがすでにソートされているが、さらに高速なアクセスが必要な場合は、キャッシュラインのサイズに最適化された検索木(search tree)が役立つだろう。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong các cơ sở dữ liệu quan hệ, các index được thêm vào bảng ở thời điểm chạy (runtime) khi có nhiều truy vấn có thể được hưởng lợi từ sự hiện diện của chúng. Đối với cách tiếp cận hướng dữ liệu của ta, sẽ luôn có một cách nào đó để tăng tốc việc tìm kiếm, nhưng chỉ có thể đạt được bằng cách nhìn vào dữ liệu. Nếu dữ liệu chưa được sắp xếp, thì một index là một cách đơn giản để tìm ra mục cụ thể mà ta cần. Nếu dữ liệu đã được sắp xếp rồi, nhưng cần truy cập còn nhanh hơn nữa, thì một cây tìm kiếm (search tree) được tối ưu theo kích thước cache line sẽ hữu ích.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Most data isn't this simple to optimise. But importantly, when there is a lot of data, it usually is simple to learn patterns from it. A lot of the time, we have to work with spatial data, but because we use objects, it's hard to strap on an efficient spatial reference container after the fact. It's virtually impossible to add one at runtime to an externally defined class of objects.</p>
+        </div>
+        <div data-lang="ja">
+        <p>ほとんどのデータは、これほど単純に最適化できるものではない。しかし重要なことに、データが大量にある場合には、そこからパターンを学び取ることは、たいてい単純である。多くの場合、私たちは空間データを扱わなければならないが、オブジェクトを使っているせいで、後から効率的な空間参照コンテナを取り付けるのは難しい。外部で定義されたクラスのオブジェクトに対して、実行時にそれを追加することは事実上不可能である。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Phần lớn dữ liệu không đơn giản để tối ưu hóa đến vậy. Nhưng điều quan trọng là, khi có nhiều dữ liệu, việc học ra các khuôn mẫu (pattern) từ đó thường lại đơn giản. Rất nhiều khi, ta phải làm việc với dữ liệu không gian (spatial data), nhưng vì ta dùng đối tượng, nên khó mà gắn thêm một container tham chiếu không gian hiệu quả vào sau này. Việc thêm một cái như vậy vào thời điểm chạy cho một class đối tượng được định nghĩa từ bên ngoài gần như là bất khả thi.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>Adding spatial partitioning when your data is in a simple data format like rows allows us to generate spatial containers or lookup systems that will be easy to maintain and optimise for each particular situation. Because of the inherent reusability in data-oriented transforms, we can write some very highly optimised routines for the high-level programmers.</p>
+        </div>
+        <div data-lang="ja">
+        <p>データが行のような単純なデータ形式になっている場合に空間分割(spatial partitioning)を追加することで、それぞれの特定の状況に応じて保守や最適化がしやすい空間コンテナやルックアップシステムを生成できるようになる。データ指向の変換に内在する再利用性のおかげで、上位レベルのプログラマーのために、非常に高度に最適化されたルーチンを書くことができる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Việc thêm phân vùng không gian (spatial partitioning) khi dữ liệu của bạn ở dưới một định dạng đơn giản như các hàng cho phép ta sinh ra các container không gian hay hệ thống tra cứu, những thứ sẽ dễ bảo trì và tối ưu hóa cho từng tình huống cụ thể. Nhờ vào tính có thể tái sử dụng vốn có trong các phép biến đổi hướng dữ liệu, ta có thể viết ra những routine được tối ưu hóa rất cao dành cho các lập trình viên cấp cao.</p>
+        </div>
+
+      </section>
+
+      <section id="finding-low-and-high">
+        <h2>
+          <span data-lang="en" class="lang-active">Finding lowest or highest is a sorting problem</span>
+          <span data-lang="ja">最小値・最大値を見つけるのはソートの問題である</span>
+          <span data-lang="vi">Tìm Giá Trị Nhỏ Nhất Hoặc Lớn Nhất Là Một Bài Toán Sắp Xếp</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>In some circumstances, you don't even really need to search. If the reason for searching is to find something within a range, such as finding the closest food, or shelter, or cover, then the problem isn't really one of searching, but one of sorting. In the first few runs of a query, the search might literally do a real search to find the results, but if it's run often enough, there is no reason not to promote the query to a runtime-updating sorted-subset of some other tables' data. If you need the nearest three elements, then you keep a sorted list of the nearest three elements, and when an element has an update, insertion or deletion, you can update the sorted three with that information. For insertions or modifications which bring elements that are not in the set closer, you can check whether the element is closer and pop the lowest before adding the new element to the sorted best. If there is a deletion or a modification that makes one in the sorted set a contender for elimination, a quick check of the rest of the elements to find a new best set might be necessary. If you keep a larger than necessary set of best values, however, then you might find this never happens.</p>
+        </div>
+        <div data-lang="ja">
+        <p>状況によっては、そもそも本当に検索する必要すらないこともある。検索を行う理由が、最も近い食料や避難所、遮蔽物(しゃへいぶつ)を見つけるといった、ある範囲内で何かを見つけることであるなら、その問題は本当のところ検索の問題ではなく、ソートの問題である。クエリが最初の数回実行される間は、その検索は結果を見つけるために文字通り本物の検索を行うかもしれないが、それが十分な頻度で実行されるのであれば、そのクエリを、他のテーブルのデータに対する実行時に更新されるソート済み部分集合へと昇格させない理由はない。最も近い3つの要素が必要であれば、最も近い3つの要素のソート済みリストを保持しておき、ある要素に更新・挿入・削除が起きたときに、その情報でソート済みの3つを更新すればよい。集合に含まれていない要素をより近づける挿入や変更については、その要素がより近いかどうかを確認し、最も低い(遠い)ものを取り除いてから、新しい要素をソート済みの最良集合に加えることができる。もし削除や変更によって、ソート済み集合の中の一つが排除の候補になった場合は、新たな最良集合を見つけるために、残りの要素を素早くチェックする必要があるかもしれない。しかし、必要以上に大きな最良値の集合を保持しておけば、このようなことは決して起こらないとわかるかもしれない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Trong một số trường hợp, bạn thậm chí không thực sự cần phải tìm kiếm. Nếu lý do tìm kiếm là để tìm ra thứ gì đó trong một phạm vi nào đó, chẳng hạn như tìm nguồn thức ăn, nơi trú ẩn, hay vật che chắn gần nhất, thì vấn đề đó thực ra không phải là một vấn đề tìm kiếm, mà là một vấn đề sắp xếp. Trong vài lần chạy đầu tiên của một truy vấn, việc tìm kiếm có thể theo đúng nghĩa đen thực hiện một phép tìm kiếm thật để tìm ra kết quả, nhưng nếu nó được chạy đủ thường xuyên, không có lý do gì để không nâng cấp truy vấn đó thành một tập con đã sắp xếp, được cập nhật tại thời điểm chạy, của dữ liệu từ một số bảng khác. Nếu bạn cần ba phần tử gần nhất, bạn giữ một danh sách đã sắp xếp gồm ba phần tử gần nhất, và khi một phần tử có cập nhật, chèn thêm hay xóa đi, bạn có thể cập nhật danh sách ba phần tử đã sắp xếp đó bằng thông tin ấy. Đối với các phép chèn hay sửa đổi khiến những phần tử chưa nằm trong tập trở nên gần hơn, bạn có thể kiểm tra xem phần tử đó có gần hơn không rồi loại bỏ phần tử thấp nhất (xa nhất) trước khi thêm phần tử mới vào tập tốt nhất đã sắp xếp. Nếu có một phép xóa hay sửa đổi khiến một phần tử trong tập đã sắp xếp trở thành ứng viên bị loại bỏ, có thể cần kiểm tra nhanh phần còn lại của các phần tử để tìm ra một tập tốt nhất mới. Tuy nhiên, nếu bạn giữ một tập giá trị tốt nhất lớn hơn mức cần thiết, bạn có thể sẽ thấy điều này chẳng bao giờ xảy ra.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img31.png" alt="C++ code keeping a bigArray of all values alongside a small, sorted bestValue array capped at LIMIT entries: AddValue inserts into bestValue and evicts the lowest past the limit, RemoveValue removes from both, and GetBestValue falls back to a full scan of bigArray only when bestValue has emptied out." width="595" height="273" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 6.4: Keeping more than you need</figcaption>
+        </figure>
+        </div>
+        <div data-lang="ja">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img31.png" alt="すべての値を保持するbigArrayと、LIMIT件を上限とする小さなソート済みbestValue配列を並べて管理するC++コード。AddValueはbestValueに挿入し、上限を超えると最も低い値を追い出す。RemoveValueは両方から削除する。GetBestValueは、bestValueが空になったときにのみbigArrayの全走査にフォールバックする。" width="595" height="273" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">リスト6.4:必要以上に保持しておく</figcaption>
+        </figure>
+        </div>
+        <div data-lang="vi">
+        <figure class="table-wrap">
+          <img src="../images/chapter7/img31.png" alt="Mã C++ giữ một bigArray chứa toàn bộ giá trị song song với một mảng bestValue nhỏ, đã sắp xếp, giới hạn ở LIMIT phần tử: AddValue chèn vào bestValue và loại bỏ giá trị thấp nhất khi vượt giới hạn, RemoveValue xóa khỏi cả hai mảng, còn GetBestValue chỉ quét toàn bộ bigArray khi bestValue đã rỗng." width="595" height="273" style="max-width:100%;height:auto;display:block;margin:0 auto;background:#fff;border-radius:0.3rem;">
+          <figcaption class="figure-caption">Listing 6.4: Giữ nhiều hơn mức bạn cần</figcaption>
+        </figure>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>The trick is to find, at runtime, the best value to use that covers the solution requirement. The only way to do that is to check the data at runtime. For this, either keep logs or run the tests with dynamic resizing based on feedback from the table's query optimiser.</p>
+        </div>
+        <div data-lang="ja">
+        <p>肝心なのは、解として求められている要件を満たす、使うべき最良の値を実行時に見つけることである。それを行う唯一の方法は、実行時にデータをチェックすることである。そのためには、ログを取っておくか、テーブルのクエリオプティマイザ(query optimiser)からのフィードバックに基づいた動的なリサイズを伴うテストを実行するとよい。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Bí quyết là tìm ra, tại thời điểm chạy, giá trị tốt nhất để dùng, giá trị đáp ứng được yêu cầu của bài toán. Cách duy nhất để làm điều đó là kiểm tra dữ liệu tại thời điểm chạy. Để làm việc này, hoặc là lưu lại log, hoặc là chạy các bài kiểm thử với việc thay đổi kích thước động dựa trên phản hồi từ bộ tối ưu truy vấn (query optimiser) của bảng.</p>
+        </div>
+      </section>
+
+      <section id="finding-random">
+        <h2>
+          <span data-lang="en" class="lang-active">Finding random is a hash/tree issue</span>
+          <span data-lang="ja">ランダムに見つけるのはハッシュ/木の問題である</span>
+          <span data-lang="vi">Tìm Ngẫu Nhiên Là Vấn Đề Của Hash/Cây</span>
+        </h2>
+        <div data-lang="en" class="lang-active">
+        <p>For some tables, the values change very often. For a tree representation to be high performance, it's best not to have a high number of modifications as each one could trigger the need for a rebalance. Of course, if you do all your modifications in one stage of processing, then rebalance, and then all your reads in another, then you're probably going to be okay still using a tree.</p>
+        </div>
+        <div data-lang="ja">
+        <p>テーブルによっては、値が非常に頻繁に変化するものもある。木構造(tree)による表現が高性能であるためには、変更の回数が多くならないようにするのが最善である。それぞれの変更が再バランス(rebalance)を必要とするきっかけになりかねないからである。もちろん、すべての変更を処理の一段階でまとめて行い、それから再バランスを行い、そのうえですべての読み取りを別の段階で行うのであれば、木構造をそのまま使い続けてもおそらく問題はないだろう。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Với một số bảng, các giá trị thay đổi rất thường xuyên. Để một cách biểu diễn dạng cây (tree) đạt hiệu năng cao, tốt nhất là không nên có quá nhiều lần sửa đổi, vì mỗi lần như vậy đều có thể kích hoạt nhu cầu tái cân bằng (rebalance). Tất nhiên, nếu bạn thực hiện toàn bộ các sửa đổi của mình trong một giai đoạn xử lý, rồi tái cân bằng, và sau đó thực hiện toàn bộ các thao tác đọc trong một giai đoạn khác, thì có lẽ bạn vẫn ổn khi tiếp tục dùng một cây.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>The C++ standard template library implementation of map for your compiler might not work well even when committing all modifications in one go, but a more cache line aware implementation of a tree, such as a B-tree, may help you. A B-tree has much wider nodes, and therefore is much shallower. It also has a much lower chance of making multiple changes at once under insert and delete operations, as each node has a much higher capacity. Typically, you will see some form of balancing going on in a red-black tree every other insert or delete, but in most B-tree implementations, you will have tree rotations occur relative to the width of the node, and nodes can be very wide. For example, it's not unusual to have nodes with 8 child nodes.</p>
+        </div>
+        <div data-lang="ja">
+        <p>お使いのコンパイラのC++標準テンプレートライブラリ(STL)によるmapの実装は、すべての変更を一度にまとめてコミットする場合でさえ、うまく機能しないことがある。しかし、B木(B-tree)のような、よりキャッシュラインを意識した木構造の実装であれば助けになるかもしれない。B木は、はるかに幅の広いノードを持ち、そのためはるかに浅い。また、各ノードがはるかに高い容量を持つため、挿入・削除操作のもとで一度に複数の変更が発生する可能性もはるかに低い。典型的には、赤黒木(red-black tree)では挿入や削除のたびに何らかの形でバランシングが行われるのを目にするだろうが、ほとんどのB木の実装では、木の回転(rotation)はノードの幅に応じて発生し、ノードは非常に幅広くなりうる。例えば、8個の子ノードを持つノードも珍しくはない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Việc hiện thực map trong thư viện khuôn mẫu chuẩn (STL) của C++ trên trình biên dịch của bạn có thể không hoạt động tốt ngay cả khi thực hiện tất cả các sửa đổi trong một lượt, nhưng một cách hiện thực cây có ý thức hơn về cache line, chẳng hạn như B-tree, có thể giúp ích cho bạn. B-tree có các node rộng hơn nhiều, và do đó nông hơn nhiều. Nó cũng có khả năng thấp hơn nhiều trong việc phải thực hiện nhiều thay đổi cùng lúc dưới các thao tác chèn và xóa, vì mỗi node có sức chứa cao hơn nhiều. Thông thường, bạn sẽ thấy một hình thức cân bằng nào đó diễn ra trong một cây đỏ-đen (red-black tree) sau mỗi lần chèn hoặc xóa, nhưng trong hầu hết các cách hiện thực B-tree, việc xoay cây (tree rotation) sẽ xảy ra tương ứng với độ rộng của node, và các node có thể rất rộng. Ví dụ, việc có các node với 8 node con không phải là chuyện hiếm.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>If you have many different queries on some data, you can end up with multiple different indexes. How frequently the entries are changed should influence how you store your index data. Keeping a tree around for each query could become expensive, but would be cheaper than a hash table in many implementations. Hash tables become cheaper where there are many modifications interspersed with lookups, trees are cheaper where the data is mostly static, or at least hangs around in one form for a while over multiple reads.</p>
+        </div>
+        <div data-lang="ja">
+        <p>あるデータに対して多くの異なるクエリがある場合、最終的に複数の異なるインデックスを抱えることになりうる。エントリがどれくらいの頻度で変更されるかによって、インデックスデータをどう保存するかが左右されるべきである。クエリごとに木を保持しておくのはコストがかかるようになりうるが、多くの実装においてはハッシュテーブルよりも安上がりになるだろう。ハッシュテーブルは、ルックアップの合間に多くの変更が挟まる場合に安くなり、木は、データがほぼ静的である場合、あるいは少なくとも複数回の読み取りにわたってしばらくの間一つの形のままでいる場合に安くなる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Nếu bạn có nhiều truy vấn khác nhau trên cùng một dữ liệu, cuối cùng bạn có thể có nhiều index khác nhau. Tần suất các mục được thay đổi nên ảnh hưởng đến cách bạn lưu trữ dữ liệu index của mình. Việc giữ một cây cho mỗi truy vấn có thể trở nên tốn kém, nhưng trong nhiều cách hiện thực sẽ vẫn rẻ hơn so với một bảng băm (hash table). Bảng băm trở nên rẻ hơn ở những nơi có nhiều sửa đổi xen kẽ với các lần tra cứu, cây rẻ hơn ở những nơi dữ liệu phần lớn là tĩnh, hoặc ít nhất giữ nguyên một dạng nào đó trong một khoảng thời gian qua nhiều lần đọc.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>When the data becomes constant, a perfect hash can trump a tree. Perfect hash tables use pre-calculated hash functions to generate an index and don't require any space other than what is used to store the constants and the array of pointers or offsets into the original table. If you have the time, then you might find a perfect hash that returns the actual indexes. It's not often you have that long though.</p>
+        </div>
+        <div data-lang="ja">
+        <p>データが定数になると、完全ハッシュ(perfect hash)が木構造に勝ることがある。完全ハッシュテーブルは、事前に計算されたハッシュ関数を使ってインデックスを生成し、定数と、元のテーブルへのポインタまたはオフセットの配列を格納するために使われる以外の空間を必要としない。時間さえあれば、実際のインデックスを返す完全ハッシュを見つけられるかもしれない。もっとも、それほど長く時間をかけられることはあまりない。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Khi dữ liệu trở nên hằng định (constant), một hash hoàn hảo (perfect hash) có thể vượt trội hơn một cây. Các bảng hash hoàn hảo dùng các hàm hash đã được tính toán sẵn để sinh ra một chỉ số (index), và không cần bất kỳ không gian nào ngoài không gian dùng để lưu các hằng số cùng mảng con trỏ hoặc offset trỏ vào bảng gốc. Nếu bạn có đủ thời gian, bạn có thể tìm ra một hash hoàn hảo trả về đúng các chỉ số thật sự. Tuy nhiên, không phải lúc nào bạn cũng có nhiều thời gian đến vậy.</p>
+        </div>
+
+        <div data-lang="en" class="lang-active">
+        <p>For example, what if we need to find the position of someone given their name? The players won't normally be sorted by name, so we need a name to player lookup. This data is mostly constant during the game so would be better to find a way to directly access it. A single lookup will almost always trump following a pointer chain, so a hash to find an array entry is likely to be the best fit. Consider a normal hash table, where each slot contains either the element you're looking for, or a different element, and a way of calculating the next slot you should check. If you know you want to do one and only one lookup, you can make each of your hash buckets as large as a cache line. That way you can benefit from free memory lookups.</p>
+        </div>
+        <div data-lang="ja">
+        <p>例えば、ある人物の名前が与えられたときに、その位置を見つける必要がある場合はどうだろうか?プレイヤーは通常名前順にソートされているわけではないので、名前からプレイヤーへのルックアップが必要になる。このデータはゲーム中ほぼ定数であるため、それに直接アクセスする方法を見つける方がよいだろう。単一のルックアップは、ポインタの連鎖をたどるよりもほぼ常に優れているため、配列のエントリを見つけるためのハッシュが最良の適合となる可能性が高い。通常のハッシュテーブルを考えてみよう。そこでは各スロットが、探している要素か、あるいは別の要素のいずれかを含んでおり、また次にチェックすべきスロットを計算する方法も含んでいる。もし行いたいルックアップがただ一度きりだとわかっているなら、ハッシュバケット(hash bucket)のそれぞれを、1つのキャッシュラインと同じ大きさにすることができる。そうすることで、無償のメモリルックアップという恩恵を受けられる。</p>
+        </div>
+        <div data-lang="vi">
+        <p>Ví dụ, sẽ ra sao nếu ta cần tìm vị trí của một người nào đó dựa trên tên của họ? Người chơi thường sẽ không được sắp xếp theo tên, nên ta cần một phép tra cứu từ tên sang người chơi. Dữ liệu này gần như là hằng định trong suốt trận đấu, nên sẽ tốt hơn nếu tìm ra một cách để truy cập trực tiếp vào nó. Một phép tra cứu duy nhất hầu như luôn vượt trội hơn việc lần theo một chuỗi con trỏ, nên một hash để tìm ra một mục trong mảng nhiều khả năng sẽ là lựa chọn phù hợp nhất. Hãy xem xét một bảng hash thông thường, nơi mỗi ô (slot) chứa hoặc là phần tử bạn đang tìm, hoặc là một phần tử khác, cùng với một cách để tính ra ô tiếp theo mà bạn nên kiểm tra. Nếu bạn biết mình chỉ muốn thực hiện đúng một và chỉ một phép tra cứu, bạn có thể làm cho mỗi bucket hash của mình lớn bằng một cache line. Theo cách đó, bạn có thể hưởng lợi từ những lần tra cứu bộ nhớ miễn phí.</p>
+        </div>
+      </section>
+
+      <nav class="chapter-pager">
+        <a href="06-hierarchical-level-of-detail-and-implicit-state.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span data-lang="en" class="lang-active">Hierarchical Level of Detail and Implicit State</span>
+          <span data-lang="ja">階層的LODと暗黙の状態</span>
+          <span data-lang="vi">LOD Phân Cấp và Trạng Thái Ngầm Định</span>
+        </a>
+        <a href="08-sorting.html">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span data-lang="en" class="lang-active">Sorting</span>
+          <span data-lang="ja">ソート</span>
+          <span data-lang="vi">Sắp Xếp</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial reader edition of “Data-Oriented Design” by Richard Fabian. This is the free, online, reduced version; some inessential chapters are excluded, but the essentials for learning data-oriented design are present. Formatting and translations (Japanese / Vietnamese) on this site are community-made and may contain errors — refer to the original for authoritative wording.</p>
+<p data-lang="ja">本ページはRichard Fabian著『Data-Oriented Design』の非公式リーダー版です。無料公開されている縮小版オンライン版を元にしており、一部の章は省略されていますが、データ指向設計を学ぶための要点は含まれています。本サイトの整形および日本語・ベトナム語訳は有志による翻訳であり、誤りを含む可能性があります。正確な内容は原文をご参照ください。</p>
+<p data-lang="vi">Đây là bản đọc không chính thức của cuốn “Data-Oriented Design” của Richard Fabian. Đây là bản rút gọn, miễn phí, công bố online; một số chương không thiết yếu bị lược bỏ, nhưng phần cốt lõi để học thiết kế hướng dữ liệu vẫn còn đầy đủ. Phần trình bày lại và bản dịch (tiếng Nhật / tiếng Việt) trên trang này do cộng đồng thực hiện và có thể còn sai sót — hãy tham khảo bản gốc để có nội dung chính xác nhất.</p>
+    <p>
+      <a href="https://github.com/raspofabs/dodbooksourcecode/" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Reference source code on GitHub</span><span data-lang="ja">GitHubで参照コードを見る</span><span data-lang="vi">Xem mã nguồn tham khảo trên GitHub</span></a>
+      &nbsp;·&nbsp;
+      <a href="https://www.amazon.com/dp/1916478700" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Buy the paper book on Amazon</span><span data-lang="ja">Amazonで紙の本を購入</span><span data-lang="vi">Mua sách giấy trên Amazon</span></a>
+      &nbsp;·&nbsp;
+      <a href="mailto:support@dataorienteddesign.com"><span data-lang="en" class="lang-active">Send feedback</span><span data-lang="ja">フィードバックを送る</span><span data-lang="vi">Gửi phản hồi</span></a>
+      &nbsp;·&nbsp;
+      <a href="https://www.dataorienteddesign.com/dodbook/node7.html" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Original online edition</span><span data-lang="ja">元のオンライン版</span><span data-lang="vi">Bản online gốc</span></a>
+      &nbsp;·&nbsp;
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>
