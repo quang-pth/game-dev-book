@@ -423,6 +423,10 @@ function mergeOverprints(frags) {
  * itself is lost in HTML, close the radicand in parentheses where the rule ends.
  */
 function fixInlineRadicals(frags, boxes) {
+  // the left edge of the running text: a line starting there is a line of a paragraph, however
+  // full of symbols ("x₁ = 1, y₁ = (√3 − 1)/√3, x₂ = …"); display formulas are set in from it
+  const textX = frags.filter((f) => !f.mono && f.str.length >= 15 && /[a-z]{4,}/.test(f.str)).map((f) => f.x);
+  const leftEdge = textX.length ? Math.min(...textX) : null;
   for (const r of frags) {
     if (r.str.trim() !== '√') continue;
     const end = r.x + r.w;
@@ -431,10 +435,12 @@ function fixInlineRadicals(frags, boxes) {
       .sort((a, b) => a.x - b.x)[0];
     if (!next) continue;
     // only in running text: display formulas rebuild their radicals themselves
-    const row = frags.filter((f) => f !== r && Math.abs(f.y - next.y) < 0.2 * next.size).map((f) => f.str).join(' ');
+    const rowFrags = frags.filter((f) => f !== r && Math.abs(f.y - next.y) < 0.2 * next.size);
+    const row = rowFrags.map((f) => f.str).join(' ');
     // ("so r = √NᵀM⁻¹N. The pseudocode is": short words count when a long one is there too)
     const words2 = (row.match(/\b[a-z]{2,}\b/g) || []).filter((w) => !/^(if|and|or|for|all|when|else|otherwise|only|sin|cos|tan|log|exp|det|max|min|lim)$/.test(w));
-    const prose = (row.length >= 40 && (row.match(/\b[a-z]{3,}\b/g) || []).length >= 4) || (row.length >= 25 && words2.length >= 3 && words2.some((w) => w.length >= 5));
+    const atMargin = leftEdge != null && Math.abs(Math.min(...rowFrags.map((f) => f.x)) - leftEdge) < 2 && row.length >= 25 && /\b[a-z]{3,}\b/.test(row.replace(/\b(sin|cos|tan|log|exp|det|max|min|lim)\b/g, ''));
+    const prose = atMargin || (row.length >= 40 && (row.match(/\b[a-z]{3,}\b/g) || []).length >= 4) || (row.length >= 25 && words2.length >= 3 && words2.some((w) => w.length >= 5));
     if (!prose) continue;
     r.y = next.y;
     const rule = boxes.find((b) => b.y1 - b.y0 < 1.5 && b.x1 - b.x0 > 2 && Math.abs(b.x0 - end) < 2 && b.y0 > next.y + 0.4 * next.size && b.y0 - next.y < 1.6 * next.size);
@@ -848,7 +854,7 @@ async function readPage(page, pageIndex, ctx) {
       // (raw bracket pieces left over, or brackets out of balance — one more "(" than ")" is fine
       // only when a "]" makes up for it: a half-open interval "[0, 1)")
       const count = (re) => (plain.match(re) || []).length;
-      const dP = count(/\(/g) - count(/\)/g);
+      let dP = count(/\(/g) - count(/\)/g);
       const dB = count(/\[/g) - count(/\]/g);
       // (and a bracket closed before it was opened, or an empty "( )" whose content went to
       // another row, means the rows were cut apart in the wrong places)
@@ -859,6 +865,13 @@ async function readPage(page, pageIndex, ctx) {
         else if (ch === ')' || ch === ']') early ||= --depth < 0;
       }
       if (/\(\s*\)/.test(plain)) early = true;
+      // (a bracket the book itself left out — "(X − P)ᵀ(UUᵀ + VVᵀ(X − P)" — is no sign of a bad
+      // rebuild: the printed glyphs are out of balance by just as much, with no bracket pieces)
+      {
+        const src = lines.flatMap((l) => l.frags).filter((f) => f.x + f.w / 2 >= r.x0 - 1 && f.x + f.w / 2 <= r.x1 + 1 && f.y + f.size * 0.3 >= r.y0 - 1 && f.y + f.size * 0.3 <= r.y1 + 1).map((f) => f.str).join('');
+        const sc = (re) => (src.match(re) || []).length;
+        if (!/[⎛-⎯]/.test(src) && dP !== 0 && Math.abs(dP) === 1 && sc(/\(/g) - sc(/\)/g) === dP && sc(/\[/g) - sc(/\]/g) === dB) dP = 0;
+      }
       if (lastMathStray || early || /[⎛-⎯]/.test(plain) || Math.abs(dP) >= 2 || (dP !== 0 && dP + dB !== 0)) {
         // (inside a captioned ruled table, the whole table goes into the picture: its cells are
         // formulas too, and half a table as text above a picture of the rest reads as nonsense)
@@ -1408,7 +1421,9 @@ function findMathRegions(lines, pageW, margins = { left: 0, right: pageW }) {
     l.x1 - l.x0 > 0.6 * (margins.right - margins.left) &&
     noWord(l) &&
     (/[⎡-⎯]/.test(l.text) || !l.frags.slice(1).some((f, k) => f.x - (l.frags[k].x + l.frags[k].w) > 1.2 * l.size));
-  const isDisplay = (l) => isMathLine(l, 0.2) && (l.x0 > margins.left + 1.5 * l.size || l.x0 < margins.left - 0.8 * l.size || wideMath(l)) && !prosey(l);
+  // (a "line" of nothing but radical signs is the raised "√" of inline roots in the prose under
+  // it: "y₁ = (√3 − 1)/√3", not a formula of its own)
+  const isDisplay = (l) => !/^[√\s]+$/.test(l.text) && isMathLine(l, 0.2) && (l.x0 > margins.left + 1.5 * l.size || l.x0 < margins.left - 0.8 * l.size || wideMath(l)) && !prosey(l);
   const regions = [];
   let cur = null;
   const close = () => {
@@ -1618,7 +1633,10 @@ function rowsHtml(units, med) {
     const cands = rows.filter((o) => o !== r && !orphan(o));
     const target = cands.find((o) => spans(o, r.y + 0.25 * med)) || cands.sort((a, b) => Math.abs(a.y - r.y) - Math.abs(b.y - r.y))[0];
     if (!target || (!spans(target, r.y + 0.25 * med) && Math.abs(target.y - r.y) > (isNo ? 4 : 2.5) * med)) continue;
-    target.items.push(...r.items);
+    // (an equation number on a line of its own under a formula as wide as the page stays the
+    // number, not an item sorted in by x: "… + Fᵢ" over "(9.4)")
+    if (isNo && !target.eqnoU) target.eqnoU = r.items[0].u;
+    else target.items.push(...r.items);
     rows.splice(rows.indexOf(r), 1);
   }
   // (left to right, so a script run can carry on from its own previous glyph)
@@ -1679,9 +1697,9 @@ function rowsHtml(units, med) {
       if (subs.length && sups.length && Math.min(...sups.map((it) => it.u.x0)) < Math.max(...subs.map((it) => it.u.x1)) && Math.min(...subs.map((it) => it.u.x0)) < Math.max(...sups.map((it) => it.u.x1))) items.splice(i, run.length, ...subs, ...sups);
       i = j;
     }
-    let eqno = '';
+    let eqno = r.eqnoU ? escMath(r.eqnoU.text.trim()) : '';
     const last = items[items.length - 1];
-    if (items.length > 1 && EQNO.test(last.u.text.trim()) && last.u.x0 - items[items.length - 2].u.x1 > 2 * med) {
+    if (!eqno && items.length > 1 && EQNO.test(last.u.text.trim()) && last.u.x0 - items[items.length - 2].u.x1 > 2 * med) {
       eqno = escMath(last.u.text.trim());
       items.pop();
     }
@@ -1757,7 +1775,9 @@ function mathToHtml(region, lines, boxes) {
     if (ch.length !== 1 || !ACCENTS[ch]) continue;
     const cx = a.x + a.w / 2;
     // (a hat over a bold or slanted capital can start a little left of the letter's box)
-    const target = frags.filter((f) => f !== a && !f.used && f.x - 0.3 * med <= cx && f.x + f.w + 1 >= cx && f.y < a.y && a.y - f.y < med * 1.1).sort((p, q) => q.y - p.y)[0];
+    // (a spacing accent can sit on the letter's own baseline, raised by its glyph: "˙" + "q(t)")
+    const level = /[˙¨ˆ˜¯´`ˇ˘]/.test(ch);
+    const target = frags.filter((f) => f !== a && !f.used && f.x - 0.3 * med <= cx && f.x + f.w + 1 >= cx && (f.y < a.y || (level && Math.abs(f.y - a.y) < 0.05 * med)) && a.y - f.y < med * 1.1).sort((p, q) => q.y - p.y)[0];
     if (!target || !target.str.length) continue;
     // letters of the run, each with the marks already put on it ("V̂V" + a second hat → "V̂V̂")
     const letters = target.str.match(/\P{M}\p{M}*/gu) || [target.str];
@@ -2287,6 +2307,50 @@ function mathToHtml(region, lines, boxes) {
 }
 
 const CAPTION_START_RE = /^\s*(figure|fig\.?|table|listing|hình|bảng|図|表)\b/i;
+
+/**
+ * A figure or table floated to the top/bottom of a page lands between the two halves of a code
+ * listing that runs across that page break ("for (j = 1; …) {" / Table 11.2 / "c0 = …; }"): join
+ * the listing again and put the float after it. Only when the first half leaves braces open that
+ * the second half closes, and only for a captioned float (a formula or an uncaptioned drawing is
+ * part of the text). A sentence cut the same way is joined too. Mutates `blocks`.
+ */
+function rejoinCodeAroundFloats(blocks) {
+  const opens = (s) => (s.match(/[{(]/g) || []).length - (s.match(/[})]/g) || []).length;
+  const textOf = (b) => (b.html || '').replace(/<[^>]+>/g, '').trim();
+  const isFloat = (b) => (b.type === 'image' && !b.math) || (b.type === 'html' && /<table/.test(b.html) && !/class="math/.test(b.html)) || (b.type === 'paragraph' && CAPTION_START_RE.test(textOf(b)) && textOf(b).length < 300);
+  for (let i = 0; i < blocks.length; i++) {
+    const a = blocks[i];
+    if (a.type !== 'code' || opens(a.text) <= 0) continue;
+    let j = i + 1;
+    while (j < blocks.length && j - i <= 4 && isFloat(blocks[j])) j++;
+    const b = blocks[j];
+    if (j === i + 1 || b?.type !== 'code' || !(blocks.slice(i + 1, j).some((x) => x.type !== 'paragraph') && blocks.slice(i + 1, j).some((x) => x.type === 'paragraph')) || opens(b.text) >= 0) continue;
+    const floats = blocks.slice(i + 1, j);
+    a.text = a.text + '\n' + b.text;
+    blocks.splice(i + 1, j - i, ...floats);
+    i--;
+  }
+  // (and a sentence cut by one: "… only those knots need to be" / Table 11.1 / "searched. …")
+  for (let i = 0; i < blocks.length; i++) {
+    const a = blocks[i];
+    if (a.type !== 'paragraph' || isFloat(a) || SENTENCE_END_RE.test(textOf(a)) || /[:]\s*$/.test(textOf(a))) continue;
+    let j = i + 1;
+    while (j < blocks.length && j - i <= 4 && isFloat(blocks[j])) j++;
+    const b = blocks[j];
+    if (j === i + 1 || b?.type !== 'paragraph' || isFloat(b) || !(blocks.slice(i + 1, j).some((x) => x.type !== 'paragraph') && blocks.slice(i + 1, j).some((x) => x.type === 'paragraph')) || !/^\p{Ll}/u.test(textOf(b))) continue;
+    const floats = blocks.slice(i + 1, j);
+    a.html = a.html + ' ' + b.html;
+    blocks.splice(i + 1, j - i, ...floats);
+    // (the sentence now ends "… and the right plane:" introducing a formula: the float goes after
+    // the formula, not between them)
+    const after = blocks[i + 1 + floats.length];
+    if (/:\s*$/.test(textOf(a)) && (after?.type === 'math' || (after?.type === 'image' && after.math))) {
+      blocks.splice(i + 1, floats.length);
+      blocks.splice(i + 2, 0, ...floats);
+    }
+  }
+}
 
 /** Short, number-ish text lines (tick labels, legends, node names) adjacent to a drawing. */
 function growToLabels(start, lines) {
@@ -3508,6 +3572,13 @@ function buildBlocks(items, body, ctx) {
       if (it.segs.some((s) => !s.mono && /\w/.test(s.text)) || Math.abs(it.x0 - left) < 3 || (list && !para && it.x0 > left && it.x0 - left < 3 * it.size)) h = 'text';
     }
 
+    // a number that merely starts the next line of an unfinished sentence ("… already known to be" /
+    // "0. If Nᵢ,₀(u) = 1, …") is no list item
+    if (h === 'ordered' && para && (gap == null || gap <= body.step * 1.3)) {
+      const last = para.lines[para.lines.length - 1];
+      if (last.x1 >= m.right - body.size * 3 && !SENTENCE_END_RE.test(last.text.trim())) h = 'text';
+    }
+
     if (h === 'maybe-heading') {
       const bigGapBefore = gap == null || gap > body.step * 1.3;
       h = bigGapBefore ? 'heading' : 'text';
@@ -3572,6 +3643,9 @@ function buildBlocks(items, body, ctx) {
             // new page / column: continue only if the sentence is unfinished
             const full = last.x1 >= m.right - body.size * 3;
             startNew = SENTENCE_END_RE.test(lastText) && !full;
+            // (a float's caption at the top of the page is no continuation: "… need to be" /
+            // "Table 11.1 Recursive dependencies …" / table / "searched. The search …")
+            if (/^\s*(figure|fig\.|table|listing)\s*\d+(\.\d+)*\s+\p{Lu}/iu.test(it.text)) startNew = true;
           }
         }
         if (startNew) {
@@ -3770,6 +3844,7 @@ export async function extract(file, opts = {}) {
     const { blocks } = buildBlocks(items, body, ctxBlocks);
     // (a boxed note's title is no section heading: lift it before heading levels are ranked)
     normalizeCallouts(blocks);
+    rejoinCodeAroundFloats(blocks);
     // inline icon tokens -> <img>, registered like any other image (stripped from plain text)
     const TOKEN = /(\d+)/g;
     const icons = (s) =>

@@ -66,8 +66,13 @@
       var el = els[i];
       el.style.fontSize = "";
       if (el.scrollWidth > el.clientWidth + 1) {
-        var k = Math.max(0.7, el.clientWidth / el.scrollWidth);
-        el.style.fontSize = Math.floor(k * 100) + "%";
+        var k = Math.max(70, Math.floor((el.clientWidth / el.scrollWidth) * 100));
+        el.style.fontSize = k + "%";
+        // (padding and the equation number do not shrink with the text: step down until it fits)
+        while (k > 70 && el.scrollWidth > el.clientWidth + 1) {
+          k -= 2;
+          el.style.fontSize = k + "%";
+        }
       }
     }
   }

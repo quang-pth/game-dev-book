@@ -127,7 +127,14 @@ limits wider than itself and limits set to its right, and one before a fraction 
 big brackets on consecutive lines ("= 0.5 ( … )" row under row) stay one pair per line, a sum
 broken over two lines keeps its "(" and ")" on their own lines, and two "cases" braces side by
 side ("V = { … } = { … }") stay on one row; a panel drawn as a single stroke beside the
-others ("(a)" the curve, "(b)" the surface) is kept; a 2×2 block
+others ("(a)" the curve, "(b)" the surface) is kept; a captioned figure or table floated to
+the top of a page in the middle of a code listing or a sentence is moved after it and the
+listing / sentence joined again (after the formula the sentence introduces, if any); an
+equation number on its own line under a wide formula stays its number; a spacing accent set on
+its letter's baseline ("˙" over "q") is attached; the raised "√" of roots in a symbol-heavy
+line of prose stays in that line; a number that merely starts the next line of an unfinished
+sentence ("… known to be" / "0. If …") is not a list item; a formula whose brackets are out of
+balance only because the book's own glyphs are is kept as text; a 2×2 block
 matrix "[M | B] / [0ᵀ | 1]" keeps both its partition rules. Formulas wider than the text column
 are set smaller to fit (down to 70%, then they scroll).
 
