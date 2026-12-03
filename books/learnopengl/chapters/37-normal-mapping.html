@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Normal Mapping — Learn OpenGL</title>
+<meta name="description" content="Normal Mapping — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">37 · Normal Mapping</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#normal-mapping">Normal mapping</a></li>
+<li><a href="#tangent-space">Tangent space</a>
+<ul>
+  <li><a href="#manual-calculation-of-tangents-and-bitangents">Manual calculation of tangents and bitangents</a></li>
+  <li><a href="#tangent-space-normal-mapping">Tangent space normal mapping</a></li>
+</ul></li>
+<li><a href="#complex-objects">Complex objects</a></li>
+<li><a href="#one-last-thing">One last thing</a></li>
+<li><a href="#additional-resources">Additional resources</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced Lighting · 37</p>
+      <h1>Normal Mapping</h1>
+
+      <div lang="en">
+<p>All of our scenes are filled with meshes, each consisting of hundreds or maybe thousands of triangles. We boosted the realism by wrapping 2D textures on these flat triangles, hiding the fact that the polygons are just tiny flat triangles. Textures help, but when you take a good close look at the meshes it is still quite easy to see the underlying flat surfaces. Most real-life surface aren't flat however and exhibit a lot of (bumpy) details.</p>
+<p>For instance, take a brick surface. A brick surface is quite a rough surface and obviously not completely flat: it contains sunken cement stripes and a lot of detailed little holes and cracks. If we were to view such a brick surface in a lit scene the immersion gets easily broken. Below we can see a brick texture applied to a flat surface lit by a point light.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-flat.png" alt="Brick surface lighted by point light in OpenGL. It's not too realistic; its flat structures is now quite obvious" width="400" height="313" loading="lazy">
+</figure>
+<p>The lighting doesn't take any of the small cracks and holes into account and completely ignores the deep stripes between the bricks; the surface looks perfectly flat. We can partly fix the flat look by using a specular map to pretend some surfaces are less lit due to depth or other details, but that's more of a hack than a real solution. What we need is some way to inform the lighting system about all the little depth-like details of the surface.</p>
+<p>If we think about this from a light's perspective: how comes the surface is lit as a completely flat surface? The answer is the surface's normal vector. From the lighting technique's point of view, the only way it determines the shape of an object is by its perpendicular normal vector. The brick surface only has a single normal vector, and as a result the surface is uniformly lit based on this normal vector's direction.  What if we, instead of a per-surface normal that is the same for each fragment, use a per-fragment normal that is different for each fragment? This way we can slightly deviate the normal vector based on a surface's little details; this gives the illusion the surface is a lot more complex:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-surfaces.png" alt="Surfaces displaying per-surface normal and per-fragment normals for normal mapping in OpenGL" width="700" height="124" loading="lazy">
+</figure>
+<p>By using per-fragment normals we can trick the lighting into believing a surface consists of tiny little planes (perpendicular to the normal vectors) giving the surface an enormous boost in detail. This technique to use per-fragment normals compared to per-surface normals is called <strong>normal mapping</strong> or <strong>bump mapping</strong>. Applied to the brick plane it looks a bit like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-compare.png" alt="Surface without and with normal mapping in OpenGL" width="800" height="316" loading="lazy">
+</figure>
+<p>As you can see, it gives an enormous boost in detail and for a relatively low cost. Since we only change the normal vectors per fragment there is no need to change the lighting equation. We now pass a per-fragment normal, instead of an interpolated surface normal, to the lighting algorithm. The lighting then does the rest.</p>
+<h2 id="normal-mapping">Normal mapping</h2>
+<p>To get normal mapping to work we're going to need a per-fragment normal. Similar to what we did with diffuse and specular maps we can use a 2D texture to store per-fragment normal data. This way we can sample a 2D texture to get a normal vector for that specific fragment.</p>
+<p>While normal vectors are geometric entities and textures are generally only used for color information, storing normal vectors in a texture may not be immediately obvious. If you think about color vectors in a texture they are represented as a 3D vector with an <code>r</code>, <code>g</code>, and <code>b</code> component. We can similarly store a normal vector's <code>x</code>, <code>y</code> and <code>z</code> component in the respective color components. Normal vectors range between <code>-1</code> and <code>1</code> so they're first mapped to [<code>0</code>,<code>1</code>]:</p>
+<pre><code>vec3 rgb_normal = normal * 0.5 + 0.5; // transforms from [-1,1] to [0,1]</code></pre>
+<p>With normal vectors transformed to an RGB color component like this, we can store a per-fragment normal derived from the shape of a surface onto a 2D texture. An example <strong>normal map</strong> of the brick surface at the start of this chapter is shown below:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-normal-map.png" alt="Image of a normal map in OpenGL normal mapping" width="350" height="350" loading="lazy">
+</figure>
+<p>This (and almost all normal maps you find online) will have a blue-ish tint. This is because the normals are all closely pointing outwards towards the positive z-axis <math><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo separator="true">,</mo><mn>1</mn><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></math>: a blue-ish color. The deviations in color represent normal vectors that are slightly offset from the general positive z direction, giving a sense of depth to the texture. For example, you can see that at the top of each brick the color tends to be more greenish, which makes sense as the top side of a brick would have normals pointing more in the positive y direction <math><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>1</mn><mo separator="true">,</mo><mn>0</mn><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></math> which happens to be the color green!</p>
+<p>With a simple plane, looking at the positive z-axis, we can take <a href="https://learnopengl.com/img/textures/brickwall.jpg">this</a> diffuse texture and <a href="https://learnopengl.com/img/textures/brickwall_normal.jpg">this</a> normal map to render the image from the previous section. Note that the linked normal map is different from the one shown above. The reason for this is that OpenGL reads texture coordinates with the y (or v) coordinate reversed from how textures are generally created. The linked normal map thus has its y (or green) component inversed (you can see the green colors are now pointing downwards); if you fail to take this into account, the lighting will be incorrect. Load both textures, bind them to the proper texture units, and render a plane with the following changes in the lighting fragment shader:</p>
+<pre><code>uniform sampler2D normalMap;  
+
+void main()
+{           
+    // obtain normal from normal map in range [0,1]
+    normal = texture(normalMap, fs_in.TexCoords).rgb;
+    // transform normal vector to range [-1,1]
+    normal = normalize(normal * 2.0 - 1.0);   
+  
+    [...]
+    // proceed with lighting as normal
+}</code></pre>
+<p>Here we reverse the process of mapping normals to RGB colors by remapping the sampled normal color from [<code>0</code>,<code>1</code>] back to [<code>-1</code>,<code>1</code>] and then use the sampled normal vectors for the upcoming lighting calculations. In this case we used a Blinn-Phong shader.</p>
+<p>By slowly moving the light source over time you really get a sense of depth using the normal map. Running this normal mapping example gives the exact results as shown at the start of this chapter:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-correct.png" alt="Surface without and with normal mapping in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>There is one issue however that greatly limits this use of normal maps. The normal map we used had normal vectors that all pointed somewhat in the positive z direction. This worked because the plane's surface normal was also pointing in the positive z direction. However, what would happen if we used the same normal map on a plane laying on the ground with a surface normal vector pointing in the positive y direction?</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-ground.png" alt="Image of plane with normal mapping without tangent space transformation, looks off in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>The lighting doesn't look right! This happens because the sampled normals of this plane still roughly point in the positive z direction even though they should mostly point in the positive y direction. As a result, the lighting thinks the surface's normals are the same as before when the plane was pointing towards the positive z direction; the lighting is incorrect. The image below shows what the sampled normals approximately look like on this surface:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-ground-normals.png" alt="Image of plane with normal mapping without tangent space transformation with displayed normals, looks off in OpenGL" width="561" height="360" loading="lazy">
+</figure>
+<p>You can see that all the normals point somewhat in the positive z direction even though they should be pointing towards the positive y direction. One solution to this problem is to define a normal map for each possible direction of the surface; in the case of a cube we would need 6 normal maps. However, with advanced meshes that can have more than hundreds of possible surface directions this becomes an infeasible approach.</p>
+<p>A different solution exists that does all the lighting in a different coordinate space: a coordinate space where the normal map vectors always point towards the positive z direction; all other lighting vectors are then transformed relative to this positive z direction. This way we can always use the same normal map, regardless of orientation. This coordinate space is called <strong>tangent space</strong>.</p>
+<h2 id="tangent-space">Tangent space</h2>
+<p>Normal vectors in a normal map are expressed in tangent space where normals always point roughly in the positive z direction. Tangent space is a space that's local to the surface of a triangle: the normals are relative to the local reference frame of the individual triangles. Think of it as the local space of the normal map's vectors; they're all defined pointing in the positive z direction regardless of the final transformed direction. Using a specific matrix we can then transform normal vectors from this <em>local</em> tangent space to world or view coordinates, orienting them along the final mapped surface's direction.</p>
+<p>Let's say we have the incorrect normal mapped surface from the previous section looking in the positive y direction. The normal map is defined in tangent space, so one way to solve the problem is to calculate a matrix to transform normals from tangent space to a different space such that they're aligned with the surface's normal direction: the normal vectors are then all pointing roughly in the positive y direction. The great thing about tangent space is that we can calculate this matrix for any type of surface so that we can properly align the tangent space's z direction to the surface's normal direction.</p>
+<p>Such a matrix is called a <strong>TBN</strong> matrix where the letters depict a <strong>Tangent</strong>, <strong>Bitangent</strong> and <strong>Normal</strong> vector. These are the vectors we need to construct this matrix. To construct such a <em>change-of-basis</em> matrix, that transforms a tangent-space vector to a different coordinate space, we need three perpendicular vectors that are aligned along the surface of a normal map: an up, right, and forward vector; similar to what we did in the <a href="10-camera.html">camera</a> chapter.</p>
+<p>We already know the up vector, which is the surface's normal vector. The right and forward vector are the tangent and bitangent vector respectively. The following image of a surface shows all three vectors on a surface:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-tbn-vectors.png" alt="Normal mapping tangent, bitangent and normal vectors on a surface in OpenGL" width="400" height="292" loading="lazy">
+</figure>
+<p>Calculating the tangent and bitangent vectors is not as straightforward as the normal vector. We can see from the image that the direction of the normal map's tangent and bitangent vector align with the direction in which we define a surface's texture coordinates. We'll use this fact to calculate tangent and bitangent vectors for each surface. Retrieving them does require a bit of math; take a look at the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-surface-edges.png" alt="Edges of a surface in OpenGL required for calculating TBN matrix" width="500" height="322" loading="lazy">
+</figure>
+<p>From the image we can see that the texture coordinate differences of an edge <math><msub><mi>E</mi><mn>2</mn></msub></math> of a triangle (denoted as <math><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>2</mn></msub></mrow></math> and <math><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>2</mn></msub></mrow></math>) are expressed in the same direction as the tangent vector <math><mi>T</mi></math> and bitangent vector <math><mi>B</mi></math>. Because of this we can write both displayed edges <math><msub><mi>E</mi><mn>1</mn></msub></math> and <math><msub><mi>E</mi><mn>2</mn></msub></math> of the triangle as a linear combination of the tangent vector <math><mi>T</mi></math> and the bitangent vector <math><mi>B</mi></math>:</p>
+<div class="math-display" role="math" aria-label="E_1 = \Delta U_1T + \Delta V_1B"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>E</mi><mn>1</mn></msub><mo>=</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>1</mn></msub><mi>T</mi><mo>+</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>1</mn></msub><mi>B</mi></mrow></math></div>
+<div class="math-display" role="math" aria-label="E_2 = \Delta U_2T + \Delta V_2B"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>E</mi><mn>2</mn></msub><mo>=</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>2</mn></msub><mi>T</mi><mo>+</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>2</mn></msub><mi>B</mi></mrow></math></div>
+<p>Which we can also write as:</p>
+<div class="math-display" role="math" aria-label="(E_{1x}, E_{1y}, E_{1z}) = \Delta U_1(T_x, T_y, T_z) + \Delta V_1(B_x, B_y, B_z)"><math display="block" class="tml-display" style="display:block math;"><mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>E</mi><mrow><mn>1</mn><mi>x</mi></mrow></msub><mo separator="true">,</mo><msub><mi>E</mi><mrow><mn>1</mn><mi>y</mi></mrow></msub><mo separator="true">,</mo><msub><mi>E</mi><mrow><mn>1</mn><mi>z</mi></mrow></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>1</mn></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>T</mi><mi>x</mi></msub><mo separator="true">,</mo><msub><mi>T</mi><mi>y</mi></msub><mo separator="true">,</mo><msub><mi>T</mi><mi>z</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>+</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>1</mn></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>B</mi><mi>x</mi></msub><mo separator="true">,</mo><msub><mi>B</mi><mi>y</mi></msub><mo separator="true">,</mo><msub><mi>B</mi><mi>z</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></math></div>
+<div class="math-display" role="math" aria-label="(E_{2x}, E_{2y}, E_{2z}) = \Delta U_2(T_x, T_y, T_z) + \Delta V_2(B_x, B_y, B_z)"><math display="block" class="tml-display" style="display:block math;"><mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>E</mi><mrow><mn>2</mn><mi>x</mi></mrow></msub><mo separator="true">,</mo><msub><mi>E</mi><mrow><mn>2</mn><mi>y</mi></mrow></msub><mo separator="true">,</mo><msub><mi>E</mi><mrow><mn>2</mn><mi>z</mi></mrow></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>2</mn></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>T</mi><mi>x</mi></msub><mo separator="true">,</mo><msub><mi>T</mi><mi>y</mi></msub><mo separator="true">,</mo><msub><mi>T</mi><mi>z</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>+</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>2</mn></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>B</mi><mi>x</mi></msub><mo separator="true">,</mo><msub><mi>B</mi><mi>y</mi></msub><mo separator="true">,</mo><msub><mi>B</mi><mi>z</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></math></div>
+<p>We can calculate <math><mi>E</mi></math> as the difference vector between two triangle positions, and <math><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><mi>U</mi></mrow></math> and <math><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><mi>V</mi></mrow></math> as their texture coordinate differences. We're then left with two unknowns (tangent <math><mi>T</mi></math> and bitangent <math><mi>B</mi></math>) and two equations. You may remember from your algebra classes that this allows us to solve for <math><mi>T</mi></math> and <math><mi>B</mi></math>.</p>
+<p>The last equation allows us to write it in a different form: that of matrix multiplication:</p>
+<div class="math-display" role="math" aria-label="\begin{bmatrix} E_{1x} &amp; E_{1y} &amp; E_{1z} \\ E_{2x} &amp; E_{2y} &amp; E_{2z} \end{bmatrix} = \begin{bmatrix} \Delta U_1 &amp; \Delta V_1 \\ \Delta U_2 &amp; \Delta V_2 \end{bmatrix} \begin{bmatrix} T_x &amp; T_y &amp; T_z \\ B_x &amp; B_y &amp; B_z \end{bmatrix}"><math display="block" class="tml-display" style="display:block math;"><mrow><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>1</mn><mi>x</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>1</mn><mi>y</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>E</mi><mrow><mn>1</mn><mi>z</mi></mrow></msub></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>2</mn><mi>x</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>2</mn><mi>y</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>E</mi><mrow><mn>2</mn><mi>z</mi></mrow></msub></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow><mo>=</mo><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>1</mn></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>1</mn></msub></mrow></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>2</mn></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>2</mn></msub></mrow></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>T</mi><mi>x</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>T</mi><mi>y</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>T</mi><mi>z</mi></msub></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>B</mi><mi>x</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>B</mi><mi>y</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>B</mi><mi>z</mi></msub></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow></mrow></math></div>
+<p>Try to visualize the matrix multiplications in your head and confirm that this is indeed the same equation. An advantage of rewriting the equations in matrix form is that solving for <math><mi>T</mi></math> and <math><mi>B</mi></math> is easier to understand. If we multiply both sides of the equations by the inverse of the <math><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><mi>U</mi><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><mi>V</mi></mrow></math> matrix we get:</p>
+<div class="math-display" role="math" aria-label="\begin{bmatrix} \Delta U_1 &amp; \Delta V_1 \\ \Delta U_2 &amp; \Delta V_2 \end{bmatrix}^{-1} \begin{bmatrix} E_{1x} &amp; E_{1y} &amp; E_{1z} \\ E_{2x} &amp; E_{2y} &amp; E_{2z} \end{bmatrix} = \begin{bmatrix} T_x &amp; T_y &amp; T_z \\ B_x &amp; B_y &amp; B_z \end{bmatrix}"><math display="block" class="tml-display" style="display:block math;"><mrow><msup><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>1</mn></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>1</mn></msub></mrow></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>2</mn></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>2</mn></msub></mrow></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow><mrow><mo form="prefix" stretchy="false" lspace="0em" rspace="0em">−</mo><mn>1</mn></mrow></msup><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>1</mn><mi>x</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>1</mn><mi>y</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>E</mi><mrow><mn>1</mn><mi>z</mi></mrow></msub></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>2</mn><mi>x</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>2</mn><mi>y</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>E</mi><mrow><mn>2</mn><mi>z</mi></mrow></msub></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow><mo>=</mo><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>T</mi><mi>x</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>T</mi><mi>y</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>T</mi><mi>z</mi></msub></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>B</mi><mi>x</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>B</mi><mi>y</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>B</mi><mi>z</mi></msub></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow></mrow></math></div>
+<p>This allows us to solve for <math><mi>T</mi></math> and <math><mi>B</mi></math>. This does require us to calculate the inverse of the delta texture coordinate matrix. I won't go into the mathematical details of calculating a matrix' inverse, but it roughly translates to 1 over the determinant of the matrix, multiplied by its adjugate matrix:</p>
+<div class="math-display" role="math" aria-label="\begin{bmatrix} T_x &amp; T_y &amp; T_z \\ B_x &amp; B_y &amp; B_z \end{bmatrix}  = \frac{1}{\Delta U_1 \Delta V_2 - \Delta U_2 \Delta V_1} \begin{bmatrix} \Delta V_2 &amp; -\Delta V_1 \\ -\Delta U_2 &amp; \Delta U_1 \end{bmatrix} \begin{bmatrix} E_{1x} &amp; E_{1y} &amp; E_{1z} \\ E_{2x} &amp; E_{2y} &amp; E_{2z} \end{bmatrix}"><math display="block" class="tml-display" style="display:block math;"><mrow><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>T</mi><mi>x</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>T</mi><mi>y</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>T</mi><mi>z</mi></msub></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>B</mi><mi>x</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>B</mi><mi>y</mi></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>B</mi><mi>z</mi></msub></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow><mo>=</mo><mfrac><mn>1</mn><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>1</mn></msub><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>2</mn></msub><mo>−</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>2</mn></msub><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>1</mn></msub></mrow></mfrac><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>2</mn></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mrow><mo form="prefix" stretchy="false">−</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>V</mi><mn>1</mn></msub></mrow></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mrow><mo form="prefix" stretchy="false">−</mo><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>2</mn></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mrow><mrow><mi mathvariant="normal">Δ</mi><mspace></mspace></mrow><msub><mi>U</mi><mn>1</mn></msub></mrow></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>1</mn><mi>x</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>1</mn><mi>y</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>E</mi><mrow><mn>1</mn><mi>z</mi></mrow></msub></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>2</mn><mi>x</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><msub><mi>E</mi><mrow><mn>2</mn><mi>y</mi></mrow></msub></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><msub><mi>E</mi><mrow><mn>2</mn><mi>z</mi></mrow></msub></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow></mrow></math></div>
+<p>This final equation gives us a formula for calculating the tangent vector <math><mi>T</mi></math> and bitangent vector <math><mi>B</mi></math> from a triangle's two edges and its texture coordinates.</p>
+<p>Don't worry if you do not fully understand the mathematics behind this. As long as you understand that we can calculate tangents and bitangents from a triangle's vertices and its texture coordinates (since texture coordinates are in the same space as tangent vectors) you're halfway there.</p>
+<h3 id="manual-calculation-of-tangents-and-bitangents">Manual calculation of tangents and bitangents</h3>
+<p>In the previous demo we had a simple normal mapped plane facing the positive z direction. This time we want to implement normal mapping using tangent space so we can orient this plane however we want and normal mapping would still work. Using the previously discussed mathematics we're going to manually calculate this surface's tangent and bitangent vectors.</p>
+<p>Let's assume the plane is built up from the following vectors (with 1, 2, 3 and 1, 3, 4 as its two triangles):</p>
+<pre><code>// positions
+glm::vec3 pos1(-1.0,  1.0, 0.0);
+glm::vec3 pos2(-1.0, -1.0, 0.0);
+glm::vec3 pos3( 1.0, -1.0, 0.0);
+glm::vec3 pos4( 1.0,  1.0, 0.0);
+// texture coordinates
+glm::vec2 uv1(0.0, 1.0);
+glm::vec2 uv2(0.0, 0.0);
+glm::vec2 uv3(1.0, 0.0);
+glm::vec2 uv4(1.0, 1.0);
+// normal vector
+glm::vec3 nm(0.0, 0.0, 1.0);</code></pre>
+<p>We first calculate the first triangle's edges and delta UV coordinates:</p>
+<pre><code>glm::vec3 edge1 = pos2 - pos1;
+glm::vec3 edge2 = pos3 - pos1;
+glm::vec2 deltaUV1 = uv2 - uv1;
+glm::vec2 deltaUV2 = uv3 - uv1;</code></pre>
+<p>With the required data for calculating tangents and bitangents we can start following the equation from the previous section:</p>
+<pre><code>float f = 1.0f / (deltaUV1.x * deltaUV2.y - deltaUV2.x * deltaUV1.y);
+
+tangent1.x = f * (deltaUV2.y * edge1.x - deltaUV1.y * edge2.x);
+tangent1.y = f * (deltaUV2.y * edge1.y - deltaUV1.y * edge2.y);
+tangent1.z = f * (deltaUV2.y * edge1.z - deltaUV1.y * edge2.z);
+
+bitangent1.x = f * (-deltaUV2.x * edge1.x + deltaUV1.x * edge2.x);
+bitangent1.y = f * (-deltaUV2.x * edge1.y + deltaUV1.x * edge2.y);
+bitangent1.z = f * (-deltaUV2.x * edge1.z + deltaUV1.x * edge2.z);
+  
+[...] // similar procedure for calculating tangent/bitangent for plane's second triangle</code></pre>
+<p>Here we first pre-calculate the fractional part of the equation as <code>f</code> and then for each vector component we do the corresponding matrix multiplication multiplied by <code>f</code>. If you compare this code with the final equation you can see it is a direct translation. Because a triangle is always a flat shape, we only need to calculate a single tangent/bitangent pair per triangle as they will be the same for each of the triangle's vertices.</p>
+<p>The resulting tangent and bitangent vector should have a value of (<code>1</code>,<code>0</code>,<code>0</code>) and (<code>0</code>,<code>1</code>,<code>0</code>) respectively that together with the normal (<code>0</code>,<code>0</code>,<code>1</code>) forms an orthogonal TBN matrix. Visualized on the plane, the TBN vectors would look like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-tbn-shown.png" alt="Image of TBN vectors visualized on a plane in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>With tangent and bitangent vectors defined per vertex we can start implementing <em>proper</em> normal mapping.</p>
+<h3 id="tangent-space-normal-mapping">Tangent space normal mapping</h3>
+<p>To get normal mapping working, we first have to create a TBN matrix in the shaders. To do that, we pass the earlier calculated tangent and bitangent vectors to the vertex shader as vertex attributes:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+layout (location = 2) in vec2 aTexCoords;
+layout (location = 3) in vec3 aTangent;
+layout (location = 4) in vec3 aBitangent;</code></pre>
+<p>Then within the vertex shader's <code>main</code> function we create the TBN matrix:</p>
+<pre><code>void main()
+{
+   [...]
+   vec3 T = normalize(vec3(model * vec4(aTangent,   0.0)));
+   vec3 B = normalize(vec3(model * vec4(aBitangent, 0.0)));
+   vec3 N = normalize(vec3(model * vec4(aNormal,    0.0)));
+   mat3 TBN = mat3(T, B, N);
+}</code></pre>
+<p>Here we first transform all the TBN vectors to the coordinate system we'd like to work in, which in this case is world-space as we multiply them with the <code>model</code> matrix. Then we create the actual TBN matrix by directly supplying <code>mat3</code>'s constructor with the relevant column vectors. Note that if we want to be really precise, we would multiply the TBN vectors with the normal matrix as we only care about the orientation of the vectors.</p>
+<aside class="callout callout-note">
+<p>Technically there is no need for the <code>bitangent</code> variable in the vertex shader. All three TBN vectors are perpendicular to each other so we can calculate the <code>bitangent</code> ourselves in the vertex shader by taking the cross product of the <code>T</code> and <code>N</code> vector: <code>vec3 B = cross(N, T);</code></p>
+</aside>
+<p>So now that we have a TBN matrix, how are we going to use it? There are two ways we can use a TBN matrix for normal mapping, and we'll demonstrate both of them:</p>
+<ol>
+  <li>We take the TBN matrix that transforms any vector from tangent to world space, give it to the fragment shader, and transform the sampled normal from tangent space to world space using the TBN matrix; the normal is then in the same space as the other lighting variables.</li>
+  <li>We take the inverse of the TBN matrix that transforms any vector from world space to tangent space, and use this matrix to transform not the normal, but the other relevant lighting variables to tangent space; the normal is then again in the same space as the other lighting variables.</li>
+</ol>
+<p>Let's review the first case. The normal vector we sample from the normal map is expressed in tangent space whereas the other lighting vectors (light and view direction) are expressed in world space. By passing the TBN matrix to the fragment shader we can multiply the sampled tangent space normal with this TBN matrix to transform the normal vector to the same reference space as the other lighting vectors. This way, all the lighting calculations (specifically the dot product) make sense.</p>
+<p>Sending the TBN matrix to the fragment shader is easy:</p>
+<pre><code>out VS_OUT {
+    vec3 FragPos;
+    vec2 TexCoords;
+    mat3 TBN;
+} vs_out;  
+  
+void main()
+{
+    [...]
+    vs_out.TBN = mat3(T, B, N);
+}</code></pre>
+<p>In the fragment shader we similarly take a <code>mat3</code> as an input variable:</p>
+<pre><code>in VS_OUT {
+    vec3 FragPos;
+    vec2 TexCoords;
+    mat3 TBN;
+} fs_in;</code></pre>
+<p>With this TBN matrix we can now update the normal mapping code to include the tangent-to-world space transformation:</p>
+<pre><code>normal = texture(normalMap, fs_in.TexCoords).rgb;
+normal = normal * 2.0 - 1.0;   
+normal = normalize(fs_in.TBN * normal);</code></pre>
+<p>Because the resulting <code>normal</code> is now in world space, there is no need to change any of the other fragment shader code as the lighting code assumes the normal vector to be in world space.</p>
+<p>Let's also review the second case, where we take the inverse of the TBN matrix to transform all relevant world-space vectors to the space the sampled normal vectors are in: tangent space. The construction of the TBN matrix remains the same, but we first invert the matrix before sending it to the fragment shader:</p>
+<pre><code>vs_out.TBN = transpose(mat3(T, B, N));</code></pre>
+<p>Note that we use the <code>transpose</code> function instead of the <code>inverse</code> function here. A great property of orthogonal matrices (each axis is a perpendicular unit vector) is that the transpose of an orthogonal matrix equals its inverse. This is a great property as <code>inverse</code> is expensive and a transpose isn't.</p>
+<p>Within the fragment shader we do not transform the normal vector, but we transform the other relevant vectors to tangent space, namely the <code>lightDir</code> and <code>viewDir</code> vectors. That way, each vector is in the same coordinate space: tangent space.</p>
+<pre><code>void main()
+{           
+    vec3 normal = texture(normalMap, fs_in.TexCoords).rgb;
+    normal = normalize(normal * 2.0 - 1.0);   
+   
+    vec3 lightDir = fs_in.TBN * normalize(lightPos - fs_in.FragPos);
+    vec3 viewDir  = fs_in.TBN * normalize(viewPos - fs_in.FragPos);    
+    [...]
+}</code></pre>
+<p>The second approach looks like more work and also requires matrix multiplications in the fragment shader, so why would we bother with the second approach?</p>
+<p>Well, transforming vectors from world to tangent space has an added advantage in that we can transform all the relevant lighting vectors to tangent space in the vertex shader instead of in the fragment shader. This works, because <code>lightPos</code> and <code>viewPos</code> don't update every fragment run, and for <code>fs_in.FragPos</code> we can calculate its tangent-space position in the vertex shader and let fragment interpolation do its work. There is effectively no need to transform a vector to tangent space in the fragment shader, while it is necessary with the first approach as sampled normal vectors are specific to each fragment shader run.</p>
+<p>So instead of sending the inverse of the TBN matrix to the fragment shader, we send a tangent-space light position, view position, and vertex position to the fragment shader. This saves us from having to do matrix multiplications in the fragment shader. This is a nice optimization as the vertex shader runs considerably less often than the fragment shader. This is also the reason why this approach is often the preferred approach.</p>
+<pre><code>out VS_OUT {
+    vec3 FragPos;
+    vec2 TexCoords;
+    vec3 TangentLightPos;
+    vec3 TangentViewPos;
+    vec3 TangentFragPos;
+} vs_out;
+
+uniform vec3 lightPos;
+uniform vec3 viewPos;
+ 
+[...]
+  
+void main()
+{    
+    [...]
+    mat3 TBN = transpose(mat3(T, B, N));
+    vs_out.TangentLightPos = TBN * lightPos;
+    vs_out.TangentViewPos  = TBN * viewPos;
+    vs_out.TangentFragPos  = TBN * vec3(model * vec4(aPos, 1.0));
+}</code></pre>
+<p>In the fragment shader we then use these new input variables to calculate lighting in tangent space. As the normal vector is already in tangent space, the lighting makes sense.</p>
+<p>With normal mapping applied in tangent space, we should get similar results to what we had at the start of this chapter. This time however, we can orient our plane in any way we'd like and the lighting would still be correct:</p>
+<pre><code>glm::mat4 model = glm::mat4(1.0f);
+model = glm::rotate(model, (float)glfwGetTime() * -10.0f, glm::normalize(glm::vec3(1.0, 0.0, 1.0)));
+shader.setMat4(&quot;model&quot;, model);
+RenderQuad();</code></pre>
+<p>Which indeed looks like proper normal mapping:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-correct-tangent.png" alt="Correct normal mapping with tangent space transformations in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>You can find the source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/5.advanced_lighting/4.normal_mapping/normal_mapping.cpp">here</a>.</p>
+<h2 id="complex-objects">Complex objects</h2>
+<p>We've demonstrated how we can use normal mapping, together with tangent space transformations, by manually calculating the tangent and bitangent vectors. Luckily for us, having to manually calculate these tangent and bitangent vectors is not something we do too often. Most of the time you implement it once in a custom model loader, or in our case use a <a href="19-assimp.html">model loader</a> using Assimp.</p>
+<p>Assimp has a very useful configuration bit we can set when loading a model called <code>aiProcess_CalcTangentSpace</code>. When the <code>aiProcess_CalcTangentSpace</code> bit is supplied to Assimp's <code>ReadFile</code> function, Assimp calculates smooth tangent and bitangent vectors for each of the loaded vertices, similarly to how we did it in this chapter.</p>
+<pre><code>const aiScene *scene = importer.ReadFile(
+    path, aiProcess_Triangulate | aiProcess_FlipUVs | aiProcess_CalcTangentSpace
+);</code></pre>
+<p>Within Assimp we can then retrieve the calculated tangents via:</p>
+<pre><code>vector.x = mesh-&gt;mTangents[i].x;
+vector.y = mesh-&gt;mTangents[i].y;
+vector.z = mesh-&gt;mTangents[i].z;
+vertex.Tangent = vector;</code></pre>
+<p>Then you'll have to update the model loader to also load normal maps from a textured model. The wavefront object format (.obj) exports normal maps slightly different from Assimp's conventions as <code>aiTextureType_NORMAL</code> doesn't load normal maps, while <code>aiTextureType_HEIGHT</code> does:</p>
+<pre><code>vector&lt;Texture&gt; normalMaps = loadMaterialTextures(material, aiTextureType_HEIGHT, &quot;texture_normal&quot;);</code></pre>
+<p>Of course, this is different for each type of loaded model and file format.</p>
+<p>Running the application on a model with specular and normal maps, using an updated model loader, gives the following result:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-complex-compare.png" alt="Normal mapping in OpenGL on a complex object loaded with Assimp" width="825" height="279" loading="lazy">
+</figure>
+<p>As you can see, normal mapping boosts the detail of an object by an incredible amount without too much extra cost.</p>
+<p>Using normal maps is also a great way to boost performance. Before normal mapping, you had to use a large number of vertices to get a high number of detail on a mesh. With normal mapping, we can get the same level of detail on a mesh using a lot less vertices. The image below from Paolo Cignoni shows a nice comparison of both methods:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter37/normal-mapping-comparison.png" alt="Comparrison of visualizing details on a mesh with and without normal mapping" width="600" height="338" loading="lazy">
+</figure>
+<p>The details on both the high-vertex mesh and the low-vertex mesh with normal mapping are almost indistinguishable. So normal mapping doesn't only look nice, it's a great tool to replace high-vertex meshes with low-vertex meshes without losing (too much) detail.</p>
+<h2 id="one-last-thing">One last thing</h2>
+<p>There is one last trick left to discuss that slightly improves quality without too much extra cost.</p>
+<p>When tangent vectors are calculated on larger meshes that share a considerable amount of vertices, the tangent vectors are generally averaged to give nice and smooth results. A problem with this approach is that the three TBN vectors could end up non-perpendicular, which means the resulting TBN matrix would no longer be orthogonal. Normal mapping would only be slightly off with a non-orthogonal TBN matrix, but it's still something we can improve.</p>
+<p>Using a mathematical trick called the <strong>Gram-Schmidt process</strong>, we can <strong>re-orthogonalize</strong> the TBN vectors such that each vector is again perpendicular to the other vectors. Within the vertex shader we would do it like this:</p>
+<pre><code>vec3 T = normalize(vec3(model * vec4(aTangent, 0.0)));
+vec3 N = normalize(vec3(model * vec4(aNormal, 0.0)));
+// re-orthogonalize T with respect to N
+T = normalize(T - dot(T, N) * N);
+// then retrieve perpendicular vector B with the cross product of T and N
+vec3 B = cross(N, T);
+
+mat3 TBN = mat3(T, B, N)</code></pre>
+<p>This, albeit by a little, generally improves the normal mapping results with a little extra cost. Take a look at the end of the <em>Normal Mapping Mathematics</em> video in the additional resources for a great explanation of how this process actually works.</p>
+<h2 id="additional-resources">Additional resources</h2>
+<ul>
+  <li><a href="http://ogldev.atspace.co.uk/www/tutorial26/tutorial26.html">Tutorial 26: Normal Mapping</a>: normal mapping tutorial by ogldev.</li>
+  <li><a href="https://www.youtube.com/watch?v=LIOPYmknj5Q">How Normal Mapping Works</a>: a nice video tutorial of how normal mapping works by TheBennyBox.</li>
+  <li><a href="https://www.youtube.com/watch?v=4FaWLgsctqY">Normal Mapping Mathematics</a>: a similar video by TheBennyBox about the mathematics behind normal mapping.</li>
+  <li><a href="http://www.opengl-tutorial.org/intermediate-tutorials/tutorial-13-normal-mapping/">Tutorial 13: Normal Mapping</a>: normal mapping tutorial by opengl-tutorial.org.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="36-point-shadows.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Point Shadows</span>
+        </a>
+        <a href="38-parallax-mapping.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Parallax Mapping</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

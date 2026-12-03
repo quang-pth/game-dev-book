@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deferred Shading — Learn OpenGL</title>
+<meta name="description" content="Deferred Shading — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">41 · Deferred Shading</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#the-g-buffer">The G-buffer</a></li>
+<li><a href="#the-deferred-lighting-pass">The deferred lighting pass</a></li>
+<li><a href="#combining-deferred-rendering-with-forward-rendering">Combining deferred rendering with forward rendering</a></li>
+<li><a href="#a-larger-number-of-lights">A larger number of lights</a>
+<ul>
+  <li><a href="#calculating-a-light-s-volume-or-radius">Calculating a light's volume or radius</a></li>
+  <li><a href="#how-we-really-use-light-volumes">How we really use light volumes</a></li>
+</ul></li>
+<li><a href="#deferred-rendering-vs-forward-rendering">Deferred rendering vs forward rendering</a></li>
+<li><a href="#additional-resources">Additional resources</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced Lighting · 41</p>
+      <h1>Deferred Shading</h1>
+
+      <div lang="en">
+<p>The way we did lighting so far was called <strong>forward rendering</strong> or <strong>forward shading</strong>. A straightforward approach where we render an object and light it according to all light sources in a scene. We do this for every object individually for each object in the scene. While quite easy to understand and implement it is also quite heavy on performance as each rendered object has to iterate over each light source for every rendered fragment, which is a lot! Forward rendering also tends to waste a lot of fragment shader runs in scenes with a high depth complexity (multiple objects cover the same screen pixel) as fragment shader outputs are overwritten.</p>
+<p><strong>Deferred shading</strong> or <strong>deferred rendering</strong> aims to overcome these issues by drastically changing the way we render objects. This gives us several new options to significantly optimize scenes with large numbers of lights, allowing us to render hundreds (or even thousands) of lights with an acceptable framerate. The following image is a scene with 1847 point lights rendered with deferred shading (image courtesy of Hannes Nevalainen); something that wouldn't be possible with forward rendering.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter41/deferred-example.png" alt="Example of the power of deferred shading in OpenGL as we can easily render 1000s lights with an acceptable framerate" width="500" height="355" loading="lazy">
+</figure>
+<p>Deferred shading is based on the idea that we <em>defer</em> or <em>postpone</em> most of the heavy rendering (like lighting) to a later stage. Deferred shading consists of two passes: in the first pass, called the <strong>geometry pass</strong>, we render the scene once and retrieve all kinds of geometrical information from the objects that we store in a collection of textures called the <strong>G-buffer</strong>; think of position vectors, color vectors, normal vectors, and/or specular values. The geometric information of a scene stored in the <strong>G-buffer</strong> is then later used for (more complex) lighting calculations. Below is the content of a G-buffer of a single frame:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter41/deferred-g-buffer.png" alt="An example of a G-Buffer filled with geometrical data of a scene in OpenGL" width="600" height="450" loading="lazy">
+</figure>
+<p>We use the textures from the G-buffer in a second pass called the <strong>lighting pass</strong> where we render a screen-filled quad and calculate the scene's lighting for each fragment using the geometrical information stored in the G-buffer; pixel by pixel we iterate over the G-buffer. Instead of taking each object all the way from the vertex shader to the fragment shader, we decouple its advanced fragment processes to a later stage. The lighting calculations are exactly the same, but this time we take all required input variables from the corresponding G-buffer textures, instead of the vertex shader (plus some uniform variables).</p>
+<p>The image below nicely illustrates the process of deferred shading.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter41/deferred-overview.png" alt="Overview of the deferred shading technique in OpenGL" width="800" height="354" loading="lazy">
+</figure>
+<p>A major advantage of this approach is that whatever fragment ends up in the G-buffer is the actual fragment information that ends up as a screen pixel. The depth test already concluded this fragment to be the last and top-most fragment. This ensures that for each pixel we process in the lighting pass, we only calculate lighting once. Furthermore, deferred rendering opens up the possibility for further optimizations that allow us to render a much larger amount of light sources compared to forward rendering.</p>
+<p>It also comes with some disadvantages though as the G-buffer requires us to store a relatively large amount of scene data in its texture color buffers. This eats memory, especially since scene data like position vectors require a high precision. Another disadvantage is that it doesn't support blending (as we only have information of the top-most fragment) and MSAA no longer works. There are several workarounds for this that we'll get to at the end of the chapter.</p>
+<p>Filling the G-buffer (in the geometry pass) isn't too expensive as we directly store object information like position, color, or normals into a framebuffer with a small or zero amount of processing. By using <strong>multiple render targets</strong> (MRT) we can even do all of this in a single render pass.</p>
+<h2 id="the-g-buffer">The G-buffer</h2>
+<p>The <strong>G-buffer</strong> is the collective term of all textures used to store lighting-relevant data for the final lighting pass. Let's take this moment to briefly review all the data we need to light a fragment with forward rendering:</p>
+<ul>
+  <li>A 3D world-space <strong>position</strong> vector to calculate the (interpolated) fragment position variable used for <code>lightDir</code> and <code>viewDir</code>.</li>
+  <li>An RGB diffuse <strong>color</strong> vector also known as <strong>albedo</strong>.</li>
+  <li>A 3D <strong>normal</strong> vector for determining a surface's slope.</li>
+  <li>A <strong>specular intensity</strong> float.</li>
+  <li>All light source position and color vectors.</li>
+  <li>The player or viewer's position vector.</li>
+</ul>
+<p>With these (per-fragment) variables at our disposal we are able to calculate the (Blinn-)Phong lighting we're accustomed to. The light source positions and colors, and the player's view position, can be configured using uniform variables, but the other variables are all fragment specific. If we can somehow pass the exact same data to the final deferred lighting pass we can calculate the same lighting effects, even though we're rendering fragments of a 2D quad.</p>
+<p>There is no limit in OpenGL to what we can store in a texture so it makes sense to store all per-fragment data in one or multiple screen-filled textures of the G-buffer and use these later in the lighting pass. As the G-buffer textures will have the same size as the lighting pass's 2D quad, we get the exact same fragment data we'd had in a forward rendering setting, but this time in the lighting pass; there is a one on one mapping.</p>
+<p>In pseudocode the entire process will look a bit like this:</p>
+<pre><code>while(...) // render loop
+{
+    // 1. geometry pass: render all geometric/color data to g-buffer 
+    glBindFramebuffer(GL_FRAMEBUFFER, gBuffer);
+    glClearColor(0.0, 0.0, 0.0, 1.0); // keep it black so it doesn't leak into g-buffer
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    gBufferShader.use();
+    for(Object obj : Objects)
+    {
+        ConfigureShaderTransformsAndUniforms();
+        obj.Draw();
+    }  
+    // 2. lighting pass: use g-buffer to calculate the scene's lighting
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    lightingPassShader.use();
+    BindAllGBufferTextures();
+    SetLightingUniforms();
+    RenderQuad();
+}</code></pre>
+<p>The data we'll need to store of each fragment is a <strong>position</strong> vector, a <strong>normal</strong> vector, a <strong>color</strong> vector, and a <strong>specular intensity</strong> value. In the geometry pass we need to render all objects of the scene and store these data components in the G-buffer. We can again use <strong>multiple render targets</strong> to render to multiple color buffers in a single render pass; this was briefly discussed in the <a href="40-bloom.html">Bloom</a> chapter.</p>
+<p>For the geometry pass we'll need to initialize a framebuffer object that we'll call <code>gBuffer</code> that has multiple color buffers attached and a single depth renderbuffer object. For the position and normal texture we'd preferably use a high-precision texture (16 or 32-bit float per component). For the albedo and specular values we'll be fine with the default texture precision (8-bit precision per component). Note that we use <code>GL_RGBA16F</code> over <code>GL_RGB16F</code> as GPUs generally prefer 4-component formats over 3-component formats due to byte alignment; some drivers may fail to complete the framebuffer otherwise.</p>
+<pre><code>unsigned int gBuffer;
+glGenFramebuffers(1, &amp;gBuffer);
+glBindFramebuffer(GL_FRAMEBUFFER, gBuffer);
+unsigned int gPosition, gNormal, gColorSpec;
+  
+// - position color buffer
+glGenTextures(1, &amp;gPosition);
+glBindTexture(GL_TEXTURE_2D, gPosition);
+glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, SCR_WIDTH, SCR_HEIGHT, 0, GL_RGBA, GL_FLOAT, NULL);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gPosition, 0);
+  
+// - normal color buffer
+glGenTextures(1, &amp;gNormal);
+glBindTexture(GL_TEXTURE_2D, gNormal);
+glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, SCR_WIDTH, SCR_HEIGHT, 0, GL_RGBA, GL_FLOAT, NULL);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, gNormal, 0);
+  
+// - color + specular color buffer
+glGenTextures(1, &amp;gAlbedoSpec);
+glBindTexture(GL_TEXTURE_2D, gAlbedoSpec);
+glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, SCR_WIDTH, SCR_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, gAlbedoSpec, 0);
+  
+// - tell OpenGL which color attachments we'll use (of this framebuffer) for rendering 
+unsigned int attachments[3] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+glDrawBuffers(3, attachments);
+  
+// then also add render buffer object as depth buffer and check for completeness.
+[...]</code></pre>
+<p>Since we use multiple render targets, we have to explicitly tell OpenGL which of the color buffers associated with <code>GBuffer</code> we'd like to render to with <code>glDrawBuffers</code>. Also interesting to note here is we combine the color and specular intensity data in a single <code>RGBA</code> texture; this saves us from having to declare an additional color buffer texture. As your deferred shading pipeline gets more complex and needs more data you'll quickly find new ways to combine data in individual textures.</p>
+<p>Next we need to render into the G-buffer. Assuming each object has a diffuse, normal, and specular texture we'd use something like the following fragment shader to render into the G-buffer:</p>
+<pre><code>#version 330 core
+layout (location = 0) out vec3 gPosition;
+layout (location = 1) out vec3 gNormal;
+layout (location = 2) out vec4 gAlbedoSpec;
+
+in vec2 TexCoords;
+in vec3 FragPos;
+in vec3 Normal;
+
+uniform sampler2D texture_diffuse1;
+uniform sampler2D texture_specular1;
+
+void main()
+{    
+    // store the fragment position vector in the first gbuffer texture
+    gPosition = FragPos;
+    // also store the per-fragment normals into the gbuffer
+    gNormal = normalize(Normal);
+    // and the diffuse per-fragment color
+    gAlbedoSpec.rgb = texture(texture_diffuse1, TexCoords).rgb;
+    // store specular intensity in gAlbedoSpec's alpha component
+    gAlbedoSpec.a = texture(texture_specular1, TexCoords).r;
+}</code></pre>
+<p>As we use multiple render targets, the layout specifier tells OpenGL to which color buffer of the active framebuffer we render to. Note that we do not store the specular intensity into a single color buffer texture as we can store its single float value in the alpha component of one of the other color buffer textures.</p>
+<aside class="callout callout-warning">
+<p>Keep in mind that with lighting calculations it is extremely important to keep all relevant variables in the same coordinate space. In this case we store (and calculate) all variables in world-space.</p>
+</aside>
+<p>If we'd now were to render a large collection of backpack objects into the <code>gBuffer</code> framebuffer and visualize its content by projecting each color buffer one by one onto a screen-filled quad we'd see something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter41/deferred-g-buffer.png" alt="Image of a G-Buffer in OpenGL with several backpacks" width="600" height="450" loading="lazy">
+</figure>
+<p>Try to visualize that the world-space position and normal vectors are indeed correct. For instance, the normal vectors pointing to the right would be more aligned to a red color, similarly for position vectors that point from the scene's origin to the right. As soon as you're satisfied with the content of the G-buffer it's time to move to the next step: the lighting pass.</p>
+<h2 id="the-deferred-lighting-pass">The deferred lighting pass</h2>
+<p>With a large collection of fragment data in the G-Buffer at our disposal we have the option to completely calculate the scene's final lit colors. We do this by iterating over each of the G-Buffer textures pixel by pixel and use their content as input to the lighting algorithms. Because the G-buffer texture values all represent the final transformed fragment values we only have to do the expensive lighting operations once per pixel. This is especially useful in complex scenes where we'd easily invoke multiple expensive fragment shader calls per pixel in a forward rendering setting.</p>
+<p>For the lighting pass we're going to render a 2D screen-filled quad (a bit like a post-processing effect) and execute an expensive lighting fragment shader on each pixel:</p>
+<pre><code>glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+glActiveTexture(GL_TEXTURE0);
+glBindTexture(GL_TEXTURE_2D, gPosition);
+glActiveTexture(GL_TEXTURE1);
+glBindTexture(GL_TEXTURE_2D, gNormal);
+glActiveTexture(GL_TEXTURE2);
+glBindTexture(GL_TEXTURE_2D, gAlbedoSpec);
+// also send light relevant uniforms
+shaderLightingPass.use();
+SendAllLightUniformsToShader(shaderLightingPass);
+shaderLightingPass.setVec3(&quot;viewPos&quot;, camera.Position);
+RenderQuad();</code></pre>
+<p>We bind all relevant textures of the G-buffer before rendering and also send the lighting-relevant uniform variables to the shader.</p>
+<p>The fragment shader of the lighting pass is largely similar to the lighting chapter shaders we've used so far. What is new is the method in which we obtain the lighting's input variables, which we now directly sample from the G-buffer:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+  
+in vec2 TexCoords;
+
+uniform sampler2D gPosition;
+uniform sampler2D gNormal;
+uniform sampler2D gAlbedoSpec;
+
+struct Light {
+    vec3 Position;
+    vec3 Color;
+};
+const int NR_LIGHTS = 32;
+uniform Light lights[NR_LIGHTS];
+uniform vec3 viewPos;
+
+void main()
+{             
+    // retrieve data from G-buffer
+    vec3 FragPos = texture(gPosition, TexCoords).rgb;
+    vec3 Normal = texture(gNormal, TexCoords).rgb;
+    vec3 Albedo = texture(gAlbedoSpec, TexCoords).rgb;
+    float Specular = texture(gAlbedoSpec, TexCoords).a;
+    
+    // then calculate lighting as usual
+    vec3 lighting = Albedo * 0.1; // hard-coded ambient component
+    vec3 viewDir = normalize(viewPos - FragPos);
+    for(int i = 0; i &lt; NR_LIGHTS; ++i)
+    {
+        // diffuse
+        vec3 lightDir = normalize(lights[i].Position - FragPos);
+        vec3 diffuse = max(dot(Normal, lightDir), 0.0) * Albedo * lights[i].Color;
+        lighting += diffuse;
+    }
+    
+    FragColor = vec4(lighting, 1.0);
+}</code></pre>
+<p>The lighting pass shader accepts 3 uniform textures that represent the G-buffer and hold all the data we've stored in the geometry pass. If we were to sample these with the current fragment's texture coordinates we'd get the exact same fragment values as if we were rendering the geometry directly. Note that we retrieve both the <code>Albedo</code> color and the <code>Specular</code> intensity from the single <code>gAlbedoSpec</code> texture.</p>
+<p>As we now have the per-fragment variables (and the relevant uniform variables) necessary to calculate Blinn-Phong lighting, we don't have to make any changes to the lighting code. The only thing we change in deferred shading here is the method of obtaining lighting input variables.</p>
+<p>Running a simple demo with a total of <code>32</code> small lights looks a bit like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter41/deferred-shading.png" alt="Example of Deferred Shading in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>One of the disadvantages of deferred shading is that it is not possible to do <a href="24-blending.html">blending</a> as all values in the G-buffer are from single fragments, and blending operates on the combination of multiple fragments. Another disadvantage is that deferred shading forces you to use the same lighting algorithm for most of your scene's lighting; you can somehow alleviate this a bit by including more material-specific data in the G-buffer.</p>
+<p>To overcome these disadvantages (especially blending) we often split the renderer into two parts: one deferred rendering part, and the other a forward rendering part specifically meant for blending or special shader effects not suited for a deferred rendering pipeline. To illustrate how this works, we'll render the light sources as small cubes using a forward renderer as the light cubes require a special shader (simply output a single light color).</p>
+<h2 id="combining-deferred-rendering-with-forward-rendering">Combining deferred rendering with forward rendering</h2>
+<p>Say we want to render each of the light sources as a 3D cube positioned at the light source's position emitting the color of the light. A first idea that comes to mind is to simply forward render all the light sources on top of the deferred lighting quad at the end of the deferred shading pipeline. So basically render the cubes as we'd normally do, but only after we've finished the deferred rendering operations. In code this will look a bit like this:</p>
+<pre><code>// deferred lighting pass
+[...]
+RenderQuad();
+  
+// now render all light cubes with forward rendering as we'd normally do
+shaderLightBox.use();
+shaderLightBox.setMat4(&quot;projection&quot;, projection);
+shaderLightBox.setMat4(&quot;view&quot;, view);
+for (unsigned int i = 0; i &lt; lightPositions.size(); i++)
+{
+    model = glm::mat4(1.0f);
+    model = glm::translate(model, lightPositions[i]);
+    model = glm::scale(model, glm::vec3(0.25f));
+    shaderLightBox.setMat4(&quot;model&quot;, model);
+    shaderLightBox.setVec3(&quot;lightColor&quot;, lightColors[i]);
+    RenderCube();
+}</code></pre>
+<p>However, these rendered cubes do not take any of the stored geometry depth of the deferred renderer into account and are, as a result, always rendered on top of the previously rendered objects; this isn't the result we were looking for.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter41/deferred-lights-no-depth.png" alt="Image of deferred rendering with forward rendering where we didn't copy depth buffer data and lights are rendered on top of all geometry in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>What we need to do, is first copy the depth information stored in the geometry pass into the default framebuffer's depth buffer and only then render the light cubes. This way the light cubes' fragments are only rendered when on top of the previously rendered geometry.</p>
+<p>We can copy the content of a framebuffer to the content of another framebuffer with the help of <code>glBlitFramebuffer</code>, a function we also used in the <a href="32-anti-aliasing.html">anti-aliasing</a> chapter to resolve multisampled framebuffers. The <code>glBlitFramebuffer</code> function allows us to copy a user-defined region of a framebuffer to a user-defined region of another framebuffer.</p>
+<p>We stored the depth of all the objects rendered in the deferred geometry pass in the <code>gBuffer</code> FBO. If we were to copy the content of its depth buffer to the depth buffer of the default framebuffer, the light cubes would then render as if all of the scene's geometry was rendered with forward rendering. As briefly explained in the anti-aliasing chapter, we have to specify a framebuffer as the read framebuffer and similarly specify a framebuffer as the write framebuffer:</p>
+<pre><code>glBindFramebuffer(GL_READ_FRAMEBUFFER, gBuffer);
+glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0); // write to default framebuffer
+glBlitFramebuffer(
+  0, 0, SCR_WIDTH, SCR_HEIGHT, 0, 0, SCR_WIDTH, SCR_HEIGHT, GL_DEPTH_BUFFER_BIT, GL_NEAREST
+);
+glBindFramebuffer(GL_FRAMEBUFFER, 0);
+// now render light cubes as before
+[...]</code></pre>
+<p>Here we copy the entire read framebuffer's depth buffer content to the default framebuffer's depth buffer; this can similarly be done for color buffers and stencil buffers. If we then render the light cubes, the cubes indeed render correctly over the scene's geometry:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter41/deferred-lights-depth.png" alt="Image of deferred rendering with forward rendering where we copied the depth buffer data and lights are rendered properly with all  geometry in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>You can find the full source code of the demo <a href="https://learnopengl.com/code_viewer_gh.php?code=src/5.advanced_lighting/8.1.deferred_shading/deferred_shading.cpp">here</a>.</p>
+<p>With this approach we can easily combine deferred shading with forward shading. This is great as we can now still apply blending and render objects that require special shader effects, something that isn't possible in a pure deferred rendering context.</p>
+<h2 id="a-larger-number-of-lights">A larger number of lights</h2>
+<p>What deferred rendering is often praised for, is its ability to render an enormous amount of light sources without a heavy cost on performance. Deferred rendering by itself doesn't allow for a very large amount of light sources as we'd still have to calculate each fragment's lighting component for each of the scene's light sources. What makes a large amount of light sources possible is a very neat optimization we can apply to the deferred rendering pipeline: that of <strong>light volumes</strong>.</p>
+<p>Normally when we render a fragment in a large lit scene we'd calculate the contribution of <strong>each</strong> light source in a scene, regardless of their distance to the fragment. A large portion of these light sources will never reach the fragment, so why waste all these lighting computations?</p>
+<p>The idea behind light volumes is to calculate the radius, or volume, of a light source i.e. the area where its light is able to reach fragments. As most light sources use some form of attenuation, we can use that to calculate the maximum distance or radius their light is able to reach. We then only do the expensive lighting calculations if a fragment is inside one or more of these light volumes. This can save us a considerable amount of computation as we now only calculate lighting where it's necessary.</p>
+<p>The trick to this approach is mostly figuring out the size or radius of the light volume of a light source.</p>
+<h3 id="calculating-a-light-s-volume-or-radius">Calculating a light's volume or radius</h3>
+<p>To obtain a light's volume radius we have to solve the attenuation equation for when its light contribution becomes <code>0.0</code>. For the attenuation function we'll use the function introduced in the <a href="16-light-casters.html">light casters</a> chapter:</p>
+<div class="math-display" role="math" aria-label="F_{light} = \frac{I}{K_c + K_l * d + K_q * d^2}"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>F</mi><mrow><mi>l</mi><mi>i</mi><mi>g</mi><mi>h</mi><mi>t</mi></mrow></msub><mo>=</mo><mfrac><mi>I</mi><mrow><msub><mi>K</mi><mi>c</mi></msub><mo>+</mo><msub><mi>K</mi><mi>l</mi></msub><mo>∗</mo><mi>d</mi><mo>+</mo><msub><mi>K</mi><mi>q</mi></msub><mo>∗</mo><msup><mi>d</mi><mn class="tml-lrg-pad">2</mn></msup></mrow></mfrac></mrow></math></div>
+<p>What we want to do is solve this equation for when <math><msub><mi>F</mi><mrow><mi>l</mi><mi>i</mi><mi>g</mi><mi>h</mi><mi>t</mi></mrow></msub></math> is <code>0.0</code>. However, this equation will never exactly reach the value <code>0.0</code>, so there won't be a solution. What we can do however, is not solve the equation for <code>0.0</code>, but solve it for a brightness value that is close to <code>0.0</code> but still perceived as dark. The brightness value of <math><mrow><mn>5</mn><mi>/</mi><mn>256</mn></mrow></math> would be acceptable for this chapter's demo scene; divided by 256 as the default 8-bit framebuffer can only display that many intensities per component.</p>
+<aside class="callout callout-note">
+<p>The attenuation function used is mostly dark in its visible range. If we were to limit it to an even darker brightness than <math><mrow><mn>5</mn><mi>/</mi><mn>256</mn></mrow></math>, the light volume would become too large and thus less effective. As long as a user cannot see a sudden cut-off of a light source at its volume borders we'll be fine. Of course this always depends on the type of scene; a higher brightness threshold results in smaller light volumes and thus a better efficiency, but can produce noticeable artifacts where lighting seems to break at a volume's borders.</p>
+</aside>
+<p>The attenuation equation we have to solve becomes:</p>
+<div class="math-display" role="math" aria-label="\frac{5}{256} = \frac{I_{max}}{Attenuation}"><math display="block" class="tml-display" style="display:block math;"><mrow><mfrac><mn>5</mn><mn>256</mn></mfrac><mo>=</mo><mfrac><msub><mi>I</mi><mrow><mi>m</mi><mi>a</mi><mi>x</mi></mrow></msub><mrow><mi>A</mi><mi>t</mi><mi>t</mi><mi>e</mi><mi>n</mi><mi>u</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></mfrac></mrow></math></div>
+<p>Here <math><msub><mi>I</mi><mrow><mi>m</mi><mi>a</mi><mi>x</mi></mrow></msub></math> is the light source's brightest color component. We use a light source's brightest color component as solving the equation for a light's brightest intensity value best reflects the ideal light volume radius.</p>
+<p>From here on we continue solving the equation:</p>
+<div class="math-display" role="math" aria-label="\frac{5}{256} * Attenuation = I_{max}"><math display="block" class="tml-display" style="display:block math;"><mrow><mfrac><mn>5</mn><mn>256</mn></mfrac><mo>∗</mo><mi>A</mi><mi>t</mi><mi>t</mi><mi>e</mi><mi>n</mi><mi>u</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi><mo>=</mo><msub><mi>I</mi><mrow><mi>m</mi><mi>a</mi><mi>x</mi></mrow></msub></mrow></math></div>
+<div class="math-display" role="math" aria-label="5 * Attenuation = I_{max} * 256"><math display="block" class="tml-display" style="display:block math;"><mrow><mn>5</mn><mo>∗</mo><mi>A</mi><mi>t</mi><mi>t</mi><mi>e</mi><mi>n</mi><mi>u</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi><mo>=</mo><msub><mi>I</mi><mrow><mi>m</mi><mi>a</mi><mi>x</mi></mrow></msub><mo>∗</mo><mn>256</mn></mrow></math></div>
+<div class="math-display" role="math" aria-label="Attenuation = I_{max} * \frac{256}{5}"><math display="block" class="tml-display" style="display:block math;"><mrow><mi>A</mi><mi>t</mi><mi>t</mi><mi>e</mi><mi>n</mi><mi>u</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi><mo>=</mo><msub><mi>I</mi><mrow><mi>m</mi><mi>a</mi><mi>x</mi></mrow></msub><mo>∗</mo><mfrac><mn>256</mn><mn>5</mn></mfrac></mrow></math></div>
+<div class="math-display" role="math" aria-label="K_c + K_l * d + K_q * d^2 = I_{max} * \frac{256}{5}"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>K</mi><mi>c</mi></msub><mo>+</mo><msub><mi>K</mi><mi>l</mi></msub><mo>∗</mo><mi>d</mi><mo>+</mo><msub><mi>K</mi><mi>q</mi></msub><mo>∗</mo><msup><mi>d</mi><mn class="tml-lrg-pad">2</mn></msup><mo>=</mo><msub><mi>I</mi><mrow><mi>m</mi><mi>a</mi><mi>x</mi></mrow></msub><mo>∗</mo><mfrac><mn>256</mn><mn>5</mn></mfrac></mrow></math></div>
+<div class="math-display" role="math" aria-label="K_q * d^2 + K_l * d + K_c - I_{max} * \frac{256}{5} = 0"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>K</mi><mi>q</mi></msub><mo>∗</mo><msup><mi>d</mi><mn class="tml-lrg-pad">2</mn></msup><mo>+</mo><msub><mi>K</mi><mi>l</mi></msub><mo>∗</mo><mi>d</mi><mo>+</mo><msub><mi>K</mi><mi>c</mi></msub><mo>−</mo><msub><mi>I</mi><mrow><mi>m</mi><mi>a</mi><mi>x</mi></mrow></msub><mo>∗</mo><mfrac><mn>256</mn><mn>5</mn></mfrac><mo>=</mo><mn>0</mn></mrow></math></div>
+<p>The last equation is an equation of the form <math><mrow><mi>a</mi><msup><mi>x</mi><mn class="tml-sml-pad">2</mn></msup><mo>+</mo><mi>b</mi><mi>x</mi><mo>+</mo><mi>c</mi><mo>=</mo><mn>0</mn></mrow></math>, which we can solve using the quadratic equation:</p>
+<div class="math-display" role="math" aria-label="x = \frac{-K_l + \sqrt{K_l^2 - 4 * K_q * (K_c - I_{max} * \frac{256}{5})}}{2 * K_q}"><math display="block" class="tml-display" style="display:block math;"><mrow><mi>x</mi><mo>=</mo><mfrac><mrow><mo form="prefix" stretchy="false" lspace="0em" rspace="0em">−</mo><msub><mi>K</mi><mi>l</mi></msub><mo>+</mo><msqrt><mrow><msubsup><mi>K</mi><mi>l</mi><mn class="tml-sml-pad">2</mn></msubsup><mo>−</mo><mn>4</mn><mo>∗</mo><msub><mi>K</mi><mi>q</mi></msub><mo>∗</mo><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>K</mi><mi>c</mi></msub><mo>−</mo><msub><mi>I</mi><mrow><mi>m</mi><mi>a</mi><mi>x</mi></mrow></msub><mo>∗</mo><mfrac><mn>256</mn><mn>5</mn></mfrac><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></msqrt></mrow><mrow><mn>2</mn><mo>∗</mo><msub><mi>K</mi><mi>q</mi></msub></mrow></mfrac></mrow></math></div>
+<p>This gives us a general equation that allows us to calculate <math><mi>x</mi></math> i.e. the light volume's radius for the light source given a constant, linear, and quadratic parameter:</p>
+<pre><code>float constant  = 1.0; 
+float linear    = 0.7;
+float quadratic = 1.8;
+float lightMax  = std::fmaxf(std::fmaxf(lightColor.r, lightColor.g), lightColor.b);
+float radius    = 
+  (-linear +  std::sqrtf(linear * linear - 4 * quadratic * (constant - (256.0 / 5.0) * lightMax))) 
+  / (2 * quadratic);</code></pre>
+<p>We calculate this radius for each light source of the scene and use it to only calculate lighting for that light source if a fragment is inside the light source's volume. Below is the updated lighting pass fragment shader that takes the calculated light volumes into account. Note that this approach is merely done for teaching purposes and not viable in a practical setting as we'll soon discuss:</p>
+<pre><code>struct Light {
+    [...]
+    float Radius;
+}; 
+  
+void main()
+{
+    [...]
+    for(int i = 0; i &lt; NR_LIGHTS; ++i)
+    {
+        // calculate distance between light source and current fragment
+        float distance = length(lights[i].Position - FragPos);
+        if(distance &lt; lights[i].Radius)
+        {
+            // do expensive lighting
+            [...]
+        }
+    }   
+}</code></pre>
+<p>The results are exactly the same as before, but this time each light only calculates lighting for the light sources in which volume it resides.</p>
+<p>You can find the final source code of the demo <a href="https://learnopengl.com/code_viewer_gh.php?code=src/5.advanced_lighting/8.2.deferred_shading_volumes/deferred_shading_volumes.cpp">here</a>.</p>
+<h3 id="how-we-really-use-light-volumes">How we really use light volumes</h3>
+<p>The fragment shader shown above doesn't really work in practice and only illustrates how we can <em>sort of</em> use a light's volume to reduce lighting calculations. The reality is that your GPU and GLSL are pretty bad at optimizing loops and branches. The reason for this is that shader execution on the GPU is highly parallel and most architectures have a requirement that for large collection of threads they need to run the exact same shader code for it to be efficient. This often means that a shader is run that executes <strong>all</strong> branches of an <code>if</code> statement to ensure the shader runs are the same for that group of threads, making our previous <em>radius check</em> optimization completely useless; we'd still calculate lighting for all light sources!</p>
+<p>The appropriate approach to using light volumes is to render actual spheres, scaled by the light volume radius. The centers of these spheres are positioned at the light source's position, and as it is scaled by the light volume radius the sphere exactly encompasses the light's visible volume. This is where the trick comes in: we use the deferred lighting shader for rendering the spheres.  As a rendered sphere produces fragment shader invocations that exactly match the pixels the light source affects, we only render the relevant pixels and skip all other pixels. The image below illustrates this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter41/deferred-light-volume-rendered.png" alt="Image of a light volume rendered with a deferred fragment shader in OpenGL" width="800" height="273" loading="lazy">
+</figure>
+<p>This is done for each light source in the scene, and the resulting fragments are additively blended together. The result is then the exact same scene as before, but this time rendering only the relevant fragments per light source. This effectively reduces the computations from <code>nr_objects * nr_lights</code> to <code>nr_objects + nr_lights</code>, which makes it incredibly efficient in scenes with a large number of lights. This approach is what makes deferred rendering so suitable for rendering a large number of lights.</p>
+<p>There is still an issue with this approach: face culling should be enabled (otherwise we'd render a light's effect twice) and when it is enabled the user may enter a light source's volume after which the volume isn't rendered anymore (due to back-face culling), removing the light source's influence; we can solve that by only rendering the spheres' back faces.</p>
+<p>Rendering light volumes does take its toll on performance, and while it is generally much faster than normal deferred shading for rendering a large number of lights, there's still more we can optimize. Two other popular (and more efficient) extensions on top of deferred shading exist called <strong>deferred lighting</strong> and <strong>tile-based deferred shading</strong>. These are even more efficient at rendering large amounts of light and also allow for relatively efficient MSAA.</p>
+<h2 id="deferred-rendering-vs-forward-rendering">Deferred rendering vs forward rendering</h2>
+<p>By itself (without light volumes), deferred shading is a nice optimization as each pixel only runs a single fragment shader, compared to forward rendering where we'd often run the fragment shader multiple times per pixel. Deferred rendering does come with a few disadvantages though: a large memory overhead, no MSAA, and blending still has to be done with forward rendering.</p>
+<p>When you have a small scene and not too many lights, deferred rendering is not necessarily faster and sometimes even slower as the overhead then outweighs the benefits of deferred rendering. In more complex scenes, deferred rendering quickly becomes a significant optimization; especially with the more advanced optimization extensions. In addition, some render effects (especially post-processing effects) become cheaper on a deferred render pipeline as a lot of scene inputs are already available from the g-buffer.</p>
+<p>As a final note I'd like to mention that basically all effects that can be accomplished with forward rendering can also be implemented in a deferred rendering context; this often only requires a small translation step. For instance, if we want to use normal mapping in a deferred renderer, we'd change the geometry pass shaders to output a world-space normal extracted from a normal map (using a TBN matrix) instead of the surface normal; the lighting calculations in the lighting pass don't need to change at all. And if you want parallax mapping to work, you'd want to first displace the texture coordinates in the geometry pass before sampling an object's diffuse, specular, and normal textures. Once you understand the idea behind deferred rendering, it's not too difficult to get creative.</p>
+<h2 id="additional-resources">Additional resources</h2>
+<ul>
+  <li><a href="http://ogldev.atspace.co.uk/www/tutorial35/tutorial35.html">Tutorial 35: Deferred Shading - Part 1</a>: a three-part deferred shading tutorial by OGLDev.</li>
+  <li><a href="https://software.intel.com/sites/default/files/m/d/4/1/d/8/lauritzen_deferred_shading_siggraph_2010.pdf">Deferred Rendering for Current and
+Future Rendering Pipelines</a>: slides by Andrew Lauritzen discussing high-level tile-based deferred shading and deferred lighting.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="40-bloom.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Bloom</span>
+        </a>
+        <a href="42-ssao.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>SSAO</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

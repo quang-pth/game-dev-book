@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diffuse irradiance — Learn OpenGL</title>
+<meta name="description" content="Diffuse irradiance — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">45 · Diffuse irradiance</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#pbr-and-hdr">PBR and HDR</a>
+<ul>
+  <li><a href="#the-radiance-hdr-file-format">The radiance HDR file format</a></li>
+  <li><a href="#hdr-and-stb-image-h">HDR and stb_image.h</a></li>
+  <li><a href="#from-equirectangular-to-cubemap">From Equirectangular to Cubemap</a></li>
+</ul></li>
+<li><a href="#cubemap-convolution">Cubemap convolution</a></li>
+<li><a href="#pbr-and-indirect-irradiance-lighting">PBR and indirect irradiance lighting</a></li>
+<li><a href="#further-reading">Further reading</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · PBR · IBL · 45</p>
+      <h1>Diffuse irradiance</h1>
+
+      <div lang="en">
+<p>IBL, or <strong>image based lighting</strong>, is a collection of techniques to light objects, not by direct analytical lights as in the <a href="44-lighting.html">previous</a> chapter, but by treating the surrounding environment as one big light source. This is generally accomplished by manipulating a cubemap environment map (taken from the real world or generated from a 3D scene) such that we can directly use it in our lighting equations: treating each cubemap texel as a light emitter. This way we can effectively capture an environment's global lighting and general feel, giving objects a better sense of <em>belonging</em> in their environment.</p>
+<p>As image based lighting algorithms capture the lighting of some (global) environment, its input is  considered a more precise form of ambient lighting, even a crude approximation of global illumination. This makes IBL interesting for PBR as objects look significantly more physically accurate when we take the environment's lighting into account.</p>
+<p>To start introducing IBL into our PBR system let's again take a quick look at the reflectance equation:</p>
+<div class="math-display" role="math" aria-label="L_o(p,\omega_o) = \int\limits_{\Omega} 
+    	(k_d\frac{c}{\pi} + k_s\frac{DFG}{4(\omega_o \cdot n)(\omega_i \cdot n)})
+    	L_i(p,\omega_i) n \cdot \omega_i  d\omega_i"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>L</mi><mi>o</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>o</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><mrow><munder><mo movablelimits="false">∫</mo><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></munder></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>k</mi><mi>d</mi></msub><mfrac><mi>c</mi><mi>π</mi></mfrac><mo>+</mo><msub><mi>k</mi><mi>s</mi></msub><mfrac><mrow><mi>D</mi><mi>F</mi><mi>G</mi></mrow><mrow><mn>4</mn><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>ω</mi><mi>o</mi></msub><mo>⋅</mo><mi>n</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>ω</mi><mi>i</mi></msub><mo>⋅</mo><mi>n</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></mfrac><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><msub><mi>L</mi><mi>i</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>i</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mi>n</mi><mo>⋅</mo><msub><mi>ω</mi><mi>i</mi></msub><mi>d</mi><msub><mi>ω</mi><mi>i</mi></msub></mrow></math></div>
+<p>As described before, our main goal is to solve the integral of all incoming light directions <math><msub><mi>w</mi><mi>i</mi></msub></math> over the hemisphere <math><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></math> . Solving the integral in the previous chapter was easy as we knew beforehand the exact few light directions <math><msub><mi>w</mi><mi>i</mi></msub></math> that contributed to the integral.
+  This time however, <strong>every</strong> incoming light direction <math><msub><mi>w</mi><mi>i</mi></msub></math> from the surrounding environment could potentially have some radiance making it less trivial to solve the integral. This gives us two main requirements for solving the integral:</p>
+<ul>
+  <li>We need some way to retrieve the scene's radiance given any direction vector <math><msub><mi>w</mi><mi>i</mi></msub></math>.</li>
+  <li>Solving the integral needs to be fast and real-time.</li>
+</ul>
+<p>Now, the first requirement is relatively easy. We've already hinted it, but one way of representing an environment or scene's irradiance is in the form of a (processed) environment cubemap. Given such a cubemap, we can visualize every texel of the cubemap as one single emitting light source. By sampling this cubemap with any direction vector <math><msub><mi>w</mi><mi>i</mi></msub></math>, we retrieve the scene's radiance from that direction.</p>
+<p>Getting the scene's radiance given any direction vector <math><msub><mi>w</mi><mi>i</mi></msub></math> is then as simple as:</p>
+<pre><code>vec3 radiance = texture(_cubemapEnvironment, w_i).rgb;</code></pre>
+<p>Still, solving the integral requires us to sample the environment map from not just one direction, but all possible directions <math><msub><mi>w</mi><mi>i</mi></msub></math> over the hemisphere <math><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></math> which is far too expensive for each fragment shader invocation. To solve the integral in a more efficient fashion we'll want to <em>pre-process</em> or <strong>pre-compute</strong> most of the computations. For this we'll have to delve a bit deeper into the reflectance equation:</p>
+<div class="math-display" role="math" aria-label="L_o(p,\omega_o) = \int\limits_{\Omega} 
+    	(k_d\frac{c}{\pi} + k_s\frac{DFG}{4(\omega_o \cdot n)(\omega_i \cdot n)})
+    	L_i(p,\omega_i) n \cdot \omega_i  d\omega_i"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>L</mi><mi>o</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>o</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><mrow><munder><mo movablelimits="false">∫</mo><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></munder></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>k</mi><mi>d</mi></msub><mfrac><mi>c</mi><mi>π</mi></mfrac><mo>+</mo><msub><mi>k</mi><mi>s</mi></msub><mfrac><mrow><mi>D</mi><mi>F</mi><mi>G</mi></mrow><mrow><mn>4</mn><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>ω</mi><mi>o</mi></msub><mo>⋅</mo><mi>n</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>ω</mi><mi>i</mi></msub><mo>⋅</mo><mi>n</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></mfrac><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><msub><mi>L</mi><mi>i</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>i</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mi>n</mi><mo>⋅</mo><msub><mi>ω</mi><mi>i</mi></msub><mi>d</mi><msub><mi>ω</mi><mi>i</mi></msub></mrow></math></div>
+<p>Taking a good look at the reflectance equation we find that the diffuse <math><msub><mi>k</mi><mi>d</mi></msub></math> and specular <math><msub><mi>k</mi><mi>s</mi></msub></math> term of the BRDF are independent from each other and we can split the integral in two:</p>
+<div class="math-display" role="math" aria-label="L_o(p,\omega_o) = 
+		\int\limits_{\Omega} (k_d\frac{c}{\pi}) L_i(p,\omega_i) n \cdot \omega_i  d\omega_i
+		+ 
+		\int\limits_{\Omega} (k_s\frac{DFG}{4(\omega_o \cdot n)(\omega_i \cdot n)})
+			L_i(p,\omega_i) n \cdot \omega_i  d\omega_i"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>L</mi><mi>o</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>o</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><mrow><munder><mo movablelimits="false">∫</mo><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></munder></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>k</mi><mi>d</mi></msub><mfrac><mi>c</mi><mi>π</mi></mfrac><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><msub><mi>L</mi><mi>i</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>i</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mi>n</mi><mo>⋅</mo><msub><mi>ω</mi><mi>i</mi></msub><mi>d</mi><msub><mi>ω</mi><mi>i</mi></msub><mo>+</mo><mrow><munder><mo movablelimits="false">∫</mo><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></munder></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>k</mi><mi>s</mi></msub><mfrac><mrow><mi>D</mi><mi>F</mi><mi>G</mi></mrow><mrow><mn>4</mn><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>ω</mi><mi>o</mi></msub><mo>⋅</mo><mi>n</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><msub><mi>ω</mi><mi>i</mi></msub><mo>⋅</mo><mi>n</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></mfrac><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><msub><mi>L</mi><mi>i</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>i</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mi>n</mi><mo>⋅</mo><msub><mi>ω</mi><mi>i</mi></msub><mi>d</mi><msub><mi>ω</mi><mi>i</mi></msub></mrow></math></div>
+<p>By splitting the integral in two parts we can focus on both the diffuse and specular term individually; the focus of this chapter being on the diffuse integral.</p>
+<p>Taking a closer look at the diffuse integral we find that the diffuse lambert term is a constant term (the color <math><mi>c</mi></math>, the refraction ratio <math><msub><mi>k</mi><mi>d</mi></msub></math>, and <math><mi>π</mi></math> are constant over the integral) and not dependent on any of the integral variables. Given this, we can move the constant term out of the diffuse integral:</p>
+<div class="math-display" role="math" aria-label="L_o(p,\omega_o) = 
+		k_d\frac{c}{\pi} \int\limits_{\Omega} L_i(p,\omega_i) n \cdot \omega_i  d\omega_i"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>L</mi><mi>o</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>o</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><msub><mi>k</mi><mi>d</mi></msub><mfrac><mi>c</mi><mi>π</mi></mfrac><mrow><munder><mo movablelimits="false">∫</mo><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></munder></mrow><msub><mi>L</mi><mi>i</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>i</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mi>n</mi><mo>⋅</mo><msub><mi>ω</mi><mi>i</mi></msub><mi>d</mi><msub><mi>ω</mi><mi>i</mi></msub></mrow></math></div>
+<p>This gives us an integral that only depends on <math><msub><mi>w</mi><mi>i</mi></msub></math> (assuming <math><mi>p</mi></math> is at the center of the environment map). With this knowledge, we can calculate or <em>pre-compute</em> a new cubemap that stores in each sample direction (or texel) <math><msub><mi>w</mi><mi>o</mi></msub></math> the diffuse integral's result by <strong>convolution</strong>.</p>
+<p>Convolution is applying some computation to each entry in a data set considering all other entries in the data set; the data set being the scene's radiance or environment map. Thus for every sample direction in the cubemap, we take all other sample directions over the hemisphere <math><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></math> into account.</p>
+<p>To convolute an environment map we solve the integral for each output <math><msub><mi>w</mi><mi>o</mi></msub></math> sample direction by discretely sampling a large number of directions <math><msub><mi>w</mi><mi>i</mi></msub></math> over the hemisphere <math><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></math> and averaging their radiance. The hemisphere we build the sample directions <math><msub><mi>w</mi><mi>i</mi></msub></math> from is oriented towards the output <math><msub><mi>w</mi><mi>o</mi></msub></math> sample direction we're convoluting.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/ibl-hemisphere-sample.png" alt="Convoluting a cubemap on a hemisphere for a PBR irradiance map." width="350" height="259" loading="lazy">
+</figure>
+<p>This pre-computed cubemap, that for each sample direction <math><msub><mi>w</mi><mi>o</mi></msub></math> stores the integral result, can be thought of as the pre-computed sum of all indirect diffuse light of the scene hitting some surface aligned along direction <math><msub><mi>w</mi><mi>o</mi></msub></math>. Such a cubemap is known as an <strong>irradiance map</strong> seeing as the convoluted cubemap effectively allows us to directly sample the scene's (pre-computed) irradiance from any direction <math><msub><mi>w</mi><mi>o</mi></msub></math>.</p>
+<aside class="callout callout-note">
+<p>The radiance equation also depends on a position <math><mi>p</mi></math>, which we've assumed to be at the center of the irradiance map. This does mean all diffuse indirect light must come from a single environment map which may break the illusion of reality (especially indoors). Render engines solve this by placing <strong>reflection probes</strong> all over the scene where each reflection probes calculates its own irradiance map of its surroundings. This way, the irradiance (and radiance) at position <math><mi>p</mi></math> is the interpolated irradiance between its closest reflection probes. For now, we assume we always sample the environment map from its center.</p>
+</aside>
+<p>Below is an example of a cubemap environment map and its resulting irradiance map (courtesy of <a href="http://www.indiedb.com/features/using-image-based-lighting-ibl">wave engine</a>), averaging the scene's radiance for every direction <math><msub><mi>w</mi><mi>o</mi></msub></math>.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/ibl-irradiance.png" alt="The effect of convoluting a cubemap environment map." width="800" height="300" loading="lazy">
+</figure>
+<p>By storing the convoluted result in each cubemap texel (in the direction of <math><msub><mi>w</mi><mi>o</mi></msub></math>), the irradiance map displays somewhat like an average color or lighting display of the environment. Sampling any direction from this environment map will give us the scene's irradiance in that particular direction.</p>
+<h2 id="pbr-and-hdr">PBR and HDR</h2>
+<p>We've briefly touched upon it in the <a href="44-lighting.html">previous</a> chapter: taking the high dynamic range of your scene's lighting into account in a PBR pipeline is incredibly important. As PBR bases most of its inputs on real physical properties and measurements it makes sense to closely match the incoming light values to their physical equivalents. Whether we make educated guesses on each light's radiant flux or use their <a href="https://en.wikipedia.org/wiki/Lumen_(unit)">direct physical equivalent</a>, the difference between a simple light bulb or the sun is significant either way. Without working in an <a href="39-hdr.html">HDR</a> render environment it's impossible to correctly specify each light's relative  intensity.</p>
+<p>So, PBR and HDR go hand in hand, but how does it all relate to image based lighting? We've seen in  the previous chapter that it's relatively easy to get PBR working in HDR. However, seeing as for image based lighting we base the environment's indirect light intensity on the color values of an environment cubemap we need some way to store the lighting's high dynamic range into an environment map.</p>
+<p>The environment maps we've been using so far as cubemaps (used as <a href="27-cubemaps.html">skyboxes</a> for instance) are in low dynamic range (LDR). We directly used their color values from the individual face images, ranged between <code>0.0</code> and <code>1.0</code>, and processed them as is. While this may work fine for visual output, when taking them as physical input parameters it's not going to work.</p>
+<h3 id="the-radiance-hdr-file-format">The radiance HDR file format</h3>
+<p>Enter the radiance file format. The radiance file format (with the <code>.hdr</code> extension) stores a full cubemap with all 6 faces as floating point data. This allows us to specify color values outside the <code>0.0</code> to <code>1.0</code> range to give lights their correct color intensities. The file format also uses a clever trick to store each floating point value, not as a 32 bit value per channel, but 8 bits per channel using the color's alpha channel as an exponent (this does come with a loss of precision). This works quite well, but requires the parsing program to re-convert each color to their floating point equivalent.</p>
+<p>There are quite a few radiance HDR environment maps freely available from sources like <a href="http://www.hdrlabs.com/sibl/archive.html">sIBL archive</a> of which you can see an example below:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/ibl-hdr-radiance.png" alt="Example of an equirectangular map" width="800" height="398" loading="lazy">
+</figure>
+<p>This may not be exactly what you were expecting, as the image appears distorted and doesn't show any of the 6 individual cubemap faces of environment maps we've seen before. This environment map is projected from a sphere onto a flat plane such that we can more easily store the environment into a single image known as an <strong>equirectangular map</strong>. This does come with a small caveat as most of the visual resolution is stored in the horizontal view direction, while less is preserved in the bottom and top directions. In most cases this is a decent compromise as with almost any renderer you'll find most of the interesting lighting and surroundings in the horizontal viewing directions.</p>
+<h3 id="hdr-and-stb-image-h">HDR and stb_image.h</h3>
+<p>Loading radiance HDR images directly requires some knowledge of the <a href="http://radsite.lbl.gov/radiance/refer/Notes/picture_format.html">file format</a>  which isn't too difficult, but cumbersome nonetheless. Lucky for us, the popular one header library <a href="https://github.com/nothings/stb/blob/master/stb_image.h">stb_image.h</a> supports loading radiance HDR images directly as an array of floating point values which perfectly fits our needs. With <code>stb_image</code> added to your project, loading an HDR image is now as simple as follows:</p>
+<pre><code>#include &quot;stb_image.h&quot;
+[...]
+
+stbi_set_flip_vertically_on_load(true);
+int width, height, nrComponents;
+float *data = stbi_loadf(&quot;newport_loft.hdr&quot;, &amp;width, &amp;height, &amp;nrComponents, 0);
+unsigned int hdrTexture;
+if (data)
+{
+    glGenTextures(1, &amp;hdrTexture);
+    glBindTexture(GL_TEXTURE_2D, hdrTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, width, height, 0, GL_RGB, GL_FLOAT, data); 
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    stbi_image_free(data);
+}
+else
+{
+    std::cout &lt;&lt; &quot;Failed to load HDR image.&quot; &lt;&lt; std::endl;
+}</code></pre>
+<p><code>stb_image.h</code> automatically maps the HDR values to a list of floating point values: 32 bits per channel and 3 channels per color by default. This is all we need to store the equirectangular HDR environment map into a 2D floating point texture.</p>
+<h3 id="from-equirectangular-to-cubemap">From Equirectangular to Cubemap</h3>
+<p>It is possible to use the equirectangular map directly for environment lookups, but these operations can be relatively expensive in which case a direct cubemap sample is more performant. Therefore, in this chapter we'll first convert the equirectangular image to a cubemap for further processing. Note that in the process we also show how to sample an equirectangular map as if it was a 3D environment map in which case you're free to pick whichever solution you prefer.</p>
+<p>To convert an equirectangular image into a cubemap we need to render a (unit) cube and project the equirectangular map on all of the cube's faces from the inside and take 6 images of each of the cube's sides as a cubemap face. The vertex shader of this cube simply renders the cube as is and passes its local position to the fragment shader as a 3D sample vector:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+
+out vec3 localPos;
+
+uniform mat4 projection;
+uniform mat4 view;
+
+void main()
+{
+    localPos = aPos;  
+    gl_Position =  projection * view * vec4(localPos, 1.0);
+}</code></pre>
+<p>For the fragment shader, we color each part of the cube as if we neatly folded the equirectangular map onto each side of the cube. To accomplish this, we take the fragment's sample direction as interpolated from the cube's local position and then use this direction vector and some trigonometry magic (spherical to cartesian) to sample the equirectangular map as if it's a cubemap itself. We directly store the result onto the cube-face's fragment which should be all we need to do:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+in vec3 localPos;
+
+uniform sampler2D equirectangularMap;
+
+const vec2 invAtan = vec2(0.1591, 0.3183);
+vec2 SampleSphericalMap(vec3 v)
+{
+    vec2 uv = vec2(atan(v.z, v.x), asin(v.y));
+    uv *= invAtan;
+    uv += 0.5;
+    return uv;
+}
+
+void main()
+{		
+    vec2 uv = SampleSphericalMap(normalize(localPos)); // make sure to normalize localPos
+    vec3 color = texture(equirectangularMap, uv).rgb;
+    
+    FragColor = vec4(color, 1.0);
+}</code></pre>
+<p>If you render a cube at the center of the scene given an HDR equirectangular map you'll get something that looks like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/ibl-equirectangular-projection.png" alt="OpenGL render of an equirectangular map converted to a cubemap." width="600" height="443" loading="lazy">
+</figure>
+<p>This demonstrates that we effectively mapped an equirectangular image onto a cubic shape, but doesn't yet help us in converting the source HDR image to a cubemap texture. To accomplish this we have to render the same cube 6 times, looking at each individual face of the cube, while recording its visual result with a <a href="26-framebuffers.html">framebuffer</a> object:</p>
+<pre><code>unsigned int captureFBO, captureRBO;
+glGenFramebuffers(1, &amp;captureFBO);
+glGenRenderbuffers(1, &amp;captureRBO);
+
+glBindFramebuffer(GL_FRAMEBUFFER, captureFBO);
+glBindRenderbuffer(GL_RENDERBUFFER, captureRBO);
+glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, 512, 512);
+glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, captureRBO);</code></pre>
+<p>Of course, we then also generate the corresponding cubemap color textures, pre-allocating memory for each of its 6 faces:</p>
+<pre><code>unsigned int envCubemap;
+glGenTextures(1, &amp;envCubemap);
+glBindTexture(GL_TEXTURE_CUBE_MAP, envCubemap);
+for (unsigned int i = 0; i &lt; 6; ++i)
+{
+    // note that we store each face with 16 bit floating point values
+    glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB16F, 
+                 512, 512, 0, GL_RGB, GL_FLOAT, nullptr);
+}
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);</code></pre>
+<p>Then what's left to do is capture the equirectangular 2D texture onto the cubemap faces.</p>
+<p>I won't go over the details as the code details topics previously discussed in the <a href="26-framebuffers.html">framebuffer</a> and <a href="36-point-shadows.html">point shadows</a> chapters, but it effectively boils down to setting up 6 different view matrices (facing  each side of the cube), set up a projection matrix with a fov of <code>90</code> degrees to capture the entire face, and render a cube 6 times storing the results in a floating point framebuffer:</p>
+<pre><code>glm::mat4 captureProjection = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
+glm::mat4 captureViews[] = 
+{
+   glm::lookAt(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3( 1.0f,  0.0f,  0.0f), glm::vec3(0.0f, -1.0f,  0.0f)),
+   glm::lookAt(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(-1.0f,  0.0f,  0.0f), glm::vec3(0.0f, -1.0f,  0.0f)),
+   glm::lookAt(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3( 0.0f,  1.0f,  0.0f), glm::vec3(0.0f,  0.0f,  1.0f)),
+   glm::lookAt(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3( 0.0f, -1.0f,  0.0f), glm::vec3(0.0f,  0.0f, -1.0f)),
+   glm::lookAt(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3( 0.0f,  0.0f,  1.0f), glm::vec3(0.0f, -1.0f,  0.0f)),
+   glm::lookAt(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3( 0.0f,  0.0f, -1.0f), glm::vec3(0.0f, -1.0f,  0.0f))
+};
+
+// convert HDR equirectangular environment map to cubemap equivalent
+equirectangularToCubemapShader.use();
+equirectangularToCubemapShader.setInt(&quot;equirectangularMap&quot;, 0);
+equirectangularToCubemapShader.setMat4(&quot;projection&quot;, captureProjection);
+glActiveTexture(GL_TEXTURE0);
+glBindTexture(GL_TEXTURE_2D, hdrTexture);
+
+glViewport(0, 0, 512, 512); // don't forget to configure the viewport to the capture dimensions.
+glBindFramebuffer(GL_FRAMEBUFFER, captureFBO);
+for (unsigned int i = 0; i &lt; 6; ++i)
+{
+    equirectangularToCubemapShader.setMat4(&quot;view&quot;, captureViews[i]);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, 
+                           GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, envCubemap, 0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    renderCube(); // renders a 1x1 cube
+}
+glBindFramebuffer(GL_FRAMEBUFFER, 0);</code></pre>
+<p>We take the color attachment of the framebuffer and switch its texture target around for every face of the cubemap, directly rendering the scene into one of the cubemap's faces. Once this routine has finished (which we only have to do once), the cubemap <code>envCubemap</code> should be the cubemapped environment version of our original HDR image.</p>
+<p>Let's test the cubemap by writing a very simple skybox shader to display the cubemap around us:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+
+uniform mat4 projection;
+uniform mat4 view;
+
+out vec3 localPos;
+
+void main()
+{
+    localPos = aPos;
+
+    mat4 rotView = mat4(mat3(view)); // remove translation from the view matrix
+    vec4 clipPos = projection * rotView * vec4(localPos, 1.0);
+
+    gl_Position = clipPos.xyww;
+}</code></pre>
+<p>Note the <code>xyww</code> trick here that ensures the depth value of the rendered cube fragments always end up at <code>1.0</code>, the maximum depth value, as described in the <a href="27-cubemaps.html">cubemap</a> chapter. Do note that we need to change the depth comparison function to <code>GL_LEQUAL</code>:</p>
+<pre><code>glDepthFunc(GL_LEQUAL);</code></pre>
+<p>The fragment shader then directly samples the cubemap environment map using the cube's local fragment position:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+in vec3 localPos;
+  
+uniform samplerCube environmentMap;
+  
+void main()
+{
+    vec3 envColor = texture(environmentMap, localPos).rgb;
+    
+    envColor = envColor / (envColor + vec3(1.0));
+    envColor = pow(envColor, vec3(1.0/2.2)); 
+  
+    FragColor = vec4(envColor, 1.0);
+}</code></pre>
+<p>We sample the environment map using its interpolated vertex cube positions that directly correspond to the correct direction vector to sample. Seeing as the camera's translation components are ignored, rendering this shader over a cube should give you the environment map as a non-moving background. Also, as we directly output the environment map's HDR values to the default LDR framebuffer, we want to properly tone map the color values. Furthermore, almost all HDR maps are in linear color space by default so we need to apply <a href="34-gamma-correction.html">gamma correction</a> before writing to the default framebuffer.</p>
+<p>Now rendering the sampled environment map over the previously rendered spheres should look something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/ibl-hdr-environment-mapped.png" alt="Render the converted cubemap as a skybox." width="600" height="445" loading="lazy">
+</figure>
+<p>Well... it took us quite a bit of setup to get here, but we successfully managed to read an HDR environment map, convert it from its equirectangular mapping to a cubemap, and render the HDR cubemap into the scene as a skybox. Furthermore, we set up a small system to render onto all 6 faces of a cubemap, which we'll need again when <strong>convoluting</strong> the environment map. You can find the source code of the entire conversion process <a href="https://learnopengl.com/code_viewer_gh.php?code=src/6.pbr/2.1.1.ibl_irradiance_conversion/ibl_irradiance_conversion.cpp">here</a>.</p>
+<h2 id="cubemap-convolution">Cubemap convolution</h2>
+<p>As described at the start of the chapter, our main goal is to solve the integral for all diffuse indirect lighting given the scene's irradiance in the form of a cubemap environment map. We know that we can get the radiance of the scene <math><mrow><mi>L</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>w</mi><mi>i</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></math> in a particular direction by sampling an HDR environment map in direction <math><msub><mi>w</mi><mi>i</mi></msub></math>. To solve the integral, we have to sample the scene's radiance from all possible directions within the hemisphere <math><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></math> for each fragment.</p>
+<p>It is however computationally impossible to sample the environment's lighting from every possible direction in <math><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></math>, the number of possible directions is theoretically infinite. We can however, approximate the number of directions by taking a finite number of directions or samples, spaced uniformly or taken randomly from within the hemisphere, to get a fairly accurate approximation of the irradiance; effectively solving the integral <math><mo movablelimits="false" lspace="0em" rspace="0em">∫</mo></math> discretely</p>
+<p>It is however still too expensive to do this for every fragment in real-time as the number of samples needs to be significantly large for decent results, so we want to <strong>pre-compute</strong> this. Since the orientation of the hemisphere decides where we capture the irradiance, we can pre-calculate the irradiance for every possible hemisphere orientation oriented around all outgoing directions <math><msub><mi>w</mi><mi>o</mi></msub></math>:</p>
+<div class="math-display" role="math" aria-label="L_o(p,\omega_o) = 
+		k_d\frac{c}{\pi} \int\limits_{\Omega} L_i(p,\omega_i) n \cdot \omega_i  d\omega_i"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>L</mi><mi>o</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>o</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><msub><mi>k</mi><mi>d</mi></msub><mfrac><mi>c</mi><mi>π</mi></mfrac><mrow><munder><mo movablelimits="false">∫</mo><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></munder></mrow><msub><mi>L</mi><mi>i</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ω</mi><mi>i</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mi>n</mi><mo>⋅</mo><msub><mi>ω</mi><mi>i</mi></msub><mi>d</mi><msub><mi>ω</mi><mi>i</mi></msub></mrow></math></div>
+<p>Given any direction vector <math><msub><mi>w</mi><mi>i</mi></msub></math> in the lighting pass, we can then sample the pre-computed irradiance map to retrieve the total diffuse irradiance from direction <math><msub><mi>w</mi><mi>i</mi></msub></math>. To determine the amount of indirect diffuse (irradiant) light at a fragment surface, we retrieve the total irradiance from the hemisphere oriented around its surface normal. Obtaining the scene's irradiance is then as simple as:</p>
+<pre><code>vec3 irradiance = texture(irradianceMap, N).rgb;</code></pre>
+<p>Now, to generate the irradiance map, we need to convolute the environment's lighting as converted to a cubemap. Given that for each fragment the surface's hemisphere is oriented along the normal vector <math><mi>N</mi></math>, convoluting a cubemap equals calculating the total averaged radiance of each direction <math><msub><mi>w</mi><mi>i</mi></msub></math> in the hemisphere <math><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></math> oriented along <math><mi>N</mi></math>.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/ibl-hemisphere-sample-normal.png" alt="Convoluting a cubemap on a hemisphere (oriented around the normal) for a PBR irradiance map." width="350" height="259" loading="lazy">
+</figure>
+<p>Thankfully, all of the cumbersome setup of this chapter isn't all for nothing as we can now directly take the converted cubemap, convolute it in a fragment shader, and capture its result in a new cubemap using a framebuffer that renders to all 6 face directions. As we've already set this up for converting the equirectangular environment map to a cubemap, we can take the exact same approach but use a different fragment shader:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+in vec3 localPos;
+
+uniform samplerCube environmentMap;
+
+const float PI = 3.14159265359;
+
+void main()
+{		
+    // the sample direction equals the hemisphere's orientation 
+    vec3 normal = normalize(localPos);
+  
+    vec3 irradiance = vec3(0.0);
+  
+    [...] // convolution code
+  
+    FragColor = vec4(irradiance, 1.0);
+}</code></pre>
+<p>With <code>environmentMap</code> being the HDR cubemap as converted from the equirectangular HDR environment map.</p>
+<p>There are many ways to convolute the environment map, but for this chapter we're going to generate a fixed amount of sample vectors for each cubemap texel along a hemisphere <math><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></math> oriented around the sample direction and average the results. The fixed amount of sample vectors will be uniformly spread inside the hemisphere. Note that an integral is a continuous function and discretely sampling its function given a fixed amount of sample vectors will be an approximation. The more sample vectors we use, the better we approximate the integral.</p>
+<p>The integral <math><mo movablelimits="false" lspace="0em" rspace="0em">∫</mo></math> of the reflectance equation revolves around the solid angle <math><mrow><mi>d</mi><mi>w</mi></mrow></math> which is rather difficult to work with. Instead of integrating over the solid angle <math><mrow><mi>d</mi><mi>w</mi></mrow></math> we'll integrate over its equivalent spherical coordinates <math><mi>θ</mi></math> and <math><mi>ϕ</mi></math>.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/ibl-spherical-integrate.png" alt="Converting the solid angle over the equivalent polar azimuth and inclination angle for PBR" width="541" height="297" loading="lazy">
+</figure>
+<p>We use the polar azimuth <math><mi>ϕ</mi></math> angle to sample around the ring of the hemisphere between <math><mn>0</mn></math> and <math><mrow><mn>2</mn><mi>π</mi></mrow></math>, and use the inclination zenith <math><mi>θ</mi></math> angle between <math><mn>0</mn></math> and <math><mrow><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>π</mi></mrow></math> to sample the increasing rings of the hemisphere. This will give us the updated reflectance integral:</p>
+<div class="math-display" role="math" aria-label="L_o(p,\phi_o, \theta_o) = 
+        k_d\frac{c}{\pi} \int_{\phi = 0}^{2\pi} \int_{\theta = 0}^{\frac{1}{2}\pi} L_i(p,\phi_i, \theta_i) \cos(\theta) \sin(\theta)  d\phi d\theta"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>L</mi><mi>o</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ϕ</mi><mi>o</mi></msub><mo separator="true">,</mo><msub><mi>θ</mi><mi>o</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><msub><mi>k</mi><mi>d</mi></msub><mfrac><mi>c</mi><mi>π</mi></mfrac><msubsup><mo movablelimits="false">∫</mo><mrow><mi>ϕ</mi><mo>=</mo><mn>0</mn></mrow><mrow><mn>2</mn><mi>π</mi></mrow></msubsup><msubsup><mo movablelimits="false">∫</mo><mrow><mi>θ</mi><mo>=</mo><mn>0</mn></mrow><mrow><mfrac><mn scriptlevel="2" style="math-depth:2;">1</mn><mn scriptlevel="2" style="math-depth:2;">2</mn></mfrac><mi>π</mi></mrow></msubsup><msub><mi>L</mi><mi>i</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ϕ</mi><mi>i</mi></msub><mo separator="true">,</mo><msub><mi>θ</mi><mi>i</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mrow><mi>cos</mi><mo>⁡</mo></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>θ</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mrow><mi>sin</mi><mo>⁡</mo></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>θ</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mi>d</mi><mi>ϕ</mi><mi>d</mi><mi>θ</mi></mrow></math></div>
+<p>Solving the integral requires us to take a fixed number of discrete samples within the hemisphere <math><mrow><mi mathvariant="normal">Ω</mi><mspace></mspace></mrow></math> and averaging their results. This translates the integral to the following discrete version as based on the <a href="https://en.wikipedia.org/wiki/Riemann_sum">Riemann sum</a> given <math><mrow><mi>n</mi><mn>1</mn></mrow></math> and <math><mrow><mi>n</mi><mn>2</mn></mrow></math> discrete samples on each spherical coordinate respectively:</p>
+<div class="math-display" role="math" aria-label="L_o(p,\phi_o, \theta_o) = 
+        k_d \frac{c\pi}{n1 n2} \sum_{\phi = 0}^{n1} \sum_{\theta = 0}^{n2} L_i(p,\phi_i, \theta_i) \cos(\theta) \sin(\theta)  d\phi d\theta"><math display="block" class="tml-display" style="display:block math;"><mrow><msub><mi>L</mi><mi>o</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ϕ</mi><mi>o</mi></msub><mo separator="true">,</mo><msub><mi>θ</mi><mi>o</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mo>=</mo><msub><mi>k</mi><mi>d</mi></msub><mfrac><mrow><mi>c</mi><mi>π</mi></mrow><mrow><mi>n</mi><mn>1</mn><mi>n</mi><mn>2</mn></mrow></mfrac><mrow><munderover><mo movablelimits="false">∑</mo><mrow><mi>ϕ</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>n</mi><mn>1</mn></mrow></munderover></mrow><mrow><munderover><mo movablelimits="false">∑</mo><mrow><mi>θ</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>n</mi><mn>2</mn></mrow></munderover></mrow><msub><mi>L</mi><mi>i</mi></msub><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>p</mi><mo separator="true">,</mo><msub><mi>ϕ</mi><mi>i</mi></msub><mo separator="true">,</mo><msub><mi>θ</mi><mi>i</mi></msub><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mrow><mi>cos</mi><mo>⁡</mo></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>θ</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mrow><mi>sin</mi><mo>⁡</mo></mrow><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>θ</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mi>d</mi><mi>ϕ</mi><mi>d</mi><mi>θ</mi></mrow></math></div>
+<p>As we sample both spherical values discretely, each sample will approximate or average an area on the hemisphere as the image before shows. Note that (due to the general properties of a spherical shape) the hemisphere's discrete sample area gets smaller the higher the zenith angle <math><mi>θ</mi></math> as the sample regions converge towards the center top. To compensate for the smaller areas, we weigh its contribution by scaling the area by <math><mrow><mrow><mi>sin</mi><mo>⁡</mo><mspace width="0.1667em"></mspace></mrow><mi>θ</mi></mrow></math>.</p>
+<p>Discretely sampling the hemisphere given the integral's spherical coordinates translates to the following fragment code:</p>
+<pre><code>vec3 irradiance = vec3(0.0);  
+
+vec3 up    = vec3(0.0, 1.0, 0.0);
+vec3 right = normalize(cross(up, normal));
+up         = normalize(cross(normal, right));
+
+float sampleDelta = 0.025;
+float nrSamples = 0.0; 
+for(float phi = 0.0; phi &lt; 2.0 * PI; phi += sampleDelta)
+{
+    for(float theta = 0.0; theta &lt; 0.5 * PI; theta += sampleDelta)
+    {
+        // spherical to cartesian (in tangent space)
+        vec3 tangentSample = vec3(sin(theta) * cos(phi),  sin(theta) * sin(phi), cos(theta));
+        // tangent space to world
+        vec3 sampleVec = tangentSample.x * right + tangentSample.y * up + tangentSample.z * N; 
+
+        irradiance += texture(environmentMap, sampleVec).rgb * cos(theta) * sin(theta);
+        nrSamples++;
+    }
+}
+irradiance = PI * irradiance * (1.0 / float(nrSamples));</code></pre>
+<p>We specify a fixed <code>sampleDelta</code> delta value to traverse the hemisphere; decreasing or increasing the sample delta will increase or decrease the accuracy respectively.</p>
+<p>From within both loops, we take both spherical coordinates to convert them to a 3D Cartesian sample vector, convert the sample from tangent to world space oriented around the normal, and use this sample vector to directly sample the HDR environment map.  We add each sample result to <code>irradiance</code> which at the end we divide by the total number of samples taken, giving us the average sampled irradiance. Note that we scale the sampled color value by <code>cos(theta)</code> due to the light being weaker at larger angles and by <code>sin(theta)</code> to account for the smaller sample areas in the higher hemisphere areas.</p>
+<p>Now what's left to do is to set up the OpenGL rendering code such that we can convolute the earlier captured <code>envCubemap</code>. First we create the irradiance cubemap (again, we only have to do this once before the render loop):</p>
+<pre><code>unsigned int irradianceMap;
+glGenTextures(1, &amp;irradianceMap);
+glBindTexture(GL_TEXTURE_CUBE_MAP, irradianceMap);
+for (unsigned int i = 0; i &lt; 6; ++i)
+{
+    glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB16F, 32, 32, 0, 
+                 GL_RGB, GL_FLOAT, nullptr);
+}
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);</code></pre>
+<p>As the irradiance map averages all surrounding radiance uniformly it doesn't have a lot of high frequency details, so we can store the map at a low resolution (32x32) and let OpenGL's linear filtering do most of the work. Next, we re-scale the capture framebuffer to the new resolution:</p>
+<pre><code>glBindFramebuffer(GL_FRAMEBUFFER, captureFBO);
+glBindRenderbuffer(GL_RENDERBUFFER, captureRBO);
+glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, 32, 32);</code></pre>
+<p>Using the convolution shader, we render the environment map in a similar way to how we captured the environment cubemap:</p>
+<pre><code>irradianceShader.use();
+irradianceShader.setInt(&quot;environmentMap&quot;, 0);
+irradianceShader.setMat4(&quot;projection&quot;, captureProjection);
+glActiveTexture(GL_TEXTURE0);
+glBindTexture(GL_TEXTURE_CUBE_MAP, envCubemap);
+
+glViewport(0, 0, 32, 32); // don't forget to configure the viewport to the capture dimensions.
+glBindFramebuffer(GL_FRAMEBUFFER, captureFBO);
+for (unsigned int i = 0; i &lt; 6; ++i)
+{
+    irradianceShader.setMat4(&quot;view&quot;, captureViews[i]);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, 
+                           GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, irradianceMap, 0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    renderCube();
+}
+glBindFramebuffer(GL_FRAMEBUFFER, 0);</code></pre>
+<p>Now after this routine we should have a pre-computed irradiance map that we can directly use for our diffuse image based lighting. To see if we successfully convoluted the environment map we'll substitute the environment map for the irradiance map as the skybox's environment sampler:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/ibl-irradiance-map-background.png" alt="Displaying a PBR irradiance map as the skybox background." width="600" height="524" loading="lazy">
+</figure>
+<p>If it looks like a heavily blurred version of the environment map you've successfully convoluted the environment map.</p>
+<h2 id="pbr-and-indirect-irradiance-lighting">PBR and indirect irradiance lighting</h2>
+<p>The irradiance map represents the diffuse part of the reflectance integral as accumulated from all surrounding indirect light. Seeing as the light doesn't come from direct light sources, but from the surrounding environment, we treat both the diffuse and specular indirect lighting as the ambient lighting, replacing our previously set constant term.</p>
+<p>First, be sure to add the pre-calculated irradiance map as a cube sampler:</p>
+<pre><code>uniform samplerCube irradianceMap;</code></pre>
+<p>Given the irradiance map that holds all of the scene's indirect diffuse light, retrieving the irradiance influencing the fragment is as simple as a single texture sample given the surface normal:</p>
+<pre><code>// vec3 ambient = vec3(0.03);
+vec3 ambient = texture(irradianceMap, N).rgb;</code></pre>
+<p>However, as the indirect lighting contains both a diffuse and specular part (as we've seen from the split version of the reflectance equation) we need to weigh the diffuse part accordingly. Similar to what we did in the previous chapter, we use the Fresnel equation to determine the surface's indirect reflectance ratio from which we derive the refractive (or diffuse) ratio:</p>
+<pre><code>vec3 kS = fresnelSchlick(max(dot(N, V), 0.0), F0);
+vec3 kD = 1.0 - kS;
+vec3 irradiance = texture(irradianceMap, N).rgb;
+vec3 diffuse    = irradiance * albedo;
+vec3 ambient    = (kD * diffuse) * ao;</code></pre>
+<p>As the ambient light comes from all directions within the hemisphere oriented around the normal <code>N</code>, there's no single halfway vector to determine the Fresnel response. To still simulate Fresnel, we calculate the Fresnel from the angle between the normal and view vector. However, earlier we used the micro-surface halfway vector, influenced by the roughness of the surface, as input to the Fresnel equation. As we currently don't take roughness into account, the surface's reflective ratio will always end up relatively high. Indirect light follows the same properties of direct light so we expect rougher surfaces to reflect less strongly on the surface edges. Because of this, the indirect Fresnel reflection strength looks off on rough non-metal surfaces (slightly exaggerated for demonstration purposes):</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/lighting-fresnel-no-roughness.png" alt="The Fresnel equation for IBL without taking roughness into account." width="800" height="118" loading="lazy">
+</figure>
+<p>We can alleviate the issue by injecting a roughness term in the Fresnel-Schlick equation as described by <a href="https://seblagarde.wordpress.com/2011/08/17/hello-world/">Sébastien Lagarde</a>:</p>
+<pre><code>vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness)
+{
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}</code></pre>
+<p>By taking account of the surface's roughness when calculating the Fresnel response, the ambient code ends up as:</p>
+<pre><code>vec3 kS = fresnelSchlickRoughness(max(dot(N, V), 0.0), F0, roughness); 
+vec3 kD = 1.0 - kS;
+vec3 irradiance = texture(irradianceMap, N).rgb;
+vec3 diffuse    = irradiance * albedo;
+vec3 ambient    = (kD * diffuse) * ao;</code></pre>
+<p>As you can see, the actual image based lighting computation is quite simple and only requires a single cubemap texture lookup; most of the work is in pre-computing or convoluting the irradiance map.</p>
+<p>If we take the initial scene from the PBR <a href="44-lighting.html">lighting</a> chapter, where each sphere has a vertically increasing metallic and a horizontally increasing roughness value, and add the diffuse image based lighting it'll look a bit like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter45/ibl-irradiance-result.png" alt="Result of convoluting an irradiance map in OpenGL used by the PBR shader." width="600" height="526" loading="lazy">
+</figure>
+<p>It still looks a bit weird as the more metallic spheres <strong>require</strong> some form of reflection to properly start looking like metallic surfaces (as metallic surfaces don't reflect diffuse light) which at the moment are only (barely) coming from the point light sources. Nevertheless, you can already tell the spheres do feel more <em>in place</em> within the environment (especially if you switch between environment maps) as the surface response reacts accordingly to the environment's ambient lighting.</p>
+<p>You can find the complete source code of the discussed topics <a href="https://learnopengl.com/code_viewer_gh.php?code=src/6.pbr/2.1.2.ibl_irradiance/ibl_irradiance.cpp">here</a>. In the <a href="46-specular-ibl.html">next</a> chapter we'll add the indirect specular part of the reflectance integral at which point we're really going to see the power of PBR.</p>
+<h2 id="further-reading">Further reading</h2>
+<ul>
+  <li><a href="http://www.codinglabs.net/article_physically_based_rendering.aspx">Coding Labs: Physically based rendering</a>: an introduction to PBR and how and why to generate an irradiance map.</li>
+  <li><a href="http://www.scratchapixel.com/lessons/mathematics-physics-for-computer-graphics/mathematics-of-shading">The Mathematics of Shading</a>: a brief introduction by ScratchAPixel on several of the mathematics described in this tutorial, specifically on polar coordinates and integrals.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="44-lighting.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Lighting</span>
+        </a>
+        <a href="46-specular-ibl.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Specular IBL</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

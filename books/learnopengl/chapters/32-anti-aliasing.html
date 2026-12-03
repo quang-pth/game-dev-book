@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anti Aliasing — Learn OpenGL</title>
+<meta name="description" content="Anti Aliasing — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">32 · Anti Aliasing</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#multisampling">Multisampling</a></li>
+<li><a href="#msaa-in-opengl">MSAA in OpenGL</a></li>
+<li><a href="#off-screen-msaa">Off-screen MSAA</a>
+<ul>
+  <li><a href="#multisampled-texture-attachments">Multisampled texture attachments</a></li>
+  <li><a href="#multisampled-renderbuffer-objects">Multisampled renderbuffer objects</a></li>
+  <li><a href="#render-to-multisampled-framebuffer">Render to multisampled framebuffer</a></li>
+</ul></li>
+<li><a href="#custom-anti-aliasing-algorithm">Custom Anti-Aliasing algorithm</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced OpenGL · 32</p>
+      <h1>Anti Aliasing</h1>
+
+      <div lang="en">
+<p>Somewhere in your adventurous rendering journey you probably came across some jagged saw-like patterns along the edges of your models. The reason these <strong>jagged edges</strong> appear is due to how the rasterizer transforms the vertex data into actual fragments behind the scene. An example of what these jagged edges look like can already be seen when drawing a simple cube:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-aliasing.png" alt="Container with visible aliasing" width="500" height="392" loading="lazy">
+</figure>
+<p>While not immediately visible, if you take a closer look at the edges of the cube you'll see a jagged pattern. If we zoom in you'd see the following:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-zoomed.png" alt="Zoomed in on contanier with visible aliasing" width="224" height="146" loading="lazy">
+</figure>
+<p>This is clearly not something we want in a final version of an application. This effect, of clearly seeing the pixel formations an edge is composed of, is called <strong>aliasing</strong>. There are quite a few techniques out there called <strong>anti-aliasing</strong> techniques that fight this aliasing behavior by producing <em>smoother</em> edges.</p>
+<p>At first we had a technique called <strong>super sample anti-aliasing</strong> (SSAA) that temporarily uses a much higher resolution render buffer to render the scene in (super sampling). Then when the full scene is rendered, the resolution is downsampled back to the normal resolution. This <em>extra</em> resolution was used to prevent these jagged edges. While it did provide us with a solution to the aliasing problem, it came with a major performance drawback since we have to draw <strong>a lot</strong> more fragments than usual. This technique therefore only had a short glory moment.</p>
+<p>This technique did give birth to a more modern technique called <strong>multisample anti-aliasing</strong> or MSAA that borrows from the concepts behind SSAA while implementing a much more efficient approach. In this chapter we'll be extensively discussing this MSAA technique that is built-in in OpenGL.</p>
+<h2 id="multisampling">Multisampling</h2>
+<p>To understand what multisampling is and how it works into solving the aliasing problem we first need to delve a bit further into the inner workings of OpenGL's rasterizer.</p>
+<p>The rasterizer is the combination of all algorithms and processes that sit between your final processed vertices and the fragment shader. The rasterizer takes all vertices belonging to a single primitive and transforms this to a set of fragments. Vertex coordinates can theoretically have any coordinate, but fragments can't since they are bound by the resolution of your screen. There will almost never be a one-on-one mapping between vertex coordinates and fragments, so the rasterizer has to determine in some way what fragment/screen-coordinate each specific vertex will end up at.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-rasterization.png" alt="Image of a triangle being rasterized in OpenGL" width="300" height="305" loading="lazy">
+</figure>
+<p>Here we see a grid of screen pixels where the center of each pixel contains a <strong>sample point</strong> that is used to determine if a pixel is covered by the triangle. The red sample points are covered by the triangle and a fragment will be generated for that covered pixel. Even though some parts of the triangle edges still enter certain screen pixels, the pixel's sample point is not covered by the inside of the triangle so this pixel won't be influenced by any fragment shader.</p>
+<p>You can probably already figure out the origin of aliasing right now. The complete rendered version of the triangle would look like this on your screen:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-rasterization-filled.png" alt="Filled triangle as a result of rasterization in OpenGL" width="300" height="305" loading="lazy">
+</figure>
+<p>Due to the limited amount of screen pixels, some pixels will be rendered along an edge and some won't. The result is that we're rendering primitives with non-smooth edges giving rise to the jagged edges we've seen before.</p>
+<p>What multisampling does, is not use a single sampling point for determining coverage of the triangle, but multiple sample points (guess where it got its name from). Instead of a single sample point at the center of each pixel we're going to place <code>4</code> <strong>subsamples</strong> in a general pattern and use those to determine pixel coverage.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-sample-points.png" alt="Multisampling in OpenGL" width="440" height="170" loading="lazy">
+</figure>
+<p>The left side of the image shows how we would normally determine the coverage of a triangle. This specific pixel won't run a fragment shader (and thus remains blank) since its sample point wasn't covered by the triangle. The right side of the image shows a multisampled version where each pixel contains <code>4</code> sample points. Here we can see that only <code>2</code> of the sample points cover the triangle.</p>
+<aside class="callout callout-note">
+<p>The amount of sample points can be any number we'd like with more samples giving us better coverage precision.</p>
+</aside>
+<p>This is where multisampling becomes interesting. We determined that <code>2</code> subsamples were covered by the triangle so the next step is to determine a color for this specific pixel. Our initial guess would be that we run the fragment shader for each covered subsample and later average the colors of each subsample per pixel. In this case we'd run the fragment shader twice on the interpolated vertex data at each subsample and store the resulting color in those sample points. This is (fortunately) <strong>not</strong> how it works, because this would mean we need to run a lot more fragment shaders than without multisampling, drastically reducing performance.</p>
+<p>How MSAA really works is that the fragment shader is only run <strong>once</strong> per pixel (for each primitive) regardless of how many subsamples the triangle covers; the fragment shader runs with the vertex data interpolated to the <strong>center</strong> of the pixel. MSAA then uses a larger depth/stencil buffer to determine subsample coverage. The number of subsamples covered determines how much the pixel color contributes to the framebuffer. Because only 2 of the 4 samples were covered in the previous image, half of the triangle's color is mixed with the framebuffer color (in this case the clear color) resulting in a light blue-ish color.</p>
+<p>The result is a higher resolution buffer (with higher resolution depth/stencil) where all the primitive edges now produce a smoother pattern. Let's see what multisampling looks like when we determine the coverage of the earlier triangle:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-rasterization-samples.png" alt="Rasterization of triangle with multisampling in OpenGL" width="400" height="406" loading="lazy">
+</figure>
+<p>Here each pixel contains 4 subsamples (the irrelevant samples were hidden) where the blue subsamples are covered by the triangle and the gray sample points aren't. Within the inner region of the triangle all pixels will run the fragment shader once where its color output is stored directly in the framebuffer (assuming no blending). At the inner edges of the triangle however not all subsamples will be covered so the result of the fragment shader won't fully contribute to the framebuffer. Based on the number of covered samples, more or less of the triangle fragment's color ends up at that pixel.</p>
+<p>For each pixel, the less subsamples are part of the triangle, the less it takes the color of the triangle. If we were to fill in the actual pixel colors we get the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-rasterization-samples-filled.png" alt="Rasterized triangle with multisampling in OpenGL" width="400" height="406" loading="lazy">
+</figure>
+<p>The hard edges of the triangle are now surrounded by colors slightly lighter than the actual edge color, which causes the edge to appear smooth when viewed from a distance.</p>
+<p>Depth and stencil values are stored per subsample and, even though we only run the fragment shader once, color values are stored per subsample as well for the case of multiple triangles overlapping a single pixel. For depth testing the vertex's depth value is interpolated to each subsample before running the depth test, and for stencil testing we store the stencil values per subsample. This does mean that the size of the buffers are now increased by the amount of subsamples per pixel.</p>
+<p>What we've discussed so far is a basic overview of how multisampled anti-aliasing works behind the scenes. The actual logic behind the rasterizer is a bit more complicated, but this brief description should be enough to understand the concept and logic behind multisampled anti-aliasing; enough to delve into the practical aspects.</p>
+<h2 id="msaa-in-opengl">MSAA in OpenGL</h2>
+<p>If we want to use MSAA in OpenGL we need to use a buffer that is able to store more than one sample value per pixel. We need a new type of buffer that can store a given amount of multisamples and this is called a <strong>multisample buffer</strong>.</p>
+<p>Most windowing systems are able to provide us a multisample buffer instead of a default buffer. GLFW also gives us this functionality and all we need to do is <em>hint</em> GLFW that we'd like to use a multisample buffer with N samples instead of a normal buffer by calling <code>glfwWindowHint</code> before creating the window:</p>
+<pre><code>glfwWindowHint(GLFW_SAMPLES, 4);</code></pre>
+<p>When we now call <code>glfwCreateWindow</code> we create a rendering window, but this time with a buffer containing 4 subsamples per screen coordinate. This does mean that the size of the buffer is increased by 4.</p>
+<p>Now that we asked GLFW for multisampled buffers we need to enable multisampling by calling <code>glEnable</code> with <code>GL_MULTISAMPLE</code>. On most OpenGL drivers, multisampling is enabled by default so this call is then a bit redundant, but it's usually a good idea to enable it anyways. This way all OpenGL implementations have multisampling enabled.</p>
+<pre><code>glEnable(GL_MULTISAMPLE);</code></pre>
+<p>Because the actual multisampling algorithms are implemented in the rasterizer in your OpenGL drivers there's not much else we need to do. If we now were to render the green cube from the start of this chapter we should see smoother edges:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-multisampled.png" alt="Image of a multisampled cube in OpenGL" width="500" height="392" loading="lazy">
+</figure>
+<p>The cube does indeed look a lot smoother and the same will apply for any other object you're drawing in your scene. You can find the source code for this simple example <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/11.1.anti_aliasing_msaa/anti_aliasing_msaa.cpp">here</a>.</p>
+<h2 id="off-screen-msaa">Off-screen MSAA</h2>
+<p>Because GLFW takes care of creating the multisampled buffers, enabling MSAA is quite easy. If we want to use our own framebuffers however, we have to generate the multisampled buffers ourselves; now we <strong>do</strong> need to take care of creating multisampled buffers.</p>
+<p>There are two ways we can create multisampled buffers to act as attachments for framebuffers: texture attachments and renderbuffer attachments. Quite similar to normal attachments like we've discussed in the <a href="26-framebuffers.html">framebuffers</a> chapter.</p>
+<h3 id="multisampled-texture-attachments">Multisampled texture attachments</h3>
+<p>To create a texture that supports storage of multiple sample points we use <code>glTexImage2DMultisample</code> instead of <code>glTexImage2D</code> that accepts <code>GL_TEXTURE_2D_MULTISAPLE</code> as its texture target:</p>
+<pre><code>glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, tex);
+glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, samples, GL_RGB, width, height, GL_TRUE);
+glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);</code></pre>
+<p>The second argument sets the number of samples we'd like the texture to have. If the last argument is set to <code>GL_TRUE</code>, the image will use identical sample locations and the same number of subsamples for each texel.</p>
+<p>To attach a multisampled texture to a framebuffer we use <code>glFramebufferTexture2D</code>, but this time with <code>GL_TEXTURE_2D_MULTISAMPLE</code> as the texture type:</p>
+<pre><code>glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, tex, 0);</code></pre>
+<p>The currently bound framebuffer now has a multisampled color buffer in the form of a texture image.</p>
+<h3 id="multisampled-renderbuffer-objects">Multisampled renderbuffer objects</h3>
+<p>Like textures, creating a multisampled renderbuffer object isn't difficult. It is even quite easy since all we need to change is <code>glRenderbufferStorage</code> to <code>glRenderbufferStorageMultisample</code> when we configure the (currently bound) renderbuffer's memory storage:</p>
+<pre><code>glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH24_STENCIL8, width, height);</code></pre>
+<p>The one thing that changed here is the extra second parameter where we set the amount of samples we'd like to use; 4 in this particular case.</p>
+<h3 id="render-to-multisampled-framebuffer">Render to multisampled framebuffer</h3>
+<p>Rendering to a multisampled framebuffer is straightforward. Whenever we draw anything while the framebuffer object is bound, the rasterizer will take care of all the multisample operations. However, because a multisampled buffer is a bit special, we can't directly use the buffer for other operations like sampling it in a shader.</p>
+<p>A multisampled image contains much more information than a normal image so what we need to do is downscale or <strong>resolve</strong> the image. Resolving a multisampled framebuffer is generally done through <code>glBlitFramebuffer</code> that copies a region from one framebuffer to the other while also resolving any multisampled buffers.</p>
+<p><code>glBlitFramebuffer</code> transfers a given <strong>source</strong> region defined by 4 screen-space coordinates to a given <strong>target</strong> region also defined by 4 screen-space coordinates. You may remember from the <a href="26-framebuffers.html">framebuffers</a> chapter that if we bind to <code>GL_FRAMEBUFFER</code> we're binding to both the read and draw framebuffer targets. We could also bind to those targets individually by binding framebuffers to <code>GL_READ_FRAMEBUFFER</code> and <code>GL_DRAW_FRAMEBUFFER</code> respectively. The <code>glBlitFramebuffer</code> function reads from those two targets to determine which is the source and which is the target framebuffer. We could then transfer the multisampled framebuffer output to the actual screen by <strong>blitting</strong> the image to the default framebuffer like so:</p>
+<pre><code>glBindFramebuffer(GL_READ_FRAMEBUFFER, multisampledFBO);
+glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);</code></pre>
+<p>If we then were to render the same application we should get the same output: a lime-green cube displayed with MSAA and again showing significantly less jagged edges:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-multisampled.png" alt="Image of a multisampled cube in OpenGL" width="500" height="392" loading="lazy">
+</figure>
+<p>You can find the source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/11.2.anti_aliasing_offscreen/anti_aliasing_offscreen.cpp">here</a>.</p>
+<p>But what if we wanted to use the texture result of a multisampled framebuffer to do stuff like post-processing? We can't directly use the multisampled texture(s) in the fragment shader. What we can do however is blit the multisampled buffer(s) to a different FBO with a non-multisampled texture attachment. We then use this ordinary color attachment texture for post-processing, effectively post-processing an image rendered via multisampling. This does mean we have to generate a new FBO that acts solely as an intermediate framebuffer object to resolve the multisampled buffer into; a normal 2D texture we can use in the fragment shader. This process looks a bit like this in pseudocode:</p>
+<pre><code>unsigned int msFBO = CreateFBOWithMultiSampledAttachments();
+// then create another FBO with a normal texture color attachment
+[...]
+glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, screenTexture, 0);
+[...]
+while(!glfwWindowShouldClose(window))
+{
+    [...]
+    
+    glBindFramebuffer(msFBO);
+    ClearFrameBuffer();
+    DrawScene();
+    // now resolve multisampled buffer(s) into intermediate FBO
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, msFBO);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, intermediateFBO);
+    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    // now scene is stored as 2D texture image, so use that image for post-processing
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    ClearFramebuffer();
+    glBindTexture(GL_TEXTURE_2D, screenTexture);
+    DrawPostProcessingQuad();  
+  
+    [...] 
+}</code></pre>
+<p>If we then implement this into the post-processing code of the <a href="26-framebuffers.html">framebuffers</a> chapter we're able to create all kinds of cool post-processing effects on a texture of a scene with (almost) no jagged edges. With a grayscale postprocessing filter applied it'll look something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter32/anti-aliasing-post-processing.png" alt="Image of post-processing on a scene drawn with MSAA in OpenGL" width="500" height="392" loading="lazy">
+</figure>
+<aside class="callout callout-note">
+<p>Because the screen texture is a normal (non-multisampled) texture again, some post-processing filters like <em>edge-detection</em> will introduce jagged edges again. To accommodate for this you could blur the texture afterwards or create your own anti-aliasing algorithm.</p>
+</aside>
+<p>You can see that when we want to combine multisampling with off-screen rendering we need to take care of some extra steps. The steps are worth the extra effort though since multisampling significantly boosts the visual quality of your scene. Do note that enabling multisampling can noticeably reduce performance the more samples you use.</p>
+<h2 id="custom-anti-aliasing-algorithm">Custom Anti-Aliasing algorithm</h2>
+<p>It is possible to directly pass a multisampled texture image to a fragment shader instead of first resolving it. GLSL gives us the option to sample the texture image per subsample so we can create our own custom anti-aliasing algorithms.</p>
+<p>To get a texture value per subsample you'd have to define the texture uniform sampler as a <code>sampler2DMS</code> instead of the usual <code>sampler2D</code>:</p>
+<pre><code>uniform sampler2DMS screenTextureMS;</code></pre>
+<p>Using the <code>texelFetch</code> function it is then possible to retrieve the color value per sample:</p>
+<pre><code>vec4 colorSample = texelFetch(screenTextureMS, TexCoords, 3);  // 4th subsample</code></pre>
+<p>We won't go into the details of creating custom anti-aliasing techniques here, but this may be enough to get started on building one yourself.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="31-instancing.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Instancing</span>
+        </a>
+        <a href="33-advanced-lighting.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Advanced Lighting</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

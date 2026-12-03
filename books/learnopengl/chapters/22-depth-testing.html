@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Depth testing — Learn OpenGL</title>
+<meta name="description" content="Depth testing — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">22 · Depth testing</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#depth-test-function">Depth test function</a></li>
+<li><a href="#depth-value-precision">Depth value precision</a></li>
+<li><a href="#visualizing-the-depth-buffer">Visualizing the depth buffer</a></li>
+<li><a href="#z-fighting">Z-fighting</a>
+<ul>
+  <li><a href="#prevent-z-fighting">Prevent z-fighting</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced OpenGL · 22</p>
+      <h1>Depth testing</h1>
+
+      <div lang="en">
+<p>In the <a href="09-coordinate-systems.html">coordinate systems</a> chapter we've rendered a 3D container and made use of a <strong>depth buffer</strong> to prevent triangles rendering in the front while they're supposed to be behind other triangles. In this chapter we're going to elaborate a bit more on those <strong>depth values</strong> the depth buffer (or z-buffer) stores and how it actually determines if a fragment is in front.</p>
+<p>The depth-buffer is a buffer that, just like the <strong>color buffer</strong> (that stores all the fragment colors: the visual output), stores information per fragment and has the same width and height as the color buffer. The depth buffer is automatically created by the windowing system and stores its depth values as <code>16</code>, <code>24</code> or <code>32</code> bit floats. In most systems you'll see a depth buffer with a precision of <code>24</code> bits.</p>
+<p>When depth testing is enabled, OpenGL tests the depth value of a fragment against the content of the depth buffer. OpenGL performs a depth test and if this test passes, the fragment is rendered and the depth buffer is updated with the new depth value. If the depth test fails, the fragment is discarded.</p>
+<p>Depth testing is done in screen space after the fragment shader has run (and after the stencil test which we'll get to in the <a href="23-stencil-testing.html">next</a> chapter). The screen space coordinates relate directly to the viewport defined by OpenGL's <code>glViewport</code> function and can be accessed via GLSL's built-in <code>gl_FragCoord</code> variable in the fragment shader. The x and y components of <code>gl_FragCoord</code> represent the fragment's screen-space coordinates (with (0,0) being the bottom-left corner). The <code>gl_FragCoord</code> variable also contains a z-component which contains the depth value of the fragment. This z value is the value that is compared to the depth buffer's content.</p>
+<aside class="callout callout-note">
+<p>Today most GPUs support a hardware feature called <strong>early depth testing</strong>. Early depth testing allows the depth test to run before the fragment shader runs. Whenever it is clear a fragment isn't going to be visible (it is behind other objects) we can prematurely discard the fragment. 
+<br><br>
+Fragment shaders are usually quite expensive so wherever we can avoid running them we should. A restriction on the fragment shader for early depth testing is that you shouldn't write to the fragment's depth value. If a fragment shader would write to its depth value, early depth testing is impossible;  OpenGL won't be able to figure out the depth value beforehand.</p>
+</aside>
+<p>Depth testing is disabled by default so to enable depth testing we need to enable it with the <code>GL_DEPTH_TEST</code> option:</p>
+<pre><code>glEnable(GL_DEPTH_TEST);</code></pre>
+<p>Once enabled, OpenGL automatically stores fragments their z-values in the depth buffer if they passed the depth test and discards fragments if they failed the depth test accordingly. If you have depth testing enabled you should also clear the depth buffer before each frame using <code>GL_DEPTH_BUFFER_BIT</code>; otherwise you're stuck with the depth values from last frame:</p>
+<pre><code>glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);</code></pre>
+<p>There are certain scenarios imaginable where you want to perform the depth test on all fragments and discard them accordingly, but <strong>not</strong> update the depth buffer. Basically, you're (temporarily) using a <strong>read-only</strong> depth buffer. OpenGL allows us to disable writing to the depth buffer by setting its depth mask to <code>GL_FALSE</code>:</p>
+<pre><code>glDepthMask(GL_FALSE);</code></pre>
+<p>Note that this only has effect if depth testing is enabled.</p>
+<h2 id="depth-test-function">Depth test function</h2>
+<p>OpenGL allows us to modify the comparison operators it uses for the depth test. This allows us to control when OpenGL should pass or discard fragments and when to update the depth buffer. We can set the comparison operator (or depth function) by calling <code>glDepthFunc</code>:</p>
+<pre><code>glDepthFunc(GL_LESS);</code></pre>
+<p>The function accepts several comparison operators that are listed in the table below:</p>
+<div class="table-wrap"><table>
+<tr><th>Function</th><th>Description</th></tr>
+<tr><td><code>GL_ALWAYS</code></td><td>The depth test always passes.</td></tr>
+<tr><td><code>GL_NEVER</code></td><td>The depth test never passes.</td></tr>
+<tr><td><code>GL_LESS</code></td><td>Passes if the fragment's depth value is less than the stored depth value.</td></tr>
+<tr><td><code>GL_EQUAL</code></td><td>Passes if the fragment's depth value is equal to the stored depth value.</td></tr>
+<tr><td><code>GL_LEQUAL</code></td><td>Passes if the fragment's depth value is less than or equal to the stored depth value.</td></tr>
+<tr><td><code>GL_GREATER</code></td><td>Passes if the fragment's depth value is greater than the stored depth value.</td></tr>
+<tr><td><code>GL_NOTEQUAL</code></td><td>Passes if the fragment's depth value is not equal to the stored depth value.</td></tr>
+<tr><td><code>GL_GEQUAL</code></td><td>Passes if the fragment's depth value is greater than or equal to the stored depth value.</td></tr>
+</table></div>
+<p>By default the depth function <code>GL_LESS</code> is used that discards all the fragments that have a depth value higher than or equal to the current depth buffer's value.</p>
+<p>Let's show the effect that changing the depth function has on the visual output. We'll use a fresh code setup that displays a basic scene with two textured cubes sitting on a textured floor with no lighting. You can find the source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/1.1.depth_testing/depth_testing.cpp">here</a>.</p>
+<p>Within the source code we changed the depth function to <code>GL_ALWAYS</code>:</p>
+<pre><code>glEnable(GL_DEPTH_TEST);
+glDepthFunc(GL_ALWAYS);</code></pre>
+<p>This simulates the same behavior we'd get if we didn't enable depth testing. The depth test always passes so the fragments that are drawn last are rendered in front of the fragments that were drawn before, even though they should've been at the front. Since we've drawn the floor plane last, the plane's fragments overwrite each of the container's previously written fragments:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter22/depth-testing-func-always.png" alt="Depth testing in OpenGL with GL_ALWAYS as depth function" width="600" height="469" loading="lazy">
+</figure>
+<p>Setting it all back to <code>GL_LESS</code> gives us the type of scene we're used to:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter22/depth-testing-func-less.png" alt="Depth testing in OpenGL with GL_LESS as depth function" width="600" height="469" loading="lazy">
+</figure>
+<h2 id="depth-value-precision">Depth value precision</h2>
+<p>The depth buffer contains depth values between <code>0.0</code> and <code>1.0</code> and it compares its content with the z-values of all the objects in the scene as seen from the viewer. These z-values in view space can be any value between the projection-frustum's <code>near</code> and <code>far</code> plane. We thus need some way to transform these view-space z-values to the range of <code>[0,1]</code> and one way is to linearly transform them. The following (linear) equation transforms the z-value to a depth value between <code>0.0</code> and <code>1.0</code>:</p>
+<p>\begin{equation} F_{depth} = \frac{z - near}{far - near} \end{equation}</p>
+<p>Here <math><mrow><mi>n</mi><mi>e</mi><mi>a</mi><mi>r</mi></mrow></math> and <math><mrow><mi>f</mi><mi>a</mi><mi>r</mi></mrow></math> are the <em>near</em> and <em>far</em> values we used to provide to the projection matrix to set the visible frustum (see <a href="09-coordinate-systems.html">coordinate Systems</a>). The equation takes a depth value <math><mi>z</mi></math> within the frustum and transforms it to the range <code>[0,1]</code>. The relation between the z-value and its corresponding depth value is presented in the following graph:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter22/depth-linear-graph.png" alt="Graph of depth values in OpenGL as a linear function" width="525" height="314" loading="lazy">
+</figure>
+<aside class="callout callout-note">
+<p>Note that all equations give a depth value close to <code>0.0</code> when the object is close by  and a depth value close to <code>1.0</code> when the object is close to the far plane.</p>
+</aside>
+<p>In practice however, a <strong>linear depth buffer</strong> like this is almost never used. Because of projection properties a non-linear depth equation is used that is proportional to 1/z. The result is that we get enormous precision when z is small and much less precision when z is far away.</p>
+<p>Since the non-linear function is proportional to 1/z, z-values between <code>1.0</code> and <code>2.0</code> would result in depth values between <code>1.0</code> and <code>0.5</code> which is half of the [0,1] range, giving us enormous precision at small z-values. Z-values between <code>50.0</code> and <code>100.0</code> would account for only 2% of the [0,1] range. Such an equation, that also takes near and far distances into account, is given below:</p>
+<p>\begin{equation} F_{depth} = \frac{1/z - 1/near}{1/far - 1/near} \end{equation}</p>
+<p>Don't worry if you don't know exactly what is going on with this equation. The important thing to remember is that the values in the depth buffer are not linear in clip-space (they are linear in view-space before the projection matrix is applied). A value of <code>0.5</code> in the depth buffer does not mean the pixel's z-value is halfway in the frustum; the z-value of the vertex is actually quite close to the near plane! You can see the non-linear relation between the z-value and the resulting depth buffer's value in the following graph:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter22/depth-non-linear-graph.png" alt="Graph of depth values in OpenGL as a non-linear function" width="525" height="311" loading="lazy">
+</figure>
+<p>As you can see, the depth values are greatly determined by the small z-values giving us large depth precision to the objects close by. The equation to transform z-values (from the viewer's perspective) is embedded within the projection matrix so when we transform vertex coordinates from view to clip, and then to screen-space the non-linear equation is applied.</p>
+<p>The effect of this non-linear equation quickly becomes apparent when we try to visualize the depth buffer.</p>
+<h2 id="visualizing-the-depth-buffer">Visualizing the depth buffer</h2>
+<p>We know that the z-value of the built-in <code>gl_FragCoord</code> vector in the fragment shader contains the depth value of that particular fragment. If we were to output this depth value of the fragment as a color we could display the depth values of all the fragments in the scene:</p>
+<pre><code>void main()
+{             
+    FragColor = vec4(vec3(gl_FragCoord.z), 1.0);
+}</code></pre>
+<p>If you'd then run the program you'll probably notice that everything is white, making it look like all of our depth values are the maximum depth value of <code>1.0</code>. So why aren't any of the depth values closer to <code>0.0</code> and thus darker?</p>
+<p>In the previous section we described that depth values in screen space are non-linear e.g. they have a very high precision for small z-values and a low precision for large z-values. The depth value of the fragment increases rapidly over distance so almost all the vertices have values close to <code>1.0</code>. If we were to carefully move really close to an object you may eventually see the colors getting darker, their z-values becoming smaller:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter22/depth-testing-visible-depth.png" alt="Depth buffer visualized in OpenGL and GLSL" width="600" height="469" loading="lazy">
+</figure>
+<p>This clearly shows the non-linearity of the depth value. Objects close by have a much larger effect on the depth value than objects far away. Only moving a few inches can result in the colors going from dark to completely white.</p>
+<p>We can however, transform the non-linear depth values of the fragment back to its linear sibling. To achieve this we basically need to reverse the process of projection for the depth values alone. This means we have to first re-transform the depth values from the range <code>[0,1]</code> to normalized device coordinates in the range <code>[-1,1]</code>. Then we want to reverse the non-linear equation (equation 2) as done in the projection matrix and apply this inversed equation to the resulting depth value. The result is then a linear depth value.</p>
+<p>First we transform the depth value to NDC which is not too difficult:</p>
+<pre><code>float ndc = depth * 2.0 - 1.0;</code></pre>
+<p>We then take the resulting <code>ndc</code> value and apply the inverse transformation to retrieve its linear depth value:</p>
+<pre><code>float linearDepth = (2.0 * near * far) / (far + near - ndc * (far - near));</code></pre>
+<p>This equation is derived from the projection matrix for non-linearizing the depth values, returning depth values between <code>near</code> and <code>far</code>. This <a href="http://www.songho.ca/opengl/gl_projectionmatrix.html">math-heavy article</a> explains the projection matrix in enormous detail for the interested reader; it also shows where the equations come from.</p>
+<p>The complete fragment shader that transforms the non-linear depth in screen-space to a linear depth value is then as follows:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+float near = 0.1; 
+float far  = 100.0; 
+  
+float LinearizeDepth(float depth) 
+{
+    float z = depth * 2.0 - 1.0; // back to NDC 
+    return (2.0 * near * far) / (far + near - z * (far - near));	
+}
+
+void main()
+{             
+    float depth = LinearizeDepth(gl_FragCoord.z) / far; // divide by far for demonstration
+    FragColor = vec4(vec3(depth), 1.0);
+}</code></pre>
+<p>Because the linearized depth values range from <code>near</code> to <code>far</code> most of its values will be above <code>1.0</code> and displayed as completely white. By dividing the linear depth value by <code>far</code> in the <code>main</code> function we convert the linear depth value to the range [<code>0</code>, <code>1</code>]. This way we can gradually see the scene become brighter the closer the fragments are to the projection frustum's far plane, which works better for visualization purposes.</p>
+<p>If we'd now run the application we get depth values that are linear over distance. Try moving around the scene to see the depth values change in a linear fashion.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter22/depth-testing-visible-linear.png" alt="Depth buffer visualized in OpenGL and GLSL as linear values" width="600" height="469" loading="lazy">
+</figure>
+<p>The colors are mostly black because the depth values range linearly from the <code>near</code> plane (<code>0.1</code>) to the <code>far</code> plane (<code>100</code>) which is still quite far away from us. The result is that we're relatively close to the near plane and therefore get lower (darker) depth values.</p>
+<h2 id="z-fighting">Z-fighting</h2>
+<p>A common visual artifact may occur when two planes or triangles are so closely aligned to each other that the depth buffer does not have enough precision to figure out which one of the two shapes is in front of the other. The result is that the two shapes continually seem to switch order which causes weird glitchy patterns. This is called <strong>z-fighting</strong>, because it looks like the shapes are fighting over who gets on top.</p>
+<p>In the scene we've been using so far there are a few spots where z-fighting can be noticed. The containers were placed at the exact height of the floor which means the bottom plane of the container is coplanar with the floor plane. The depth values of both planes are then the same so the resulting depth test has no way of figuring out which is the right one.</p>
+<p>If you move the camera inside one of the containers the effects are clearly visible, the bottom part of the container is constantly switching between the container's plane and the floor's plane in a zigzag pattern:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter22/depth-testing-z-fighting.png" alt="Demonstration of Z-fighting in OpenGL" width="600" height="469" loading="lazy">
+</figure>
+<p>Z-fighting is a common problem with depth buffers and it's generally more noticeable when objects are further away (because the depth buffer has less precision at larger z-values). Z-fighting can't be completely prevented, but there are a few tricks that will help to mitigate or completely prevent z-fighting in your scene.</p>
+<h3 id="prevent-z-fighting">Prevent z-fighting</h3>
+<p>The first and most important trick is <em>never place objects too close to each other in a way that some of their triangles closely overlap</em>. By creating a small offset between two objects you can completely remove z-fighting between the two objects. In the case of the containers and the plane we could've easily moved the containers slightly upwards in the positive y direction. The small change of the container's positions would probably not be noticeable at all and would completely reduce the z-fighting. However, this requires manual intervention of each of the objects and thorough testing to make sure no objects in a scene produce z-fighting.</p>
+<p>A second trick is to <em>set the near plane as far as possible</em>. In one of the previous sections we've discussed that precision is extremely large when close to the <code>near</code> plane so if we move the <code>near</code> plane away from the viewer, we'll have significantly greater precision over the entire frustum range. However, setting the <code>near</code> plane too far could cause clipping of near objects so it is usually a matter of tweaking and experimentation to figure out the best <code>near</code> distance for your scene.</p>
+<p>Another great trick at the cost of some performance is to <em>use a higher precision depth buffer</em>. Most depth buffers have a precision of <code>24</code> bits, but most GPUs nowadays support <code>32</code> bit depth buffers, increasing the precision by a significant amount. So at the cost of some performance you'll get much more precision with depth testing, reducing z-fighting.</p>
+<p>The 3 techniques we've discussed are the most common and easy-to-implement anti z-fighting techniques. There are some other techniques out there that require a lot more work and still won't completely disable z-fighting. Z-fighting is a common issue, but if you use the proper combination of the listed techniques you probably won't need to deal with z-fighting that much.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="21-model.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Model</span>
+        </a>
+        <a href="23-stencil-testing.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Stencil testing</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

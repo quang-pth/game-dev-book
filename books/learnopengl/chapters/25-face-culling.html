@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face culling — Learn OpenGL</title>
+<meta name="description" content="Face culling — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">25 · Face culling</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#winding-order">Winding order</a></li>
+<li><a href="#face-culling">Face culling</a></li>
+<li><a href="#exercises">Exercises</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced OpenGL · 25</p>
+      <h1>Face culling</h1>
+
+      <div lang="en">
+<p>Try mentally visualizing a 3D cube and count the maximum number of faces you'll be able to see from any direction. If your imagination is not too creative you probably ended up with a maximum number of 3. You can view a cube from any position and/or direction, but you would never be able to see more than 3 faces. So why would we waste the effort of drawing those other 3 faces that we can't even see. If we could discard those in some way we would save more than 50% of this cube's total fragment shader runs!</p>
+<aside class="callout callout-note">
+<p>We say <em>more than 50%</em> instead of 50%, because from certain angles only 2 or even 1 face could be visible. In that case we'd save <strong>more</strong> than 50%.</p>
+</aside>
+<p>This is a really great idea, but there's one problem we need to solve: how do we know if a face of an object is not visible from the viewer's point of view? If we imagine any closed shape, each of its faces has two sides. Each side would either <em>face</em> the user or show its back to the user. What if we could only render the faces that are <em>facing</em> the viewer?</p>
+<p>This is exactly what <strong>face culling</strong> does. OpenGL checks all the faces that are <strong>front facing</strong> towards the viewer and renders those while discarding all the faces that are <strong>back facing</strong>, saving us a lot of fragment shader calls. We do need to tell OpenGL which of the faces we use are actually the front faces and which faces are the back faces. OpenGL uses a clever trick for this by analyzing the <strong>winding order</strong> of the vertex data.</p>
+<h2 id="winding-order">Winding order</h2>
+<p>When we define a set of triangle vertices we're defining them in a certain winding order that is either <strong>clockwise</strong> or <strong>counter-clockwise</strong>. Each triangle consists of 3 vertices and we specify those 3 vertices in a winding order as seen from the center of the triangle.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter25/faceculling-windingorder.png" alt="Winding order of OpenGL triangles" width="500" height="288" loading="lazy">
+</figure>
+<p>As you can see in the image we first define vertex <code>1</code> and from there we can choose whether the next vertex is <code>2</code> or <code>3</code>. This choice defines the winding order of this triangle. The following code illustrates this:</p>
+<pre><code>float vertices[] = {
+    // clockwise
+    vertices[0], // vertex 1
+    vertices[1], // vertex 2
+    vertices[2], // vertex 3
+    // counter-clockwise
+    vertices[0], // vertex 1
+    vertices[2], // vertex 3
+    vertices[1]  // vertex 2  
+};</code></pre>
+<p>Each set of 3 vertices that form a triangle primitive thus contain a winding order. OpenGL uses this information when rendering your primitives to determine if a triangle is a <strong>front-facing</strong> or a <strong>back-facing</strong> triangle. By default, triangles defined with counter-clockwise vertices are processed as front-facing triangles.</p>
+<p>When defining your vertex order you visualize the corresponding triangle as if it was facing you, so each triangle that you're specifying should be counter-clockwise as if you're directly facing that triangle. The cool thing about specifying all your vertices like this is that the actual winding order is calculated at the rasterization stage, so when the vertex shader has already run. The vertices are then seen as from the <strong>viewer's point of view</strong>.</p>
+<p>All the triangle vertices that the viewer is then facing are indeed in the correct winding order as we specified them, but the vertices of the triangles at the other side of the cube are now rendered in such a way that their winding order becomes reversed. The result is that the triangles we're facing are seen as front-facing triangles and the triangles at the back are seen as back-facing triangles. The following image shows this effect:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter25/faceculling-frontback.png" alt="Image of viewer seeing front or back facing triangles" width="550" height="300" loading="lazy">
+</figure>
+<p>In the vertex data we defined both triangles in counter-clockwise order (the front and back triangle as 1, 2, 3). However, from the viewer's direction the back triangle is rendered clockwise if we draw it in the order of 1, 2 and 3 from the viewer's current point of view. Even though we specified the back triangle in counter-clockwise order, it is now rendered in a clockwise order. This is exactly what we  want to <strong>cull</strong> (discard) non-visible faces!</p>
+<h2 id="face-culling">Face culling</h2>
+<p>At the start of the chapter we said that OpenGL is able to discard triangle primitives if they're rendered as back-facing triangles. Now that we know how to set the winding order of the vertices we can start using OpenGL's <strong>face culling</strong> option which is disabled by default.</p>
+<p>The cube vertex data we used in the previous chapters wasn't defined with the counter-clockwise winding order in mind, so I updated the vertex data to reflect a counter-clockwise winding order which you can copy from <a href="https://learnopengl.com/code_viewer.php?code=advanced/faceculling_vertexdata">here</a>. It's a good practice to try and visualize that these vertices are indeed all defined in a counter-clockwise order for each triangle.</p>
+<p>To enable face culling we only have to enable OpenGL's <code>GL_CULL_FACE</code> option:</p>
+<pre><code>glEnable(GL_CULL_FACE);</code></pre>
+<p>From this point on, all the faces that are not front-faces are discarded (try flying inside the cube to see that all inner faces are indeed discarded). Currently we save over 50% of performance on rendering fragments if OpenGL decides to render the back faces first (otherwise depth testing would've discarded them already). Do note that this only really works with closed shapes like a cube. We do have to disable face culling again when we draw the grass leaves from the <a href="24-blending.html">previous</a> chapter, since their front <strong>and</strong> back face should be visible.</p>
+<p>OpenGL allows us to change the type of face we want to cull as well. What if we want to cull front faces and not the back faces? We can define this behavior with <code>glCullFace</code>:</p>
+<pre><code>glCullFace(GL_FRONT);</code></pre>
+<p>The <code>glCullFace</code> function has three possible options:</p>
+<ul>
+  <li><code>GL_BACK</code>: Culls only the back faces.</li>
+  <li><code>GL_FRONT</code>: Culls only the front faces.</li>
+  <li><code>GL_FRONT_AND_BACK</code>: Culls both the front and back faces.</li>
+</ul>
+<p>The initial value of <code>glCullFace</code> is <code>GL_BACK</code>. We can also tell OpenGL we'd rather prefer clockwise faces as the front-faces instead of counter-clockwise faces via <code>glFrontFace</code>:</p>
+<pre><code>glFrontFace(GL_CCW);</code></pre>
+<p>The default value is <code>GL_CCW</code> that stands for counter-clockwise ordering with the other option being <code>GL_CW</code> which (obviously) stands for clockwise ordering.</p>
+<p>As a simple test we could reverse the winding order by telling OpenGL that the front-faces are now determined by a clockwise ordering instead of a counter-clockwise ordering:</p>
+<pre><code>glEnable(GL_CULL_FACE);
+glCullFace(GL_BACK);
+glFrontFace(GL_CW);</code></pre>
+<p>The result is that only the back faces are rendered:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter25/faceculling-reverse.png" alt="Image of faceculling with clockwise ordering, only culling the front faces" width="600" height="470" loading="lazy">
+</figure>
+<p>Note that you can create the same effect by culling front faces with the default counter-clockwise winding order:</p>
+<pre><code>glEnable(GL_CULL_FACE);
+glCullFace(GL_FRONT);</code></pre>
+<p>As you can see, face culling is a great tool for increasing performance of your OpenGL applications with minimal effort; especially as all 3D applications export models with consistent winding orders (CCW by default). You do have to keep track of the objects that will actually benefit from face culling and which objects shouldn't be culled at all.</p>
+<h2 id="exercises">Exercises</h2>
+<ul>
+  <li>Can you re-define the vertex data by specifying each triangle in clockwise order and then render the scene with clockwise triangles set as the front faces: <a href="https://learnopengl.com/code_viewer.php?code=advanced/faceculling-exercise1">solution</a></li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="24-blending.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Blending</span>
+        </a>
+        <a href="26-framebuffers.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Framebuffers</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

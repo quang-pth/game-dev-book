@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallax Mapping — Learn OpenGL</title>
+<meta name="description" content="Parallax Mapping — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">38 · Parallax Mapping</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#parallax-mapping">Parallax mapping</a></li>
+<li><a href="#steep-parallax-mapping">Steep Parallax Mapping</a></li>
+<li><a href="#parallax-occlusion-mapping">Parallax Occlusion Mapping</a></li>
+<li><a href="#additional-resources">Additional resources</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced Lighting · 38</p>
+      <h1>Parallax Mapping</h1>
+
+      <div lang="en">
+<p>Parallax mapping is a technique similar to normal mapping, but based on different principles. Just like normal mapping it is a technique that significantly boosts a textured surface's detail and gives it a sense of depth. While also an illusion, parallax mapping is a lot better in conveying a sense of depth and together with normal mapping gives incredibly realistic results. While parallax mapping isn't necessarily a technique directly related to (advanced) lighting, I'll still discuss it here as the technique is a logical follow-up of normal mapping. Note that getting an understanding of normal mapping, specifically tangent space, is strongly advised before learning parallax mapping.</p>
+<p>Parallax mapping is closely related to the family of <strong>displacement mapping</strong> techniques that <em>displace</em> or <em>offset</em> vertices based on geometrical information stored inside a texture. One way to do this, is to take a plane with roughly 1000 vertices and displace each of these vertices based on a value in a texture that tells us the height of the plane at that specific area. Such a texture that contains height values per texel is called a <strong>height map</strong>. An example height map derived from the geometric properties of a simple brick surface looks a bit like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-height-map.png" alt="Height map used in OpenGL for parallax mapping" width="256" height="256" loading="lazy">
+</figure>
+<p>When spanned over a plane, each vertex is displaced based on the sampled height value in the height map, transforming a flat plane to a rough bumpy surface based on a material's geometric properties. For instance, taking a flat plane displaced with the above heightmap results in the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-plane-heightmap.png" alt="Height map applied to simple plane" width="600" height="470" loading="lazy">
+</figure>
+<p>A problem with displacing vertices this way is that a plane needs to contain a huge amount of triangles to get a realistic displacement, otherwise the displacement looks too blocky. As each flat surface may then require over 10000 vertices this quickly becomes computationally infeasible. What if we could somehow achieve similar realism without the need of extra vertices? In fact, what if I were to tell you that the previously shown displaced surface is actually rendered with only 2 triangles. This brick surface shown is rendered with <strong>parallax mapping</strong>, a displacement mapping technique that doesn't require extra vertex data to convey depth, but (similar to normal mapping) uses a clever technique to trick the user.</p>
+<p>The idea behind parallax mapping is to alter the texture coordinates in such a way that it looks like a fragment's surface is higher or lower than it actually is, all based on the view direction and a heightmap. To understand how it works, take a look at the following image of our brick surface:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-plane-height.png" alt="Diagram of how parallax mapping works in OpenGL" width="600" height="204" loading="lazy">
+</figure>
+<p>Here the rough red line represents the values in the heightmap as the geometric surface representation of the brick surface and the vector <math><mrow><mover style="color:#FF8000;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> represents the surface to view direction (<code>viewDir</code>). If the plane would have actual displacement, the viewer would see the surface at point <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math>. However, as our plane has no actual displacement the view direction is calculated from point <math><mrow><mi style="color:#00FF00;">A</mi></mrow></math> as we'd expect. Parallax mapping aims to offset the texture coordinates at fragment position <math><mrow><mi style="color:#00FF00;">A</mi></mrow></math> in such a way that we get texture coordinates at point <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math>. We then use the texture coordinates at point <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math> for all subsequent texture samples, making it look like the viewer is actually looking at point <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math>.</p>
+<p>The trick is to figure out how to get the texture coordinates at point <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math> from point <math><mrow><mi style="color:#00FF00;">A</mi></mrow></math>. Parallax mapping tries to solve this by scaling the fragment-to-view direction vector <math><mrow><mover style="color:#FF8000;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> by the height at fragment <math><mrow><mi style="color:#00FF00;">A</mi></mrow></math>. So we're scaling the length of <math><mrow><mover style="color:#FF8000;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> to be equal to a sampled value from the heightmap <math><mrow><mrow style="color:#00FF00;"><mi>H</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>A</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></mrow></math> at fragment position <math><mrow><mi style="color:#00FF00;">A</mi></mrow></math>. The image below shows this scaled vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-scaled-height.png" alt="Diagram of how parallax mapping works in OpenGL with vector scaled by fragment's height." width="500" height="241" loading="lazy">
+</figure>
+<p>We then take this vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> and take its vector coordinates that align with the plane as the texture coordinate offset. This works because vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> is calculated using a height value from the heightmap. So the higher a fragment's height, the more it effectively gets displaced.</p>
+<p>This little trick gives good results most of the time, but it is still a really crude approximation to get to point <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math>. When heights change rapidly over a surface the results tend to look unrealistic as the vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> will not end up close to <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math> as you can see below:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-incorrect-p.png" alt="Diagram of why basic parallax mapping gives incorrect result at steep height changes." width="500" height="207" loading="lazy">
+</figure>
+<p>Another issue with parallax mapping is that it's difficult to figure out which coordinates to retrieve from <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> when the surface is arbitrarily rotated in some way. We'd rather do this in a different coordinate space where the <code>x</code> and <code>y</code> component of vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> always align with the texture's surface. If you've followed along in the <a href="37-normal-mapping.html">normal mapping</a> chapter you probably guessed how we can accomplish this. And yes, we would like to do parallax mapping in tangent space.</p>
+<p>By transforming the fragment-to-view direction vector <math><mrow><mover style="color:#FF8000;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> to tangent space, the transformed <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> vector will have its <code>x</code> and <code>y</code> component aligned to the surface's tangent and bitangent vectors. As the tangent and bitangent vectors are pointing in the same direction as the surface's texture coordinates we can take the <code>x</code> and <code>y</code> components of <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> as the texture coordinate offset, regardless of the surface's orientation.</p>
+<p>But enough about the theory, let's get our feet wet and start implementing actual parallax mapping.</p>
+<h2 id="parallax-mapping">Parallax mapping</h2>
+<p>For parallax mapping we're going to use a simple 2D plane for which we calculated its tangent and bitangent vectors before sending it to the GPU; similar to what we did in the normal mapping chapter. Onto the plane we're going to attach a <a href="https://learnopengl.com/img/textures/bricks2.jpg">diffuse texture</a>, a <a href="https://learnopengl.com/img/textures/bricks2_normal.jpg">normal map</a>, and a <a href="https://learnopengl.com/img/textures/bricks2_disp.jpg">displacement map</a> that you can download from their urls. For this example we're going to use parallax mapping in conjunction with normal mapping. Because parallax mapping gives the illusion of displacing a surface, the illusion breaks when the lighting doesn't match. As normal maps are often generated from heightmaps, using a normal map together with the heightmap makes sure the lighting is in place with the displacement.</p>
+<p>You may have already noted that the displacement map linked above is the inverse of the heightmap shown at the start of this chapter. With parallax mapping it makes more sense to use the inverse of the heightmap as it's easier to fake depth than height on flat surfaces. This slightly changes how we perceive parallax mapping as shown below:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-depth.png" alt="Parallax mapping using a depth map instead of a heightmap" width="525" height="331" loading="lazy">
+</figure>
+<p>We again have a points <math><mrow><mi style="color:#00FF00;">A</mi></mrow></math> and <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math>, but this time we obtain vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>  by <strong>subtracting</strong> vector <math><mrow><mover style="color:#FF8000;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> from the texture coordinates at point <math><mrow><mi style="color:#00FF00;">A</mi></mrow></math>. We can obtain depth values instead of height values by subtracting the sampled heightmap values from <code>1.0</code> in the shaders, or by simply inversing its texture values in image-editing software as we did with the depthmap linked above.</p>
+<p>Parallax mapping is implemented in the fragment shader as the displacement effect is different all over a triangle's surface. In the fragment shader we're then going to need to calculate the fragment-to-view direction vector <math><mrow><mover style="color:#FF8000;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> so we need the view position and a fragment position in tangent space. In the normal mapping chapter we already had a vertex shader that sends these vectors in tangent space so we can take an exact copy of that chapter's vertex shader:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+layout (location = 2) in vec2 aTexCoords;
+layout (location = 3) in vec3 aTangent;
+layout (location = 4) in vec3 aBitangent;
+
+out VS_OUT {
+    vec3 FragPos;
+    vec2 TexCoords;
+    vec3 TangentLightPos;
+    vec3 TangentViewPos;
+    vec3 TangentFragPos;
+} vs_out;
+
+uniform mat4 projection;
+uniform mat4 view;
+uniform mat4 model;
+
+uniform vec3 lightPos;
+uniform vec3 viewPos;
+
+void main()
+{
+    gl_Position      = projection * view * model * vec4(aPos, 1.0);
+    vs_out.FragPos   = vec3(model * vec4(aPos, 1.0));   
+    vs_out.TexCoords = aTexCoords;    
+    
+    vec3 T   = normalize(mat3(model) * aTangent);
+    vec3 B   = normalize(mat3(model) * aBitangent);
+    vec3 N   = normalize(mat3(model) * aNormal);
+    mat3 TBN = transpose(mat3(T, B, N));
+
+    vs_out.TangentLightPos = TBN * lightPos;
+    vs_out.TangentViewPos  = TBN * viewPos;
+    vs_out.TangentFragPos  = TBN * vs_out.FragPos;
+}</code></pre>
+<p>Within the fragment shader we then implement the parallax mapping logic. The fragment shader looks a bit like this:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+in VS_OUT {
+    vec3 FragPos;
+    vec2 TexCoords;
+    vec3 TangentLightPos;
+    vec3 TangentViewPos;
+    vec3 TangentFragPos;
+} fs_in;
+
+uniform sampler2D diffuseMap;
+uniform sampler2D normalMap;
+uniform sampler2D depthMap;
+  
+uniform float height_scale;
+  
+vec2 ParallaxMapping(vec2 texCoords, vec3 viewDir);
+  
+void main()
+{           
+    // offset texture coordinates with Parallax Mapping
+    vec3 viewDir   = normalize(fs_in.TangentViewPos - fs_in.TangentFragPos);
+    vec2 texCoords = ParallaxMapping(fs_in.TexCoords,  viewDir);
+
+    // then sample textures with new texture coords
+    vec3 diffuse = texture(diffuseMap, texCoords);
+    vec3 normal  = texture(normalMap, texCoords);
+    normal = normalize(normal * 2.0 - 1.0);
+    // proceed with lighting code
+    [...]    
+}</code></pre>
+<p>We defined a function called <code>ParallaxMapping</code> that takes as input the fragment's texture coordinates and the fragment-to-view direction <math><mrow><mover style="color:#FF8000;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> in tangent space. The function returns the displaced texture coordinates. We then use these <em>displaced</em> texture coordinates as the texture coordinates for sampling the diffuse and normal map. As a result, the fragment's diffuse and normal vector correctly corresponds to the surface's displaced geometry.</p>
+<p>Let's take a look inside the <code>ParallaxMapping</code> function:</p>
+<pre><code>vec2 ParallaxMapping(vec2 texCoords, vec3 viewDir)
+{ 
+    float height =  texture(depthMap, texCoords).r;    
+    vec2 p = viewDir.xy / viewDir.z * (height * height_scale);
+    return texCoords - p;    
+}</code></pre>
+<p>This relatively simple function is a direct translation of what we've discussed so far. We take the original texture coordinates <code>texCoords</code> and use these to sample the height (or depth) from the <code>depthMap</code> at the current fragment <math><mrow><mi style="color:#00FF00;">A</mi></mrow></math> as <math><mrow><mrow style="color:#00FF00;"><mi>H</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>A</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></mrow></math>. We then calculate <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> as the <code>x</code> and <code>y</code> component of the tangent-space <code>viewDir</code> vector divided by its <code>z</code> component and scaled by <math><mrow><mrow style="color:#00FF00;"><mi>H</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>A</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></mrow></math>. We also introduced a <code>height_scale</code> uniform for some extra control as the parallax effect is usually too strong without an extra scale parameter. We then subtract this vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> from the texture coordinates to get the final displaced texture coordinates.</p>
+<p>What is interesting to note here is the division of <code>viewDir.xy</code> by <code>viewDir.z</code>. As the <code>viewDir</code> vector is normalized, <code>viewDir.z</code> will be somewhere in the range between <code>0.0</code> and <code>1.0</code>. When <code>viewDir</code> is largely parallel to the surface, its <code>z</code> component is close to <code>0.0</code> and the division returns a much larger vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> compared to when <code>viewDir</code> is largely perpendicular to the surface. We're adjusting the size of <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> in such a way that it offsets the texture coordinates at a larger scale when looking at a surface from an angle compared to when looking at it from the top; this gives more realistic results at angles. <br>
+  Some prefer to leave the division by <code>viewDir.z</code> out of the equation as default Parallax Mapping could produce undesirable results at angles; the technique is then called <strong>Parallax Mapping with Offset Limiting</strong>. Choosing which technique to pick is usually a matter of personal preference.</p>
+<p>The resulting texture coordinates are then used to sample the other textures (diffuse and normal) and this gives a very neat displaced effect as you can see below with a <code>height_scale</code> of roughly <code>0.1</code>:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping.png" alt="Image of parallax mapping in OpenGL" width="800" height="313" loading="lazy">
+</figure>
+<p>Here you can see the difference between normal mapping and parallax mapping combined with normal mapping. Because parallax mapping tries to simulate depth it is actually possible to have bricks overlap other bricks based on the direction you view them.</p>
+<p>You can still see a few weird border artifacts at the edge of the parallax mapped plane. This happens because at the edges of the plane the displaced texture coordinates can oversample outside the range [<code>0</code>, <code>1</code>]. This gives unrealistic results based on the texture's wrapping mode(s). A cool trick to solve this issue is to discard the fragment whenever it samples outside the default texture coordinate range:</p>
+<pre><code>texCoords = ParallaxMapping(fs_in.TexCoords,  viewDir);
+if(texCoords.x &gt; 1.0 || texCoords.y &gt; 1.0 || texCoords.x &lt; 0.0 || texCoords.y &lt; 0.0)
+    discard;</code></pre>
+<p>All fragments with (displaced) texture coordinates outside the default range are discarded and Parallax Mapping then gives proper result around the edges of a surface. Note that this trick doesn't work on all types of surfaces, but when applied to a plane it gives great results:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-edge-fix.png" alt="Parallax mapping with fragments discarded at the borders, fixing edge artifacts in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>You can find the source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/5.advanced_lighting/5.1.parallax_mapping/parallax_mapping.cpp">here</a>.</p>
+<p>It looks great and is quite fast as well as we only need a single extra texture sample for parallax mapping to work. It does come with a few issues though as it sort of breaks down when looking at it from an angle (similar to normal mapping) and gives incorrect results with steep height changes, as you can see below:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-issues.png" alt="Three images displaying the issues with standard parallax mapping: breaks down at angles and incorrect results with steep height changes." width="800" height="209" loading="lazy">
+</figure>
+<p>The reason that it doesn't work properly at times is that it's just a crude approximation of displacement mapping. There are some extra tricks however that still allows us to get almost perfect results with steep height changes, even when looking at an angle. For instance, what if we instead of one sample take multiple samples to find the closest point to <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math>?</p>
+<h2 id="steep-parallax-mapping">Steep Parallax Mapping</h2>
+<p>Steep Parallax Mapping is an extension on top of Parallax Mapping in that it uses the same principles, but instead of 1 sample it takes multiple samples to better pinpoint vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> to <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math>. This gives much better results, even with steep height changes, as the accuracy of the technique is improved by the number of samples.</p>
+<p>The general idea of Steep Parallax Mapping is that it divides the total depth range into multiple layers of the same height/depth. For each of these layers we sample the depthmap, shifting the texture coordinates along the direction of <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>, until we find a sampled depth value that is less than the depth value of the current layer. Take a look at the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-steep-parallax-mapping-diagram.png" alt="Diagram of how steep Parallax Mapping works in OpenGL" width="575" height="317" loading="lazy">
+</figure>
+<p>We traverse the depth layers from the top down and for each layer we compare its depth value to the depth value stored in the depthmap. If the layer's depth value is less than the depthmap's value it means this layer's part of vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> is not below the surface. We continue this process until the layer's depth is higher than the value stored in the depthmap: this point is then below the (displaced) geometric surface.</p>
+<p>In this example we can see that the depthmap value at the second layer (D(2) = 0.73) is lower than the second layer's depth value <code>0.4</code> so we continue. In the next iteration, the layer's depth value <code>0.6</code> is higher than the depthmap's sampled depth value (D(3) = 0.37). We can thus assume vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> at the third layer to be the most viable position of the displaced geometry. We then take the texture coordinate offset <math><msub><mi>T</mi><mn>3</mn></msub></math> from vector <math><mrow><mover style="color:#BF8040;"><msub><mi>P</mi><mn>3</mn></msub><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> to displace the fragment's texture coordinates. You can see how the accuracy increases with more depth layers.</p>
+<p>To implement this technique we only have to change the <code>ParallaxMapping</code> function as we already have all the variables we need:</p>
+<pre><code>vec2 ParallaxMapping(vec2 texCoords, vec3 viewDir)
+{ 
+    // number of depth layers
+    const float numLayers = 10;
+    // calculate the size of each layer
+    float layerDepth = 1.0 / numLayers;
+    // depth of current layer
+    float currentLayerDepth = 0.0;
+    // the amount to shift the texture coordinates per layer (from vector P)
+    vec2 P = viewDir.xy * height_scale; 
+    vec2 deltaTexCoords = P / numLayers;
+  
+    [...]     
+}</code></pre>
+<p>Here we first set things up: we specify the number of layers, calculate the depth offset of each layer, and finally calculate the texture coordinate offset that we have to shift along the direction of <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> per layer.</p>
+<p>We then iterate through all the layers, starting from the top, until we find a depthmap value less than the layer's depth value:</p>
+<pre><code>// get initial values
+vec2  currentTexCoords     = texCoords;
+float currentDepthMapValue = texture(depthMap, currentTexCoords).r;
+  
+while(currentLayerDepth &lt; currentDepthMapValue)
+{
+    // shift texture coordinates along direction of P
+    currentTexCoords -= deltaTexCoords;
+    // get depthmap value at current texture coordinates
+    currentDepthMapValue = texture(depthMap, currentTexCoords).r;  
+    // get depth of next layer
+    currentLayerDepth += layerDepth;  
+}
+
+return currentTexCoords;</code></pre>
+<p>Here we loop over each depth layer and stop until we find the texture coordinate offset along vector <math><mrow><mover style="color:#BF8040;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> that first returns a depth that's below the (displaced) surface. The resulting offset is subtracted from the fragment's texture coordinates to get a final displaced texture coordinate vector, this time with much more accuracy compared to traditional parallax mapping.</p>
+<p>With around <code>10</code> samples the brick surface already looks more viable even when looking at it from an angle, but steep parallax mapping really shines when having a complex surface with steep height changes; like the earlier displayed wooden toy surface:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-steep-parallax-mapping.png" alt="Steep Parallax Mapping implemented in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>We can improve the algorithm a bit by exploiting one of Parallax Mapping's properties. When looking straight onto a surface there isn't much texture displacement going on while there is a lot of displacement when looking at a surface from an angle (visualize the view direction on both cases). By taking less samples when looking straight at a surface and more samples when looking at an angle we only sample the necessary amount:</p>
+<pre><code>const float minLayers = 8.0;
+const float maxLayers = 32.0;
+float numLayers = mix(maxLayers, minLayers, max(dot(vec3(0.0, 0.0, 1.0), viewDir), 0.0));</code></pre>
+<p>Here we take the dot product of <code>viewDir</code> and the positive z direction and use its result to align the number of samples to <code>minLayers</code> or <code>maxLayers</code> based on the angle we're looking towards a surface (note that the positive z direction equals the surface's normal vector in tangent space). If we were to look at a direction parallel to the surface we'd use a total of <code>32</code> layers.</p>
+<p>You can find the updated source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/5.advanced_lighting/5.2.steep_parallax_mapping/steep_parallax_mapping.cpp">here</a>. You can also find the wooden toy box surface here: <a href="https://learnopengl.com/img/textures/wood.png">diffuse</a>, <a href="https://learnopengl.com/img/textures/toy_box_normal.png">normal</a> and <a href="https://learnopengl.com/img/textures/toy_box_disp.png">depth</a>.</p>
+<p>Steep Parallax Mapping also comes with its problems though. Because the technique is based on a finite number of samples, we get aliasing effects and the clear distinctions between layers can easily be spotted:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-steep-artifact.png" alt="The visible layers of Steep Parallax Mapping can easily be detected with small numbers" width="400" height="313" loading="lazy">
+</figure>
+<p>We can reduce the issue by taking a larger number of samples, but this quickly becomes too heavy a burden on performance. There are several approaches that aim to fix this issue by not taking the first position that's below the (displaced) surface, but by <em>interpolating</em> between the position's two closest depth layers to find a much closer match to <math><mrow><mi style="color:#0000FF;">B</mi></mrow></math>.</p>
+<p>Two of the more popular of these approaches are called <strong>Relief Parallax Mapping</strong> and <strong>Parallax Occlusion Mapping</strong> of which Relief Parallax Mapping gives the most accurate results, but is also more performance heavy compared to Parallax Occlusion Mapping. Because Parallax Occlusion Mapping gives almost the same results as Relief Parallax Mapping and is also more efficient it is often the preferred approach.</p>
+<h2 id="parallax-occlusion-mapping">Parallax Occlusion Mapping</h2>
+<p>Parallax Occlusion Mapping is based on the same principles as Steep Parallax Mapping, but instead of taking the texture coordinates of the first depth layer after a collision, we're going to linearly interpolate between the depth layer after and before the collision. We base the weight of the linear interpolation on how far the surface's height is from the depth layer's value of both layers. Take a look at the following picture to get a grasp of how it works:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-parallax-occlusion-mapping-diagram.png" alt="How Parallax Occlusion Mapping works in OpenGL" width="575" height="317" loading="lazy">
+</figure>
+<p>As you can see, it's largely similar to Steep Parallax Mapping with as an extra step the linear interpolation between the two depth layers' texture coordinates surrounding the intersected point. This is again an approximation, but significantly more accurate than Steep Parallax Mapping.</p>
+<p>The code for Parallax Occlusion Mapping is an extension on top of Steep Parallax Mapping and not too difficult:</p>
+<pre><code>[...] // steep parallax mapping code here
+  
+// get texture coordinates before collision (reverse operations)
+vec2 prevTexCoords = currentTexCoords + deltaTexCoords;
+
+// get depth after and before collision for linear interpolation
+float afterDepth  = currentDepthMapValue - currentLayerDepth;
+float beforeDepth = texture(depthMap, prevTexCoords).r - currentLayerDepth + layerDepth;
+ 
+// interpolation of texture coordinates
+float weight = afterDepth / (afterDepth - beforeDepth);
+vec2 finalTexCoords = prevTexCoords * weight + currentTexCoords * (1.0 - weight);
+
+return finalTexCoords;</code></pre>
+<p>After we found the depth layer after intersecting the (displaced) surface geometry, we also retrieve the texture coordinates of the depth layer before intersection. Then we calculate the distance of the  (displaced) geometry's depth from the corresponding depth layers and interpolate between these two values. The linear interpolation is a basic interpolation between both layer's texture coordinates. The function then finally returns the final interpolated texture coordinates.</p>
+<p>Parallax Occlusion Mapping gives surprisingly good results and although some slight artifacts and aliasing issues are still visible, it's a generally a good trade-off and only really visible when heavily zoomed in or looking at very steep angles.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter38/parallax-mapping-parallax-occlusion-mapping.png" alt="Image of Parallax Occlusion Mapping in OpenGL" width="800" height="313" loading="lazy">
+</figure>
+<p>You can find the source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/5.advanced_lighting/5.3.parallax_occlusion_mapping/parallax_occlusion_mapping.cpp">here</a>.</p>
+<p>Parallax Mapping is a great technique to boost the detail of your scene, but does come with a few artifacts you'll have to consider when using it. Most often, parallax mapping is used on floor or wall-like surfaces where it's not as easy to determine the surface's outline and the viewing angle is most often roughly perpendicular to the surface. This way, the artifacts of Parallax Mapping aren't as noticeable and make it an incredibly interesting technique for boosting your objects' details.</p>
+<h2 id="additional-resources">Additional resources</h2>
+<ul>
+  <li><a href="https://www.youtube.com/watch?v=xvOT62L-fQI">How Parallax Displacement Mapping Works</a>: a nice video tutorial of how parallax mapping works by TheBennyBox.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="37-normal-mapping.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Normal Mapping</span>
+        </a>
+        <a href="39-hdr.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>HDR</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Height map — Learn OpenGL</title>
+<meta name="description" content="Height map — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">69 · Height map</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#tessellation-chapter-i-rendering-terrain-using-height-maps">Tessellation Chapter I: Rendering Terrain using Height Maps</a>
+<ul>
+  <li><a href="#cpu-implementation">CPU Implementation</a></li>
+  <li><a href="#references">References</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Guest Articles · 2021 · Tessellation · 69</p>
+      <h1>Height map</h1>
+
+      <div lang="en">
+<h2 id="tessellation-chapter-i-rendering-terrain-using-height-maps">Tessellation Chapter I: Rendering Terrain using Height Maps</h2>
+<p>When terrain (without any caves or overhangs) is being rendered, a mesh can be perturbed based on a height map.
+		The height map is a grayscale image with the texel value corresponding to the distance a vertex should be moved
+		along its normal.  In order to have highly detailed terrain it is necessary to have a high resolution mesh.</p>
+<p>In this chapter we will render the corresponding terrain using a static method:</p>
+<ol>
+  <li>Precomputing on the CPU a high resolution mesh</li>
+</ol>
+<p>The <a href="70-tessellation.html">next chapter</a> 
+	  will give us comparable results, greater control &amp; flexibility, and better performance.</p>
+<h3 id="cpu-implementation">CPU Implementation</h3>
+<p>Below is a <a href="https://learnopengl.com/img/guest/2021/tessellation/height_map/iceland_heightmap.png">height map</a> of Iceland used throughout
+		this chapter.  The height map was generated using <a href="https://tangrams.github.io/heightmapper/">Tangram Heightmapper</a>.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter69/iceland-heightmap.png" alt="Iceland Height Map" width="2624" height="1756" loading="lazy">
+</figure>
+<p>We will read in the height map data into an array that stores the pixel data.</p>
+<pre><code>// load height map texture
+int width, height, nChannels;
+unsigned char *data = stbi_load(&quot;resources/heightmaps/iceland_heightmap.png&quot;,
+                                &amp;width, &amp;height, &amp;nChannels,
+                                0);</code></pre>
+<p>We'll now generate a mesh that matches the resolution of our image.  The above <code>stbi_load()</code> method
+		will set the variables <code>width</code> and <code>height</code> to the size of the image and <code>data</code>
+		will contain <code>width * height * nChannels</code> elements.  Our mesh will then
+		be an array consisting of <code>width</code> x <code>height</code> vertices.  For the sample height map
+		provided, this will result in a mesh of 1756 x 2624 vertices for a total of 4,607,744 vertices.</p>
+<p>We'll use a <strong>Vertex Buffer Object</strong> (<strong>VBO</strong>) to specify the vertex data of the mesh.  Our
+		mesh will be centered at the origin, lie in the XZ-plane, and have a size of <code>width</code> x <code>height</code>.
+		Each vertex will be one unit apart in model space.  The vertex will then be displayed along the surface normal
+		(the Y-axis) based on the corresponding location from the height map.  The following image helps visualize how the mesh
+		will be built up by a set of vertices.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter69/mesh-ij.png" alt="Mesh Vertices" width="788" height="524" loading="lazy">
+</figure>
+<p>We'll now populate each mesh vertex as follows.</p>
+<pre><code>// vertex generation
+std::vector&lt;float&gt; vertices;
+float yScale = 64.0f / 256.0f, yShift = 16.0f;  // apply a scale+shift to the height data
+for(unsigned int i = 0; i &lt; height; i++)
+{
+    for(unsigned int j = 0; j &lt; width; j++)
+    {
+        // retrieve texel for (i,j) tex coord
+        unsigned char* texel = data + (j + width * i) * nChannels;
+        // raw height at coordinate
+        unsigned char y = texel[0];
+
+        // vertex
+        vertices.push_back( -height/2.0f + i );        // v.x
+        vertices.push_back( (int)y * yScale - yShift); // v.y
+        vertices.push_back( -width/2.0f + j/ );        // v.z
+    }
+}</code></pre>
+<p>In the above code, the <code>vertices</code> vector will be storing the (x, y, z) coordinate all of the vertices separately.  The vector will ultimately have
+		a size of <code>widht*height*3</code> elements.  The two for loops go through each texel in the height map and <code>texel</code> is then retrieving the ij-th 
+		texel from the height map.  The height map is grayscale so we'll store the first channel (regardless if the actual texel is comprised of three RGB channels 
+		or a single channel) as the value we'll use for the y coordinate, or height, of the vertex on the mesh.  We now can calculate the XYZ coordinate of the current
+		vertex in the mesh:</p>
+<ul>
+  <li><code>v.x</code> = We'll have these range from <code>-width/2</code> to <code>width/2</code>.  This would correspond to the x dimension our ground would span
+			in our scene.</li>
+  <li><code>v.y</code> = This is the height of each vertex to give our mesh elevation.  The <code>y</code> value we get out of our height map is within the range [0, 256].  
+			We use the <code>yScale</code> to serve two purposes: (1) normalize the height map data to be within the range [0.0f, 1.0f] (2) scale it to the desired height
+			we wish to work with.  This now puts the values within the range [0.0f, 64.0f].  We finally apply a shift to translate the elevations to our final desired range, 
+			in this case [-16.0f, 48.0f].  You can choose the scale and shift you wish to apply based on your application.</li>
+  <li><code>v.z</code> = We'll have these range from <code>-height/2</code> to <code>height/2</code>.  This would correspond to the z dimension our ground would span
+			in our scene.</li>
+</ul>
+<p>After building up the vertex array, we can release the height map from memory.</p>
+<pre><code>stbi_image_free(data);</code></pre>
+<p>We'll ultimately render the mesh as a sequence of triangle strips, so we'll use an <strong>Element Buffer Object</strong>
+		(<strong>EBO</strong>) to connect the vertices in to triangles.  The mesh will be broken into triangle strips across each row.  In the image, each colored
+		triangle strip corresponds to a single triangle strip for row <code>i</code> across columns <code>j</code>.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter69/mesh-strips.png" alt="Mesh Triangle Strips" width="514" height="382" loading="lazy">
+</figure>
+<p>Each triangle strip has its vertices ordered by alternating from the top row to the bottom row.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter69/mesh-strip-generation.png" alt="Mesh Triangle Strip Numbering" width="448" height="154" loading="lazy">
+</figure>
+<p>We can efficiently create a strip by alternating between row <code>i</code> and row <code>i+1</code> as we sweep across all columns <code>j</code>.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter69/mesh-strip-generation-generic.png" alt="Mesh Triangle Strip Generic Numbering" width="820" height="158" loading="lazy">
+</figure>
+<p>The indices for each triangle strip is generated by the following tripley nested for loop.</p>
+<pre><code>// index generation
+std::vector&lt;unsigned int&gt; indices;
+for(unsigned int i = 0; i &lt; height-1; i++)       // for each row a.k.a. each strip
+{
+    for(unsigned int j = 0; j &lt; width; j++)      // for each column
+    {
+        for(unsigned int k = 0; k &lt; 2; k++)      // for each side of the strip
+        {
+            indices.push_back(j + width * (i + k));
+        }
+    }
+}</code></pre>
+<p>There are two values we need to know when rendering, so we'll compute these at this time.  The first value
+		is the number of strips to be rendered and the second value is the number of vertices per strip.  These values
+		directly correlate to the three loops above.</p>
+<pre><code>const unsigned int NUM_STRIPS = height-1;
+const unsigned int NUM_VERTS_PER_STRIP = width*2;</code></pre>
+<p>Each strip will be comprised of <code>NUM_VERTS_PER_STRIP - 2</code> triangles and our full mesh will contain
+		<code>NUM_STRIPS * (NUM_VERTS_PER_STRIP - 2)</code> triangles.  The Iceland height map contains 1,755 strips with
+		5,246 triangles each for a total of 9,206,730 triangles!</p>
+<p>With all of our mesh data now computed, we can set up our <strong>Vertex Array Object</strong> (<strong>VAO</strong>) on
+		the GPU.</p>
+<pre><code>// register VAO
+GLuint terrainVAO, terrainVBO, terrainEBO;
+glGenVertexArrays(1, &amp;terrainVAO);
+glBindVertexArray(terrainVAO);
+
+glGenBuffers(1, &amp;terrainVBO);
+glBindBuffer(GL_ARRAY_BUFFER, terrainVBO);
+glBufferData(GL_ARRAY_BUFFER,
+             vertices.size() * sizeof(float),       // size of vertices buffer
+             &amp;vertices[0],                          // pointer to first element
+             GL_STATIC_DRAW);
+
+// position attribute
+glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, (void*)0);
+glEnableVertexAttribArray(0);
+
+glGenBuffers(1, &amp;terrainEBO);
+glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, terrainEBO);
+glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+             indices.size() * sizeof(unsigned int), // size of indices buffer
+             &amp;indices[0],                           // pointer to first element
+             GL_STATIC_DRAW);</code></pre>
+<p>And finally it's time to render the mesh strip by strip.</p>
+<pre><code>// draw mesh
+glBindVertexArray(terrainVAO);
+// render the mesh triangle strip by triangle strip - each row at a time
+for(unsigned int strip = 0; strip &lt; NUM_STRIPS; ++strip)
+{
+    glDrawElements(GL_TRIANGLE_STRIP,   // primitive type
+                   NUM_VERTS_PER_STRIP, // number of indices to render
+                   GL_UNSIGNED_INT,     // index data type
+                   (void*)(sizeof(unsigned int)
+                             * NUM_VERTS_PER_STRIP
+                             * strip)); // offset to starting index
+}</code></pre>
+<p>When rendering, we'll pass the y coordinate of our vertex from the vertex shader to the fragment shader.
+		In the fragment shader, we'll then normalize this value (using the reverse shift &amp; scale from above) to convert it into a grayscale value.
+		The resulting terrain is displayed below from two different view points.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter69/cpu-overworld.png" alt="CPU Terrain Overworld" width="1824" height="1480" loading="lazy">
+</figure>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter69/cpu-ground.png" alt="CPU Terrain Ground View" width="1824" height="1480" loading="lazy">
+</figure>
+<p>Below is a wireframe displaying the resolution of the mesh.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter69/cpu-wireframe.png" alt="CPU Terrain Wireframe" width="1824" height="1480" loading="lazy">
+</figure>
+<p>You can find the full source code for the CPU terrain height map demo <a href="https://learnopengl.com/code_viewer_gh.php?code=src/8.guest/2021/3.tessellation/terrain_cpu_src/main.cpp">here</a>.</p>
+<p>The above implementation works but has its deficiencies:</p>
+<ul>
+  <li>The mesh generation is time intensive ( O(<code>n2</code>) - Refer back to
+			<a href="69-height-map.html#vert_gen">vertex generation</a> and <a href="69-height-map.html#idx_gen">index generation</a>).</li>
+  <li>The mesh storage is memory intensive to store the vertices and indices<br>
+			( <code>width * height * 3 * sizeof(float) + width * (height+1) * sizeof(unsigned int)</code> - almost 72MB
+			in our example).</li>
+  <li>The mesh has a fixed uniform resolution (<code>width * height</code> vertices and
+			<code>(height-1) * (width*2)</code> triangles - 4,607,744 vertices and 9,206,730 triangles in our example).</li>
+  <li>The Vertex Shader needs to process a minimum of <code>width * height</code> vertices.</li>
+  <li>To draw the entire mesh, we need to have <code>height - 1</code> draw calls.</li>
+</ul>
+<p>In the <a href="https://learnopengl.com/Guest-Articles/2021/Tessellation/tess_part2.html">next chapter</a>, we'll offload the work to the GPU making use of tessellation
+		shaders to improve the performance &amp; memory footprint while also making the rendering adaptive to the necessary level of detail.</p>
+<h3 id="references">References</h3>
+<ul>
+  <li><a href="https://tangrams.github.io/heightmapper/">Tangram Heightmapper</a></li>
+</ul>
+<p><strong>Article by: </strong> Dr. Jeffrey Paone<br>
+		<strong>Contact: </strong> <a href="mailto:jpaone@mines.edu">email</a></p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="68-frustum-culling.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Frustum Culling</span>
+        </a>
+        <a href="70-tessellation.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Tessellation</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

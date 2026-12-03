@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setting up — Learn OpenGL</title>
+<meta name="description" content="Setting up — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">50 · Setting up</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#utility">Utility</a></li>
+<li><a href="#resource-management">Resource management</a></li>
+<li><a href="#program">Program</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · In Practice · 2D Game · 50</p>
+      <h1>Setting up</h1>
+
+      <div lang="en">
+<p>Before we get started with the game mechanics, we first need to set up a simple framework for the game to reside in. The game will use several third party libraries of which most have been introduced in earlier chapters. Wherever a new library is required, it will be properly introduced.</p>
+<p>First, we define a so called <strong>uber</strong> game class that contains all relevant render and gameplay code. The idea of such a game class is that it (sort of) organizes your game code, while also decoupling all windowing code from the game. This way, you could use the same class in a completely different windowing library (like SDL or SFML for example) without much effort.</p>
+<aside class="callout callout-note">
+<p>There are thousands of ways of trying to abstract and generalize game/graphics code into classes and objects. What you will see in these chapters is just one (relatively simple) approach to solve this issue. If you feel there is a better approach, try to come up with your own improvement of the implementation.</p>
+</aside>
+<p>The game class hosts an initialization function, an update function, a function to process input, and a render function:</p>
+<pre><code>class Game
+{
+    public:
+        // game state
+        GameState    State;	
+        bool         Keys[1024];
+        unsigned int Width, Height;
+        // constructor/destructor
+        Game(unsigned int width, unsigned int height);
+        ~Game();
+        // initialize game state (load all shaders/textures/levels)
+        void Init();
+        // game loop
+        void ProcessInput(float dt);
+        void Update(float dt);
+        void Render();
+};</code></pre>
+<p>The class hosts what you may expect from a game class. We initialize the game with a width and height (the resolution you want to play the game in) and use the <code>Init</code> function to load shaders, textures, and initialize all gameplay state. We can process input as stored within the <code>Keys</code> array by calling <code>ProcessInput</code>, and update all gameplay events (like player/ball movement) in the <code>Update</code> function. Last, we can render the game by calling <code>Render</code>. Note that we split the movement logic from the render logic.</p>
+<p>The <code>Game</code> class also hosts a variable called <code>State</code> which is of type <strong>GameState</strong> as defined below:</p>
+<pre><code>// Represents the current state of the game
+enum GameState {
+    GAME_ACTIVE,
+    GAME_MENU,
+    GAME_WIN
+};</code></pre>
+<p>This allows us to keep track of what state the game is currently in. This way, we can decide to adjust rendering and/or processing based on the current state of the game (we probably render and process different items when we're in the game's menu for example).</p>
+<p>As of now, the functions of the game class are completely empty since we have yet to write the actual game code, but here are the Game class's <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/progress/2.game.h">header</a>
+  and <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/progress/2.game.cpp">code</a> file.</p>
+<h2 id="utility">Utility</h2>
+<p>Since we're creating a large application we'll frequently have to re-use several OpenGL concepts, like textures and shaders. It thus makes sense to create a more easy-to-use interface for these two items as similarly done in one of the earlier chapters where we created a shader class.</p>
+<p>We define a shader class that generates a compiled shader (or generates error messages if it fails) from two or three strings (if a geometry shader is present). The shader class also contains a lot of useful utility functions to quickly set uniform values. We also define a texture class that generates a 2D texture image (based on its properties) from a byte array and a given width and height. Again, the texture class also hosts utility functions.</p>
+<p>We won't delve into the details of the classes since by now you should easily understand how they work. For this reason you can find the header and code files, fully commented, below:</p>
+<ul>
+  <li><strong>Shader</strong>: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/shader.h">header</a>, <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/shader.cpp">code</a>.</li>
+  <li><strong>Texture</strong>: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/texture.h">header</a>, <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/texture.cpp">code</a>.</li>
+</ul>
+<p>Note that the current texture class is solely designed for 2D textures only, but could easily be extended for alternative texture types.</p>
+<h2 id="resource-management">Resource management</h2>
+<p>While the shader and texture classes function great by themselves, they do require either a byte array or a list of strings for initialization. We could easily embed file loading code within the classes themselves, but this slightly violates the <strong>single responsibility principle</strong>. We'd prefer these classes to only focus on either textures or shaders respectively, and not necessarily their file-loading mechanics.</p>
+<p>For this reason it is often considered a more organized approach to create a single entity designed for loading game-related resources called a <strong>resource manager</strong>. There are several approaches to creating a resource manager; for this chapter we chose to use a singleton static resource manager that is (due to its static nature) always available throughout the project, hosting all loaded resources and their relevant loading functionality.</p>
+<p>Using a singleton class with static functionality has several advantages and disadvantages, with its disadvantages mostly being the loss of several OOP properties and less control over construction/destruction. However, for relatively small projects like this it is easy to work with.</p>
+<p>Like the other class files, the resource manager is listed below:</p>
+<ul>
+  <li><strong>Resource Manager</strong>: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/resource_manager.h">header</a>, <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/resource_manager.cpp">code</a>.</li>
+</ul>
+<p>Using the resource manager, we can easily load shaders into the program like:</p>
+<pre><code>Shader shader = ResourceManager::LoadShader(&quot;vertex.vs&quot;, &quot;fragment.vs&quot;, nullptr, &quot;test&quot;);
+// then use it
+shader.Use();
+// or
+ResourceManager::GetShader(&quot;test&quot;).Use();</code></pre>
+<p>The defined <code>Game</code> class, together with the resource manager and the easily manageable  <code>Shader</code> and <code>Texture2D</code> classes, form the basis for the next chapters as we'll be extensively using these classes to implement the Breakout game.</p>
+<h2 id="program">Program</h2>
+<p>We still need a window for the game and set some initial OpenGL state as we make use of OpenGL's <a href="24-blending.html">blending</a> functionality. We do not enable depth testing, since the game is entirely in 2D. All vertices are defined with the same z-values so enabling depth testing would be of no use and likely cause z-fighting.</p>
+<p>The startup code of the Breakout game is relatively simple: we create a window with GLFW, register a few callback functions, create the <code>Game</code> object, and propagate all relevant functionality to the game class. The code is given below:</p>
+<ul>
+  <li><strong>Program</strong>: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/progress/2.program.cpp">code</a>.</li>
+</ul>
+<p>Running the code should give you the following output:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter50/setting-up.png" alt="Blank image of start of Breakout game in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>By now we have a solid framework for the upcoming chapters; we'll be continuously extending the game class to host new functionality. Hop over to the <a href="51-rendering-sprites.html">next</a> chapter once you're ready.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="49-breakout.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Breakout</span>
+        </a>
+        <a href="51-rendering-sprites.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Rendering Sprites</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

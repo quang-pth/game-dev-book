@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Textures — Learn OpenGL</title>
+<meta name="description" content="Textures — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">07 · Textures</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+  <li><a href="#texture-wrapping">Texture Wrapping</a></li>
+  <li><a href="#texture-filtering">Texture Filtering</a></li>
+<li><a href="#loading-and-creating-textures">Loading and creating textures</a>
+<ul>
+  <li><a href="#stb-image-h">stb_image.h</a></li>
+  <li><a href="#generating-a-texture">Generating a texture</a></li>
+  <li><a href="#applying-textures">Applying textures</a></li>
+  <li><a href="#texture-units">Texture Units</a></li>
+  <li><a href="#exercises">Exercises</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Getting started · 07</p>
+      <h1>Textures</h1>
+
+      <div lang="en">
+<p>We learned that to add more detail to our objects we can use colors for each vertex to create some interesting images. However, to get a fair bit of realism we'd have to have many vertices so we could specify a lot of colors. This takes up a considerable amount of extra overhead, since each model needs a lot more vertices and for each vertex a color attribute as well.</p>
+<p>What artists and programmers generally prefer is to use a <strong>texture</strong>. A texture is a 2D image (even 1D and 3D textures exist) used to add detail to an object; think of a texture as a piece of paper with a nice brick image (for example) on it neatly folded over your 3D house so it looks like your house has a stone exterior. Because we can insert a lot of detail in a single image, we can give the illusion the object is extremely detailed without having to specify extra vertices.</p>
+<aside class="callout callout-note">
+<p>Next to images, textures can also be used to store a large collection of arbitrary data to send to the shaders, but we'll leave that for a different topic.</p>
+</aside>
+<p>Below you'll see a texture image of a <a href="https://learnopengl.com/img/textures/wall.jpg">brick wall</a> mapped to the triangle from the previous chapter.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/textures.png" alt="" width="600" height="470" loading="lazy">
+</figure>
+<p>In order to map a texture to the triangle we need to tell each vertex of the triangle which part of the texture it corresponds to. Each vertex should thus have a <strong>texture coordinate</strong> associated with them that specifies what part of the texture image to sample from. Fragment interpolation then does the rest for the other fragments.</p>
+<p>Texture coordinates range from <code>0</code> to <code>1</code> in the <code>x</code> and <code>y</code> axis (remember that we use 2D texture images). Retrieving the texture color using texture coordinates is called <strong>sampling</strong>. Texture coordinates start at <code>(0,0)</code> for the lower left corner of a texture image to <code>(1,1)</code> for the upper right corner of a texture image. The following image shows how we map texture coordinates to the triangle:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/tex-coords.png" alt="" width="326" height="254" loading="lazy">
+</figure>
+<p>We specify 3 texture coordinate points for the triangle. We want the bottom-left side of the  triangle to correspond with the bottom-left side of the texture so we use the <code>(0,0)</code> texture coordinate for the triangle's bottom-left vertex. The same applies to the bottom-right side with a <code>(1,0)</code> texture coordinate. The top of the triangle should correspond with the top-center of the texture image so we take <code>(0.5,1.0)</code> as its texture coordinate. We only have to pass 3 texture coordinates to the vertex shader, which then passes those to the fragment shader that neatly interpolates all the texture coordinates for each fragment.</p>
+<p>The resulting texture coordinates would then look like this:</p>
+<pre><code>float texCoords[] = {
+    0.0f, 0.0f,  // lower-left corner  
+    1.0f, 0.0f,  // lower-right corner
+    0.5f, 1.0f   // top-center corner
+};</code></pre>
+<p>Texture sampling has a loose interpretation and can be done in many different ways. It is thus our job to tell OpenGL how it should <em>sample</em> its textures.</p>
+<h3 id="texture-wrapping">Texture Wrapping</h3>
+<p>Texture coordinates usually range from <code>(0,0)</code> to <code>(1,1)</code> but what happens if we specify coordinates outside this range? The default behavior of OpenGL is to repeat the texture images (we basically ignore the integer part of the floating point texture coordinate), but there are more options OpenGL offers:</p>
+<ul>
+  <li><code>GL_REPEAT</code>: The default behavior for textures. Repeats the texture image.</li>
+  <li><code>GL_MIRRORED_REPEAT</code>: Same as <code>GL_REPEAT</code> but mirrors the image with each repeat.</li>
+  <li><code>GL_CLAMP_TO_EDGE</code>: Clamps the coordinates between <code>0</code> and <code>1</code>. The result is that higher coordinates become clamped to the edge, resulting in a stretched edge pattern.</li>
+  <li><code>GL_CLAMP_TO_BORDER</code>: Coordinates outside the range are now given a user-specified border color.</li>
+</ul>
+<p>Each of the options have a different visual output when using texture coordinates outside the default range. Let's see what these look like on a sample texture image (original image by Hólger Rezende):</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/texture-wrapping.png" alt="" width="800" height="225" loading="lazy">
+</figure>
+<p>Each of the aforementioned options can be set per coordinate axis (<code>s</code>, <code>t</code> (and <code>r</code> if you're using 3D textures) equivalent to <code>x</code>,<code>y</code>,<code>z</code>) with the <code>glTexParameter*</code> function:</p>
+<pre><code>glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);</code></pre>
+<p>The first argument specifies the texture target; we're working with 2D textures so the texture target is <code>GL_TEXTURE_2D</code>. The second argument requires us to tell what option we want to set and for which texture axis; we want to configure it for both the <code>S</code> and <code>T</code> axis. The last argument requires us to pass in the texture wrapping mode we'd like and in this case OpenGL will set its texture wrapping option on the currently active texture with <code>GL_MIRRORED_REPEAT</code>.</p>
+<p>If we choose the <code>GL_CLAMP_TO_BORDER</code> option we should also specify a border color. This is done using the <code>fv</code> equivalent of the <code>glTexParameter</code> function with <code>GL_TEXTURE_BORDER_COLOR</code> as its option where we pass in a float array of the border's color value:</p>
+<pre><code>float borderColor[] = { 1.0f, 1.0f, 0.0f, 1.0f };
+glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);</code></pre>
+<h3 id="texture-filtering">Texture Filtering</h3>
+<p>Texture coordinates do not depend on resolution but can be any floating point value, thus OpenGL has to figure out which texture pixel (also known as a <strong>texel</strong> ) to map the texture coordinate to. This becomes especially important if you have a very large object and a low resolution texture. You probably guessed by now that OpenGL has options for this <strong>texture filtering</strong> as well. There are several options available but for now we'll discuss the most important options: <code>GL_NEAREST</code> and <code>GL_LINEAR</code>.</p>
+<p><code>GL_NEAREST</code> (also known as <strong>nearest neighbor</strong> or <strong>point</strong> filtering) is the default texture filtering method of OpenGL. When set to <code>GL_NEAREST</code>, OpenGL selects the texel that center is closest to the texture coordinate. Below you can see 4 pixels where the cross represents the exact texture coordinate. The upper-left texel has its center closest to the texture coordinate and is therefore chosen as the sampled color:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/filter-nearest.png" alt="" width="200" height="124" loading="lazy">
+</figure>
+<p><code>GL_LINEAR</code> (also known as <strong>(bi)linear filtering</strong>) takes an interpolated value from the texture coordinate's neighboring texels, approximating a color between the texels. The smaller the distance from the texture coordinate to a texel's center, the more that texel's color contributes to the sampled color. Below we can see that a mixed color of the neighboring pixels is returned:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/filter-linear.png" alt="" width="200" height="124" loading="lazy">
+</figure>
+<p>But what is the visual effect of such a texture filtering method? Let's see how these methods work when using a texture with a low resolution on a large object (texture is therefore scaled upwards and individual texels are noticeable):</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/texture-filtering.png" alt="" width="517" height="267" loading="lazy">
+</figure>
+<p><code>GL_NEAREST</code> results in blocked patterns where we can clearly see the pixels that form the texture while <code>GL_LINEAR</code> produces a smoother pattern where the individual pixels are less visible. <code>GL_LINEAR</code> produces a more realistic output, but some developers prefer a more 8-bit look and as a result pick the <code>GL_NEAREST</code> option.</p>
+<p>Texture filtering can be set for <strong>magnifying</strong> and <strong>minifying</strong> operations (when scaling up or downwards) so you could for example use nearest neighbor filtering when textures are scaled downwards and linear filtering for upscaled textures. We thus have to specify the filtering method for both options via <code>glTexParameter*</code>. The code should look similar to setting the wrapping method:</p>
+<pre><code>glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);</code></pre>
+<h4 id="mipmaps">Mipmaps</h4>
+<p>Imagine we had a large room with thousands of objects, each with an attached texture. There will be objects far away that have the same high resolution texture attached as the objects close to the viewer. Since the objects are far away and probably only produce a few fragments, OpenGL has difficulties retrieving the right color value for its fragment from the high resolution texture, since it has to pick a texture color for a fragment that spans a large part of the texture. This will produce visible artifacts on small objects, not to mention the waste of memory bandwidth using high resolution textures on small objects.</p>
+<p>To solve this issue OpenGL uses a concept called <strong>mipmaps</strong> that is basically a collection of texture images where each subsequent texture is twice as small compared to the previous one. The idea behind mipmaps should be easy to understand: after a certain distance threshold from the viewer, OpenGL will use a different mipmap texture that best suits the distance to the object. Because the object is far away, the smaller resolution will not be noticeable to the user. OpenGL is then able to sample the correct texels, and there's less cache memory involved when sampling that part of the mipmaps. Let's take a closer look at what a mipmapped texture looks like:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/mipmaps.png" alt="" width="300" height="200" loading="lazy">
+</figure>
+<p>Creating a collection of mipmapped textures for each texture image is cumbersome to do manually, but luckily OpenGL is able to do all the work for us with a single call to <code>glGenerateMipmap</code> after we've created a texture.</p>
+<p>When switching between mipmaps levels during rendering OpenGL may show some artifacts like sharp edges visible between the two mipmap layers. Just like normal texture filtering, it is also possible to filter between mipmap levels using <code>NEAREST</code> and <code>LINEAR</code> filtering for switching between mipmap levels. To specify the filtering method between mipmap levels we can replace the original filtering methods with one of the following four options:</p>
+<ul>
+  <li><code>GL_NEAREST_MIPMAP_NEAREST</code>: takes the nearest mipmap to match the pixel size and uses nearest neighbor interpolation for texture sampling.</li>
+  <li><code>GL_LINEAR_MIPMAP_NEAREST</code>: takes the nearest mipmap level and samples that level using linear interpolation.</li>
+  <li><code>GL_NEAREST_MIPMAP_LINEAR</code>:  linearly interpolates between the two mipmaps that most closely match the size of a pixel and samples the interpolated level via nearest neighbor interpolation.</li>
+  <li><code>GL_LINEAR_MIPMAP_LINEAR</code>: linearly interpolates between the two closest mipmaps and samples the interpolated level via linear interpolation.</li>
+</ul>
+<p>Just like texture filtering we can set the filtering method to one of the 4 aforementioned methods using <code>glTexParameteri</code>:</p>
+<pre><code>glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);</code></pre>
+<p>A common mistake is to set one of the mipmap filtering options as the magnification filter. This doesn't have any effect since mipmaps are primarily used for when textures get downscaled: texture magnification doesn't use mipmaps and giving it a mipmap filtering option will generate an OpenGL <code>GL_INVALID_ENUM</code> error code.</p>
+<h2 id="loading-and-creating-textures">Loading and creating textures</h2>
+<p>The first thing we need to do to actually use textures is to load them into our application.
+  Texture images can be stored in dozens of file formats, each with their own structure and ordering of data, so how do we get those images in our application? One solution would be to choose a file format we'd like to use, say <code>.PNG</code> and write our own image loader to convert the image format into a large array of bytes. While it's not very hard to write your own image loader, it's still cumbersome and what if you want to support more file formats? You'd then have to write an image loader for each format you want to support.</p>
+<p>Another solution, and probably a good one, is to use an image-loading library that supports several popular formats and does all the hard work for us. A library like <code>stb_image.h</code>.</p>
+<h3 id="stb-image-h">stb_image.h</h3>
+<p><code>stb_image.h</code> is a very popular single header image loading library by <a href="https://github.com/nothings">Sean Barrett</a> that is able to load most popular file formats and is easy to integrate in your project(s). <code>stb_image.h</code> can be downloaded from <a href="https://github.com/nothings/stb/blob/master/stb_image.h">here</a>. Simply download the single header file, add it to your project as <code>stb_image.h</code>, and create an additional C++ file with the following code:</p>
+<pre><code>#define STB_IMAGE_IMPLEMENTATION
+#include &quot;stb_image.h&quot;</code></pre>
+<p>By defining <code>STB_IMAGE_IMPLEMENTATION</code> the preprocessor modifies the header file such that it only contains the relevant definition source code, effectively turning the header file into a <code>.cpp</code> file, and that's about it. Now simply include <code>stb_image.h</code> somewhere in your program and compile.</p>
+<p>For the following texture sections we're going to use an image of a <a href="https://learnopengl.com/img/textures/container.jpg">wooden container</a>.
+  To load an image using <code>stb_image.h</code> we use its <code>stbi_load</code> function:</p>
+<pre><code>int width, height, nrChannels;
+unsigned char *data = stbi_load(&quot;container.jpg&quot;, &amp;width, &amp;height, &amp;nrChannels, 0);</code></pre>
+<p>The function first takes as input the location of an image file. It then expects you to give three <code>ints</code> as its second, third and fourth argument that <code>stb_image.h</code> will fill with the resulting image's <em>width</em>, <em>height</em> and <em>number</em> of color channels. We need the image's width and height for generating textures later on.</p>
+<h3 id="generating-a-texture">Generating a texture</h3>
+<p>Like any of the previous objects in OpenGL, textures are referenced with an ID; let's create one:</p>
+<pre><code>unsigned int texture;
+glGenTextures(1, &amp;texture);</code></pre>
+<p>The <code>glGenTextures</code> function first takes as input how many textures we want to generate and stores them in a <code>unsigned int</code> array given as its second argument (in our case just a single <code>unsigned int</code>). Just like other objects we need to bind it so any subsequent texture commands will configure the currently bound texture:</p>
+<pre><code>glBindTexture(GL_TEXTURE_2D, texture);</code></pre>
+<p>Now that the texture is bound, we can start generating a texture using the previously loaded image data. Textures are generated with <code>glTexImage2D</code>:</p>
+<pre><code>glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, data);
+glGenerateMipmap(GL_TEXTURE_2D);</code></pre>
+<p>This is a large function with quite a few parameters so we'll walk through them step-by-step:</p>
+<ul>
+  <li>The first argument specifies the texture target; setting this to <code>GL_TEXTURE_2D</code> means this operation will generate a texture on the currently bound texture object at the same target (so any textures bound to targets <code>GL_TEXTURE_1D</code> or <code>GL_TEXTURE_3D</code> will not be affected).</li>
+  <li>The second argument specifies the mipmap level for which we want to create a texture for if you want to set each mipmap level manually, but we'll leave it at the base level which is <code>0</code>.</li>
+  <li>The third argument tells OpenGL in what kind of format we want to store the texture. Our image has only <code>RGB</code> values so we'll store the texture with <code>RGB</code> values as well.</li>
+  <li>The 4th and 5th argument sets the width and height of the resulting texture. We stored those earlier when loading the image so we'll use the corresponding variables.</li>
+  <li>The next argument should always be <code>0</code> (some legacy stuff).</li>
+  <li>The 7th and 8th argument specify the format and datatype of the source image. We loaded the image with <code>RGB</code> values and stored them as <code>char</code>s (bytes) so we'll pass in the corresponding values.</li>
+  <li>The last argument is the actual image data.</li>
+</ul>
+<p>Once <code>glTexImage2D</code> is called, the currently bound texture object now has the texture image attached to it. However, currently it only has the base-level of the texture image loaded and if we want to use mipmaps we have to specify all the different images manually (by continually incrementing the second argument) or, we could call <code>glGenerateMipmap</code> after generating the texture. This will automatically generate all the required mipmaps for the currently bound texture.</p>
+<p>After we're done generating the texture and its corresponding mipmaps, it is good practice to free the image memory:</p>
+<pre><code>stbi_image_free(data);</code></pre>
+<p>The whole process of generating a texture thus looks something like this:</p>
+<pre><code>unsigned int texture;
+glGenTextures(1, &amp;texture);
+glBindTexture(GL_TEXTURE_2D, texture);
+// set the texture wrapping/filtering options (on the currently bound texture object)
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);	
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+// load and generate the texture
+int width, height, nrChannels;
+unsigned char *data = stbi_load(&quot;container.jpg&quot;, &amp;width, &amp;height, &amp;nrChannels, 0);
+if (data)
+{
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, data);
+    glGenerateMipmap(GL_TEXTURE_2D);
+}
+else
+{
+    std::cout &lt;&lt; &quot;Failed to load texture&quot; &lt;&lt; std::endl;
+}
+stbi_image_free(data);</code></pre>
+<h3 id="applying-textures">Applying textures</h3>
+<p>For the upcoming sections we will use the rectangle shape drawn with <code>glDrawElements</code> from  the final part of the <a href="05-hello-triangle.html">Hello Triangle</a> chapter. 
+  We need to inform OpenGL how to sample the texture so we'll have to update the vertex data with the texture coordinates:</p>
+<pre><code>float vertices[] = {
+    // positions          // colors           // texture coords
+     0.5f,  0.5f, 0.0f,   1.0f, 0.0f, 0.0f,   1.0f, 1.0f,   // top right
+     0.5f, -0.5f, 0.0f,   0.0f, 1.0f, 0.0f,   1.0f, 0.0f,   // bottom right
+    -0.5f, -0.5f, 0.0f,   0.0f, 0.0f, 1.0f,   0.0f, 0.0f,   // bottom left
+    -0.5f,  0.5f, 0.0f,   1.0f, 1.0f, 0.0f,   0.0f, 1.0f    // top left 
+};</code></pre>
+<p>Since we've added an extra vertex attribute we again have to notify OpenGL of the new vertex format:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/vertex-attribute-pointer-interleaved-textures.png" alt="Image of VBO with interleaved position, color and texture data with strides and offsets shown for configuring vertex attribute pointers." width="666" height="246" loading="lazy">
+</figure>
+<pre><code>glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(6 * sizeof(float)));
+glEnableVertexAttribArray(2);</code></pre>
+<p>Note that we have to adjust the stride parameter of the previous two vertex attributes to <code>8 * sizeof(float)</code> as well.</p>
+<p>Next we need to alter the vertex shader to accept the texture coordinates as a vertex attribute and then forward the coordinates to the fragment shader:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aColor;
+layout (location = 2) in vec2 aTexCoord;
+
+out vec3 ourColor;
+out vec2 TexCoord;
+
+void main()
+{
+    gl_Position = vec4(aPos, 1.0);
+    ourColor = aColor;
+    TexCoord = aTexCoord;
+}</code></pre>
+<p>The fragment shader should then accept the <code>TexCoord</code> output variable as an input variable.</p>
+<p>The fragment shader should also have access to the texture object, but how do we pass the texture object to the fragment shader? GLSL has a built-in data-type for texture objects called a  <strong>sampler</strong> that takes as a postfix the texture type we want e.g. <code>sampler1D</code>, <code>sampler3D</code> or in our case <code>sampler2D</code>. We can then add a texture to the fragment shader by simply declaring a <code>uniform sampler2D</code> that we later assign our texture to.</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+  
+in vec3 ourColor;
+in vec2 TexCoord;
+
+uniform sampler2D ourTexture;
+
+void main()
+{
+    FragColor = texture(ourTexture, TexCoord);
+}</code></pre>
+<p>To sample the color of a texture we use GLSL's built-in <code>texture</code> function that takes as its first argument a texture sampler and as its second argument the corresponding texture coordinates. The <code>texture</code> function then samples the corresponding color value using the texture parameters we set earlier. The output of this fragment shader is then the (filtered) color of the texture at the (interpolated) texture coordinate.</p>
+<p>All that's left to do now is to bind the texture before calling <code>glDrawElements</code> and it will then automatically assign the texture to the fragment shader's sampler:</p>
+<pre><code>glBindTexture(GL_TEXTURE_2D, texture);
+glBindVertexArray(VAO);
+glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);</code></pre>
+<p>If you did everything right you should see the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/textures2.png" alt="" width="600" height="470" loading="lazy">
+</figure>
+<p>If your rectangle is completely white or black you probably made an error along the way. Check your shader logs and try to compare your code with the application's <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/4.1.textures/textures.cpp">source code</a>.</p>
+<aside class="callout callout-warning">
+<p>If your texture code doesn't work or shows up as completely black, continue reading and work your way to the last example that <strong>should</strong> work. On some drivers it is <strong>required</strong> to assign a texture unit to each sampler uniform, which is something we'll discuss further in this chapter.</p>
+</aside>
+<p>To get a little funky we can also mix the resulting texture color with the vertex colors. We simply multiply the resulting texture color with the vertex color in the fragment shader to mix both colors:</p>
+<pre><code>FragColor = texture(ourTexture, TexCoord) * vec4(ourColor, 1.0);</code></pre>
+<p>The result should be a mixture of the vertex's color and the texture's color:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/textures-funky.png" alt="" width="600" height="470" loading="lazy">
+</figure>
+<p>I guess you could say our container likes to disco.</p>
+<h3 id="texture-units">Texture Units</h3>
+<p>You probably wondered why the <code>sampler2D</code> variable is a uniform if we didn't even assign it some value with <code>glUniform</code>. Using <code>glUniform1i</code> we can actually assign a <em>location</em> value to the texture sampler so we can set multiple textures at once in a  fragment shader. This location of a texture is more commonly known as a <strong>texture unit</strong>. The default texture unit for a texture is <code>0</code> which is the default active texture unit so we didn't need to assign a location in the previous section; note that not all graphics drivers assign a default texture unit so the previous section may not have rendered for you.</p>
+<p>The main purpose of texture units is to allow us to use more than 1 texture in our shaders. By  assigning texture units to the samplers, we can bind to multiple textures at once as long as we activate the corresponding texture unit first. Just like <code>glBindTexture</code> we can activate texture units using <code>glActiveTexture</code> passing in the texture unit we'd like to use:</p>
+<pre><code>glActiveTexture(GL_TEXTURE0); // activate the texture unit first before binding texture
+glBindTexture(GL_TEXTURE_2D, texture);</code></pre>
+<p>After activating a texture unit, a subsequent <code>glBindTexture</code> call will bind that texture to the currently active texture unit. Texture unit <code>GL_TEXTURE0</code> is always by default activated, so we didn't have to activate any texture units in the previous example when using <code>glBindTexture</code>.</p>
+<aside class="callout callout-note">
+<p>OpenGL should have a at least a minimum of 16 texture units for you to use which you can activate using <code>GL_TEXTURE0</code> to <code>GL_TEXTURE15</code>. They are defined in order so we could also get <code>GL_TEXTURE8</code> via <code>GL_TEXTURE0 + 8</code> for example, which is useful when we'd have to loop over several texture units.</p>
+</aside>
+<p>We still however need to edit the fragment shader to accept another sampler. This should be  relatively straightforward now:</p>
+<pre><code>#version 330 core
+...
+
+uniform sampler2D texture1;
+uniform sampler2D texture2;
+
+void main()
+{
+    FragColor = mix(texture(texture1, TexCoord), texture(texture2, TexCoord), 0.2);
+}</code></pre>
+<p>The final output color is now the combination of two texture lookups. GLSL's built-in <code>mix</code> function takes two values as input and linearly interpolates between them based on its third argument. If the third value is <code>0.0</code> it returns the first input; if it's <code>1.0</code> it returns the second input value. A value of <code>0.2</code> will return <code>80%</code> of the first input color and <code>20%</code> of the second input color, resulting in a mixture of both our textures.</p>
+<p>We now want to load and create another texture; you should be familiar with the steps now. Make sure to create another texture object, load the image and generate the final texture using <code>glTexImage2D</code>. For the second texture we'll use an image of your <a href="https://learnopengl.com/img/textures/awesomeface.png">facial expression while learning OpenGL</a>:</p>
+<pre><code>unsigned char *data = stbi_load(&quot;awesomeface.png&quot;, &amp;width, &amp;height, &amp;nrChannels, 0);
+if (data)
+{
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+    glGenerateMipmap(GL_TEXTURE_2D);
+}</code></pre>
+<p>Note that we now load a <code>.png</code> image that includes an alpha (transparency) channel. This means we now need to specify that the image data contains an alpha channel as well by using <code>GL_RGBA</code>; otherwise OpenGL will incorrectly interpret the image data.</p>
+<p>To use the second texture (and the first texture) we'd have to change the rendering procedure a bit by binding both textures to the corresponding texture unit:</p>
+<pre><code>glActiveTexture(GL_TEXTURE0);
+glBindTexture(GL_TEXTURE_2D, texture1);
+glActiveTexture(GL_TEXTURE1);
+glBindTexture(GL_TEXTURE_2D, texture2);
+
+glBindVertexArray(VAO);
+glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);</code></pre>
+<p>We also have to tell OpenGL to which texture unit each shader sampler belongs to by setting each sampler using <code>glUniform1i</code>. We only have to set this once, so we can do this before we enter the render loop:</p>
+<pre><code>ourShader.use(); // don't forget to activate the shader before setting uniforms!  
+glUniform1i(glGetUniformLocation(ourShader.ID, &quot;texture1&quot;), 0); // set it manually
+ourShader.setInt(&quot;texture2&quot;, 1); // or with shader class
+  
+while(...) 
+{
+    [...]
+}</code></pre>
+<p>By setting the samplers via <code>glUniform1i</code> we make sure each uniform sampler corresponds to the proper texture unit. You should get the following result:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/textures-combined.png" alt="" width="600" height="470" loading="lazy">
+</figure>
+<p>You probably noticed that the texture is flipped upside-down! This happens because OpenGL expects the <code>0.0</code> coordinate on the y-axis to be on the bottom side of the image, but images usually have <code>0.0</code> at the top of the y-axis. Luckily for us, <code>stb_image.h</code> can flip the y-axis during image loading by adding the following statement before loading any image:</p>
+<pre><code>stbi_set_flip_vertically_on_load(true);</code></pre>
+<p>After telling <code>stb_image.h</code> to flip the y-axis when loading images you should get the following result:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter7/textures-combined2.png" alt="" width="600" height="470" loading="lazy">
+</figure>
+<p>If you see one happy container, you did things right. You can compare it with the <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/4.2.textures_combined/textures_combined.cpp">source code</a>.</p>
+<h3 id="exercises">Exercises</h3>
+<p>To get more comfortable with textures it is advised to work through these exercises before continuing.</p>
+<ul>
+  <li>Make sure <strong>only</strong> the happy face looks in the other/reverse direction by changing the fragment shader: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/4.3.textures_exercise1/textures_exercise1.cpp">solution</a>.</li>
+  <li>Experiment with the different texture wrapping methods by specifying texture coordinates in the range <code>0.0f</code> to <code>2.0f</code> instead of <code>0.0f</code> to <code>1.0f</code>. See if you can display 4 smiley faces on a single container image clamped at its edge: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/4.4.textures_exercise2/textures_exercise2.cpp">solution</a>, <a href="https://learnopengl.com/img/getting-started/textures_exercise2.png">result</a>. See if you can experiment with other wrapping methods as well.</li>
+  <li>Try to display only the center pixels of the texture image on the rectangle in such a way that the individual pixels are getting visible by changing the texture coordinates. Try to set the texture filtering method to <code>GL_NEAREST</code> to see the pixels more clearly: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/4.5.textures_exercise3/textures_exercise3.cpp">solution</a>.</li>
+  <li>Use a uniform variable as the <code>mix</code> function's third parameter to vary the amount  the two textures are visible. Use the up and down arrow keys to change how much the container or the smiley face is visible: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/4.6.textures_exercise4/textures_exercise4.cpp">solution</a>.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="06-shaders.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Shaders</span>
+        </a>
+        <a href="08-transformations.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Transformations</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

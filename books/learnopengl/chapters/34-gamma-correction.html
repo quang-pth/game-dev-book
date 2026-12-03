@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gamma Correction — Learn OpenGL</title>
+<meta name="description" content="Gamma Correction — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">34 · Gamma Correction</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#gamma-correction">Gamma correction</a></li>
+<li><a href="#srgb-textures">sRGB textures</a></li>
+<li><a href="#attenuation">Attenuation</a></li>
+<li><a href="#additional-resources">Additional resources</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced Lighting · 34</p>
+      <h1>Gamma Correction</h1>
+
+      <div lang="en">
+<p>As soon as we compute the final pixel colors of the scene we will have to display them on a monitor. In the old days of digital imaging most monitors were cathode-ray tube (CRT) monitors. These monitors had the physical property that twice the input voltage did not result in twice the amount of brightness. Doubling the input voltage resulted in a brightness equal to an exponential relationship of roughly 2.2 known as the <strong>gamma</strong> of a monitor. This happens to (coincidently) also closely match how human beings measure brightness as brightness is also displayed with a similar (inverse) power relationship. To better understand what this all means take a look at the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter34/gamma-correction-brightness.png" alt="Linear encodings of display with and without gamma correction" width="600" height="95" loading="lazy">
+</figure>
+<p>The top line looks like the correct brightness scale to the human eye, doubling the brightness (from 0.1 to 0.2 for example) does indeed look like it's twice as bright with nice consistent differences. However, when we're talking about the physical brightness of light e.g. amount of photons leaving a light source, the bottom scale actually displays the correct brightness. At the bottom scale, doubling the brightness returns the correct physical brightness, but since our eyes perceive brightness differently (more susceptible to changes in dark colors) it looks weird.</p>
+<p>Because the human eyes prefer to see brightness colors according to the top scale, monitors (still today) use a power relationship for displaying output colors so that the original physical brightness colors are mapped to the non-linear brightness colors in the top scale.</p>
+<p>This non-linear mapping of monitors does output more pleasing brightness results for our eyes, but when it comes to rendering graphics there is one issue: all the color and brightness options we configure in our applications are based on what we perceive from the monitor and thus all the options are actually non-linear brightness/color options. Take a look at the graph below:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter34/gamma-correction-gamma-curves.png" alt="Gamme curves" width="350" height="350" loading="lazy">
+</figure>
+<p>The dotted line represents color/light values in linear space and the solid line represents the color space that monitors display. If we double a color in linear space, its result is indeed double the value. For instance, take a light's color vector (0.5, 0.0, 0.0) which represents a semi-dark red light. If we would double this light in linear space it would become (1.0, 0.0, 0.0) as you can see in the graph. However, the original color gets displayed on the monitor as (0.218, 0.0, 0.0) as you can see from the graph. Here's where the issues start to rise: once we double the dark-red light in linear space, it actually becomes more than 4.5 times as bright on the monitor!</p>
+<p>Up until this chapter we have assumed we were working in linear space, but we've actually been working in the monitor's output space so all colors and lighting variables we configured weren't physically correct, but merely looked (sort of) right on our monitor. For this reason, we (and artists) generally set lighting values way brighter than they should be (since the monitor darkens them) which as a result makes most linear-space calculations incorrect. Note that the monitor (CRT) and linear graph both start and end at the same position; it is the intermediate values that are darkened by the display.</p>
+<p>Because colors are configured based on the display's output, all intermediate (lighting) calculations in linear-space are physically incorrect. This becomes more obvious as more advanced lighting algorithms are in place, as you can see in the image below:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter34/gamma-correction-example.png" alt="Example of gamma correction w/ and without on advanced rendering" width="800" height="320" loading="lazy">
+</figure>
+<p>You can see that with gamma correction, the (updated) color values work more nicely together and darker areas show more details. Overall, a better image quality with a few small modifications.</p>
+<p>Without properly correcting this monitor gamma, the lighting looks wrong and artists will have a hard time getting realistic and good-looking results. The solution is to apply <strong>gamma correction</strong>.</p>
+<h2 id="gamma-correction">Gamma correction</h2>
+<p>The idea of gamma correction is to apply the inverse of the monitor's gamma to the final output color before displaying to the monitor. Looking back at the gamma curve graph earlier this chapter we see another <em>dashed</em> line that is the inverse of the monitor's gamma curve. We multiply each of the linear output colors by this inverse gamma curve (making them brighter) and as soon as the colors are displayed on the monitor, the monitor's gamma curve is applied and the resulting colors become linear. We effectively brighten the intermediate colors so that as soon as the monitor darkens them, it balances all out.</p>
+<p>Let's give another example. Say we again have the dark-red color <math><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>0.5</mn><mo separator="true">,</mo><mn>0.0</mn><mo separator="true">,</mo><mn>0.0</mn><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></math>. Before displaying this color to the monitor we first apply the gamma correction curve to the color value. Linear colors displayed by a monitor are roughly scaled to a power of <math><mn>2.2</mn></math> so the inverse requires scaling the colors by a power of <math><mrow><mn>1</mn><mi>/</mi><mn>2.2</mn></mrow></math>. The gamma-corrected dark-red color thus becomes <math><mrow><msup><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>0.5</mn><mo separator="true">,</mo><mn>0.0</mn><mo separator="true">,</mo><mn>0.0</mn><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mrow><mn>1</mn><mi>/</mi><mn>2.2</mn></mrow></msup><mo>=</mo><msup><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>0.5</mn><mo separator="true">,</mo><mn>0.0</mn><mo separator="true">,</mo><mn>0.0</mn><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mn>0.45</mn></msup><mo>=</mo><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>0.73</mn><mo separator="true">,</mo><mn>0.0</mn><mo separator="true">,</mo><mn>0.0</mn><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></math>. The corrected colors are then fed to the monitor and as a result the color is displayed as <math><mrow><msup><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>0.73</mn><mo separator="true">,</mo><mn>0.0</mn><mo separator="true">,</mo><mn>0.0</mn><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mn>2.2</mn></msup><mo>=</mo><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>0.5</mn><mo separator="true">,</mo><mn>0.0</mn><mo separator="true">,</mo><mn>0.0</mn><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow></math>. You can see that by using gamma-correction, the monitor now finally displays the colors as we linearly set them in the application.</p>
+<aside class="callout callout-note">
+<p>A gamma value of 2.2 is a default gamma value that roughly estimates the average gamma of most displays. The color space as a result of this gamma of 2.2 is called the <strong>sRGB</strong> color space (not 100% exact, but close). Each monitor has their own gamma curves, but a gamma value of 2.2 gives good results on most monitors. For this reason, games often allow players to change the game's gamma setting as it varies slightly per monitor.</p>
+</aside>
+<p>There are two ways to apply gamma correction to your scene:</p>
+<ul>
+  <li>By using OpenGL's built-in sRGB framebuffer support.</li>
+  <li>By doing the gamma correction ourselves in the fragment shader(s).</li>
+</ul>
+<p>The first option is probably the easiest, but also gives you less control. By enabling <code>GL_FRAMEBUFFER_SRGB</code> you tell OpenGL that each subsequent drawing command should first gamma correct colors (from the sRGB color space) before storing them in color buffer(s). The sRGB is a color space that roughly corresponds to a gamma of 2.2 and a standard for most devices. After enabling <code>GL_FRAMEBUFFER_SRGB</code>, OpenGL automatically performs gamma correction after each fragment shader run to all subsequent framebuffers, including the default framebuffer.</p>
+<p>Enabling <code>GL_FRAMEBUFFER_SRGB</code> is as simple as calling <code>glEnable</code>:</p>
+<pre><code>glEnable(GL_FRAMEBUFFER_SRGB);</code></pre>
+<p>From now on your rendered images will be gamma corrected and as this is done by the hardware it is completely free. Something you should keep in mind with this approach (and the other approach) is that gamma correction  (also) transforms the colors from linear space to non-linear space so it is very important you only do gamma correction at the last and final step. If you gamma-correct your colors before the final output, all subsequent operations on those colors will operate on incorrect values. For instance, if you use multiple framebuffers you probably want intermediate results passed in between framebuffers to remain in linear-space and only have the last framebuffer apply gamma correction before being sent to the monitor.</p>
+<p>The second approach requires a bit more work, but also gives us complete control over the gamma operations. We apply gamma correction at the end of each relevant fragment shader run so the final colors end up gamma corrected before being sent out to the monitor:</p>
+<pre><code>void main()
+{
+    // do super fancy lighting in linear space
+    [...]
+    // apply gamma correction
+    float gamma = 2.2;
+    FragColor.rgb = pow(fragColor.rgb, vec3(1.0/gamma));
+}</code></pre>
+<p>The last line of code effectively raises each individual color component of <code>fragColor</code> to  <code>1.0/gamma</code>, correcting the output color of this fragment shader run.</p>
+<p>An issue with this approach is that in order to be consistent you have to apply gamma correction to each fragment shader that contributes to the final output. If you have a dozen fragment shaders for multiple objects, you have to add the gamma correction code to each of these shaders. An easier solution would be to introduce a post-processing stage in your render loop and apply gamma correction on the post-processed quad as a final step which you'd only have to do once.</p>
+<p>That one line represents the technical implementation of gamma correction. Not all too impressive, but there are a few extra things you have to consider when doing gamma correction.</p>
+<h2 id="srgb-textures">sRGB textures</h2>
+<p>Because monitors display colors with gamma applied, whenever you draw, edit, or paint a picture on your computer you are picking colors based on what you see on the monitor. This effectively means all the pictures you create or edit are not in linear space, but in sRGB space e.g. doubling a dark-red color on your screen based on perceived brightness, does not equal double the red component.</p>
+<p>As a result, when texture artists create art by eye, all the textures' values are in sRGB space so if we use those textures as they are in our rendering application we have to take this into account. Before we knew about gamma correction this wasn't really an issue, because the textures looked good in sRGB space which is the same space we worked in; the textures were displayed exactly as they are which was fine. However, now that we're displaying everything in linear space, the texture colors will be off as the following image shows:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter34/gamma-correction-srgbtextures.png" alt="Comparrison between working in linear space with sRGB textures and linear-space textures" width="800" height="313" loading="lazy">
+</figure>
+<p>The texture image is way too bright and this happens because it is actually gamma corrected twice! Think about it, when we create an image based on what we see on the monitor, we effectively gamma correct the color values of an image so that it looks right on the monitor. Because we then again gamma correct in the renderer, the image ends up way too bright.</p>
+<p>To fix this issue we have to make sure texture artists work in linear space. However, since it's easier to work in sRGB space and most tools don't even properly support linear texturing, this is probably not the preferred solution.</p>
+<p>The other solution is to re-correct or transform these sRGB textures to linear space before doing any calculations on their color values. We can do this as follows:</p>
+<pre><code>float gamma = 2.2;
+vec3 diffuseColor = pow(texture(diffuse, texCoords).rgb, vec3(gamma));</code></pre>
+<p>To do this for each texture in sRGB space is quite troublesome though. Luckily OpenGL gives us yet another solution to our problems by giving us the <code>GL_SRGB</code> and <code>GL_SRGB_ALPHA</code> internal texture formats.</p>
+<p>If we create a texture in OpenGL with any of these two sRGB texture formats, OpenGL will automatically correct the colors to linear-space as soon as we use them, allowing us to properly work in linear space. We can specify a texture as an sRGB texture as follows:</p>
+<pre><code>glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, data);</code></pre>
+<p>If you also want to include alpha components in your texture you'll have to specify the texture's internal format as <code>GL_SRGB_ALPHA</code>.</p>
+<p>You should be careful when specifying your textures in sRGB space as not all textures will actually be in sRGB space. Textures used for coloring objects (like diffuse textures) are almost always in sRGB space. Textures used for retrieving lighting parameters (like <a href="15-lighting-maps.html">specular maps</a> and <a href="37-normal-mapping.html">normal maps</a>) are almost always in linear space, so if you were to configure these as sRGB textures the lighting will look odd. Be careful in which textures you specify as sRGB.</p>
+<p>With our diffuse textures specified as sRGB textures you get the visual output you'd expect again, but this time everything is gamma corrected only once.</p>
+<h2 id="attenuation">Attenuation</h2>
+<p>Something else that's different with gamma correction is lighting attenuation. In the real physical world, lighting attenuates closely inversely proportional to the squared distance from a light source. In normal English it simply means that the light strength is reduced over the distance to the light source squared, like below:</p>
+<pre><code>float attenuation = 1.0 / (distance * distance);</code></pre>
+<p>However, when using this equation the attenuation effect is usually way too strong, giving lights a small radius that doesn't look physically right. For that reason other attenuation functions were used (like we discussed in the <a href="13-basic-lighting.html">basic lighting</a> chapter) that give much more control, or the linear equivalent is used:</p>
+<pre><code>float attenuation = 1.0 / distance;</code></pre>
+<p>The linear equivalent gives more plausible results compared to its quadratic variant without gamma correction, but when we enable gamma correction the linear attenuation looks too weak and the physically correct quadratic attenuation suddenly gives the better results. The image below shows the differences:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter34/gamma-correction-attenuation.png" alt="Attenuation differences between gamma corrected and uncorrected scene." width="600" height="470" loading="lazy">
+</figure>
+<p>The cause of this difference is that light attenuation functions change brightness, and as we weren't visualizing our scene in linear space we chose the attenuation functions that looked best on our monitor, but weren't physically correct. Think of the squared attenuation function: if we were to use this function without gamma correction, the attenuation function effectively becomes: <math><msup><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>1.0</mn><mi>/</mi><mi>d</mi><mi>i</mi><mi>s</mi><mi>t</mi><mi>a</mi><mi>n</mi><mi>c</mi><msup><mi>e</mi><mn class="tml-sml-pad">2</mn></msup><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mn>2.2</mn></msup></math> when displayed on a monitor. This creates a much larger attenuation from what we originally anticipated. This also explains why the linear equivalent makes much more sense without gamma correction as this effectively becomes <math><mrow><msup><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mn>1.0</mn><mi>/</mi><mi>d</mi><mi>i</mi><mi>s</mi><mi>t</mi><mi>a</mi><mi>n</mi><mi>c</mi><mi>e</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow><mn>2.2</mn></msup><mo>=</mo><mn>1.0</mn><mi>/</mi><mi>d</mi><mi>i</mi><mi>s</mi><mi>t</mi><mi>a</mi><mi>n</mi><mi>c</mi><msup><mi>e</mi><mn class="tml-sml-pad">2.2</mn></msup></mrow></math> which resembles its physical equivalent a lot more.</p>
+<aside class="callout callout-note">
+<p>The more advanced attenuation function we discussed in the <a href="13-basic-lighting.html">basic lighting</a> chapter still has its place in gamma corrected scenes as it gives more control over the exact attenuation (but of course requires different parameters in a gamma corrected scene).</p>
+</aside>
+<p>You can find the source code of this simple demo scene <a href="https://learnopengl.com/code_viewer_gh.php?code=src/5.advanced_lighting/2.gamma_correction/gamma_correction.cpp">here</a>. By pressing the spacebar we switch between a gamma corrected and un-corrected scene with both scenes using their texture and attenuation equivalents. It's not the most impressive demo, but it does show how to actually apply all techniques.</p>
+<p>To summarize, gamma correction allows us to do all our shader/lighting calculations in linear space. Because linear space makes sense in the physical world, most physical equations now actually give good results (like real light attenuation). The more advanced your lighting becomes, the easier it is to get good looking (and realistic) results with gamma correction. That is also why it's advised to only really tweak your lighting parameters as soon as you have gamma correction in place.</p>
+<h2 id="additional-resources">Additional resources</h2>
+<ul>
+  <li><a href="http://blog.johnnovak.net/2016/09/21/what-every-coder-should-know-about-gamma/">What every coder should know about gamma</a>: a well written in-depth article by John Novak about gamma correction.</li>
+  <li><a href="http://www.cambridgeincolour.com/tutorials/gamma-correction.htm">www.cambridgeincolour.com</a>: more about gamma and gamma correction.</li>
+  <li><a href="http://blog.wolfire.com/2010/02/Gamma-correct-lighting">blog.wolfire.com</a>: blog post by David Rosen about the benefit of gamma correction in graphics rendering.</li>
+  <li><a href="http://renderwonk.com/blog/index.php/archive/adventures-with-gamma-correct-rendering/">renderwonk.com</a>: some extra practical considerations.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="33-advanced-lighting.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Advanced Lighting</span>
+        </a>
+        <a href="35-shadow-mapping.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Shadow Mapping</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

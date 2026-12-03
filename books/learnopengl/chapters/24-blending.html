@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blending — Learn OpenGL</title>
+<meta name="description" content="Blending — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">24 · Blending</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#discarding-fragments">Discarding fragments</a></li>
+<li><a href="#blending">Blending</a></li>
+<li><a href="#rendering-semi-transparent-textures">Rendering semi-transparent textures</a></li>
+<li><a href="#don-t-break-the-order">Don't break the order</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced OpenGL · 24</p>
+      <h1>Blending</h1>
+
+      <div lang="en">
+<p><strong>Blending</strong> in OpenGL is commonly known as the technique to implement <strong>transparency</strong> within objects. Transparency is all about objects (or parts of them) not having a solid color, but having a combination of colors from the object itself and any other object behind it with varying intensity. A colored glass window is a transparent object; the glass has a color of its own, but the resulting color contains the colors of all the objects behind the glass as well. This is also where the name blending comes from, since we <strong>blend</strong> several pixel colors (from different objects) to a single color. Transparency thus allows us to see through objects.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter24/blending-transparency.png" alt="Image of full transparent window and partially transparent window" width="600" height="314" loading="lazy">
+</figure>
+<p>Transparent objects can be completely transparent (letting all colors through) or partially transparent (letting colors through, but also some of its own colors). The amount of transparency of an object is defined by its color's <strong>alpha</strong> value. The alpha color value is the 4th component of a color vector that you've probably seen quite often now. Up until this chapter, we've always kept this 4th component at a value of <code>1.0</code> giving the object <code>0.0</code> transparency. An alpha value of <code>0.0</code> would result in the object having complete transparency. An alpha value of <code>0.5</code> tells us the object's color consist of 50% of its own color and 50% of the colors behind the object.</p>
+<p>The textures we've used so far all consisted of <code>3</code> color components: red, green and blue, but some textures also have an embedded alpha channel that contains an <strong>alpha</strong> value per texel. This alpha value tells us exactly which parts of the texture have transparency and by how much. For example, the following <a href="https://learnopengl.com/img/advanced/blending_transparent_window.png">window texture</a> has an alpha value of <code>0.25</code> at its glass part and an alpha value of <code>0.0</code> at its corners. The glass part would normally be completely red, but since it has 75% transparency it largely shows the page's background through it, making it seem a lot less red:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter24/blending-transparent-window.png" alt="Texture image of window with transparency" width="256" height="256" loading="lazy">
+</figure>
+<p>We'll soon be adding this windowed texture to the scene from the depth testing chapter, but first we'll discuss an easier technique to implement transparency for pixels that are either fully transparent or fully opaque.</p>
+<h2 id="discarding-fragments">Discarding fragments</h2>
+<p>Some effects do not care about partial transparency, but either want to show something or nothing at all based on the color value of a texture. Think of grass; to create something like grass with little effort you generally paste a grass texture onto a 2D quad and place that quad into your scene. However, grass isn't exactly shaped like a 2D square so you only want to display some parts of the grass texture and ignore the others.</p>
+<p>The following <a href="https://learnopengl.com/img/textures/grass.png">texture</a> is exactly such a texture where it either is full opaque (an alpha value of <code>1.0</code>) or it is fully transparent (an alpha value of <code>0.0</code>) and nothing in between. You can see that wherever there is no grass, the image shows the page's background color instead of its own.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter24/grass.png" alt="Texture image of grass with transparency" width="512" height="512" loading="lazy">
+</figure>
+<p>So when adding vegetation to a scene we don't want to see a square image of grass, but rather only show the actual grass and see through the rest of the image. We want to <strong>discard</strong> the fragments that show the transparent parts of the texture, not storing that fragment into the color buffer.</p>
+<p>Before we get into that we first need to learn how to load a transparent texture. To load textures with alpha values there's not much we need to change. <code>stb_image</code> automatically loads an image's alpha channel if it's available, but we do need to tell OpenGL our texture now uses an alpha channel in the texture generation procedure:</p>
+<pre><code>glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);</code></pre>
+<p>Also make sure that you retrieve all <code>4</code> color components of the texture in the fragment shader, not just the RGB components:</p>
+<pre><code>void main()
+{
+    // FragColor = vec4(vec3(texture(texture1, TexCoords)), 1.0);
+    FragColor = texture(texture1, TexCoords);
+}</code></pre>
+<p>Now that we know how to load transparent textures it's time to put it to the test by adding several of these leaves of grass throughout the basic scene introduced in the <a href="22-depth-testing.html">depth testing</a> chapter.</p>
+<p>We create a small <code>vector</code> array where we add several <code>glm::vec3</code> vectors to represent the location of the grass leaves:</p>
+<pre><code>vector&lt;glm::vec3&gt; vegetation;
+vegetation.push_back(glm::vec3(-1.5f,  0.0f, -0.48f));
+vegetation.push_back(glm::vec3( 1.5f,  0.0f,  0.51f));
+vegetation.push_back(glm::vec3( 0.0f,  0.0f,  0.7f));
+vegetation.push_back(glm::vec3(-0.3f,  0.0f, -2.3f));
+vegetation.push_back(glm::vec3( 0.5f,  0.0f, -0.6f));</code></pre>
+<p>Each of the grass objects is rendered as a single quad with the grass texture attached to it. It's not a perfect 3D representation of grass, but it's a lot more efficient than loading and rendering a large number of complex models. With a few tricks like adding randomized rotations and scales you can get pretty convincing results with quads.</p>
+<p>Because the grass texture is going to be displayed on a quad object we'll need to create another VAO again, fill the VBO, and set the appropriate vertex attribute pointers. Then after we've rendered the floor and the two cubes we're going to render the grass leaves:</p>
+<pre><code>glBindVertexArray(vegetationVAO);
+glBindTexture(GL_TEXTURE_2D, grassTexture);  
+for(unsigned int i = 0; i &lt; vegetation.size(); i++) 
+{
+    model = glm::mat4(1.0f);
+    model = glm::translate(model, vegetation[i]);				
+    shader.setMat4(&quot;model&quot;, model);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+}</code></pre>
+<p>Running the application will now look a bit like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter24/blending-no-discard.png" alt="Not discarding transparent parts of texture results in weird artifacts in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>This happens because OpenGL by default does not know what to do with alpha values, nor when to discard them. We have to manually do this ourselves. Luckily this is quite easy thanks to the use of shaders. GLSL gives us the  <code>discard</code> command that (once called) ensures the fragment will not be further processed and thus not end up into the color buffer. Thanks to this command we can check whether a fragment has an alpha value below a certain threshold and if so, discard the fragment as if it had never been processed:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+in vec2 TexCoords;
+
+uniform sampler2D texture1;
+
+void main()
+{             
+    vec4 texColor = texture(texture1, TexCoords);
+    if(texColor.a &lt; 0.1)
+        discard;
+    FragColor = texColor;
+}</code></pre>
+<p>Here we check if the sampled texture color contains an alpha value lower than a threshold of <code>0.1</code> and if so, discard the fragment. This fragment shader ensures us that it only renders fragments that are not (almost) completely transparent. Now it'll look like it should:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter24/blending-discard.png" alt="Image of grass leaves rendered with fragment discarding in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<aside class="callout callout-note">
+<p>Note that when sampling textures at their borders, OpenGL interpolates the border values with the next repeated value of the texture (because we set its wrapping parameters to <code>GL_REPEAT</code> by default). This is usually okay, but since we're using transparent values, the top of the texture image gets its transparent value interpolated with the bottom border's solid color value. The result is then a slightly semi-transparent colored border you may see wrapped around your textured quad. To prevent this, set the texture wrapping method to <code>GL_CLAMP_TO_EDGE</code> whenever you use alpha textures that you don't want to repeat:</p>
+<pre><code>glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);	
+glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);</code></pre>
+</aside>
+<p>You can find the source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/3.1.blending_discard/blending_discard.cpp">here</a>.</p>
+<h2 id="blending">Blending</h2>
+<p>While discarding fragments is great and all, it doesn't give us the flexibility to render semi-transparent images; we either render the fragment or completely discard it. To render images with different levels of transparency we have to enable <strong>blending</strong>. Like most of OpenGL's functionality we can enable blending by enabling <code>GL_BLEND</code>:</p>
+<pre><code>glEnable(GL_BLEND);</code></pre>
+<p>Now that we've enabled blending we need to tell OpenGL <strong>how</strong> it should actually blend.</p>
+<p>Blending in OpenGL happens with the following equation:</p>
+<p>\begin{equation}\bar{C}_{result} = \bar{\color{green}C}_{source} * \color{green}F_{source} + \bar{\color{red}C}_{destination} * \color{red}F_{destination}\end{equation}</p>
+<ul>
+  <li><math><msub><mover><mi style="color:#00FF00;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>s</mi><mi>o</mi><mi>u</mi><mi>r</mi><mi>c</mi><mi>e</mi></mrow></msub></math>: the source color vector. This is the color output of the fragment shader.</li>
+  <li><math><msub><mover><mi style="color:#ff0000;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>d</mi><mi>e</mi><mi>s</mi><mi>t</mi><mi>i</mi><mi>n</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub></math>: the destination color vector. This is the color vector that is currently stored in the color buffer.</li>
+  <li><math><mrow><msub style="color:#00FF00;"><mi>F</mi><mrow><mi>s</mi><mi>o</mi><mi>u</mi><mi>r</mi><mi>c</mi><mi>e</mi></mrow></msub></mrow></math>: the source factor value. Sets the impact of the alpha value on the source color.</li>
+  <li><math><mrow><msub style="color:#ff0000;"><mi>F</mi><mrow><mi>d</mi><mi>e</mi><mi>s</mi><mi>t</mi><mi>i</mi><mi>n</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub></mrow></math>: the destination factor value. Sets the impact of the alpha value on the destination color.</li>
+</ul>
+<p>After the fragment shader has run and all the tests have passed, this <strong>blend equation</strong> is let loose on the fragment's color output and with whatever is currently in the color buffer. The source and destination colors will automatically be set by OpenGL, but the source and destination factor can be set to a value of our choosing. Let's start with a simple example:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter24/blending-equation.png" alt="Two squares where one has alpha value lower than 1" width="400" height="214" loading="lazy">
+</figure>
+<p>We have two squares where we want to draw the semi-transparent green square on top of the red square. The red square will be the destination color (and thus should be first in the color buffer) and we are now going to draw the green square over the red square.</p>
+<p>The question then arises: what do we set the factor values to? Well, we at least want to multiply the green square with its alpha value so we want to set the <math><msub><mi>F</mi><mrow><mi>s</mi><mi>r</mi><mi>c</mi></mrow></msub></math> equal to the alpha value of the source color vector which is <code>0.6</code>. Then it makes sense to let the destination square have a contribution equal to the remainder of the alpha value. If the green square contributes 60% to the final color we want the red square to contribute 40% of the final color e.g. <code>1.0 - 0.6</code>. So we set <math><msub><mi>F</mi><mrow><mi>d</mi><mi>e</mi><mi>s</mi><mi>t</mi><mi>i</mi><mi>n</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub></math> equal to one minus the alpha value of the source color vector. The equation thus becomes:</p>
+<p>\begin{equation}\bar{C}_{result} = \begin{pmatrix} \color{red}{0.0} \\ \color{green}{1.0} \\ \color{blue}{0.0} \\ \color{purple}{0.6} \end{pmatrix} * \color{green}{0.6} + \begin{pmatrix} \color{red}{1.0} \\ \color{green}{0.0} \\ \color{blue}{0.0} \\ \color{purple}{1.0} \end{pmatrix} * (\color{red}{1 - 0.6}) \end{equation}</p>
+<p>The result is that the combined square fragments contain a color that is 60% green and 40% red:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter24/blending-equation-mixed.png" alt="Two containers where one has alpha value lower than 1" width="258" height="215" loading="lazy">
+</figure>
+<p>The resulting color is then stored in the color buffer, replacing the previous color.</p>
+<p>So this is great and all, but how do we actually tell OpenGL to use factors like that? Well it just so happens that there is a function for this called <code>glBlendFunc</code>.</p>
+<p>The <code>glBlendFunc(GLenum sfactor, GLenum dfactor)</code> function expects two parameters that set the option for the <strong>source</strong> and <strong>destination factor</strong>. OpenGL defined quite a few options for us to set of which we'll list the most common options below. Note that the constant color vector <math><msub><mover><mi style="color:#0000FF;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>c</mi><mi>o</mi><mi>n</mi><mi>s</mi><mi>t</mi><mi>a</mi><mi>n</mi><mi>t</mi></mrow></msub></math> can be separately set via the <code>glBlendColor</code> function.</p>
+<div class="table-wrap"><table>
+<tr><th>Option</th><th>Value</th></tr>
+<tr><td><code>GL_ZERO</code></td><td>Factor is equal to <math><mn>0</mn></math>.</td></tr>
+<tr><td><code>GL_ONE</code></td><td>Factor is equal to <math><mn>1</mn></math>.</td></tr>
+<tr><td><code>GL_SRC_COLOR</code></td><td>Factor is equal to the source color vector <math><msub><mover><mi style="color:#00FF00;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>s</mi><mi>o</mi><mi>u</mi><mi>r</mi><mi>c</mi><mi>e</mi></mrow></msub></math>.</td></tr>
+<tr><td><code>GL_ONE_MINUS_SRC_COLOR</code></td><td>Factor is equal to <math><mn>1</mn></math> minus the source color vector: <math><mrow><mn>1</mn><mo>−</mo><msub><mover><mi style="color:#00FF00;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>s</mi><mi>o</mi><mi>u</mi><mi>r</mi><mi>c</mi><mi>e</mi></mrow></msub></mrow></math>.</td></tr>
+<tr><td><code>GL_DST_COLOR</code></td><td>Factor is equal to the destination color vector <math><msub><mover><mi style="color:#ff0000;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>d</mi><mi>e</mi><mi>s</mi><mi>t</mi><mi>i</mi><mi>n</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub></math></td></tr>
+<tr><td><code>GL_ONE_MINUS_DST_COLOR</code></td><td>Factor is equal to <math><mn>1</mn></math> minus the destination color vector: <math><mrow><mn>1</mn><mo>−</mo><msub><mover><mi style="color:#ff0000;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>d</mi><mi>e</mi><mi>s</mi><mi>t</mi><mi>i</mi><mi>n</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub></mrow></math>.</td></tr>
+<tr><td><code>GL_SRC_ALPHA</code></td><td>Factor is equal to the <math><mrow><mi>a</mi><mi>l</mi><mi>p</mi><mi>h</mi><mi>a</mi></mrow></math> component of the source color vector <math><msub><mover><mi style="color:#00FF00;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>s</mi><mi>o</mi><mi>u</mi><mi>r</mi><mi>c</mi><mi>e</mi></mrow></msub></math>.</td></tr>
+<tr><td><code>GL_ONE_MINUS_SRC_ALPHA</code></td><td>Factor is equal to <math><mrow><mn>1</mn><mo>−</mo><mi>a</mi><mi>l</mi><mi>p</mi><mi>h</mi><mi>a</mi></mrow></math> of the source color vector <math><msub><mover><mi style="color:#00FF00;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>s</mi><mi>o</mi><mi>u</mi><mi>r</mi><mi>c</mi><mi>e</mi></mrow></msub></math>.</td></tr>
+<tr><td><code>GL_DST_ALPHA</code></td><td>Factor is equal to the <math><mrow><mi>a</mi><mi>l</mi><mi>p</mi><mi>h</mi><mi>a</mi></mrow></math> component of the destination color vector <math><msub><mover><mi style="color:#ff0000;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>d</mi><mi>e</mi><mi>s</mi><mi>t</mi><mi>i</mi><mi>n</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub></math>.</td></tr>
+<tr><td><code>GL_ONE_MINUS_DST_ALPHA</code></td><td>Factor is equal to <math><mrow><mn>1</mn><mo>−</mo><mi>a</mi><mi>l</mi><mi>p</mi><mi>h</mi><mi>a</mi></mrow></math> of the destination color vector <math><msub><mover><mi style="color:#ff0000;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>d</mi><mi>e</mi><mi>s</mi><mi>t</mi><mi>i</mi><mi>n</mi><mi>a</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub></math>.</td></tr>
+<tr><td><code>GL_CONSTANT_COLOR</code></td><td>Factor is equal to the constant color vector <math><msub><mover><mi style="color:#0000FF;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>c</mi><mi>o</mi><mi>n</mi><mi>s</mi><mi>t</mi><mi>a</mi><mi>n</mi><mi>t</mi></mrow></msub></math>.</td></tr>
+<tr><td><code>GL_ONE_MINUS_CONSTANT_COLOR</code></td><td>Factor is equal to <math><mn>1</mn></math> - the constant color vector <math><msub><mover><mi style="color:#0000FF;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>c</mi><mi>o</mi><mi>n</mi><mi>s</mi><mi>t</mi><mi>a</mi><mi>n</mi><mi>t</mi></mrow></msub></math>.</td></tr>
+<tr><td><code>GL_CONSTANT_ALPHA</code></td><td>Factor is equal to the <math><mrow><mi>a</mi><mi>l</mi><mi>p</mi><mi>h</mi><mi>a</mi></mrow></math> component of the constant color vector <math><msub><mover><mi style="color:#0000FF;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>c</mi><mi>o</mi><mi>n</mi><mi>s</mi><mi>t</mi><mi>a</mi><mi>n</mi><mi>t</mi></mrow></msub></math>.</td></tr>
+<tr><td><code>GL_ONE_MINUS_CONSTANT_ALPHA</code></td><td>Factor is equal to <math><mrow><mn>1</mn><mo>−</mo><mi>a</mi><mi>l</mi><mi>p</mi><mi>h</mi><mi>a</mi></mrow></math> of the constant color vector <math><msub><mover><mi style="color:#0000FF;">C</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>c</mi><mi>o</mi><mi>n</mi><mi>s</mi><mi>t</mi><mi>a</mi><mi>n</mi><mi>t</mi></mrow></msub></math>.</td></tr>
+</table></div>
+<p>To get the blending result of our little two square example, we want to take the <math><mrow><mi>a</mi><mi>l</mi><mi>p</mi><mi>h</mi><mi>a</mi></mrow></math> of the source color vector for the source factor and <math><mrow><mn>1</mn><mo>−</mo><mi>a</mi><mi>l</mi><mi>p</mi><mi>h</mi><mi>a</mi></mrow></math> of the same color vector for the destination factor. This translates to <code>glBlendFunc</code> as follows:</p>
+<pre><code>glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);</code></pre>
+<p>It is also possible to set different options for the RGB and alpha channel individually using <code>glBlendFuncSeparate</code>:</p>
+<pre><code>glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);</code></pre>
+<p>This function sets the RGB components as we've set them previously, but only lets the resulting alpha component be influenced by the source's alpha value.</p>
+<p>OpenGL gives us even more flexibility by allowing us to change the operator between the source and destination part of the equation. Right now, the source and destination components are added together, but we could also subtract them if we want. <code>glBlendEquation(GLenum mode)</code> allows us to set this operation and has 5 possible options:</p>
+<ul>
+  <li><code>GL_FUNC_ADD</code>: the default, adds both colors to each other: <math><mrow><msub><mover><mi>C</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>r</mi><mi>e</mi><mi>s</mi><mi>u</mi><mi>l</mi><mi>t</mi></mrow></msub><mo>=</mo><mrow style="color:#00FF00;"><mi>S</mi><mi>r</mi><mi>c</mi></mrow><mo style="color:#00FF00;">+</mo><mrow style="color:#ff0000;"><mi>D</mi><mi>s</mi><mi>t</mi></mrow></mrow></math>.</li>
+  <li><code>GL_FUNC_SUBTRACT</code>: subtracts both colors from each other: <math><mrow><msub><mover><mi>C</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>r</mi><mi>e</mi><mi>s</mi><mi>u</mi><mi>l</mi><mi>t</mi></mrow></msub><mo>=</mo><mrow style="color:#00FF00;"><mi>S</mi><mi>r</mi><mi>c</mi></mrow><mo style="color:#00FF00;">−</mo><mrow style="color:#ff0000;"><mi>D</mi><mi>s</mi><mi>t</mi></mrow></mrow></math>.</li>
+  <li><code>GL_FUNC_REVERSE_SUBTRACT</code>: subtracts both colors, but reverses order: <math><mrow><msub><mover><mi>C</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>r</mi><mi>e</mi><mi>s</mi><mi>u</mi><mi>l</mi><mi>t</mi></mrow></msub><mo>=</mo><mrow style="color:#ff0000;"><mi>D</mi><mi>s</mi><mi>t</mi></mrow><mo style="color:#ff0000;">−</mo><mrow style="color:#00FF00;"><mi>S</mi><mi>r</mi><mi>c</mi></mrow></mrow></math>.</li>
+  <li><code>GL_MIN</code>: takes the component-wise minimum of both colors: <math><mrow><msub><mover><mi>C</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>r</mi><mi>e</mi><mi>s</mi><mi>u</mi><mi>l</mi><mi>t</mi></mrow></msub><mo>=</mo><mi>m</mi><mi>i</mi><mi>n</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mrow style="color:#ff0000;"><mi>D</mi><mi>s</mi><mi>t</mi></mrow><mo separator="true" style="color:#ff0000;">,</mo><mrow style="color:#00FF00;"><mi>S</mi><mi>r</mi><mi>c</mi></mrow><mo fence="true" form="postfix" stretchy="false" mathcolor="#ff0000">)</mo></mrow></mrow></math>.</li>
+  <li><code>GL_MAX</code>: takes the component-wise maximum of both colors: <math><mrow><msub><mover><mi>C</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover><mrow><mi>r</mi><mi>e</mi><mi>s</mi><mi>u</mi><mi>l</mi><mi>t</mi></mrow></msub><mo>=</mo><mi>m</mi><mi>a</mi><mi>x</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mrow style="color:#ff0000;"><mi>D</mi><mi>s</mi><mi>t</mi></mrow><mo separator="true" style="color:#ff0000;">,</mo><mrow style="color:#00FF00;"><mi>S</mi><mi>r</mi><mi>c</mi></mrow><mo fence="true" form="postfix" stretchy="false" mathcolor="#ff0000">)</mo></mrow></mrow></math>.</li>
+</ul>
+<p>Usually we can simply omit a call to <code>glBlendEquation</code> because <code>GL_FUNC_ADD</code> is the preferred blending equation for most operations, but if you're really trying your best to break the mainstream circuit any of the other equations could suit your needs.</p>
+<h2 id="rendering-semi-transparent-textures">Rendering semi-transparent textures</h2>
+<p>Now that we know how OpenGL works with regards to blending it's time to put our knowledge to the test by adding several semi-transparent windows. We'll be using the same scene as in the start of this chapter, but instead of rendering a grass texture we're now going to use the <a href="https://learnopengl.com/img/advanced/blending_transparent_window.png">transparent window</a> texture from the start of this chapter.</p>
+<p>First, during initialization we enable blending and set the appropriate blending function:</p>
+<pre><code>glEnable(GL_BLEND);
+glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);</code></pre>
+<p>Since we enabled blending there is no need to discard fragments so we'll reset the fragment shader to its original version:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+in vec2 TexCoords;
+
+uniform sampler2D texture1;
+
+void main()
+{             
+    FragColor = texture(texture1, TexCoords);
+}</code></pre>
+<p>This time (whenever OpenGL renders a fragment) it combines the current fragment's color with the fragment color currently in the color buffer based on the alpha value of <code>FragColor</code>. Since the glass part of the window texture is semi-transparent we should be able to see the rest of the scene by looking through this window.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter24/blending-incorrect-order.png" alt="A blended scene in OpenGL where order is incorrect." width="600" height="470" loading="lazy">
+</figure>
+<p>If you take a closer look however, you may notice something is off. The transparent parts of the front window are occluding the windows in the background. Why is this happening?</p>
+<p>The reason for this is that depth testing works a bit tricky combined with blending. When writing to the depth buffer, the depth test does not care if the fragment has transparency or not, so the transparent parts are written to the depth buffer as any other value. The result is that the background windows are tested on depth as any other opaque object would be, ignoring transparency. Even though the transparent part should show the windows behind it, the depth test discards them.</p>
+<p>So we cannot simply render the windows however we want and expect the depth buffer to solve all our issues for us; this is also where blending gets a little nasty. To make sure the windows show the windows behind them, we have to draw the windows in the background first. This means we have to manually sort the windows from furthest to nearest and draw them accordingly ourselves.</p>
+<aside class="callout callout-note">
+<p>Note that with fully transparent objects like the grass leaves we have the option to discard the transparent fragments instead of blending them, saving us a few of these headaches (no depth issues).</p>
+</aside>
+<h2 id="don-t-break-the-order">Don't break the order</h2>
+<p>To make blending work for multiple objects we have to draw the most distant object first and the closest object last. The normal non-blended objects can still be drawn as normal using the depth buffer so they don't have to be sorted. We do have to make sure they are drawn first before drawing the (sorted) transparent objects. When drawing a scene with non-transparent and transparent objects the general outline is usually as follows:</p>
+<ol>
+  <li>Draw all opaque objects first.</li>
+  <li>Sort all the transparent objects.</li>
+  <li>Draw all the transparent objects in sorted order.</li>
+</ol>
+<p>One way of sorting the transparent objects is to retrieve the distance of an object from the viewer's perspective. This can be achieved by taking the distance between the camera's position vector and the object's position vector. We then store this distance together with the corresponding position vector in a <code>map</code> data structure from the STL library. A <code>map</code> automatically sorts its values based on its keys, so once we've added all positions with their distance as the key they're automatically sorted on their distance value:</p>
+<pre><code>std::map&lt;float, glm::vec3&gt; sorted;
+for (unsigned int i = 0; i &lt; windows.size(); i++)
+{
+    float distance = glm::length(camera.Position - windows[i]);
+    sorted[distance] = windows[i];
+}</code></pre>
+<p>The result is a sorted container object that stores each of the window positions based on their <code>distance</code> key value from lowest to highest distance.</p>
+<p>Then, this time when rendering, we take each of the map's values in reverse order (from farthest to nearest) and then draw the corresponding windows in correct order:</p>
+<pre><code>for(std::map&lt;float,glm::vec3&gt;::reverse_iterator it = sorted.rbegin(); it != sorted.rend(); ++it) 
+{
+    model = glm::mat4(1.0f);
+    model = glm::translate(model, it-&gt;second);				
+    shader.setMat4(&quot;model&quot;, model);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+}</code></pre>
+<p>We take a reverse iterator from the <code>map</code> to iterate through each of the items in reverse order and then translate each window quad to the corresponding window position. This relatively simple approach to sorting transparent objects fixes the previous problem and now the scene looks like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter24/blending-sorted.png" alt="Image of an OpenGL scene with blending enabled, objects are sorted from far to near" width="600" height="470" loading="lazy">
+</figure>
+<p>You can find the complete source code with sorting <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/3.2.blending_sort/blending_sorted.cpp">here</a>.</p>
+<p>While this approach of sorting the objects by their distance works well for this specific scenario, it doesn't take rotations, scaling or any other transformation into account and weirdly shaped objects need a different metric than simply a position vector.</p>
+<p>Sorting objects in your scene is a difficult feat that depends greatly on the type of scene you have, let alone the extra processing power it costs. Completely rendering a scene with solid and transparent objects isn't all that easy. There are more advanced techniques like <strong>order independent transparency</strong> but these are out of the scope of this chapter. For now you'll have to live with normally blending your objects, but if you're careful and know the limitations you can get pretty decent blending implementations.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="23-stencil-testing.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Stencil testing</span>
+        </a>
+        <a href="25-face-culling.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Face culling</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

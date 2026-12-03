@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basic Lighting — Learn OpenGL</title>
+<meta name="description" content="Basic Lighting — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">13 · Basic Lighting</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#ambient-lighting">Ambient lighting</a></li>
+<li><a href="#diffuse-lighting">Diffuse lighting</a>
+<ul>
+  <li><a href="#normal-vectors">Normal vectors</a></li>
+  <li><a href="#calculating-the-diffuse-color">Calculating the diffuse color</a></li>
+  <li><a href="#one-last-thing">One last thing</a></li>
+</ul></li>
+<li><a href="#specular-lighting">Specular Lighting</a>
+<ul>
+  <li><a href="#exercises">Exercises</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Lighting · 13</p>
+      <h1>Basic Lighting</h1>
+
+      <div lang="en">
+<p>Lighting in the real world is extremely complicated and depends on way too many factors, something we can't afford to calculate on the limited processing power we have. Lighting in OpenGL is therefore based on approximations of reality using simplified models that are much easier to process and look relatively similar. These lighting models are based on the physics of light as we understand it. One of those models is called the <strong>Phong lighting model</strong>. The major building blocks of the Phong lighting model consist of 3 components: ambient, diffuse and specular lighting. Below you can see what these lighting components look like on their own and combined:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter13/basic-lighting-phong.png" alt="" width="800" height="216" loading="lazy">
+</figure>
+<ul>
+  <li><strong>Ambient lighting</strong>: even when it is dark there is usually still some light somewhere in the world (the moon, a distant light) so objects are almost never completely dark. To simulate this we use an ambient lighting constant that always gives the object some color.</li>
+  <li><strong>Diffuse lighting</strong>: simulates the directional impact a light object has on an object. This is the most visually significant component of the lighting model. The more a part of an object faces the light source, the brighter it becomes.</li>
+  <li><strong>Specular lighting</strong>: simulates the bright spot of a light that appears on shiny objects. Specular highlights are more inclined to the color of the light than the color of the object.</li>
+</ul>
+<p>To create visually interesting scenes we want to at least simulate these 3 lighting components. We'll start with the simplest one: <em>ambient lighting</em>.</p>
+<h2 id="ambient-lighting">Ambient lighting</h2>
+<p>Light usually does not come from a single light source, but from many light sources scattered all around us, even when they're not immediately visible. One of the properties of light is that it can scatter and bounce in many directions, reaching spots that aren't directly visible; light can thus <em>reflect</em> on other surfaces and have an indirect impact on the lighting of an object. Algorithms that take this into consideration are called <strong>global illumination</strong> algorithms, but these are complicated and expensive to calculate.</p>
+<p>Since we're not big fans of complicated and expensive algorithms we'll start by using a very simplistic model of global illumination, namely <strong>ambient lighting</strong>. As you've seen in the previous section we use a small constant (light) color that we add to the final resulting color of the object's fragments, thus making it look like there is always some scattered light even when there's not a direct light source.</p>
+<p>Adding ambient lighting to the scene is really easy. We take the light's color, multiply it with a small constant ambient factor, multiply this with the object's color, and use that as the fragment's color in the cube object's shader:</p>
+<pre><code>void main()
+{
+    float ambientStrength = 0.1;
+    vec3 ambient = ambientStrength * lightColor;
+
+    vec3 result = ambient * objectColor;
+    FragColor = vec4(result, 1.0);
+}</code></pre>
+<p>If you'd now run the program, you'll notice that the first stage of lighting is now successfully applied to the object. The object is quite dark, but not completely since ambient lighting is applied (note that the light cube is unaffected because we use a different shader). It should look something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter13/ambient-lighting.png" alt="" width="600" height="469" loading="lazy">
+</figure>
+<h2 id="diffuse-lighting">Diffuse lighting</h2>
+<p>Ambient lighting by itself doesn't produce the most interesting results, but diffuse lighting however will start to give a significant visual impact on the object. Diffuse lighting gives the object more brightness the closer its fragments are aligned to the light rays from a light source. To give you a better understanding of diffuse lighting take a look at the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter13/diffuse-light.png" alt="" width="447" height="322" loading="lazy">
+</figure>
+<p>To the left we find a light source with a light ray targeted at a single fragment of our object. We  need to measure at what angle the light ray touches the fragment. If the light ray is perpendicular to the object's surface the light has the greatest impact. To measure the angle between the light ray and the fragment we use something called a <strong>normal vector</strong>, that is a vector  perpendicular to the fragment's surface (here depicted as a yellow arrow); we'll get to that later. The angle between the two vectors can then easily be calculated with the dot product.</p>
+<p>You may remember from the <a href="08-transformations.html">transformations</a> chapter that, the lower the angle  between two unit vectors, the more the dot product is inclined towards a value of 1. When the angle between both vectors is 90 degrees, the dot product becomes 0. The same applies to <math><mi>θ</mi></math>: the larger <math><mi>θ</mi></math> becomes, the less of an impact the light should have on the fragment's color.</p>
+<aside class="callout callout-note">
+<p>Note that to get (only) the cosine of the angle between both vectors we will work with <em>unit vectors</em> (vectors of length <code>1</code>) so we need to make sure all the vectors are normalized, otherwise the dot product returns more than just the cosine (see <a href="08-transformations.html">Transformations</a>).</p>
+</aside>
+<p>The resulting dot product thus returns a scalar that we can use to calculate the light's impact on the fragment's color, resulting in differently lit fragments based on their orientation towards the light.</p>
+<p>So, what do we need to calculate diffuse lighting:</p>
+<ul>
+  <li>Normal vector: a vector that is perpendicular to the vertex' surface.</li>
+  <li>The directed light ray: a direction vector that is the difference vector between the light's position and the fragment's position. To calculate this light ray we need the light's position vector and the fragment's position vector.</li>
+</ul>
+<h3 id="normal-vectors">Normal vectors</h3>
+<p>A normal vector is a (unit) vector that is perpendicular to the surface of a vertex. Since a vertex by itself has no surface (it's just a single point in space) we retrieve a normal vector by using its surrounding vertices to figure out the surface of the vertex. We can use a little trick to calculate the normal vectors for all the cube's vertices by using the cross product, but since a 3D cube is not a complicated shape we can simply manually add them to the vertex data. The updated vertex data array can be found <a href="https://learnopengl.com/code_viewer.php?code=lighting/basic_lighting_vertex_data">here</a>. Try to visualize that the normals are indeed vectors perpendicular to each plane's surface (a cube consists of 6 planes).</p>
+<p>Since we added extra data to the vertex array we should update the cube's vertex shader:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+...</code></pre>
+<p>Now that we added a normal vector to each of the vertices and updated the vertex shader we should update the vertex attribute pointers as well. Note that the light source's cube uses the same vertex array for its vertex data, but the lamp shader has no use of the newly added normal vectors. We don't have to update the lamp's shaders or attribute configurations, but we have to at least modify the vertex attribute pointers to reflect the new vertex array's size:</p>
+<pre><code>glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+glEnableVertexAttribArray(0);</code></pre>
+<p>We only want to use the first <code>3</code> floats of each vertex and ignore the last <code>3</code> floats so we only need to update the <em>stride</em> parameter to <code>6</code> times the size of a <code>float</code> and we're done.</p>
+<aside class="callout callout-note">
+<p>It may look inefficient using vertex data that is not completely used by the lamp shader, but the vertex data is already stored in the GPU's memory from the container object so we don't have to store new data into the GPU's memory. This actually makes it more efficient compared to allocating a new VBO specifically for the lamp.</p>
+</aside>
+<p>All the lighting calculations are done in the fragment shader so we need to forward the normal vectors from the vertex shader to the fragment shader. Let's do that:</p>
+<pre><code>out vec3 Normal;
+
+void main()
+{
+    gl_Position = projection * view * model * vec4(aPos, 1.0);
+    Normal = aNormal;
+}</code></pre>
+<p>What's left to do is declare the corresponding input variable in the fragment shader:</p>
+<pre><code>in vec3 Normal;</code></pre>
+<h3 id="calculating-the-diffuse-color">Calculating the diffuse color</h3>
+<p>We now have the normal vector for each vertex, but we still need the light's position vector and the fragment's position vector. Since the light's position is a single static variable we can declare it as a uniform in the fragment shader:</p>
+<pre><code>uniform vec3 lightPos;</code></pre>
+<p>And then update the uniform in the render loop (or outside since it doesn't change per frame). We use the <code>lightPos</code> vector declared in the previous chapter as the location of the diffuse light source:</p>
+<pre><code>lightingShader.setVec3(&quot;lightPos&quot;, lightPos);</code></pre>
+<p>Then the last thing we need is the actual fragment's position. We're going to do all the lighting calculations in world space so we want a vertex position that is in world space first. We can accomplish this by multiplying the vertex position attribute with the model matrix only (not the view and projection matrix) to transform it to world space coordinates. This can easily be accomplished in the vertex shader so let's declare an output variable and calculate its world space coordinates:</p>
+<pre><code>out vec3 FragPos;  
+out vec3 Normal;
+  
+void main()
+{
+    gl_Position = projection * view * model * vec4(aPos, 1.0);
+    FragPos = vec3(model * vec4(aPos, 1.0));
+    Normal = aNormal;
+}</code></pre>
+<p>And lastly add the corresponding input variable to the fragment shader:</p>
+<pre><code>in vec3 FragPos;</code></pre>
+<p>This <code>in</code> variable will be interpolated from the 3 world position vectors of the triangle to form the <code>FragPos</code> vector that is the per-fragment world position.   Now that all the required variables are set we can start the lighting calculations.</p>
+<p>The first thing we need to calculate is the direction vector between the light source and the fragment's position. From the previous section we know that the light's direction vector is the difference vector between the light's position vector and the fragment's position vector. As you may remember from the <a href="08-transformations.html">transformations</a> chapter we can easily calculate this difference by subtracting both vectors from each other. We also want to make sure all the relevant vectors end up as unit vectors so we normalize both the normal and the resulting direction vector:</p>
+<pre><code>vec3 norm = normalize(Normal);
+vec3 lightDir = normalize(lightPos - FragPos);</code></pre>
+<aside class="callout callout-note">
+<p>When calculating lighting we usually do not care about the magnitude of a vector or their position; we only care about their direction. Because we only care about their direction almost all the calculations are done with unit vectors since it simplifies most calculations (like the dot product). So when doing lighting calculations, make sure you always normalize the relevant vectors to ensure they're actual unit vectors. Forgetting to normalize a vector is a popular mistake.</p>
+</aside>
+<p>Next we need to calculate the diffuse impact of the light on the current fragment by taking the dot product between the <code>norm</code> and <code>lightDir</code> vectors. The resulting value is then multiplied with the light's color to get the diffuse component, resulting in a darker diffuse component the greater the angle between both vectors:</p>
+<pre><code>float diff = max(dot(norm, lightDir), 0.0);
+vec3 diffuse = diff * lightColor;</code></pre>
+<p>If the angle between both vectors is greater than <code>90</code> degrees then the result of the dot product will actually become negative and we end up with a negative diffuse component.
+  For that reason we use the <code>max</code> function that returns the highest of both its parameters to make sure the diffuse component (and thus the colors) never become negative. Lighting for negative colors is not really defined so it's best to stay away from that, unless you're one of those eccentric artists.</p>
+<p>Now that we have both an ambient and a diffuse component we add both colors to each other and then multiply the result with the color of the object to get the resulting fragment's output color:</p>
+<pre><code>vec3 result = (ambient + diffuse) * objectColor;
+FragColor = vec4(result, 1.0);</code></pre>
+<p>If your application (and shaders) compiled successfully you should see something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter13/basic-lighting-diffuse.png" alt="" width="600" height="470" loading="lazy">
+</figure>
+<p>You can see that with diffuse lighting the cube starts to look like an actual cube again. Try visualizing the normal vectors in your head and move the camera around the cube to see that the larger the angle between the normal vector and the light's direction vector, the darker the fragment becomes.</p>
+<p>Feel free to compare your source code with the complete source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/2.1.basic_lighting_diffuse/basic_lighting_diffuse.cpp">here</a> if you're stuck.</p>
+<h3 id="one-last-thing">One last thing</h3>
+<p>in the previous section we passed the normal vector directly from the vertex shader to the fragment shader. However, the calculations in the fragment shader are all done in world space, so shouldn't we transform the normal vectors to world space coordinates as well? Basically yes, but it's not as simple as simply multiplying it with a model matrix.</p>
+<p>First of all, normal vectors are only direction vectors and do not represent a specific position in space. Second, normal vectors do not have a homogeneous coordinate (the <code>w</code> component of a vertex position). This means that translations should not have any effect on the normal vectors. So if we want to multiply the normal vectors with a model matrix we want to remove the translation part of the matrix by taking the upper-left <code>3x3</code> matrix of the model matrix (note that we could also set the <code>w</code> component of a normal vector to <code>0</code> and multiply with the 4x4 matrix).</p>
+<p>Second, if the model matrix would perform a non-uniform scale, the vertices would be changed in such a way that the normal vector is not perpendicular to the surface anymore. The following image shows the effect such a model matrix (with non-uniform scaling) has on a normal vector:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter13/basic-lighting-normal-transformation.png" alt="" width="550" height="325" loading="lazy">
+</figure>
+<p>Whenever we apply a non-uniform scale (note: a uniform scale only changes the normal's magnitude, not its direction, which is easily fixed by normalizing it) the normal vectors are not perpendicular to the corresponding surface anymore which distorts the lighting.</p>
+<p>The trick of fixing this behavior is to use a different model matrix specifically tailored for normal vectors. This matrix is called the <strong>normal matrix</strong> and uses a few linear algebraic operations to remove the effect of wrongly scaling the normal vectors. If you want to know how this matrix is calculated I suggest the following <a href="http://www.lighthouse3d.com/tutorials/glsl-tutorial/the-normal-matrix/">article</a>.</p>
+<p>The normal matrix is defined as 'the transpose of the inverse of the upper-left 3x3 part of the model matrix'. Phew, that's a mouthful and if you don't really understand what that means, don't worry; we haven't discussed inverse and transpose matrices yet. Note that most resources define the normal matrix as derived from the model-view matrix, but since we're working in world space (and not in view space) we will derive it from the model matrix.</p>
+<p>In the vertex shader we can generate the normal matrix by using the <code>inverse</code> and <code>transpose</code> functions in the vertex shader that work on any matrix type. Note that we cast the matrix to a 3x3 matrix to ensure it loses its translation properties and that it can multiply with the <code>vec3</code> normal vector:</p>
+<pre><code>Normal = mat3(transpose(inverse(model))) * aNormal;</code></pre>
+<aside class="callout callout-warning">
+<p>Inversing matrices is a costly operation for shaders, so wherever possible try to avoid doing inverse operations since they have to be done on each vertex of your scene. For learning purposes this is fine, but for an efficient application you'll likely want to calculate the normal matrix on the CPU and send it to the shaders via a uniform before drawing (just like the model matrix).</p>
+</aside>
+<p>In the diffuse lighting section the lighting was fine because we didn't do any scaling on the object, so there was not really a need to use a normal matrix and we could've just multiplied the normals with the model matrix. If you are doing a non-uniform scale however, it is essential that you multiply your normal vectors with the normal matrix.</p>
+<h2 id="specular-lighting">Specular Lighting</h2>
+<p>If you're not exhausted already by all the lighting talk we can start finishing the Phong lighting model by adding specular highlights.</p>
+<p>Similar to diffuse lighting, specular lighting is based on the light's direction vector and the object's normal vectors, but this time it is also based on the view direction e.g. from what direction the player is looking at the fragment. Specular lighting is based on the reflective properties of surfaces. If we think of the object's surface as a mirror, the specular lighting is the strongest wherever we would see the light reflected on the surface. You can see this effect in the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter13/basic-lighting-specular-theory.png" alt="" width="447" height="322" loading="lazy">
+</figure>
+<p>We calculate a reflection vector by reflecting the light direction around the normal vector. Then we calculate the angular distance between this reflection vector and the view direction. The closer the angle between them, the greater the impact of the specular light. The resulting effect is that we see a bit of a highlight when we're looking at the light's direction reflected via the surface.</p>
+<p>The view vector is the one extra variable we need for specular lighting which we can calculate using the viewer's world space position and the fragment's position. Then we calculate the specular's intensity, multiply this with the light color and add this to the ambient and diffuse components.</p>
+<aside class="callout callout-note">
+<p>We chose to do the lighting calculations in world space, but most people tend to prefer doing lighting in view space. An advantage of view space is that the viewer's position is always at <code>(0,0,0)</code> so you already got the position of the viewer for free. However, I find calculating lighting in world space more intuitive for learning purposes. If you still want to calculate lighting in view space you want to transform all the relevant vectors with the view matrix as well (don't forget to change the normal matrix too).</p>
+</aside>
+<p>To get the world space coordinates of the viewer we simply take the position vector of the camera object (which is the viewer of course). So let's add another uniform to the fragment shader and pass the camera position vector to the shader:</p>
+<pre><code>uniform vec3 viewPos;</code></pre>
+<pre><code>lightingShader.setVec3(&quot;viewPos&quot;, camera.Position);</code></pre>
+<p>Now that we have all the required variables we can calculate the specular intensity. First we define a specular intensity value to give the specular highlight a medium-bright color so that it doesn't have too much of an impact:</p>
+<pre><code>float specularStrength = 0.5;</code></pre>
+<p>If we would set this to <code>1.0f</code> we'd get a really bright specular component which is a bit too much for a coral cube. In the <a href="14-materials.html">next</a> chapter we'll talk about properly setting all these lighting intensities and how they affect the objects. Next we calculate the view direction vector and the corresponding reflect vector along the normal axis:</p>
+<pre><code>vec3 viewDir = normalize(viewPos - FragPos);
+vec3 reflectDir = reflect(-lightDir, norm);</code></pre>
+<p>Note that we negate the <code>lightDir</code> vector. The <code>reflect</code> function expects the first vector to point <strong>from</strong> the light source towards the fragment's position, but the <code>lightDir</code> vector is currently pointing the other way around: from the fragment  <strong>towards</strong> the light source (this depends on the order of subtraction earlier on when we calculated the <code>lightDir</code> vector). To make sure we get the correct <code>reflect</code> vector we reverse its direction by negating the <code>lightDir</code> vector first. The second argument expects a normal vector so we supply the normalized <code>norm</code> vector.</p>
+<p>Then what's left to do is to actually calculate the specular component. This is accomplished with the following formula:</p>
+<pre><code>float spec = pow(max(dot(viewDir, reflectDir), 0.0), 32);
+vec3 specular = specularStrength * spec * lightColor;</code></pre>
+<p>We first calculate the dot product between the view direction and the reflect direction (and make sure it's not negative) and then raise it to the power of <code>32</code>. This <code>32</code> value is the <strong>shininess</strong> value of the highlight. The higher the shininess value of an object, the more it properly reflects the light instead of scattering it all around and thus the smaller the highlight becomes. Below you can see an image that shows the visual impact of different shininess values:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter13/basic-lighting-specular-shininess.png" alt="" width="600" height="352" loading="lazy">
+</figure>
+<p>We don't want the specular component to be too distracting so we keep the exponent at <code>32</code>. The only thing left to do is to add it to the ambient and diffuse components and multiply the combined result with the object's color:</p>
+<pre><code>vec3 result = (ambient + diffuse + specular) * objectColor;
+FragColor = vec4(result, 1.0);</code></pre>
+<p>We now calculated all the lighting components of the Phong lighting model. Based on your point of view you should see something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter13/basic-lighting-specular.png" alt="" width="600" height="470" loading="lazy">
+</figure>
+<p>You can find the complete source code of the application <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/2.2.basic_lighting_specular/basic_lighting_specular.cpp">here</a>.</p>
+<aside class="callout callout-note">
+<p>In the earlier days of lighting shaders, developers used to implement the Phong lighting model in the vertex shader. The advantage of doing lighting in the vertex shader is that it is a lot more efficient since there are generally a lot less vertices compared to fragments, so the (expensive) lighting calculations are done less frequently. However, the resulting color value in the vertex shader is the resulting lighting color of that vertex only and the color values of the surrounding fragments are then the result of interpolated lighting colors. The result was that the lighting was not very realistic unless large amounts of vertices were used:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter13/basic-lighting-gouruad.png" alt="" width="290" height="163" loading="lazy">
+</figure>
+<p>When the Phong lighting model is implemented in the vertex shader it is called <strong>Gouraud shading</strong> instead of <strong>Phong shading</strong>. Note that due to the interpolation the lighting  looks somewhat off. The Phong shading gives much smoother lighting results.</p>
+</aside>
+<p>By now you should be starting to see just how powerful shaders are. With little information shaders are able to calculate how lighting affects the fragment's colors for all our objects. In the <a href="14-materials.html">next</a> chapters we'll be delving much deeper into what we can do with the lighting model.</p>
+<h3 id="exercises">Exercises</h3>
+<ul>
+  <li>Right now the light source is a boring static light source that doesn't move. Try to move the light source around the scene over time using either <code>sin</code> or <code>cos</code>. Watching the lighting change over time gives you a good understanding of Phong's lighting model: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/2.3.basic_lighting_exercise1/basic_lighting_exercise1.cpp">solution</a>.</li>
+  <li>Play around with different ambient, diffuse and specular strengths and see how they impact the result. Also experiment with the shininess factor. Try to comprehend why certain values have a certain visual output.</li>
+  <li>Do Phong shading in view space instead of world space: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/2.4.basic_lighting_exercise2/basic_lighting_exercise2.cpp">solution</a>.</li>
+  <li>Implement Gouraud shading instead of Phong shading. If you did things right the lighting should <a href="https://learnopengl.com/img/lighting/basic_lighting_exercise3.png">look a bit  off</a> (especially the specular highlights) with the cube object. Try to reason why it looks so weird: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/2.5.basic_lighting_exercise3/basic_lighting_exercise3.cpp">solution</a>.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="12-colors.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Colors</span>
+        </a>
+        <a href="14-materials.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Materials</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

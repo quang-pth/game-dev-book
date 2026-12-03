@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Levels — Learn OpenGL</title>
+<meta name="description" content="Levels — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">52 · Levels</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#within-the-game">Within the game</a>
+<ul>
+  <li><a href="#the-player-paddle">The player paddle</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · In Practice · 2D Game · 52</p>
+      <h1>Levels</h1>
+
+      <div lang="en">
+<p>Breakout is unfortunately not just about a single happy green face, but contains complete levels with a lot of playfully colored bricks. We want these levels to be configurable such that they can support any number of rows and/or columns, we want the levels to have solid bricks (that cannot be destroyed), we want the levels to support multiple brick colors, and we want them to be stored externally in (text) files.</p>
+<p>In this chapter we'll briefly walk through the code of a game level object that is used to manage a large amount of bricks. We first have to define what an actual <strong>brick</strong> is though.</p>
+<p>We create a component called a <strong>game object</strong> that acts as the base representation of an object inside the game. Such a game object holds state data like its position, size, and velocity. It holds a color, a rotation component, whether it is solid and/or destroyed, and it also stores a <code>Texture2D</code> variable as its sprite.</p>
+<p>Each object in the game is represented as a <code>GameObject</code> or a derivative of this class. You can find the code of the <code>GameObject</code> class below:</p>
+<ul>
+  <li><strong>GameObject</strong>: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/game_object.h">header</a>, <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/game_object.cpp">code</a></li>
+</ul>
+<p>A level in Breakout consists entirely of bricks so we can represent a level by exactly that: a collection of bricks. Because a brick requires the same state as a game object, we're going to represent each brick of the level as a <code>GameObject</code>. The declaration of the <code>GameLevel</code> class then looks as follows:</p>
+<pre><code>class GameLevel
+{
+public:
+    // level state
+    std::vector&lt;GameObject&gt; Bricks;
+    // constructor
+    GameLevel() { }
+    // loads level from file
+    void Load(const char *file, unsigned int levelWidth, unsigned int levelHeight);
+    // render level
+    void Draw(SpriteRenderer &amp;renderer);
+    // check if the level is completed (all non-solid tiles are destroyed)
+    bool IsCompleted();
+private:
+    // initialize level from tile data
+    void init(std::vector&lt;std::vector&lt;unsigned int&gt;&gt; tileData, 
+              unsigned int levelWidth, unsigned int levelHeight);
+};</code></pre>
+<p>Since a level is loaded from an external (text) file, we need to propose some kind of level structure. Here is an example of what a game level may look like in a text file:</p>
+<pre><code>1 1 1 1 1 1 
+2 2 0 0 2 2
+3 3 4 4 3 3</code></pre>
+<p>A level is stored in a matrix-like structure where each number represents a type of brick, each one separated by a space. Within the level code we can then assign what each number represents. We have chosen the following representation:</p>
+<ul>
+  <li>A number of 0: no brick, an empty space within the level.</li>
+  <li>A number of 1: a solid brick, a brick that cannot be destroyed.</li>
+  <li>A number higher than 1: a destroyable brick; each subsequent number only differs in color.</li>
+</ul>
+<p>The example level listed above would, after being processed by <code>GameLevel</code>, look like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter52/levels-example.png" alt="Example of a level using the Breakout GameLevel class" width="400" height="313" loading="lazy">
+</figure>
+<p>The <code>GameLevel</code> class uses two functions to generate a level from file. It first loads all the numbers in a two-dimensional vector within its <code>Load</code> function that then processes these numbers (to create all game objects) in its <code>init</code> function.</p>
+<pre><code>void GameLevel::Load(const char *file, unsigned int levelWidth, unsigned int levelHeight)
+{
+    // clear old data
+    this-&gt;Bricks.clear();
+    // load from file
+    unsigned int tileCode;
+    GameLevel level;
+    std::string line;
+    std::ifstream fstream(file);
+    std::vector&lt;std::vector&lt;unsigned int&gt;&gt; tileData;
+    if (fstream)
+    {
+        while (std::getline(fstream, line)) // read each line from level file
+        {
+            std::istringstream sstream(line);
+            std::vector&lt;unsigned int&gt; row;
+            while (sstream &gt;&gt; tileCode) // read each word separated by spaces
+                row.push_back(tileCode);
+            tileData.push_back(row);
+        }
+        if (tileData.size() &gt; 0)
+            this-&gt;init(tileData, levelWidth, levelHeight);
+    }
+}</code></pre>
+<p>The loaded <code>tileData</code> is then passed to the game level's <code>init</code> function:</p>
+<pre><code>void GameLevel::init(std::vector&lt;std::vector&lt;unsigned int&gt;&gt; tileData, 
+                     unsigned int lvlWidth, unsigned int lvlHeight)
+{
+    // calculate dimensions
+    unsigned int height = tileData.size();
+    unsigned int width  = tileData[0].size();
+    float unit_width    = lvlWidth / static_cast&lt;float&gt;(width);
+    float unit_height   = lvlHeight / height;
+    // initialize level tiles based on tileData		
+    for (unsigned int y = 0; y &lt; height; ++y)
+    {
+        for (unsigned int x = 0; x &lt; width; ++x)
+        {
+            // check block type from level data (2D level array)
+            if (tileData[y][x] == 1) // solid
+            {
+                glm::vec2 pos(unit_width * x, unit_height * y);
+                glm::vec2 size(unit_width, unit_height);
+                GameObject obj(pos, size, 
+                    ResourceManager::GetTexture(&quot;block_solid&quot;), 
+                    glm::vec3(0.8f, 0.8f, 0.7f)
+                );
+                obj.IsSolid = true;
+                this-&gt;Bricks.push_back(obj);
+            }
+            else if (tileData[y][x] &gt; 1)	
+            {
+                glm::vec3 color = glm::vec3(1.0f); // original: white
+                if (tileData[y][x] == 2)
+                    color = glm::vec3(0.2f, 0.6f, 1.0f);
+                else if (tileData[y][x] == 3)
+                    color = glm::vec3(0.0f, 0.7f, 0.0f);
+                else if (tileData[y][x] == 4)
+                    color = glm::vec3(0.8f, 0.8f, 0.4f);
+                else if (tileData[y][x] == 5)
+                    color = glm::vec3(1.0f, 0.5f, 0.0f);
+
+                glm::vec2 pos(unit_width * x, unit_height * y);
+                glm::vec2 size(unit_width, unit_height);
+                this-&gt;Bricks.push_back(
+                    GameObject(pos, size, ResourceManager::GetTexture(&quot;block&quot;), color)
+                );
+            }
+        }
+    }  
+}</code></pre>
+<p>The <code>init</code> function iterates through each of the loaded numbers and adds a <code>GameObject</code> to the level's <code>Bricks</code> vector based on the processed number. The size of each brick is automatically calculated (<code>unit_width</code> and <code>unit_height</code>) based on the total number of bricks so that each brick perfectly fits within the screen bounds.</p>
+<p>Here we load the game objects with two new textures, a <a href="https://learnopengl.com/img/in-practice/breakout/textures/block.png">block</a> texture and a <a href="https://learnopengl.com/img/in-practice/breakout/textures/block_solid.png">solid block</a> texture.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter52/block-textures.png" alt="Image of two types of block textures" width="256" height="128" loading="lazy">
+</figure>
+<p>A nice little trick here is that these textures are completely in gray-scale. The effect is that we can neatly manipulate their colors within the game-code by multiplying their grayscale colors with a defined color vector; exactly as we did within the <code>SpriteRenderer</code>. This way, customizing the appearance of their colors doesn't look too weird or unbalanced.</p>
+<p>The <code>GameLevel</code> class also houses a few other functions, like rendering all non-destroyed bricks, or validating if all non-solid bricks are destroyed. You can find the source code of the <code>GameLevel</code> class below:</p>
+<ul>
+  <li><strong>GameLevel</strong>: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/game_level.h">header</a>, <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/game_level.cpp">code</a></li>
+</ul>
+<p>The game level class gives us a lot of flexibility since any amount of rows and columns are supported and a user could easily create his/her own levels by modifying the level files.</p>
+<h2 id="within-the-game">Within the game</h2>
+<p>We would like to support multiple levels in the Breakout game so we'll have to extend the game class a little by adding a vector that holds variables of type <code>GameLevel</code>. We'll also store the currently active level while we're at it:</p>
+<pre><code>class Game
+{
+    [...]
+    std::vector&lt;GameLevel&gt; Levels;
+    unsigned int           Level;
+    [...]  
+};</code></pre>
+<p>This series' version of the Breakout game features a total of 4 levels:</p>
+<ul>
+  <li><a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/levels/one.lvl">Standard</a></li>
+  <li><a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/levels/two.lvl">A few small gaps</a></li>
+  <li><a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/levels/three.lvl">Space invader</a></li>
+  <li><a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/levels/four.lvl">Bounce galore</a></li>
+</ul>
+<p>Each of the textures and levels are then initialized within the game class's <code>Init</code> function:</p>
+<pre><code>void Game::Init()
+{
+    [...]
+    // load textures
+    ResourceManager::LoadTexture(&quot;textures/background.jpg&quot;, false, &quot;background&quot;);
+    ResourceManager::LoadTexture(&quot;textures/awesomeface.png&quot;, true, &quot;face&quot;);
+    ResourceManager::LoadTexture(&quot;textures/block.png&quot;, false, &quot;block&quot;);
+    ResourceManager::LoadTexture(&quot;textures/block_solid.png&quot;, false, &quot;block_solid&quot;);
+    // load levels
+    GameLevel one; one.Load(&quot;levels/one.lvl&quot;, this-&gt;Width, this-&gt;Height / 2);
+    GameLevel two; two.Load(&quot;levels/two.lvl&quot;, this-&gt;Width, this-&gt;Height / 2);
+    GameLevel three; three.Load(&quot;levels/three.lvl&quot;, this-&gt;Width, this-&gt;Height / 2);
+    GameLevel four; four.Load(&quot;levels/four.lvl&quot;, this-&gt;Width, this-&gt;Height / 2);
+    this-&gt;Levels.push_back(one);
+    this-&gt;Levels.push_back(two);
+    this-&gt;Levels.push_back(three);
+    this-&gt;Levels.push_back(four);
+    this-&gt;Level = 0;
+}</code></pre>
+<p>Now all that is left to do, is actually render the level. We accomplish this by calling the currently active level's <code>Draw</code> function that in turn calls each <code>GameObject</code>'s <code>Draw</code> function using the given sprite renderer. Next to the level, we'll also render the scene with a nice <a href="https://learnopengl.com/img/in-practice/breakout/textures/background.jpg">background image</a> (courtesy of Tenha):</p>
+<pre><code>void Game::Render()
+{
+    if(this-&gt;State == GAME_ACTIVE)
+    {
+        // draw background
+        Renderer-&gt;DrawSprite(ResourceManager::GetTexture(&quot;background&quot;), 
+            glm::vec2(0.0f, 0.0f), glm::vec2(this-&gt;Width, this-&gt;Height), 0.0f
+        );
+        // draw level
+        this-&gt;Levels[this-&gt;Level].Draw(*Renderer);
+    }
+}</code></pre>
+<p>The result is then a nicely rendered level that really starts to make the game feel more alive:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter52/levels.png" alt="Level in OpenGL breakout" width="600" height="470" loading="lazy">
+</figure>
+<h3 id="the-player-paddle">The player paddle</h3>
+<p>While we're at it, we may just as well introduce a paddle at the bottom of the scene that is controlled by the player. The paddle only allows for horizontal movement and whenever it touches any of the scene's edges, its movement should halt. For the player paddle we're going to use the <a href="https://learnopengl.com/img/in-practice/breakout/textures/paddle.png">following</a> texture:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter52/paddle.png" alt="Texture image if a paddle in OpenGL breakout" width="512" height="128" loading="lazy">
+</figure>
+<p>A paddle object will have a position, a size, and a sprite texture, so it makes sense to define the paddle as a <code>GameObject</code> as well:</p>
+<pre><code>// Initial size of the player paddle
+const glm::vec2 PLAYER_SIZE(100.0f, 20.0f);
+// Initial velocity of the player paddle
+const float PLAYER_VELOCITY(500.0f);
+
+GameObject      *Player;
+  
+void Game::Init()
+{
+    [...]    
+    ResourceManager::LoadTexture(&quot;textures/paddle.png&quot;, true, &quot;paddle&quot;);
+    [...]
+    glm::vec2 playerPos = glm::vec2(
+        this-&gt;Width / 2.0f - PLAYER_SIZE.x / 2.0f, 
+        this-&gt;Height - PLAYER_SIZE.y
+    );
+    Player = new GameObject(playerPos, PLAYER_SIZE, ResourceManager::GetTexture(&quot;paddle&quot;));
+}</code></pre>
+<p>Here we defined several constant values that define the paddle's size and speed. Within the Game's <code>Init</code> function we calculate the starting position of the paddle within the scene. We make sure the player paddle's center is aligned with the horizontal center of the scene.</p>
+<p>With the player paddle initialized, we also need to add a statement to the Game's <code>Render</code> function:</p>
+<pre><code>Player-&gt;Draw(*Renderer);</code></pre>
+<p>If you'd start the game now, you would not only see the level, but also a fancy player paddle aligned to the bottom edge of the scene. As of now, it doesn't really do anything so we're going to delve into the Game's <code>ProcessInput</code> function to horizontally move the paddle whenever the user presses the <code>A</code> or <code>D</code> key:</p>
+<pre><code>void Game::ProcessInput(float dt)
+{
+    if (this-&gt;State == GAME_ACTIVE)
+    {
+        float velocity = PLAYER_VELOCITY * dt;
+        // move playerboard
+        if (this-&gt;Keys[GLFW_KEY_A])
+        {
+            if (Player-&gt;Position.x &gt;= 0.0f)
+                Player-&gt;Position.x -= velocity;
+        }
+        if (this-&gt;Keys[GLFW_KEY_D])
+        {
+            if (Player-&gt;Position.x &lt;= this-&gt;Width - Player-&gt;Size.x)
+                Player-&gt;Position.x += velocity;
+        }
+    }
+}</code></pre>
+<p>Here we move the player paddle either in the left or right direction based on which key the user pressed (note how we multiply the velocity with the <strong>deltatime</strong> variable). If the paddle's <code>x</code> value would be less than <code>0</code> it would've moved outside the left edge, so we only move the paddle to the left if the paddle's <code>x</code> value is higher than the left edge's <code>x</code> position (<code>0.0</code>). We do the same for when the paddle breaches the right edge, but we have to compare the right edge's position with the right edge of the paddle (subtract the paddle's width from the right edge's <code>x</code> position).</p>
+<p>Now running the game gives us a player paddle that we can move all across the bottom edge:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter52/levels-player.png" alt="Image of OpenGL breakout now with player paddle" width="600" height="470" loading="lazy">
+</figure>
+<p>You can find the updated code of the Game class here:</p>
+<ul>
+  <li><strong>Game</strong>: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/progress/4.game.h">header</a>, <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/progress/4.game.cpp">code</a></li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="51-rendering-sprites.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Rendering Sprites</span>
+        </a>
+        <a href="53-ball.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Ball</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

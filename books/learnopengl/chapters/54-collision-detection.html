@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collision detection — Learn OpenGL</title>
+<meta name="description" content="Collision detection — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">54 · Collision detection</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#aabb-aabb-collisions">AABB - AABB collisions</a></li>
+<li><a href="#aabb-circle-collision-detection">AABB - Circle collision detection</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · In Practice · 2D Game · Collisions · 54</p>
+      <h1>Collision detection</h1>
+
+      <div lang="en">
+<p>When trying to determine if a collision occurs between two objects, we generally do not use the vertex data of the objects themselves since these objects often have complicated shapes; this in turn makes the collision detection complicated. For this reason, it is a common practice to use more simple shapes (that usually have a nice mathematical definition) for collision detection that we <em>overlay</em> on top of the original object. We then check for collisions based on these simple shapes; this makes the code easier and saves a lot of performance. A few examples of such <strong>collision shapes</strong> are circles, spheres, rectangles, and boxes; these are a lot simpler to work with compared to arbitrary meshes with hundreds of triangles.</p>
+<p>While the simple shapes do give us easier and more efficient collision detection algorithms, they share a common disadvantage in that these shapes usually do not fully surround the object. The effect is that a collision may be detected that didn't really collide with the actual object; one should always keep in mind that these shapes are just approximations of the real shapes.</p>
+<h2 id="aabb-aabb-collisions">AABB - AABB collisions</h2>
+<p>AABB stands for <strong>axis-aligned bounding box</strong>, a rectangular collision shape aligned to the base axes of the scene, which in 2D aligns to the x and y axis. Being axis-aligned means the rectangular box has no rotation and its edges are parallel to the base axes of the scene (e.g. left and right edge are parallel to the y axis). The fact that these boxes are always aligned to the axes of the scene makes calculations easier. Here we surround the ball object with an AABB:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter54/collisions-ball-aabb.png" alt="AABB on top of ball in OpenGL" width="300" height="273" loading="lazy">
+</figure>
+<p>Almost all the objects in Breakout are rectangular based objects, so it makes perfect sense to use axis aligned bounding boxes for detecting collisions. This is exactly what we're going to do.</p>
+<p>Axis aligned bounding boxes can be defined in several ways. One of them is to define an AABB by a top-left and a bottom-right position. The <code>GameObject</code> class that we defined already contains a top-left position (its <code>Position</code> vector), and we can easily calculate its bottom-right position by adding its size to the top-left position vector (<code>Position</code><code> + </code><code>Size</code>). Effectively, each <code>GameObject</code> contains an AABB that we can use for collisions.</p>
+<p>So how do we check for collisions? A collision occurs when two collision shapes enter each other's regions e.g. the shape that determines the first object is in some way inside the shape of the second object. For AABBs this is quite easy to determine due to the fact that they're aligned to the scene's axes: we check for each axis if the two object' edges on that axis overlap. So we check if the horizontal edges overlap, and if the vertical edges overlap of both objects. If both the horizontal <strong>and</strong> vertical edges overlap we have a collision.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter54/collisions-overlap.png" alt="Image of overlapping edges of AABB" width="600" height="224" loading="lazy">
+</figure>
+<p>Translating this concept to code is relatively straightforward. We check for overlap on both axes and if so, return a collision:</p>
+<pre><code>bool CheckCollision(GameObject &amp;one, GameObject &amp;two) // AABB - AABB collision
+{
+    // collision x-axis?
+    bool collisionX = one.Position.x + one.Size.x &gt;= two.Position.x &amp;&amp;
+        two.Position.x + two.Size.x &gt;= one.Position.x;
+    // collision y-axis?
+    bool collisionY = one.Position.y + one.Size.y &gt;= two.Position.y &amp;&amp;
+        two.Position.y + two.Size.y &gt;= one.Position.y;
+    // collision only if on both axes
+    return collisionX &amp;&amp; collisionY;
+}</code></pre>
+<p>We check if the right side of the first object is greater than the left side of the second object <strong>and</strong> if the second object's right side is greater than the first object's left  side; similarly for the vertical axis. If you have trouble visualizing this, try to draw the edges/rectangles on paper and determine this for yourself.</p>
+<p>To keep the collision code a bit more organized we add an extra function to the <code>Game</code> class:</p>
+<pre><code>class Game
+{
+    public:
+        [...]
+        void DoCollisions();
+};</code></pre>
+<p>Within <code>DoCollisions</code>, we check for collisions between the ball object and each brick of the level. If we detect a collision, we set the brick's <code>Destroyed</code> property to <code>true</code>, which instantly stops the level from rendering this brick:</p>
+<pre><code>void Game::DoCollisions()
+{
+    for (GameObject &amp;box : this-&gt;Levels[this-&gt;Level].Bricks)
+    {
+        if (!box.Destroyed)
+        {
+            if (CheckCollision(*Ball, box))
+            {
+                if (!box.IsSolid)
+                    box.Destroyed = true;
+            }
+        }
+    }
+}</code></pre>
+<p>Then we also need to update the game's <code>Update</code> function:</p>
+<pre><code>void Game::Update(float dt)
+{
+    // update objects
+    Ball-&gt;Move(dt, this-&gt;Width);
+    // check for collisions
+    this-&gt;DoCollisions();
+}</code></pre>
+<p>If we run the code now, the ball should detect collisions with each of the bricks and if the brick is not solid, the brick is destroyed. If you run the game now it'll look something like this:</p>
+<div class="table-wrap"><video controls preload="metadata" loop src="../images/chapter54/collisions.mp4" poster="../images/chapter54/collisions.png" style="display:block;margin:0 auto;max-width:100%;height:auto" width="600"></video></div>
+<p>While the collision detection does work, it's not very precise since the ball's rectangular collision shape collides with most of the bricks without the ball directly touching them. Let's see if we can figure out a more precise collision detection technique.</p>
+<h2 id="aabb-circle-collision-detection">AABB - Circle collision detection</h2>
+<p>Because the ball is a circle-like object, an AABB is probably not the best choice for the ball's collision shape. The collision code thinks the ball is a rectangular box, so the ball often collides with a brick even though the ball sprite itself isn't yet touching the brick.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter54/collisions-ball-aabb-touch.png" alt="Ball colliding with brick as an AABB" width="186" height="133" loading="lazy">
+</figure>
+<p>It makes much more sense to represent the ball with a circle collision shape instead of an AABB. For this reason we included a <code>Radius</code> variable within the ball object. To define a circle collision shape, all we need is a position vector and a radius.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter54/collisions-circle.png" alt="Ball circular collision shape" width="207" height="210" loading="lazy">
+</figure>
+<p>This does mean we have to update the detection algorithm since it currently only works between two AABBs. Detecting collisions between a circle and a rectangle is a bit more complicated, but the trick is as follows: we find the point on the AABB that is closest to the circle, and if the distance from the circle to this point is less than its radius, we have a collision.</p>
+<p>The difficult part is getting this closest point <math><mrow><mover style="color:#ff0000;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> on the AABB. The following image shows how we can calculate this point for any arbitrary AABB and circle:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter54/collisions-aabb-circle.png" alt="AABB - Circle collision detection" width="800" height="366" loading="lazy">
+</figure>
+<p>We first need to get the difference vector between the ball's center <math><mrow><mover style="color:#0000FF;"><mi>C</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> and the AABB's center <math><mrow><mover style="color:#00FF00;"><mi>B</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> to obtain <math><mrow><mover style="color:#BF0040;"><mi>D</mi><mo stretchy="false" class="chr-sml wbk-sml-acc" style="math-depth:0;">‾</mo></mover></mrow></math>. What we then need to do is <strong>clamp</strong> this vector <math><mrow><mover style="color:#BF0040;"><mi>D</mi><mo stretchy="false" class="chr-sml wbk-sml-acc" style="math-depth:0;">‾</mo></mover></mrow></math> to the AABB's half-extents <math><mrow><mi style="color:#FF8000;">w</mi></mrow></math> and <math><mrow><mover style="color:#007F7F;"><mi>h</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> and add it to <math><mrow><mover style="color:#00FF00;"><mi>B</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>. The half-extents of a rectangle are the distances between the rectangle's center and its edges: its size divided by two. This returns a position vector that is always located somewhere at the edge of the AABB (unless the circle's center is inside the AABB).</p>
+<aside class="callout callout-note">
+<p>A clamp operation <strong>clamps</strong> a value to a value within a given range. This is often expressed as:</p>
+<pre><code>float clamp(float value, float min, float max) {
+    return std::max(min, std::min(max, value));
+}</code></pre>
+<p>For example, a value of <code>42.0f</code> is clamped to <code>6.0f</code> with a range of <code>3.0f</code> to <code>6.0f</code>, and a value of <code>4.20f</code> would be clamped to <code>4.20f</code>.  <br>
+  
+  Clamping a 2D vector means we clamp both its <code>x</code> and its <code>y</code> component within the given range.</p>
+</aside>
+<p>This clamped vector <math><mrow><mover style="color:#ff0000;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> is then the closest point from the AABB to the circle.  What we then need to do is calculate a new difference vector <math><mrow><mover style="color:#BF0040;"><msup><mi>D</mi><mo lspace="0em" rspace="0em" class="tml-prime tml-sml-pad">′</mo></msup><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> that is the difference between the circle's center <math><mrow><mover style="color:#0000FF;"><mi>C</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> and the vector <math><mrow><mover style="color:#ff0000;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter54/collisions-aabb-circle-radius-compare.png" alt="Calculating difference vector D' to get distance between circle and closest point AABB" width="470" height="234" loading="lazy">
+</figure>
+<p>Now that we have the vector <math><mrow><mover style="color:#BF0040;"><msup><mi>D</mi><mo lspace="0em" rspace="0em" class="tml-prime tml-sml-pad">′</mo></msup><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math>, we can compare its length to the radius of the circle. If the length of <math><mrow><mover style="color:#BF0040;"><msup><mi>D</mi><mo lspace="0em" rspace="0em" class="tml-prime tml-sml-pad">′</mo></msup><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> is less than the circle's radius, we have a collision.</p>
+<p>This is all expressed in code as follows:</p>
+<pre><code>bool CheckCollision(BallObject &amp;one, GameObject &amp;two) // AABB - Circle collision
+{
+    // get center point circle first 
+    glm::vec2 center(one.Position + one.Radius);
+    // calculate AABB info (center, half-extents)
+    glm::vec2 aabb_half_extents(two.Size.x / 2.0f, two.Size.y / 2.0f);
+    glm::vec2 aabb_center(
+        two.Position.x + aabb_half_extents.x, 
+        two.Position.y + aabb_half_extents.y
+    );
+    // get difference vector between both centers
+    glm::vec2 difference = center - aabb_center;
+    glm::vec2 clamped = glm::clamp(difference, -aabb_half_extents, aabb_half_extents);
+    // add clamped value to AABB_center and we get the value of box closest to circle
+    glm::vec2 closest = aabb_center + clamped;
+    // retrieve vector between center circle and closest point AABB and check if length &lt;= radius
+    difference = closest - center;
+    return glm::length(difference) &lt; one.Radius;
+}</code></pre>
+<p>We create an overloaded function for <code>CheckCollision</code> that specifically deals with the case between a <code>BallObject</code> and a <code>GameObject</code>. Because we did not store the collision shape information in the objects themselves we have to calculate them: first the center of the ball is calculated, then the AABB's half-extents and its center.</p>
+<p>Using these collision shape attributes we calculate vector <math><mrow><mover style="color:#BF0040;"><mi>D</mi><mo stretchy="false" class="chr-sml wbk-sml-acc" style="math-depth:0;">‾</mo></mover></mrow></math> as <code>difference</code> that we clamp to <code>clamped</code> and add to the AABB's center to get point <math><mrow><mover style="color:#ff0000;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> as <code>closest</code>. Then we calculate the difference vector <math><mrow><mover style="color:#BF0040;"><msup><mi>D</mi><mo lspace="0em" rspace="0em" class="tml-prime tml-sml-pad">′</mo></msup><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> between <code>center</code> and <code>closest</code> and return whether the two shapes collided or not.</p>
+<p>Since we previously called <code>CheckCollision</code> with the ball object as its first argument, we do not have to change any code since the overloaded version of <code>CheckCollision</code> now automatically applies. The result is now a much more precise collision detection algorithm:</p>
+<div class="table-wrap"><video controls preload="metadata" loop src="../images/chapter54/collisions-circle.mp4" poster="../images/chapter54/collisions-precise.png" style="display:block;margin:0 auto;max-width:100%;height:auto" width="600"></video></div>
+<p>It seems to work, but still, something is off. We properly do all the collision detection, but the ball does not <strong>react</strong> in any way to the collisions. We need to update the ball's position and/or velocity whenever a collision occurs. This is the topic of the <a href="55-collision-resolution.html">next</a> chapter.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="53-ball.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Ball</span>
+        </a>
+        <a href="55-collision-resolution.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Collision resolution</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

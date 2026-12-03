@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scene Graph — Learn OpenGL</title>
+<meta name="description" content="Scene Graph — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">67 · Scene Graph</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#optimization">Optimization</a></li>
+<li><a href="#limitation">Limitation</a></li>
+<li><a href="#additional-resources">Additional resources</a></li>
+<li><a href="#autor">Autor</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Guest Articles · 2021 · Scene · 67</p>
+      <h1>Scene Graph</h1>
+
+      <div lang="en">
+<p>In this chapter, we will talk about the <strong>scene graph</strong>.
+        A scene graph is not a class or an object, it's more like a pattern that allows you to create inheritance.
+        This pattern is used a lot in game engines.
+        For example, it is used in animation to manage bones.
+        If I move my arm, my hand needs to move too.
+        To obtain this result, I need a hierarchy with parents and children.
+        Thanks to it, my hand will be a child of my arm that is also a child of my body.
+        This hierarchy has the consequence of representing objects in global and local space.
+        Global space is based on position/rotation and scale based on the world and local space is based on its parent.
+        So, if I only move my hand, its local and global position will change but not the local and global position of my arm.
+        However, if I move my arm, its local and global position will change but also the global position of my hand.
+        Scene graphs can take a lot of forms: register or not the parent, list or contiguous buffer to store the children, flags...
+        Firstly, we will see a quick example of it.
+        In a second time, we will see simple optimizations to improve it.
+        So, talk less, code more ! ;D</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter67/graph.png" alt="Graph example" width="504" height="439" loading="lazy">
+</figure>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter67/scenegraph.png" alt="Scene graph example in editor" width="355" height="304" loading="lazy">
+</figure>
+<p>First of all, let’s create a transform.
+        Transform will contain local and global space information about our entities</p>
+<pre><code>struct Transform
+{
+    /*SPACE INFORMATION*/
+    //Local space information
+    glm::vec3 pos = { 0.0f, 0.0f, 0.0f };
+    glm::vec3 eulerRot = { 0.0f, 0.0f, 0.0f };
+    glm::vec3 scale = { 1.0f, 1.0f, 1.0f };
+
+    //Global space information concatenate in matrix
+    glm::mat4 modelMatrix = glm::mat4(1.0f);
+};</code></pre>
+<aside class="callout callout-note">
+<p>In this example, we use the Euler angle system.
+        The Euler system is easy to use and understand but it contains a lot of undesirable effects: <a href="https://en.wikipedia.org/wiki/Gimbal_lock">Gimbal lock</a>, shortest angle between to angle thanks to lerp is wrong, cost and size...
+        To avoid it, we need to use <strong>quaternion</strong> but it needs to be hidden because it's hard to represent a rotation thanks to it.
+        To have a better understanding of this chapter we will use the Euler angle but I invite you to do some research on quaternion.</p>
+</aside>
+<p>Now we can represent local and global space information about an object.
+        We will make create a class called Entity.
+        This class will simply wrap the space information with a model for the visual demonstration.</p>
+<pre><code>class Entity : public Model
+{
+public:
+[...]
+
+    Transform transform;
+
+    // constructor, expects a filepath to a 3D model.
+    Entity(string const&amp; path, bool gamma = false) : Model(path, gamma)
+    {}
+};</code></pre>
+<p>The scene graph is still missing. So, let's add it into the Entity class.</p>
+<pre><code>/*SCENE GRAPH*/
+std::list&lt;std::unique_ptr&lt;Entity&gt;&gt; children;
+    Entity* parent = nullptr;</code></pre>
+<p>As we said, scene graphs can take a lot of forms: use std::vector instead of std::list, don't register its parent to simplify the size of the class...
+        In our example we used std::list. 
+        We don't want our entity address to change at all.
+        My parents’ address always needs to be valid.
+        Then, I used std::unique_ptr because it's the cleanest approach to avoid a leak.
+        Memory leak appears happens if you allocate memory thanks to new or malloc and forget to call delete or free when datas disappears.
+        Information is still in memory but you cannot have access to it.
+        If you want more information about it, many tutorials talk about it more clearly.</p>
+<div class="table-wrap"><dl><dt><strong>We need now to create a function to add a child to our entity.
+                This function will be easy:</strong></dt><dd>1: Add entity</dd><dd>2: Register parent of this new entity as the current entity</dd></dl></div>
+<pre><code>template&lt;typename... TArgs&gt;
+void addChild(const TArgs&amp;... args)
+{
+    children.emplace_back(std::make_unique&lt;Entity&gt;(args...));
+    children.back()-&gt;parent = this;
+}</code></pre>
+<aside class="callout callout-note">
+<p>A variadic template allows us to create an entity with any constructor that you want to use without overloading the addChild function.
+        I used it in this example to awake your curiosity and show you a simple use of it.</p>
+</aside>
+<p>Ok, perfect! It's almost done, courage!
+    Now we have scene graphs and space information but something is still missing.
+    When we want to send space information to our shader, we need a model matrix.
+    However, we don't see how to compute it thanks to our parents and our local information.
+    First, we need a function to create a local model matrix that represents an object in space based on its parent.
+    This function will be added to the transform class.</p>
+<pre><code>glm::mat4 getLocalModelMatrix()
+{
+    const glm::mat4 transformX = glm::rotate(glm::mat4(1.0f),
+                         glm::radians(eulerRot.x),
+                         glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::mat4 transformY = glm::rotate(glm::mat4(1.0f),
+                         glm::radians(eulerRot.y),
+                         glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 transformZ = glm::rotate(glm::mat4(1.0f),
+                         glm::radians(eulerRot.z),
+                         glm::vec3(0.0f, 0.0f, 1.0f));
+
+    // Y * X * Z
+    const glm::mat4 roationMatrix = transformY * transformX * transformZ;
+
+    // translation * rotation * scale (also know as TRS matrix)
+    return glm::translate(glm::mat4(1.0f), pos) *
+                roationMatrix *
+                glm::scale(glm::mat4(1.0f), scale);
+}</code></pre>
+<p>To combine multiple model matrices, we need to multiply them.
+        So if I multiply the local model matrix of my hand with the model matrix of the world with arm and arm with hand, I will obtain the global matrix of my hand!
+        So, let's implement a function in entity class that will do it for us:</p>
+<pre><code>void updateSelfAndChild()
+{
+    if (parent)
+        modelMatrix = parent-&gt;modelMatrix * getLocalModelMatrix();
+    else
+        modelMatrix = getLocalModelMatrix();
+
+    for (auto&amp;&amp; child : children)
+    {
+        child-&gt;updateSelfAndChild();
+    }
+}</code></pre>
+<p>Now, if I update the world, all of my entities contained will also be updated and our global model matrix will be computed.
+        Finally, we just need to add some code in the main function to add multiple moons with the same local distance and scale and code in the main loop to move the first entity.</p>
+<pre><code>/*BEFOR THE MAIN LOOP*/
+
+// load entities
+// -----------
+const char* pathStr = &quot;resources/objects/planet/planet.obj&quot;;
+Entity ourEntity(FileSystem::getPath(pathStr));
+ourEntity.transform.pos.x = 10;
+const float scale = 0.75;
+ourEntity.transform.scale = { scale, scale, scale };
+
+{
+    Entity* lastEntity = &amp;ourEntity;
+
+    for (unsigned int i = 0; i &lt; 10; ++i)
+    {
+        lastEntity-&gt;addChild(FileSystem::getPath(pathStr));
+        lastEntity = lastEntity-&gt;children.back().get();
+
+        //Set tranform values
+        lastEntity-&gt;transform.pos.x = 10;
+        lastEntity-&gt;transform.scale = { scale, scale, scale };
+    }
+}
+ourEntity.updateSelfAndChild();
+
+/*IN THE MAIN LOOP*/
+
+// draw our scene graph
+Entity* lastEntity = &amp;ourEntity;
+while (lastEntity-&gt;children.size())
+{
+    ourShader.setMat4(&quot;model&quot;, lastEntity-&gt;transform.modelMatrix);
+    lastEntity-&gt;Draw(ourShader);
+    lastEntity = lastEntity-&gt;children.back().get();
+}
+
+ourEntity.transform.eulerRot.y += 20 * deltaTime;
+ourEntity.updateSelfAndChild();</code></pre>
+<p>We can see this result thanks to this code.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter67/result.png" alt="Graph example" width="801" height="600" loading="lazy">
+</figure>
+<h2 id="optimization">Optimization</h2>
+<p>Being pragmatic is essential to implement a new feature but now let's see how to optimize it.
+        Firstly, in the main loop, we always update the model matrix even if it doesn't move.
+        In programming, a pattern called a dirty flag can help us.
+        A dirty flag is a simple boolean called &quot;isDirty&quot; that allows us to know if an entity was moved during the previous frame.
+        So, if the user scales, rotates or translates it, we need to set this flag on.
+        Don't forget, the model matrix is based on the parent model matrix.
+        So if I change it, I also need to compute all its children's matrix.
+        This flag will be set off in the update function when the model matrix was recomputed.</p>
+<aside class="callout callout-warning">
+<p>This pattern is very powerful but can be integrated easily only if you encapsulate your class correctly.
+        I haven’t done it to give you an example of rigid code without the possibility to evolve and change easily.
+        This code requires the programmer to code its functionality perfectly and is difficult to change, improve or optimize.
+        But in production, time is a precious resource and you sometimes need to implement the feature without optimizing.
+        One day, if your feature becomes the performance bottleneck, you need to change it easily.
+        Encapsulation, private/protected, getter/setter is C++ advantage that allows you to do it.
+        Encapsulation has its downsides too.
+        It can increase the size of your class and reduce its visibility.
+        It can also be laborious if you create a getter/setter for all your members.
+        An illarouse <a href="https://www.youtube.com/watch?v=-AQfQFcXac8">video</a> show the c++ limit but keep in mind this example and make do the balance in function of your situation.</p>
+</aside>
+<p>Let's remake do again transform function with encapsulation and dirty flag</p>
+<pre><code>class Transform
+{
+protected:
+    //Local space information
+    glm::vec3 m_pos = { 0.0f, 0.0f, 0.0f };
+    glm::vec3 m_eulerRot = { 0.0f, 0.0f, 0.0f }; //In degrees
+    glm::vec3 m_scale = { 1.0f, 1.0f, 1.0f };
+
+    //Global space information concatenate in matrix
+    glm::mat4 m_modelMatrix = glm::mat4(1.0f);
+
+    //Dirty flag
+    bool m_isDirty = true;
+
+protected:
+    glm::mat4 getLocalModelMatrix()
+    {
+        const glm::mat4 transformX = glm::rotate(glm::mat4(1.0f),
+                    glm::radians(m_eulerRot.x),
+                    glm::vec3(1.0f, 0.0f, 0.0f));
+        const glm::mat4 transformY = glm::rotate(glm::mat4(1.0f),
+                    glm::radians(m_eulerRot.y),
+                    glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::mat4 transformZ = glm::rotate(glm::mat4(1.0f),
+                    glm::radians(m_eulerRot.z),
+                    glm::vec3(0.0f, 0.0f, 1.0f));
+
+        // Y * X * Z
+        const glm::mat4 roationMatrix = transformY * transformX * transformZ;
+
+        // translation * rotation * scale (also know as TRS matrix)
+        return glm::translate(glm::mat4(1.0f), m_pos) *
+                    roationMatrix *
+                    glm::scale(glm::mat4(1.0f), m_scale);
+    }
+public:
+
+    void computeModelMatrix()
+    {
+        m_modelMatrix = getLocalModelMatrix();
+        m_isDirty = false;
+    }
+
+    void computeModelMatrix(const glm::mat4&amp; parentGlobalModelMatrix)
+    {
+        m_modelMatrix = parentGlobalModelMatrix * getLocalModelMatrix();
+        m_isDirty = false;
+    }
+
+    void setLocalPosition(const glm::vec3&amp; newPosition)
+    {
+        m_pos = newPosition;
+        m_isDirty = true;
+    }
+
+    [...]
+
+    const glm::vec3&amp; getLocalPosition()
+    {
+        return m_pos;
+    }
+
+    [...]
+
+    const glm::mat4&amp; getModelMatrix()
+    {
+        return m_modelMatrix;
+    }
+
+    bool isDirty()
+    {
+        return m_isDirty;
+    }
+};
+
+
+class Entity : public Model
+{
+public:
+    //Scene graph
+    std::list&lt;std::unique_ptr&lt;Entity&gt;&gt; children;
+    Entity* parent = nullptr;
+
+    //Space information
+    Transform transform;
+
+    // constructor, expects a filepath to a 3D model.
+    Entity(string const&amp; path, bool gamma = false) : Model(path, gamma)
+    {}
+
+    //Add child. Argument input is argument of any constructor that you create.
+    //By default you can use the default constructor and don't put argument input.
+    template&lt;typename... TArgs&gt;
+    void addChild(const TArgs&amp;... args)
+    {
+        children.emplace_back(std::make_unique&lt;Entity&gt;(args...));
+        children.back()-&gt;parent = this;
+    }
+
+    //Update transform if it was changed
+    void updateSelfAndChild()
+    {
+        if (transform.isDirty())
+        {
+            forceUpdateSelfAndChild();
+            return;
+        }
+
+        for (auto&amp;&amp; child : children)
+        {
+            child-&gt;updateSelfAndChild();
+        }
+    }
+
+    //Force update of transform even if local space don't change
+    void forceUpdateSelfAndChild()
+    {
+        if (parent)
+            transform.computeModelMatrix(parent-&gt;transform.getModelMatrix());
+        else
+            transform.computeModelMatrix();
+
+        for (auto&amp;&amp; child : children)
+        {
+            child-&gt;forceUpdateSelfAndChild();
+        }
+    }
+};</code></pre>
+<p>Perfect! Another solution to improve performance can be memorizing the local Model matrix.
+    Thanks to it, we avoid recomputing all child local model matrices if the parent is moved.
+    This solution improves performance but transforms become heavier.
+    This size is really important for your hardware.
+    We will see why in the limitation subchapter.
+    You can find the code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/8.guest/2021/1.scene/1.scene_graph/scene_graph.cpp">here</a>.</p>
+<h2 id="limitation">Limitation</h2>
+<p>Do you ever hear about <strong>data oriented design</strong> ? No ? Let's talk brevely about it !</p>
+<p>This design is based on how your hardware works.
+        In your computer, data is aligned into your memory.
+        When you use data like a variable, this data is sent to the cache.
+        The cache is a very fast memory but without a lot of space.
+        This memory is localized into your CPU.
+        For example, if you want to make a cake, you need to go to a supermarket (hard disk) to buy ingredients.
+        A supermarket is very big but is also very far from your home.
+        When you buy your ingredients, you store them in your fridge (RAM).
+        Your fridge contains ingredients that you need to live but I hope for you that you don't live only with cake ^^
+        It is also small but near to your kitchen worktop.
+        And finally, your kitchen worktop (the cache) is small and can't contain all your ingredients but is very near to your preparation.
+        It's the same for the PC!
+        When you need to process data, your system will copy your data but also all datas after in cache (depending on your cache line size).
+        So, if all your datas are not contiguous in your memory, you will be as slow as if you need to take eggs one by one in your fridge to make your cake.
+        std::list is a noncontiguous array.
+        std::map will probably make the job better but inheritance cannot be aligned into your memory because it's a tree.
+        So, if you want to make RTS for example, with an independent unit, you probably don't need or don't want a scene graph to manage your entities.</p>
+<aside class="callout callout-note">
+<p>std::map is tree and is aligned in memory but scene graph will jump into this memory and will be slower than don't use inheritance.</p>
+</aside>
+<p>You know now what a Scene graph is and how to use it with its limitations.
+        In the next chapter, we will talk about frustum culling with a scene graph.</p>
+<h2 id="additional-resources">Additional resources</h2>
+<ul>
+  <li><a href="https://walterkuppens.com/post/wtf-is-a-scene-graph/">
+            walterkuppens article about scene graph</a>: An article by Walter Kuppens with another approach of the scene graph.</li>
+  <li><a href="https://webglfundamentals.org/webgl/lessons/webgl-scene-graph.html">
+            webglfundamentals article and demonstration about scene graph</a>: An article with animated webGL code and animated demonstration</li>
+</ul>
+<h2 id="autor">Autor</h2>
+<p><strong>Article by: </strong>Six Jonathan<br>
+		<strong>Contact: </strong><a href="https://learnopengl.com/Guest-Articles/2021/Scene/Six-Jonathan@orange.fr">e-mail</a><br>
+		<strong>Date: </strong> 09/2021</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="66-csm.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>CSM</span>
+        </a>
+        <a href="68-frustum-culling.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Frustum Culling</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

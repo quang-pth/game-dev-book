@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio — Learn OpenGL</title>
+<meta name="description" content="Audio — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">59 · Audio</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#irrklang">Irrklang</a>
+<ul>
+  <li><a href="#adding-music">Adding music</a></li>
+  <li><a href="#adding-sounds">Adding sounds</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · In Practice · 2D Game · 59</p>
+      <h1>Audio</h1>
+
+      <div lang="en">
+<p>The game's making great progress, but it still feels a bit empty as there's no audio whatsoever. In this chapter we're going to fix that.</p>
+<p>OpenGL doesn't offer us any support for audio capabilities (like many other aspects of game development). We have to manually load audio files into a collection of bytes, process and convert them to an audio stream, and manage multiple audio streams appropriately for use in our game. This can get complicated pretty quick and requires some low-level knowledge of audio engineering.</p>
+<p>If it is your cup of tea then feel free to manually load audio streams from one or more audio file extensions. We are, however, going to make use of a library for audio management called <strong>irrKlang</strong>.</p>
+<h2 id="irrklang">Irrklang</h2>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter59/irrklang.png" alt="Irrklang logo" width="200" height="58" loading="lazy">
+</figure>
+<p>IrrKlang is a high level 2D and 3D cross platform (Windows, Mac OS X, Linux) sound engine and audio library that plays WAV, MP3, OGG, and FLAC files to name a few. It also features several audio effects like reverb, delay, and distortion that can be extensively tweaked.</p>
+<aside class="callout callout-note">
+<p>3D audio means that an audio source can have a 3D position that will attenuate its volume based on the camera's distance to the audio source, making it feel natural in a 3D world (think of gunfire in a 3D world; most often you'll be able to hear where it came from just by the direction/location of the sound).</p>
+</aside>
+<p>IrrKlang is an easy-to-use audio library that can play most audio files with just a few lines of code, making it a perfect candidate for our Breakout game. Note that irrKlang has a slightly restrictive license: you are allowed to use irrKlang as you see fit for non-commercial purposes, but you have to pay for their pro version whenever you want to use irrKlang commercially.</p>
+<p>You can download irrKlang from their <a href="http://www.ambiera.com/irrklang/downloads.html">download</a> page; we're using version 1.5 for this chapter. Because irrKlang is closed-source, we cannot compile the library ourselves so we'll have to do with whatever irrKlang provided for us. Luckily they have plenty of precompiled library files.</p>
+<p>Once you include the header files of irrKlang, add their (64-bit) library (<code>irrKlang.lib</code>) to the linker settings, and copy the dll file(s) to the appropriate locations (usually the same location where the <code>.exe</code> resides) we're set to go. Note that if you want to load MP3 files, you'll also have to include the <code>ikpMP3.dll</code> file.</p>
+<h3 id="adding-music">Adding music</h3>
+<p>Specifically for this game I created a small little audio track so the game feels a bit more alive. You can find the audio track <a href="https://learnopengl.com/audio/in-practice/breakout/breakout.mp3">here</a> that we'll use as the game's background music. This track is what we'll play whenever the game starts and that continuously loops until the player closes the game. Feel free to replace it with your own tracks or use it in any way you like.</p>
+<div class="table-wrap"><audio controls preload="metadata" src="../images/chapter59/breakout.mp3" style="display:block;margin:0 auto;max-width:100%;height:auto"></audio></div>
+<p>Adding this to the Breakout game is extremely easy with the irrKlang library. We include the irrKlang header file, create an <code>irrKlang::ISoundEngine</code>, initialize it with <code>createIrrKlangDevice</code>, and then use the engine to load and play audio files:</p>
+<pre><code>#include &lt;irrklang/irrKlang.h&gt;
+using namespace irrklang;
+
+ISoundEngine *SoundEngine = createIrrKlangDevice();
+  
+void Game::Init()
+{
+    [...]
+    SoundEngine-&gt;play2D(&quot;audio/breakout.mp3&quot;, true);
+}</code></pre>
+<p>Here we created a <code>SoundEngine</code> that we use for all audio-related code. Once we've initialized the sound engine, all we need to do to play audio is simply call its <code>play2D</code> function. Its first parameter is the filename, and the second parameter whether we want the file to loop (play again once it's finished).</p>
+<p>And that is all there is to it! Running the game should now cause your speakers (or headset) to violently blast out sound waves.</p>
+<h3 id="adding-sounds">Adding sounds</h3>
+<p>We're not there yet, since music by itself is not enough to make the game as great as it could be. We  want to play sounds whenever something interesting happens in the game, as extra feedback to the player. Like when we hit a brick, or when we activate a powerup. Below you can find all the sounds we're going to use (courtesy of freesound.org):</p>
+<p><a href="https://learnopengl.com/audio/in-practice/breakout/bleep.mp3"><strong>bleep.mp3</strong></a>: the sound for when the ball hit a non-solid block.</p>
+<div class="table-wrap"><audio controls preload="metadata" src="../images/chapter59/bleep.mp3" style="display:block;margin:0 auto;max-width:100%;height:auto"></audio></div>
+<p><a href="https://learnopengl.com/audio/in-practice/breakout/solid.wav"><strong>solid.wav</strong></a>: the sound for when the ball hit a solid block.</p>
+<div class="table-wrap"><audio controls preload="metadata" src="../images/chapter59/solid.wav" style="display:block;margin:0 auto;max-width:100%;height:auto"></audio></div>
+<p><a href="https://learnopengl.com/audio/in-practice/breakout/powerup.wav"><strong>powerup.wav</strong></a>: the sound for when we the player paddle collided with a powerup block.</p>
+<div class="table-wrap"><audio controls preload="metadata" src="../images/chapter59/powerup.wav" style="display:block;margin:0 auto;max-width:100%;height:auto"></audio></div>
+<p><a href="https://learnopengl.com/audio/in-practice/breakout/bleep.wav"><strong>bleep.wav</strong></a>: the sound for when we the ball bounces of the player paddle.</p>
+<div class="table-wrap"><audio controls preload="metadata" src="../images/chapter59/bleep.wav" style="display:block;margin:0 auto;max-width:100%;height:auto"></audio></div>
+<p>Wherever a collision occurs, we play the corresponding sound. I won't walk through each of the lines of code where this is supposed to happen, but simply list the updated game code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/progress/9.game.cpp">here</a>. You should easily be able to add the sound effects at their appropriate locations.</p>
+<p>Putting it all together gives us a game that feels a lot more complete. All together it looks (and sounds) like this:</p>
+<div class="table-wrap"><video controls preload="metadata" src="../images/chapter59/audio.mp4" style="display:block;margin:0 auto;max-width:100%;height:auto" width="600"></video></div>
+<p>IrrKlang allows for much more fine-grained control of audio controls like advanced memory management, audio effects, or sound event callbacks. Check out their simple C++ <a href="http://www.ambiera.com/irrklang/tutorials.html">tutorials</a> and try to experiment with its features.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="58-powerups.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Powerups</span>
+        </a>
+        <a href="60-render-text.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Render text</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

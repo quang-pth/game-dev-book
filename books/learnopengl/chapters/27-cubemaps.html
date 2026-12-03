@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cubemaps — Learn OpenGL</title>
+<meta name="description" content="Cubemaps — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">27 · Cubemaps</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+  <li><a href="#creating-a-cubemap">Creating a cubemap</a></li>
+<li><a href="#skybox">Skybox</a>
+<ul>
+  <li><a href="#loading-a-skybox">Loading a skybox</a></li>
+  <li><a href="#displaying-a-skybox">Displaying a skybox</a></li>
+  <li><a href="#an-optimization">An optimization</a></li>
+</ul></li>
+<li><a href="#environment-mapping">Environment mapping</a>
+<ul>
+  <li><a href="#reflection">Reflection</a></li>
+  <li><a href="#refraction">Refraction</a></li>
+  <li><a href="#dynamic-environment-maps">Dynamic environment maps</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced OpenGL · 27</p>
+      <h1>Cubemaps</h1>
+
+      <div lang="en">
+<p>We've been using 2D textures for a while now, but there are more texture types we haven't explored yet and in this chapter we'll discuss a texture type that is a combination of multiple textures mapped into one: a <strong>cube map</strong>.</p>
+<p>A cubemap is a texture that contains 6 individual 2D textures that each form one side of a cube: a textured cube. You may be wondering what the point is of such a cube? Why bother combining 6 individual textures into a single entity instead of just using 6 individual textures? Well, cube maps have the useful property that they can be indexed/sampled using a direction vector. Imagine we have a 1x1x1 unit cube with the origin of a direction vector residing at its center. Sampling a texture value from the cube map with an orange direction vector looks a bit like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter27/cubemaps-sampling.png" alt="Indexing/Sampling from a cubemap in OpenGL" width="400" height="358" loading="lazy">
+</figure>
+<aside class="callout callout-note">
+<p>The magnitude of the direction vector doesn't matter. As long as a direction is supplied, OpenGL retrieves the corresponding texels that the direction hits (eventually) and returns the properly sampled texture value.</p>
+</aside>
+<p>If we imagine we have a cube shape that we attach such a cubemap to, this direction vector would be similar to the (interpolated) local vertex position of the cube. This way we can sample the cubemap using the cube's actual position vectors as long as the cube is centered on the origin. We thus consider all vertex positions of the cube to be its texture coordinates when sampling a cubemap. The result is a texture coordinate that accesses the proper individual <strong>face</strong> texture of the cubemap.</p>
+<h3 id="creating-a-cubemap">Creating a cubemap</h3>
+<p>A cubemap is a texture like any other texture, so to create one we generate a texture and bind it to the proper texture target before we do any further texture operations. This time binding it to <code>GL_TEXTURE_CUBE_MAP</code>:</p>
+<pre><code>unsigned int textureID;
+glGenTextures(1, &amp;textureID);
+glBindTexture(GL_TEXTURE_CUBE_MAP, textureID);</code></pre>
+<p>Because a cubemap contains 6 textures, one for each face, we have to call <code>glTexImage2D</code> six times with their parameters set similarly to the previous chapters. This time however, we have to set the texture <em>target</em> parameter to match a specific face of the cubemap, telling OpenGL which side of the cubemap we're creating a texture for. This means we have to call <code>glTexImage2D</code> once for each face of the cubemap.</p>
+<p>Since we have 6 faces OpenGL gives us 6 special texture targets for targeting a face of the cubemap:</p>
+<div class="table-wrap"><table>
+<tr><th>Texture target</th><th>Orientation</th></tr>
+<tr><td><code>GL_TEXTURE_CUBE_MAP_POSITIVE_X</code></td><td>Right</td></tr>
+<tr><td><code>GL_TEXTURE_CUBE_MAP_NEGATIVE_X</code></td><td>Left</td></tr>
+<tr><td><code>GL_TEXTURE_CUBE_MAP_POSITIVE_Y</code></td><td>Top</td></tr>
+<tr><td><code>GL_TEXTURE_CUBE_MAP_NEGATIVE_Y</code></td><td>Bottom</td></tr>
+<tr><td><code>GL_TEXTURE_CUBE_MAP_POSITIVE_Z</code></td><td>Back</td></tr>
+<tr><td><code>GL_TEXTURE_CUBE_MAP_NEGATIVE_Z</code></td><td>Front</td></tr>
+</table></div>
+<p>Like many of OpenGL's enums, their behind-the-scenes <code>int</code> value is linearly incremented, so if we were to have an array or vector of texture locations we could loop over them by starting with <code>GL_TEXTURE_CUBE_MAP_POSITIVE_X</code> and incrementing the enum by 1 each iteration, effectively looping through all the texture targets:</p>
+<pre><code>int width, height, nrChannels;
+unsigned char *data;  
+for(unsigned int i = 0; i &lt; textures_faces.size(); i++)
+{
+    data = stbi_load(textures_faces[i].c_str(), &amp;width, &amp;height, &amp;nrChannels, 0);
+    glTexImage2D(
+        GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 
+        0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, data
+    );
+}</code></pre>
+<p>Here we have a <code>vector</code> called <code>textures_faces</code> that contain the locations of all the textures required for the cubemap in the order as given in the table. This generates a texture for each face of the currently bound cubemap.</p>
+<p>Because a cubemap is a texture like any other texture, we will also specify its wrapping and filtering methods:</p>
+<pre><code>glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);</code></pre>
+<p>Don't be scared by the <code>GL_TEXTURE_WRAP_R</code>, this simply sets the wrapping method for the texture's <code>R</code> coordinate which corresponds to the texture's 3rd dimension (like <code>z</code> for positions). We set the wrapping method to <code>GL_CLAMP_TO_EDGE</code> since texture coordinates that are exactly between two faces may not hit an exact face (due to some hardware limitations) so by using <code>GL_CLAMP_TO_EDGE</code> OpenGL always returns their edge values whenever we sample between faces.</p>
+<p>Then before drawing the objects that will use the cubemap, we activate the corresponding texture unit and bind the cubemap before rendering; not much of a difference compared to normal 2D textures.</p>
+<p>Within the fragment shader we also have to use a different sampler of the type <code>samplerCube</code> that we sample from using the <code>texture</code> function, but this time using a <code>vec3</code> direction vector instead of a <code>vec2</code>. An example of fragment shader using a cubemap looks like this:</p>
+<pre><code>in vec3 textureDir; // direction vector representing a 3D texture coordinate
+uniform samplerCube cubemap; // cubemap texture sampler
+
+void main()
+{             
+    FragColor = texture(cubemap, textureDir);
+}</code></pre>
+<p>That is still great and all, but why bother? Well, it just so happens that there are quite a few interesting techniques that are a lot easier to implement with a cubemap. One of those techniques is creating a <strong>skybox</strong>.</p>
+<h2 id="skybox">Skybox</h2>
+<p>A skybox is a (large) cube that encompasses the entire scene and contains 6 images of a surrounding environment, giving the player the illusion that the environment he's in is actually much larger than it actually is. Some examples of skyboxes used in videogames are images of mountains, of clouds, or of a starry night sky. An example of a skybox, using starry night sky images, can be seen in the following screenshot of the third elder scrolls game:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter27/cubemaps-morrowind.jpg" alt="Image of morrowind with a skybox" width="700" height="438" loading="lazy">
+</figure>
+<p>You probably guessed by now that skyboxes like this suit cubemaps perfectly: we have a cube that has 6 faces and needs to be textured per face. In the previous image they used several images of a night sky to give the illusion the player is in some large universe while he's actually inside a tiny little box.</p>
+<p>There are usually enough resources online where you could find skyboxes like that. These skybox images usually have the following pattern:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter27/cubemaps-skybox.png" alt="Image of a skybox for a cubemap in OpenGL" width="700" height="525" loading="lazy">
+</figure>
+<p>If you would fold those 6 sides into a cube you'd get the completely textured cube that simulates a large landscape. Some resources provide the skybox in a format like that in which case you'd have to manually extract the 6 face images, but in most cases they're provided as 6 single texture images.</p>
+<p>This particular (high-quality) skybox is what we'll use for our scene and can be downloaded <a href="https://learnopengl.com/img/textures/skybox.zip">here</a>.</p>
+<h3 id="loading-a-skybox">Loading a skybox</h3>
+<p>Since a skybox is by itself just a cubemap, loading a skybox isn't too different from what we've seen at the start of this chapter. To load the skybox we're going to use the following function that accepts a <code>vector</code> of 6 texture locations:</p>
+<pre><code>unsigned int loadCubemap(vector&lt;std::string&gt; faces)
+{
+    unsigned int textureID;
+    glGenTextures(1, &amp;textureID);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, textureID);
+
+    int width, height, nrChannels;
+    for (unsigned int i = 0; i &lt; faces.size(); i++)
+    {
+        unsigned char *data = stbi_load(faces[i].c_str(), &amp;width, &amp;height, &amp;nrChannels, 0);
+        if (data)
+        {
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 
+                         0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, data
+            );
+            stbi_image_free(data);
+        }
+        else
+        {
+            std::cout &lt;&lt; &quot;Cubemap tex failed to load at path: &quot; &lt;&lt; faces[i] &lt;&lt; std::endl;
+            stbi_image_free(data);
+        }
+    }
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+
+    return textureID;
+}</code></pre>
+<p>The function itself shouldn't be too surprising. It is basically all the cubemap code we've seen in the previous section, but combined in a single manageable function.</p>
+<p>Now, before we call this function we'll load the appropriate texture paths in a vector in the order as specified by the cubemap enums:</p>
+<pre><code>vector&lt;std::string&gt; faces;
+{
+    &quot;right.jpg&quot;,
+    &quot;left.jpg&quot;,
+    &quot;top.jpg&quot;,
+    &quot;bottom.jpg&quot;,
+    &quot;front.jpg&quot;,
+    &quot;back.jpg&quot;
+};
+unsigned int cubemapTexture = loadCubemap(faces);</code></pre>
+<p>We loaded the skybox as a cubemap with <code>cubemapTexture</code> as its id. We can now finally bind it to a cube to replace that lame clear color we've been using all this time.</p>
+<h3 id="displaying-a-skybox">Displaying a skybox</h3>
+<p>Because a skybox is drawn on a cube we'll need another VAO, VBO and a fresh set of vertices like any other 3D object. You can get its vertex data <a href="https://learnopengl.com/code_viewer.php?code=advanced/cubemaps_skybox_data">here</a>.</p>
+<p>A cubemap used to texture a 3D cube can be sampled using the local positions of the cube as its texture coordinates. When a cube is centered on the origin (0,0,0) each of its position vectors is also a direction vector from the origin. This direction vector is exactly what we need to get the corresponding texture value at that specific cube's position. For this reason we only need to supply position vectors and don't need texture coordinates.</p>
+<p>To render the skybox we'll need a new set of shaders which aren't too complicated. Because we only have one vertex attribute the vertex shader is quite simple:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+
+out vec3 TexCoords;
+
+uniform mat4 projection;
+uniform mat4 view;
+
+void main()
+{
+    TexCoords = aPos;
+    gl_Position = projection * view * vec4(aPos, 1.0);
+}</code></pre>
+<p>The interesting part of this vertex shader is that we set the incoming local position vector as the outcoming texture coordinate for (interpolated) use in the fragment shader. The fragment shader then takes these as input to sample a <code>samplerCube</code>:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+in vec3 TexCoords;
+
+uniform samplerCube skybox;
+
+void main()
+{    
+    FragColor = texture(skybox, TexCoords);
+}</code></pre>
+<p>The fragment shader is relatively straightforward. We take the vertex attribute's interpolated position vector as the texture's direction vector and use it to sample the texture values from the cubemap.</p>
+<p>Rendering the skybox is easy now that we have a cubemap texture, we simply bind the cubemap texture and the <code>skybox</code> sampler is automatically filled with the skybox cubemap. To draw the skybox we're going to draw it as the first object in the scene and disable depth writing. This way the skybox will always be drawn at the background of all the other objects since the unit cube is most likely smaller than the rest of the scene.</p>
+<pre><code>glDepthMask(GL_FALSE);
+skyboxShader.use();
+// ... set view and projection matrix
+glBindVertexArray(skyboxVAO);
+glBindTexture(GL_TEXTURE_CUBE_MAP, cubemapTexture);
+glDrawArrays(GL_TRIANGLES, 0, 36);
+glDepthMask(GL_TRUE);
+// ... draw rest of the scene</code></pre>
+<p>If you run this you will get into difficulties though. We want the skybox to be centered around the player so that no matter how far the player moves, the skybox won't get any closer, giving the impression the surrounding environment is extremely large. The current view matrix however transforms all the skybox's positions by rotating, scaling and translating them, so if the player moves, the cubemap moves as well! We want to remove the translation part of the view matrix so only rotation will affect the skybox's position vectors.</p>
+<p>You may remember from the <a href="13-basic-lighting.html">basic lighting</a> chapter that we can remove the translation section of transformation matrices by taking the upper-left 3x3 matrix of the 4x4 matrix. We can achieve this by converting the view matrix to a 3x3 matrix (removing translation) and converting it back to a 4x4 matrix:</p>
+<pre><code>glm::mat4 view = glm::mat4(glm::mat3(camera.GetViewMatrix()));</code></pre>
+<p>This removes any translation, but keeps all rotation transformations so the user can still look around the scene.</p>
+<p>The result is a scene that instantly looks enormous due to our skybox. If you'd fly around the basic container you immediately get a sense of scale which dramatically improves the realism of the scene. The result looks something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter27/cubemaps-skybox-result.png" alt="Image of a skybox in an OpenGL scene" width="600" height="469" loading="lazy">
+</figure>
+<p>Try experimenting with different skyboxes and see how they can have an enormous impact on the look and feel of your scene.</p>
+<h3 id="an-optimization">An optimization</h3>
+<p>Right now we've rendered the skybox first before we rendered all the other objects in the scene. This works great, but isn't too efficient. If we render the skybox first we're running the fragment shader for each pixel on the screen even though only a small part of the skybox will eventually be visible; fragments that could have easily been discarded using <strong>early depth testing</strong> saving us valuable bandwidth.</p>
+<p>So to give us a slight performance boost we're going to render the skybox last. This way, the depth buffer is completely filled with all the scene's depth values so we only have to render the skybox's fragments wherever the early depth test passes, greatly reducing the number of fragment shader calls. The problem is that the skybox will most likely render on top of all other objects since it's only a 1x1x1 cube, succeeding most depth tests. Simply rendering it without depth testing is not a solution since the skybox will then still overwrite all the other objects in the scene as it's rendered last. We need to trick the depth buffer into believing that the skybox has the maximum depth value of <code>1.0</code> so that it fails the depth test wherever there's a different object in front of it.</p>
+<p>In the <a href="09-coordinate-systems.html">coordinate systems</a> chapter we said that <em>perspective division</em> is performed after the vertex shader has run, dividing the <code>gl_Position</code>'s <code>xyz</code> coordinates by its <code>w</code> component. We also know from the <a href="22-depth-testing.html">depth testing</a> chapter that the <code>z</code> component of the resulting division is equal to that vertex's depth value. Using this information we can set the <code>z</code> component of the output position equal to its <code>w</code> component which will result in a <code>z</code> component that is always equal to <code>1.0</code>, because when the perspective division is applied its <code>z</code> component translates to <code>w</code> / <code>w</code> = <code>1.0</code>:</p>
+<pre><code>void main()
+{
+    TexCoords = aPos;
+    vec4 pos = projection * view * vec4(aPos, 1.0);
+    gl_Position = pos.xyww;
+}</code></pre>
+<p>The resulting <em>normalized device coordinates</em> will then always have a <code>z</code> value equal to <code>1.0</code>: the maximum depth value. The skybox will as a result only be rendered wherever there are no objects visible (only then it will pass the depth test, everything else is in front of the skybox).</p>
+<p>We do have to change the depth function a little by setting it to <code>GL_LEQUAL</code> instead of the default <code>GL_LESS</code>. The depth buffer will be filled with values of <code>1.0</code> for the skybox, so we need to make sure the skybox passes the depth tests with values <em>less than or equal</em> to the depth buffer instead of <em>less than</em>.</p>
+<p>You can find the more optimized version of the source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/6.1.cubemaps_skybox/cubemaps_skybox.cpp">here</a>.</p>
+<h2 id="environment-mapping">Environment mapping</h2>
+<p>We now have the entire surrounding environment mapped in a single texture object and we could use that information for more than just a skybox. Using a cubemap with an environment, we could give objects reflective or refractive properties. Techniques that use an environment cubemap like this are called <strong>environment mapping</strong> techniques and the two most popular ones are <strong>reflection</strong> and <strong>refraction</strong>.</p>
+<h3 id="reflection">Reflection</h3>
+<p>Reflection is the property that an object (or part of an object) <strong>reflects</strong> its surrounding environment e.g. the object's colors are more or less equal to its environment based on the angle of the viewer. A mirror for example is a reflective object: it reflects its surroundings based on the viewer's angle.</p>
+<p>The basics of reflection are not that difficult. The following image shows how we can calculate a <strong>reflection vector</strong> and use that vector to sample from a cubemap:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter27/cubemaps-reflection-theory.png" alt="Image of how to calculate reflection." width="450" height="399" loading="lazy">
+</figure>
+<p>We calculate a reflection vector <math><mrow><mover style="color:#00FF00;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> around the object's normal vector <math><mrow><mover style="color:#ff0000;"><mi>N</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> based on the view direction vector <math><mrow><mover style="color:#808080;"><mi>I</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>. We can calculate this reflection vector using GLSL's built-in <code>reflect</code> function. The resulting vector <math><mrow><mover style="color:#00FF00;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> is then used as a direction vector to index/sample the cubemap, returning a color value of the environment. The resulting effect is that the object seems to reflect the skybox.</p>
+<p>Since we already have a skybox setup in our scene, creating reflections isn't too difficult. We'll change the fragment shader used by the container to give the container reflective properties:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+in vec3 Normal;
+in vec3 Position;
+
+uniform vec3 cameraPos;
+uniform samplerCube skybox;
+
+void main()
+{             
+    vec3 I = normalize(Position - cameraPos);
+    vec3 R = reflect(I, normalize(Normal));
+    FragColor = vec4(texture(skybox, R).rgb, 1.0);
+}</code></pre>
+<p>We first calculate the view/camera direction vector <code>I</code> and use this to calculate the reflect vector <code>R</code> which we then use to sample from the skybox cubemap. Note that we have the fragment's interpolated <code>Normal</code> and <code>Position</code> variable again so we'll need to adjust the vertex shader as well:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+
+out vec3 Normal;
+out vec3 Position;
+
+uniform mat4 model;
+uniform mat4 view;
+uniform mat4 projection;
+
+void main()
+{
+    Normal = mat3(transpose(inverse(model))) * aNormal;
+    Position = vec3(model * vec4(aPos, 1.0));
+    gl_Position = projection * view * vec4(Position, 1.0);
+}</code></pre>
+<p>We're using normal vectors so we'll want to transform them with a normal matrix again. The <code>Position</code> output vector is a world-space position vector. This <code>Position</code> output of the vertex shader is used to calculate the view direction vector in the fragment shader.</p>
+<p>Because we're using normals you'll want to update the <a href="https://learnopengl.com/code_viewer.php?code=lighting/basic_lighting_vertex_data">vertex data</a> and update the attribute pointers as well. Also make sure to set the <code>cameraPos</code> uniform.</p>
+<p>Then we also want to bind the cubemap texture before rendering the container:</p>
+<pre><code>glBindVertexArray(cubeVAO);
+glBindTexture(GL_TEXTURE_CUBE_MAP, skyboxTexture);  		
+glDrawArrays(GL_TRIANGLES, 0, 36);</code></pre>
+<p>Compiling and running your code gives you a container that acts like a perfect mirror. The surrounding skybox is perfectly reflected on the container:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter27/cubemaps-reflection.png" alt="Image of a cube reflecting a skybox via cubemaps via environment mapping." width="600" height="469" loading="lazy">
+</figure>
+<p>You can find the full source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/6.2.cubemaps_environment_mapping/cubemaps_environment_mapping.cpp">here</a>.</p>
+<p>When reflection is applied to an entire object (like the container) the object looks as if it has a high reflective material like steel or chrome. If we were to load a more interesting object (like the backpack model from the <a href="21-model.html">model loading</a> chapters) we'd get the effect that the object looks to be entirely made out of chrome:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter27/cubemaps-reflection-nanosuit.png" alt="Image of a Backpack model reflecting a skybox via cubemaps via environment mapping." width="700" height="338" loading="lazy">
+</figure>
+<p>This looks quite awesome, but in reality most models aren't all completely reflective. We could for instance introduce <strong>reflection maps</strong> that give the models another extra level of detail. Just like diffuse and specular maps, reflection maps are texture images that we can sample to determine the reflectivity of a fragment. Using these reflection maps we can determine which parts of the model show reflection and by what intensity.</p>
+<h3 id="refraction">Refraction</h3>
+<p>Another form of environment mapping is called <strong>refraction</strong> and is similar to reflection. Refraction is the change in direction of light due to the change of the material the light flows through. Refraction is what we commonly see with water-like surfaces where the light doesn't enter straight through, but bends a little. It's like looking at your arm when it's halfway in the water.</p>
+<p>Refraction is described by <a href="http://en.wikipedia.org/wiki/Snell%27s_law">Snell's law</a> that with environment maps looks a bit like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter27/cubemaps-refraction-theory.png" alt="Image explaining refraction of light for use with cubemaps." width="450" height="346" loading="lazy">
+</figure>
+<p>Again, we have a view vector <math><mrow><mover style="color:#808080;"><mi>I</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>, a normal vector <math><mrow><mover style="color:#ff0000;"><mi>N</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> and this time a resulting refraction vector <math><mrow><mover style="color:#00FF00;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>. As you can see, the direction of the view vector is slightly bend. This resulting bended vector <math><mrow><mover style="color:#00FF00;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> is then used to sample from the cubemap.</p>
+<p>Refraction is fairly easy to implement using GLSL's built-in <code>refract</code> function that expects a normal vector, a view direction, and a ratio between both materials' <strong>refractive indices</strong>.</p>
+<p>The refractive index determines the amount light distorts/bends in a material where each material has its own refractive index. A list of the most common refractive indices are given in the following table:</p>
+<div class="table-wrap"><table>
+<tr><th>Material</th><th>Refractive index</th></tr>
+<tr><td>Air</td><td>1.00</td></tr>
+<tr><td>Water</td><td>1.33</td></tr>
+<tr><td>Ice</td><td>1.309</td></tr>
+<tr><td>Glass</td><td>1.52</td></tr>
+<tr><td>Diamond</td><td>2.42</td></tr>
+</table></div>
+<p>We use these refractive indices to calculate the ratio between both materials the light passes through. In our case, the light/view ray goes from <em>air</em> to <em>glass</em> (if we assume the object is made of glass) so the ratio becomes <math><mrow><mfrac><mn>1.00</mn><mn>1.52</mn></mfrac><mo>=</mo><mn>0.658</mn></mrow></math>.</p>
+<p>We already have the cubemap bound, supplied the vertex data with normals, and set the camera position as a uniform. The only thing we have to change is the fragment shader:</p>
+<pre><code>void main()
+{             
+    float ratio = 1.00 / 1.52;
+    vec3 I = normalize(Position - cameraPos);
+    vec3 R = refract(I, normalize(Normal), ratio);
+    FragColor = vec4(texture(skybox, R).rgb, 1.0);
+}</code></pre>
+<p>By changing the refractive indices you can create completely different visual results. Compiling the application and running the results on the container object is not so interesting though as it doesn't really show the effect refraction has aside that it acts as a magnifying glass right now. Using the same shaders on the loaded 3D model however does show us the effect we're looking for: a glass-like object.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter27/cubemaps-refraction.png" alt="Image of environment maps using refraction in OpenGL" width="700" height="317" loading="lazy">
+</figure>
+<p>You can imagine that with the right combination of lighting, reflection, refraction and vertex movement, you can create pretty neat water graphics. Do note that for physically accurate results we should refract the light <strong>again</strong> when it leaves the object; now we simply used single-sided refraction which is fine for most purposes.</p>
+<h3 id="dynamic-environment-maps">Dynamic environment maps</h3>
+<p>Right now we've been using a static combination of images as the skybox, which looks great, but it doesn't include the actual 3D scene with possibly moving objects. We didn't really notice this so far, because we only used a single object. If we had a mirror-like objects with multiple surrounding objects, only the skybox would be visible in the mirror as if it was the only object in the scene.</p>
+<p>Using framebuffers it is possible to create a texture of the scene for all 6 different angles from the object in question and store those in a cubemap each frame. We can then use this (dynamically generated) cubemap to create realistic reflection and refractive surfaces that include all other objects. This is called <strong>dynamic environment mapping</strong>, because we dynamically create a cubemap of an object's surroundings and use that as its environment map.</p>
+<p>While it looks great, it has one enormous disadvantage: we have to render the scene 6 times per object using an environment map, which is an enormous performance penalty on your application. Modern applications try to use the skybox as much as possible and where possible pre-render cubemaps wherever they can to still sort-of create dynamic environment maps. While dynamic environment mapping is a great technique, it requires a lot of clever tricks and hacks to get it working in an actual rendering application without too many performance drops.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="26-framebuffers.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Framebuffers</span>
+        </a>
+        <a href="28-advanced-data.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Advanced Data</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

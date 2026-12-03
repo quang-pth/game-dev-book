@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tessellation — Learn OpenGL</title>
+<meta name="description" content="Tessellation — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">70 · Tessellation</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#tessellation-chapter-ii-rendering-terrain-using-tessellation">Tessellation Chapter II: Rendering Terrain using Tessellation Shaders &amp; Dynamic Levels of Detail</a>
+<ul>
+  <li><a href="#gpu-implementation-using-tessellation-shaders">GPU Implementation using Tessellation Shaders</a></li>
+  <li><a href="#dynamic-level-of-detail">Dynamic Level of Detail</a></li>
+  <li><a href="#exercises">Exercises</a></li>
+  <li><a href="#references">References</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Guest Articles · 2021 · Tessellation · 70</p>
+      <h1>Tessellation</h1>
+
+      <div lang="en">
+<h2 id="tessellation-chapter-ii-rendering-terrain-using-tessellation">Tessellation Chapter II: Rendering Terrain using Tessellation Shaders &amp; Dynamic Levels of Detail</h2>
+<aside class="callout callout-warning">
+<p>In order to complete this chapter, you will need to be able to create an OpenGL 4.0+ context.  This should not be a technical
+		concern as Windows and Linux support OpenGL 4.6 and OS X only supports OpenGL 4.1.  The Tessellation Shaders to be discussed are only available
+		starting in OpenGL 4.0.  Using OpenGL 3.3 or earlier will result in errors.  The sample shader code will user OpenGL 4.1 for cross-platform 
+		compatibility between OS X, Windows, and Linux.</p>
+</aside>
+<p>In the <a href="69-height-map.html">previous chapter</a>, we implemented a terrain height map on the CPU and it worked but
+		it had its deficiencies:</p>
+<ul>
+  <li>The mesh generation is time intensive ( O(<code>n2</code>).</li>
+  <li>The mesh storage is memory intensive to store the vertices and indices<br>
+			( <code>width * height * 3 * sizeof(float) + width * (height+1) * sizeof(unsigned int)</code> - almost 72MB
+			in our example).</li>
+  <li>The mesh has a fixed uniform resolution (<code>width * height</code> vertices and
+			<code>(height-1) * (width*2)</code> triangles - 4,607,744 vertices and 9,206,730 triangles in our example).</li>
+  <li>The Vertex Shader needs to process a minimum of <code>width * height</code> vertices.</li>
+  <li>To draw the entire mesh, we need to have <code>height - 1</code> draw calls.</li>
+</ul>
+<p>In this chapter we'll offload the work to the GPU making use of tessellation
+		shaders to improve the performance and memory footprint.  We will render the corresponding terrain using a new method:</p>
+<ul>
+  <li>Dynamically subdividing a low resolution mesh on the GPU</li>
+</ul>
+<p>This method will give us comparable results, greater control &amp; flexibility, and better performance.
+		In this chapter, we will expand our existing OpenGL Rendering Pipeline and introduce two new programmable
+		shaders.</p>
+<p>This chapter is organized in to the following sections:</p>
+<ol>
+  <li>CPU / OpenGL Setup</li>
+  <li>GPU Implementation using Tessellation Shaders
+			<ul><li>Expanded Rendering Pipeline</li><li>Tessellation Control Shader</li><li>Tessellation Primitive Generation</li><li>Tessellation Evaluation Shader</li></ul></li>
+  <li>Dynamic Level of Detail</li>
+  <li>Exercises</li>
+  <li>References</li>
+</ol>
+<h4 id="cpu-opengl-setup">CPU / OpenGL Setup</h4>
+<p>The first step is to specify the number of vertices that make up each of our primitives.  When dealing with tessellation, our new primitive type 
+		is a patch denoted by the constant <strong>GL_PATCHES</strong>.  A patch is an abstract primitive that is comprised of a set of <code>n</code> vertices that will be interpolated between.  
+		The number of vertices per patch is specified CPU side via the OpenGL command below:</p>
+<pre><code>glPatchParameteri(GL_PATCH_VERTICES, 4);</code></pre>
+<p>Here we are specifying that each set of four verticies refer to a single patch (which matches our quad subdivision previously).  Depending on your
+		interpolation calculation, the number of vertices may vary.  In the next chapter, we'll see an instance where we'll have more verticies used.</p>
+<p>We'll set up our VBO as the set of vertices that represent our quad.  We will do a course subdivision of our terrain.  Here, <code>width</code> and <code>height</code> correspond
+		to the size of the height map image we read in.  The <code>rez</code> is the number of patches across and down our terrain.  Therefore, we'll be generating <code>rez2</code>
+		patches, each to be individually tessellated.  Each vertex of our quad has an (x,y,z) location in space and a (u,v) texture coordinate.  The locations span through the X range of
+		<code>[-width/2, width/2]</code> and Z range of <code>[-height/2, height/2</code>.  Y is set to be zero and will be modified by the height map in our shaders.  The texture coordinates
+		span <code>[0, 1]</code> to correspond to each resolution block of the texture.</p>
+<pre><code>// vertex generation
+std::vector&lt;float&gt; vertices;
+
+unsigned rez = 20;
+for(unsigned i = 0; i &lt;= rez-1; i++)
+{
+	for(unsigned j = 0; j &lt;= rez-1; j++)
+	{
+		vertices.push_back(-width/2.0f + width*i/(float)rez); // v.x
+		vertices.push_back(0.0f); // v.y
+		vertices.push_back(-height/2.0f + height*j/(float)rez); // v.z
+		vertices.push_back(i / (float)rez); // u
+		vertices.push_back(j / (float)rez); // v
+
+		vertices.push_back(-width/2.0f + width*(i+1)/(float)rez); // v.x
+		vertices.push_back(0.0f); // v.y
+		vertices.push_back(-height/2.0f + height*j/(float)rez); // v.z
+		vertices.push_back((i+1) / (float)rez); // u
+		vertices.push_back(j / (float)rez); // v
+
+		vertices.push_back(-width/2.0f + width*i/(float)rez); // v.x
+		vertices.push_back(0.0f); // v.y
+		vertices.push_back(-height/2.0f + height*(j+1)/(float)rez); // v.z
+		vertices.push_back(i / (float)rez); // u
+		vertices.push_back((j+1) / (float)rez); // v
+
+		vertices.push_back(-width/2.0f + width*(i+1)/(float)rez); // v.x
+		vertices.push_back(0.0f); // v.y
+		vertices.push_back(-height/2.0f + height*(j+1)/(float)rez); // v.z
+		vertices.push_back((i+1) / (float)rez); // u
+		vertices.push_back((j+1) / (float)rez); // v
+	}
+}</code></pre>
+<p>We'll send the <code>vertices</code> vector to a VBO.  When it comes time to actually render and draw the patch, we'll use the same draw command we're accustomed to
+		but using the primtive type <code>GL_PATCHES</code>.</p>
+<pre><code>glBindVertexArray(terrainVAO);
+glDrawArrays(GL_PATCHES, 0, 4*rez*rez);</code></pre>
+<p>That is the extent of what's done on the CPU and via OpenGL.  We specify the vertices per patch and will leave the subdivision of each patch to the GPU and our
+		tessellation shaders.</p>
+<h3 id="gpu-implementation-using-tessellation-shaders">GPU Implementation using Tessellation Shaders</h3>
+<p>The previous chapter performed the quad subdivision once on the CPU and then sent the precomputed results to the GPU to render.  We will now move the quad subdivision
+		to the GPU.  The quad subdivision, or tessellation of the quad, is broken in to three steps:</p>
+<ol>
+  <li>Determine how much tessellation to do</li>
+  <li>Perform the tessellation to generate intermediate points</li>
+  <li>Evaluate the intermediate point to generate a new vertex point</li>
+</ol>
+<p>Each of those three steps will correspond to each of the new stages in our rendering pipeline.</p>
+<h4 id="expanded-rendering-pipeline">Expanded Rendering Pipeline</h4>
+<p>The <a href="30-geometry-shader.html">Geometry Shader</a> sits after the Vertex Shader and before the clipping &amp; culling
+		stage of the pipeline.  However, between the Vertex and Geometry Shaders are two more optional shaders called the <strong>Tessellation Control Shader</strong>
+		and the <strong>Tessellation Evaluation Shader</strong>.</p>
+<p>The image below displays a simplified OpenGL Rendering Pipeline.  The boxes name each stage in the pipeline and the clouds name the input/output objects for each stage.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/opengl-4-0-pipeline.png" alt="OpenGL 4.0 Rendering Pipeline" width="2232" height="1678" loading="lazy">
+</figure>
+<aside class="callout callout-warning">
+<p>The Tessellation Evaluation Shader is required for the tessellation process to be computed.  If the
+	Tessellation Control Shader is omitted then the output of the Vertex Shader is sent directly to the Tessellation
+	Primitive Generator.</p>
+</aside>
+<p>The new stages we have added, and their responsibilites, are:</p>
+<ol>
+  <li><strong>Tessellation Control Shader</strong> - Determine how much tessellation to do</li>
+  <li><strong>Tessellation Primitive Generator</strong> - Perform the tessellation to generate intermediate points</li>
+  <li><strong>Tessellation Evaluation Shader</strong> - Evaluate the intermediate point to generate a new vertex point</li>
+</ol>
+<p>As we walk through the tessellation process, we will start the shader program with a simple pass-through vertex shader, shown below.</p>
+<pre><code>// vertex shader
+#version 410 core
+
+// vertex position
+layout (location = 0) in vec3 aPos;
+// texture coordinate
+layout (location = 1) in vec2 aTex;
+
+out vec2 TexCoord;
+
+void main()
+{
+    // convert XYZ vertex to XYZW homogeneous coordinate
+    gl_Position = vec4(aPos, 1.0);
+    // pass texture coordinate though
+    TexCoord = aTex;
+}</code></pre>
+<h4 id="tessellation-control-shader-tcs">Tessellation Control Shader (TCS)</h4>
+<p>The main task of the control shader, as stated above, is to determine how much tessellation to do.  How that is done specifically is 
+		a multistep process.  The three steps are the following:</p>
+<ol>
+  <li>Specify the number of vertices per patch</li>
+  <li>Perform any transformations to each vertex of the patch</li>
+  <li>Specify the tessellation levels to perform - which controls how much tessellation to do</li>
+</ol>
+<p>When specifying the number of vertices per patch, this value needs to match the number specified on the CPU.  This is accomplished via a output layout parameter.</p>
+<pre><code>layout (vertices=4) out;</code></pre>
+<p>The tessellation control shader will be run on each vertex that is part of the patch.  The shader receives its inputs as an array whose size equals the number of vertices 
+		in the patch.  The built-in GLSL variable <strong>gl_InvocationID</strong> tracks which vertex of the patch we are currently processing.  We'll use this value to access the proper
+		element within the array.  Any varyings we are using will also be arrays, both as input and output:</p>
+<pre><code>// varying input from vertex shader
+in vec2 TexCoord[];
+// varying output to evaluation shader
+out vec2 TextureCoord[];</code></pre>
+<p>The vertex positional data gets sent through the built-in GLSL variables <strong>gl_in</strong> and <strong>gl_out</strong> which are both arrays of the following struct type:</p>
+<pre><code>in gl_PerVertex
+{
+	vec4 gl_Position;
+	float gl_PointSize;
+	float gl_ClipDistance[];
+} gl_in[gl_MaxPatchVertices];</code></pre>
+<p>With all the inputs and outputs set up properly, we're ready to pass through all of the vertex attribute data.</p>
+<pre><code>gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+TextureCoord[gl_InvocationID] = TexCoord[gl_InvocationID];</code></pre>
+<p>Now that we've specified the patch data, the final step is to actually specify how much tessellation to do.  How the tessellation is performed exactly will be described 
+		below in the next section.  Each edge of our quad can be subdivided independently.  Therefore, there are four different edge values we can set as specified by the built-in 
+		GLSL array <strong>gl_TessLevelOuter</strong>.  Additionally, the patch can be internally tessellated along each dimension.  There are two dimensions we can set as specified by
+		the built-in GLSL array <strong>gl_TessLevelInner</strong>.  The image below shows the correspondance of each element in the array to the associated quad edge.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/quadlevels.png" alt="Quad Tessellation Levels" width="240" height="240" loading="lazy">
+</figure>
+<p>Image Source: <a href="https://www.khronos.org/opengl/wiki/Tessellation">OpenGL Wiki</a></p>
+<p>We will set each element within the two arrays to the number of subdivisions to perform.  These are float values and how these values get used will be explained below when 
+		the tessellation algorithm is explained.  Initially, we will hardcode all the values to be 16.  This will be result in 16<sup>2</sup> tessellated points to be generated.</p>
+<pre><code>gl_TessLevelOuter[0] = 16;
+gl_TessLevelOuter[1] = 16;
+gl_TessLevelOuter[2] = 16;
+gl_TessLevelOuter[3] = 16;
+
+gl_TessLevelInner[0] = 16;
+gl_TessLevelInner[1] = 16;</code></pre>
+<p>The full tessellation control shader code looks as follows:</p>
+<pre><code>// tessellation control shader
+#version 410 core
+
+// specify number of control points per patch output
+// this value controls the size of the input and output arrays
+layout (vertices=4) out;
+
+// varying input from vertex shader
+in vec2 TexCoord[];
+// varying output to evaluation shader
+out vec2 TextureCoord[];
+
+void main()
+{
+    // ----------------------------------------------------------------------
+    // pass attributes through
+    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+    TextureCoord[gl_InvocationID] = TexCoord[gl_InvocationID];
+
+    // ----------------------------------------------------------------------
+    // invocation zero controls tessellation levels for the entire patch
+    if (gl_InvocationID == 0)
+    {
+        gl_TessLevelOuter[0] = 16;
+        gl_TessLevelOuter[1] = 16;
+        gl_TessLevelOuter[2] = 16;
+        gl_TessLevelOuter[3] = 16;
+
+        gl_TessLevelInner[0] = 16;
+        gl_TessLevelInner[1] = 16;
+    }
+}</code></pre>
+<h4 id="tessellation-primitive-generation">Tessellation Primitive Generation</h4>
+<p>The Tessellation Primitive Generator is responsible for doing the actual tessellation of the patch and generating each intermediate point.
+		There is no specific shader code written for the Tessellation Primitive Generator.  However, it uses the output of the tessellation control shader and 
+		the input of the tessellation evaluation shader to dictate how the generation is performed.  The tessellation control shader output the tessellation 
+		levels, or number of times to subdivide each edge.  The tessellation evaluation shader's input then specifies how to space the subdivisions on each edge.
+		There are three options for how to specify the subdivision spacing:</p>
+<ol>
+  <li><code>equal_spacing</code> - creates subdivisions of equal sizes</li>
+  <li><code>fractional_odd_spacing</code> - creates an odd number of subdivisions broken into long &amp; short segments</li>
+  <li><code>fractional_even_spacing</code> - creates an even number of subdivisions broken into long &amp; short segments</li>
+</ol>
+<p>A visual of each option is shown below.  For more details and specifics, jump over to the 
+		<a href="https://www.khronos.org/opengl/wiki/Tessellation#Edge_tessellation_spacing">OpenGL Wiki</a> page.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/subdivideequal.gif" alt="Subdivide Equal" width="200" height="39" loading="lazy">
+</figure>
+<p>Equal Subdivision (Image Source: <a href="https://www.khronos.org/opengl/wiki/Tessellation">OpenGL Wiki</a>)</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/subdivideodd.gif" alt="Subdivide Fractional Odd" width="200" height="39" loading="lazy">
+</figure>
+<p>Fractional Odd Subdivision (Image Source: <a href="https://www.khronos.org/opengl/wiki/Tessellation">OpenGL Wiki</a>)</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/subdivideeven.gif" alt="Subdivide Fractional Even" width="200" height="39" loading="lazy">
+</figure>
+<p>Fractional Even Subdivision (Image Source: <a href="https://www.khronos.org/opengl/wiki/Tessellation">OpenGL Wiki</a>)</p>
+<p>The tessellation is performed in a two-step process - first the inner patch is recursively tessellated and then the outer edges are subdivided.  The image below shows 
+		different tessellations that would result based on different values of the inner tessellation levels.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/quadinneronlylinecorr.png" alt="Inner Tessellation" width="1240" height="442" loading="lazy">
+</figure>
+<p>Image Source: <a href="https://www.khronos.org/opengl/wiki/Tessellation">OpenGL Wiki</a></p>
+<p>Once the inner rings have been generated, the outer ring was its final intermediate points generated based on each outer tessellation level.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/quadouterandnotris.png" alt="Inner Tessellation" width="200" height="219" loading="lazy">
+</figure>
+<p>Image Source: <a href="https://www.khronos.org/opengl/wiki/Tessellation">OpenGL Wiki</a></p>
+<p>The abstract patch space spans its dimensions within the range <code>[0, 1]</code>.  Each intermediate point is represented by a fractional coordinate <code>(u, v)</code>
+		that corresponds to its location within the patch.  The tessellation evaluation shader will then be run on every generated intermediate point.</p>
+<h4 id="tessellation-evaluation-shader">Tessellation Evaluation Shader</h4>
+<p>The Tessellation Evaluation Shader has a relatively simple job after the above steps have been completed - to specify the <code>(x, y, z)</code>location of the 
+		generated intermediate point.  The presence of the tessellation evaluation shader in the pipeline is what triggers the tessellation primitive generation.  Therefore,
+		the inputs for the tessellation primitive generator are placed in the tessellation evaluation shader as input layout paramaters.  We will need to specify the 
+		abstract patch type and can optionally specify the spacing and winding order for the generated primitives.  Our patch is representing a quad to be subdivided, so 
+		the patch type will be <strong>quads</strong> (other options include <code>triangles</code> and <code>isolines</code>).  The spacing options were outlined above and 
+		the winding order can be either <strong>ccw</strong> or <strong>cw</strong>, with <code>ccw</code>
+		being the default.</p>
+<pre><code>layout (quads, fractional_odd_spacing, ccw) in;</code></pre>
+<p>The tessellation evaluation shader receives the following inputs:</p>
+<ul>
+  <li>the array of patch vertices, again through the built-in <code>gl_in</code></li>
+  <li>the array of varying attributes</li>
+  <li>the 2D tessellation coordinate for the generated point through the built-in <strong>gl_TessCoord</strong></li>
+</ul>
+<p>We then use the <code>gl_TessCoord</code> values as the parameters to interpolate the patch vertices as desired.  Here, we will apply the same quad subdivision as 
+		we did CPU side in the previous chapter.  The difference being that we are now determining the interpolated texture coordinate and final vertex position within the GPU 
+		in parallel, opposed to on the CPU in sequence.  The process is also simplified since our code is performing only a single interpolation opposed to having to generate 
+		the fractional interpolation parameters and do the interpolation.  We have now offloaded the generation of the interpolation parameters to the tessellation primitive 
+		generator.</p>
+<p>The full tessellation evaluation shader is displayed below with equivalent steps from the CPU tessellation subdivision.</p>
+<pre><code>// tessellation evaluation shader
+#version 410 core
+
+layout (quads, fractional_odd_spacing, ccw) in;
+
+uniform sampler2D heightMap;  // the texture corresponding to our height map
+uniform mat4 model;           // the model matrix
+uniform mat4 view;            // the view matrix
+uniform mat4 projection;      // the projection matrix
+
+// received from Tessellation Control Shader - all texture coordinates for the patch vertices
+in vec2 TextureCoord[];
+
+// send to Fragment Shader for coloring
+out float Height;
+
+void main()
+{
+    // get patch coordinate
+    float u = gl_TessCoord.x;
+    float v = gl_TessCoord.y;
+
+    // ----------------------------------------------------------------------
+    // retrieve control point texture coordinates
+    vec2 t00 = TextureCoord[0];
+    vec2 t01 = TextureCoord[1];
+    vec2 t10 = TextureCoord[2];
+    vec2 t11 = TextureCoord[3];
+
+    // bilinearly interpolate texture coordinate across patch
+    vec2 t0 = (t01 - t00) * u + t00;
+    vec2 t1 = (t11 - t10) * u + t10;
+    vec2 texCoord = (t1 - t0) * v + t0;
+
+    // lookup texel at patch coordinate for height and scale + shift as desired
+    Height = texture(heightMap, texCoord).y * 64.0 - 16.0;
+
+    // ----------------------------------------------------------------------
+    // retrieve control point position coordinates
+    vec4 p00 = gl_in[0].gl_Position;
+    vec4 p01 = gl_in[1].gl_Position;
+    vec4 p10 = gl_in[2].gl_Position;
+    vec4 p11 = gl_in[3].gl_Position;
+
+    // compute patch surface normal
+    vec4 uVec = p01 - p00;
+    vec4 vVec = p10 - p00;
+    vec4 normal = normalize( vec4(cross(vVec.xyz, uVec.xyz), 0) );
+
+    // bilinearly interpolate position coordinate across patch
+    vec4 p0 = (p01 - p00) * u + p00;
+    vec4 p1 = (p11 - p10) * u + p10;
+    vec4 p = (p1 - p0) * v + p0;
+
+    // displace point along normal
+    p += normal * Height;
+
+    // ----------------------------------------------------------------------
+    // output patch point position in clip space
+    gl_Position = projection * view * model * p;
+}</code></pre>
+<p>The <code>Height</code> value is then used in the fragment shader to apply a grayscale color based on the
+		relative height.  A sample fragment shader used is below:</p>
+<pre><code>#version 410 core
+
+in float Height;
+
+out vec4 FragColor;
+
+void main()
+{
+	float h = (Height + 16)/64.0f;
+	FragColor = vec4(h, h, h, 1.0);
+}</code></pre>
+<p>The result is shown below:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/gpu-overworld.png" alt="GPU Terrain Overworld" width="1824" height="1480" loading="lazy">
+</figure>
+<p>When we view the wireframe of the full terrain, we can see the tessellation of each patch.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/gpu-wireframe.png" alt="GPU Terrain Overworld Wireframe" width="1824" height="1480" loading="lazy">
+</figure>
+<p>If we outline each patch, we have a visual of the course resolution of our patch array:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/gpu-overworld-patch-outline.png" alt="GPU Terrain Overworld with Patch Outlines" width="1824" height="1480" loading="lazy">
+</figure>
+<p>And the tessellation patch by patch:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/gpu-wireframe-patch-outline.png" alt="GPU Terrain Overworld Wireframe with Patch Outlines" width="1824" height="1480" loading="lazy">
+</figure>
+<h3 id="dynamic-level-of-detail">Dynamic Level of Detail</h3>
+<p>In the above TCS code we are hard coding every patch to use tessellation levels of
+		16 uniformly across all patches.  This effectively is the same as we had done on the CPU - pick a fixed resolution and render it.  We do 
+		get the memory and performance boosts from running in parallel on the GPU.  The benefit and power of tessellation shaders is to dynamically
+		calculate the resolution of the subdivision to produce the desired geometry.  We will walk through a distanced-based model to compute the 
+		tessellation levels.  Due to our perspective projection, we need a high level of detail for meshes that are near the camera and can use a
+		lower level of detail for meshes that are far away from the camera.</p>
+<p>The Tessellation Control Shader controls the tessellation level of the patch so we must have it present in our shader program to accomplish 
+		this task.  We only need to perform these calculations once per patch since the 0<sup>th</sup>-indexed vertex sets the tessellation 
+		levels for the entire patch.  We'll linearly interpolate the tessellation levels based the depth of the patch.  This process is accomplished 
+		in six steps:</p>
+<ol>
+  <li><strong>Define parameters</strong>: We'll be interpolating between a range of tessellation levels and need to define a 
+			<strong>MIN_TESS_LEVEL</strong> and <strong>MAX_TESS_LEVEL</strong>.  Additionally, the distance is used as the interpolation parameter 
+			and we'll define a <strong>MIN_DISTANCE</strong> and <strong>MAX_DISTANCE</strong> to clamp the patch distance within.  These distance 
+          parameters are also used in the third step to normalize the patch distance.<br><br></li>
+  <li><strong>Transform patch vertices to eye space</strong>: By transforming our patch vertices in to eye space, the z-component of
+			the coordinate corresponds to the distance to the camera.  This distance is in world space scale just relative to the camera.<br><br></li>
+  <li><strong>Compute normalized distance to camera</strong>: By normalizing the distance to the camera, we're computing how far 
+			this vertex's distance lies between our distance range.  This percentage is then used in the next step to compute the same
+			relative distance between the tessellation levels.  After this normalization is completed, the value returned will be in the 
+			range <code>[0.0, 1.0]</code> where a smaller value corresponds to being closer to the camera.<br><br></li>
+  <li><strong>Interpolate outer tessellation levels</strong>: We computed the normalized distance for each vertex of our patch.  These vertices 
+			coorespond to the corner of a quad.  The tessellation levels correspond to the edges of the quads.  For each edge, we'll use the vertex 
+			that is closer to the camera as the interpolation parameter to result in a higher level of detail.  For each edge, we'll interpolate 
+			from the maximum tessellation level (more detail) at close distances to the camera down to the minimum tessellation level (less detail) at
+          far distances to the camera.<br><br></li>
+  <li><strong>Set outer tessellation levels</strong>: Assign each corresponding outer tessellation level for the corresponding edge.<br><br></li>
+  <li><strong>Compute &amp; set inner tessellation levels</strong>: Each inner tessellation level is along the same dimension as two 
+			outer tessellation levels.  Use the higher outer tessellation level for the inner tessellation level.</li>
+</ol>
+<pre><code>// ----------------------------------------------------------------------
+// invocation zero controls tessellation levels for the entire patch
+if(gl_InvocationID == 0)
+{
+    // ----------------------------------------------------------------------
+    // Step 1: define constants to control tessellation parameters
+	// set these as desired for your world scale
+    const int MIN_TESS_LEVEL = 4;
+    const int MAX_TESS_LEVEL = 64;
+    const float MIN_DISTANCE = 20;
+    const float MAX_DISTANCE = 800;
+
+    // ----------------------------------------------------------------------
+    // Step 2: transform each vertex into eye space
+    vec4 eyeSpacePos00 = view * model * gl_in[0].gl_Position;
+    vec4 eyeSpacePos01 = view * model * gl_in[1].gl_Position;
+    vec4 eyeSpacePos10 = view * model * gl_in[2].gl_Position;
+    vec4 eyeSpacePos11 = view * model * gl_in[3].gl_Position;
+
+    // ----------------------------------------------------------------------
+    // Step 3: &quot;distance&quot; from camera scaled between 0 and 1
+    float distance00 = clamp((abs(eyeSpacePos00.z)-MIN_DISTANCE) / (MAX_DISTANCE-MIN_DISTANCE), 0.0, 1.0);
+    float distance01 = clamp((abs(eyeSpacePos01.z)-MIN_DISTANCE) / (MAX_DISTANCE-MIN_DISTANCE), 0.0, 1.0);
+    float distance10 = clamp((abs(eyeSpacePos10.z)-MIN_DISTANCE) / (MAX_DISTANCE-MIN_DISTANCE), 0.0, 1.0);
+    float distance11 = clamp((abs(eyeSpacePos11.z)-MIN_DISTANCE) / (MAX_DISTANCE-MIN_DISTANCE), 0.0, 1.0);
+
+    // ----------------------------------------------------------------------
+    // Step 4: interpolate edge tessellation level based on closer vertex
+    float tessLevel0 = mix( MAX_TESS_LEVEL, MIN_TESS_LEVEL, min(distance10, distance00) );
+    float tessLevel1 = mix( MAX_TESS_LEVEL, MIN_TESS_LEVEL, min(distance00, distance01) );
+    float tessLevel2 = mix( MAX_TESS_LEVEL, MIN_TESS_LEVEL, min(distance01, distance11) );
+    float tessLevel3 = mix( MAX_TESS_LEVEL, MIN_TESS_LEVEL, min(distance11, distance10) );
+
+    // ----------------------------------------------------------------------
+    // Step 5: set the corresponding outer edge tessellation levels
+    gl_TessLevelOuter[0] = tessLevel0;
+    gl_TessLevelOuter[1] = tessLevel1;
+    gl_TessLevelOuter[2] = tessLevel2;
+    gl_TessLevelOuter[3] = tessLevel3;
+
+    // ----------------------------------------------------------------------
+    // Step 6: set the inner tessellation levels to the max of the two parallel edges
+    gl_TessLevelInner[0] = max(tessLevel1, tessLevel3);
+    gl_TessLevelInner[1] = max(tessLevel0, tessLevel2);
+}</code></pre>
+<p>The dynamic tessellation levels of each patch is not necessarily noticeable right away when looking at the resultant image.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/gpu-lod.png" alt="GPU Terrain Dynamic Level of Detail" width="1824" height="1480" loading="lazy">
+</figure>
+<p>When we look at the wireframe model, we can more clearly see the patch resolution increasing as the points get closer
+		to the camera.  This is purposely a drastic change in the image to demonstrate the effect that can be accomplished.  In practice, you 
+		would likely want a smoother more gradual transition.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter70/gpu-lod-wireframe.png" alt="GPU Terrain Dynamic Level of Detail Wireframe" width="1824" height="1480" loading="lazy">
+</figure>
+<p>You can find the complete source code for this chapter <a href="https://learnopengl.com/code_viewer_gh.php?code=src/8.guest/2021/3.tessellation/terrain_gpu_dist/main.cpp">here</a>.
+		In the <a href="https://learnopengl.com/Guest-Articles/2021/Tessellation/Surfaces">next chapter</a>, we'll take a look at using tessellation shaders to render
+		smooth curves and surfaces.</p>
+<h3 id="exercises">Exercises</h3>
+<p>Some additional techniques to add on and investigate:</p>
+<ol>
+  <li><strong>Biome Mapping</strong>: In addition to using a height map for the shape of the terrain, use climate
+			simulation to map the temperature, moisture, and other data for the appearance of the terrain.  A simple
+			example of ocean/beach/forest/mountain/snow biomes based on the elevation is shown below.
+			<img src="../images/chapter70/biomes.png" alt="Terrain with mountain biomes" style="max-width:100%;height:auto"></li>
+  <li><strong>Procedurally Generate Infinite Terrain</strong>: Instead of reading height data from a predefined
+		and static height map texture of fixed size, use a noise function to generate the height data through space.</li>
+  <li><strong>Roughness-based Level of Detail</strong>: Instead of naïvely using the eye space distance of
+		the patch corner points to determine the appropriate tessellation levels, use the roughness of the patch to
+		determine the appropriate tessellation level.</li>
+</ol>
+<h3 id="references">References</h3>
+<ul>
+  <li><a href="https://tangrams.github.io/heightmapper/">Tangram Heightmapper</a></li>
+  <li><a href="https://www.khronos.org/opengl/wiki/Tessellation">Tessellation - OpenGL Wiki</a></li>
+</ul>
+<p><strong>Article by: </strong> Dr. Jeffrey Paone<br>
+		<strong>Contact: </strong> <a href="mailto:jpaone@mines.edu">email</a></p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="69-height-map.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Height map</span>
+        </a>
+        <a href="71-dsa.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>DSA</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

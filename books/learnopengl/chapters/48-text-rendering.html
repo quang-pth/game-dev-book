@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text Rendering — Learn OpenGL</title>
+<meta name="description" content="Text Rendering — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">48 · Text Rendering</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#classical-text-rendering-bitmap-fonts">Classical text rendering: bitmap fonts</a></li>
+<li><a href="#modern-text-rendering-freetype">Modern text rendering: FreeType</a>
+<ul>
+  <li><a href="#shaders">Shaders</a></li>
+  <li><a href="#render-line-of-text">Render line of text</a></li>
+</ul></li>
+<li><a href="#going-further">Going further</a></li>
+<li><a href="#further-reading">Further reading</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · In Practice · 48</p>
+      <h1>Text Rendering</h1>
+
+      <div lang="en">
+<p>At some stage of your graphics adventures you will want to draw text in OpenGL. Contrary to what you may expect, getting a simple string to render on screen is all but easy with a low-level API like OpenGL. If you don't care about rendering more than 128 different same-sized characters, then it's probably not too difficult. Things are getting difficult as soon as each character has a different width, height, and margin. Based on where you live, you may also need more than 128 characters, and what if you want to express special symbols for like mathematical expressions or sheet music symbols, and what about rendering text from top to bottom? Once you think about all these complicated matters of text, it wouldn't surprise you that this probably doesn't belong in a low-level API like OpenGL.</p>
+<p>Since there is no support for text capabilities within OpenGL, it is up to us to define a system for rendering text to the screen. There are no graphical primitives for text characters, we have to get creative. Some example techniques are: drawing letter shapes via <code>GL_LINES</code>, create 3D meshes of letters, or render character textures to 2D quads in a 3D environment.</p>
+<p>Most developers choose to render character textures onto quads. Rendering textured quads by itself shouldn't be too difficult, but getting the relevant character(s) onto a texture could prove challenging. In this chapter we'll explore several methods and implement a more advanced, but flexible technique for rendering text using the FreeType library.</p>
+<h2 id="classical-text-rendering-bitmap-fonts">Classical text rendering: bitmap fonts</h2>
+<p>In the early days, rendering text involved selecting a font (or create one yourself) you'd like for your application and extracting all relevant characters out of this font to place them within a single large texture. Such a texture, that we call a <strong>bitmap font</strong>, contains all character symbols we want to use in predefined regions of the texture. These character symbols of the font are known as <strong>glyphs</strong>. Each glyph has a specific region of texture coordinates associated with them. Whenever you want to render a character, you  select the corresponding glyph by rendering this section of the bitmap font to a 2D quad.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter48/bitmapfont.png" alt="Sprite sheet of characters" width="512" height="312" loading="lazy">
+</figure>
+<p>Here you can see how we would render the text 'OpenGL' by taking a bitmap font and sampling the corresponding glyphs from the texture (carefully choosing the texture coordinates) that we render on top of several quads. By enabling <a href="24-blending.html">blending</a> and keeping the background transparent, we will end up with just a string of characters rendered to the screen. This particular bitmap font was generated using Codehead's Bitmap <a href="https://codehead.co.uk/cbfg/">Font Generator</a>.</p>
+<p>This approach has several advantages and disadvantages. It is relatively easy to implement and because bitmap fonts are pre-rasterized, they're quite efficient. However, it is not particularly flexible. When you want to use a different font, you need to recompile a complete new bitmap font and the system is limited to a single resolution; zooming will quickly show pixelated edges. Furthermore, it is limited to a small character set, so Extended or Unicode characters are often out of the question.</p>
+<p>This approach was quite popular back in the day (and still is) since it is fast and works on any platform, but as of today more flexible approaches exist. One of these approaches is loading TrueType fonts using the FreeType library.</p>
+<h2 id="modern-text-rendering-freetype">Modern text rendering: FreeType</h2>
+<p>FreeType is a software development library that is able to load fonts, render them to bitmaps, and provide support for several font-related operations. It is a popular library used by Mac OS X, Java, PlayStation, Linux, and Android to name a few. What makes FreeType particularly attractive is that it is able to load TrueType fonts.</p>
+<p>A TrueType font is a collection of character glyphs not defined by pixels or any other non-scalable solution, but by mathematical equations (combinations of splines). Similar to vector images, the rasterized font images can be procedurally generated based on the preferred font height you'd like to obtain them in. By using TrueType fonts you can easily render character glyphs of various sizes without any loss of quality.</p>
+<p>FreeType can be downloaded from their <a href="http://www.freetype.org/">website</a>. You can choose to compile the library yourself or use one of their precompiled libraries if your target platform is listed. Be sure to link to <code>freetype.lib</code> and make sure your compiler knows where to find the header files.</p>
+<p>Then include the appropriate headers:</p>
+<pre><code>#include &lt;ft2build.h&gt;
+#include FT_FREETYPE_H</code></pre>
+<aside class="callout callout-warning">
+<p>Due to how FreeType is developed (at least at the time of this writing), you cannot put their header files in a new directory; they should be located at the root of your include directories. Including FreeType like <code>#include &lt;FreeType/ft2build.h&gt;</code> will likely cause several header conflicts.</p>
+</aside>
+<p>FreeType loads these TrueType fonts and, for each glyph, generates a bitmap image and calculates several metrics. We can extract these bitmap images for generating textures and position each character glyph appropriately using the loaded metrics.</p>
+<p>To load a font, all we have to do is initialize the FreeType library and load the font as a <strong>face</strong> as FreeType likes to call it. Here we load the <code>arial.ttf</code> TrueType font file that was copied from the <code>Windows/Fonts</code> directory:</p>
+<pre><code>FT_Library ft;
+if (FT_Init_FreeType(&amp;ft))
+{
+    std::cout &lt;&lt; &quot;ERROR::FREETYPE: Could not init FreeType Library&quot; &lt;&lt; std::endl;
+    return -1;
+}
+
+FT_Face face;
+if (FT_New_Face(ft, &quot;fonts/arial.ttf&quot;, 0, &amp;face))
+{
+    std::cout &lt;&lt; &quot;ERROR::FREETYPE: Failed to load font&quot; &lt;&lt; std::endl;  
+    return -1;
+}</code></pre>
+<p>Each of these FreeType functions returns a non-zero integer whenever an error occurred.</p>
+<p>Once we've loaded the face, we should define the pixel font size we'd like to extract from this face:</p>
+<pre><code>FT_Set_Pixel_Sizes(face, 0, 48);</code></pre>
+<p>The function sets the font's width and height parameters. Setting the width to <code>0</code> lets the face dynamically calculate the width based on the given height.</p>
+<p>A FreeType face hosts a collection of glyphs. We can set one of those glyphs as the active glyph by calling <code>FT_Load_Char</code>. Here we choose to load the character glyph 'X':</p>
+<pre><code>if (FT_Load_Char(face, 'X', FT_LOAD_RENDER))
+{
+    std::cout &lt;&lt; &quot;ERROR::FREETYTPE: Failed to load Glyph&quot; &lt;&lt; std::endl;  
+    return -1;
+}</code></pre>
+<p>By setting <code>FT_LOAD_RENDER</code> as one of the loading flags, we tell FreeType to create an 8-bit grayscale bitmap image for us that we can access via <code>face-&gt;glyph-&gt;bitmap</code>.</p>
+<p>Each of the glyphs we load with FreeType however, do not have the same size (as we had with bitmap fonts). The bitmap image generated by FreeType is just large enough to contain the visible part of a character. For example, the bitmap image of the dot character '.' is much smaller in dimensions than the bitmap image of the character 'X'. For this reason, FreeType also loads several metrics that specify how large each character should be and how to properly position them. Next is an image from FreeType that shows all of the metrics it calculates for each character glyph:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter48/glyph.png" alt="Image of metrics of a Glyph as loaded by FreeType" width="388" height="253" loading="lazy">
+</figure>
+<p>Each of the glyphs reside on a horizontal <strong>baseline</strong> (as depicted by the horizontal arrow) where some glyphs sit exactly on top of this baseline (like 'X') or some slightly below the baseline (like 'g' or 'p'). These metrics define the exact offsets to properly position each glyph on the baseline, how large each glyph should be, and how many pixels we need to advance to render the next glyph. Next is a small list of the properties we'll be needing:</p>
+<ul>
+  <li><strong>width</strong>: the width (in pixels) of the bitmap accessed via <code>face-&gt;glyph-&gt;bitmap.width</code>.</li>
+  <li><strong>height</strong>: the height (in pixels) of the bitmap accessed via <code>face-&gt;glyph-&gt;bitmap.rows</code>.</li>
+  <li><strong>bearingX</strong>: the horizontal bearing e.g. the horizontal position (in pixels) of the bitmap relative to the origin accessed via <code>face-&gt;glyph-&gt;bitmap_left</code>.</li>
+  <li><strong>bearingY</strong>: the vertical bearing e.g. the vertical position (in pixels) of the bitmap relative to the baseline accessed via <code>face-&gt;glyph-&gt;bitmap_top</code>.</li>
+  <li><strong>advance</strong>: the horizontal advance e.g. the horizontal distance (in 1/64th pixels) from the origin to the origin of the next glyph. Accessed via <code>face-&gt;glyph-&gt;advance.x</code>.</li>
+</ul>
+<p>We could load a character glyph, retrieve its metrics, and generate a texture each time we want to render a character to the screen, but it would be inefficient to do this each frame. We'd rather store the generated data somewhere in the application and query it whenever we want to render a character. We'll define a convenient <code>struct</code> that we'll store in a <code>map</code>:</p>
+<pre><code>struct Character {
+    unsigned int TextureID;  // ID handle of the glyph texture
+    glm::ivec2   Size;       // Size of glyph
+    glm::ivec2   Bearing;    // Offset from baseline to left/top of glyph
+    unsigned int Advance;    // Offset to advance to next glyph
+};
+
+std::map&lt;char, Character&gt; Characters;</code></pre>
+<p>For this chapter we'll keep things simple by restricting ourselves to the first 128 characters of the ASCII character set. For each character, we generate a texture and store its relevant data into a <code>Character</code> struct that we add to the <code>Characters</code> map. This way, all data required to render each character is stored for later use.</p>
+<pre><code>glPixelStorei(GL_UNPACK_ALIGNMENT, 1); // disable byte-alignment restriction
+  
+for (unsigned char c = 0; c &lt; 128; c++)
+{
+    // load character glyph 
+    if (FT_Load_Char(face, c, FT_LOAD_RENDER))
+    {
+        std::cout &lt;&lt; &quot;ERROR::FREETYTPE: Failed to load Glyph&quot; &lt;&lt; std::endl;
+        continue;
+    }
+    // generate texture
+    unsigned int texture;
+    glGenTextures(1, &amp;texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RED,
+        face-&gt;glyph-&gt;bitmap.width,
+        face-&gt;glyph-&gt;bitmap.rows,
+        0,
+        GL_RED,
+        GL_UNSIGNED_BYTE,
+        face-&gt;glyph-&gt;bitmap.buffer
+    );
+    // set texture options
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    // now store character for later use
+    Character character = {
+        texture, 
+        glm::ivec2(face-&gt;glyph-&gt;bitmap.width, face-&gt;glyph-&gt;bitmap.rows),
+        glm::ivec2(face-&gt;glyph-&gt;bitmap_left, face-&gt;glyph-&gt;bitmap_top),
+        face-&gt;glyph-&gt;advance.x
+    };
+    Characters.insert(std::pair&lt;char, Character&gt;(c, character));
+}</code></pre>
+<p>Within the for loop we list over all the 128 characters of the ASCII set and retrieve their corresponding character glyphs. For each character: we generate a texture, set its options, and store its metrics. What is interesting to note here is that we use <code>GL_RED</code> as the texture's <code>internalFormat</code> and <code>format</code> arguments. The bitmap generated from the glyph is a grayscale 8-bit image where each color is represented by a single byte. For this reason we'd like to store each byte of the bitmap buffer as the texture's single color value. We accomplish this by creating a texture where each byte corresponds to the texture color's red component (first byte of its color vector). If we use a single byte to represent the colors of a texture we do need to take care of a restriction of OpenGL:</p>
+<pre><code>glPixelStorei(GL_UNPACK_ALIGNMENT, 1);</code></pre>
+<p>OpenGL requires that textures all have a 4-byte alignment e.g. their size is always a multiple of 4 bytes. Normally this won't be a problem since most textures have a width that is a multiple of 4 and/or use 4 bytes per pixel, but since we now only use a single byte per pixel, the texture can have any possible width. By setting its unpack alignment to <code>1</code> we ensure there are no  alignment issues (which could cause segmentation faults).</p>
+<p>Be sure to clear FreeType's resources once you're finished processing the glyphs:</p>
+<pre><code>FT_Done_Face(face);
+FT_Done_FreeType(ft);</code></pre>
+<h3 id="shaders">Shaders</h3>
+<p>To render the glyphs we'll be using the following vertex shader:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec4 vertex; // &lt;vec2 pos, vec2 tex&gt;
+out vec2 TexCoords;
+
+uniform mat4 projection;
+
+void main()
+{
+    gl_Position = projection * vec4(vertex.xy, 0.0, 1.0);
+    TexCoords = vertex.zw;
+}</code></pre>
+<p>We combine both the position and texture coordinate data into one <code>vec4</code>. The vertex shader multiplies the coordinates with a projection matrix and forwards the texture coordinates to the fragment shader:</p>
+<pre><code>#version 330 core
+in vec2 TexCoords;
+out vec4 color;
+
+uniform sampler2D text;
+uniform vec3 textColor;
+
+void main()
+{    
+    vec4 sampled = vec4(1.0, 1.0, 1.0, texture(text, TexCoords).r);
+    color = vec4(textColor, 1.0) * sampled;
+}</code></pre>
+<p>The fragment shader takes two uniforms: one is the mono-colored bitmap image of the glyph, and the other is a color uniform for adjusting the text's final color. We first sample the color value of the bitmap texture. Because the texture's data is stored in just its red component, we sample the <code>r</code> component of the texture as the sampled alpha value. By varying the output color's alpha value, the resulting pixel will be transparent for all the glyph's background colors and non-transparent for the actual character pixels. We also multiply the RGB colors by the <code>textColor</code> uniform to vary the text color.</p>
+<p>We do need to enable <a href="24-blending.html">blending</a> for this to work though:</p>
+<pre><code>glEnable(GL_BLEND);
+glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);</code></pre>
+<p>For the projection matrix we'll be using an orthographic projection matrix. For rendering text we (usually) do not need perspective, and using an orthographic projection matrix also allows us to specify all vertex coordinates in screen coordinates if we set it up as follows:</p>
+<pre><code>glm::mat4 projection = glm::ortho(0.0f, 800.0f, 0.0f, 600.0f);</code></pre>
+<p>We set the projection matrix's bottom parameter to <code>0.0f</code> and its top parameter equal to the window's height. The result is that we specify coordinates with <code>y</code> values ranging from the bottom part of the screen (<code>0.0f</code>) to the top part of the screen (<code>600.0f</code>). This means that the point (<code>0.0</code>, <code>0.0</code>) now corresponds to the bottom-left corner.</p>
+<p>Last up is creating a VBO and VAO for rendering the quads. For now we reserve enough memory when initiating the VBO so that we can later update the VBO's memory when rendering characters:</p>
+<pre><code>unsigned int VAO, VBO;
+glGenVertexArrays(1, &amp;VAO);
+glGenBuffers(1, &amp;VBO);
+glBindVertexArray(VAO);
+glBindBuffer(GL_ARRAY_BUFFER, VBO);
+glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 6 * 4, NULL, GL_DYNAMIC_DRAW);
+glEnableVertexAttribArray(0);
+glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), 0);
+glBindBuffer(GL_ARRAY_BUFFER, 0);
+glBindVertexArray(0);</code></pre>
+<p>The 2D quad requires <code>6</code> vertices of <code>4</code> floats each, so we reserve <code>6 * 4</code> floats of memory. Because we'll be updating the content of the VBO's memory quite often we'll allocate the memory with <code>GL_DYNAMIC_DRAW</code>.</p>
+<h3 id="render-line-of-text">Render line of text</h3>
+<p>To render a character, we extract the corresponding <code>Character</code> struct of the <code>Characters</code> map and calculate the quad's dimensions using the character's metrics. With the quad's calculated dimensions we dynamically generate a set of 6 vertices that we use to update the content of the memory managed by the VBO using <code>glBufferSubData</code>.</p>
+<p>We create a function called <code>RenderText</code> that renders a string of characters:</p>
+<pre><code>void RenderText(Shader &amp;s, std::string text, float x, float y, float scale, glm::vec3 color)
+{
+    // activate corresponding render state	
+    s.Use();
+    glUniform3f(glGetUniformLocation(s.Program, &quot;textColor&quot;), color.x, color.y, color.z);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(VAO);
+
+    // iterate through all characters
+    std::string::const_iterator c;
+    for (c = text.begin(); c != text.end(); c++)
+    {
+        Character ch = Characters[*c];
+
+        float xpos = x + ch.Bearing.x * scale;
+        float ypos = y - (ch.Size.y - ch.Bearing.y) * scale;
+
+        float w = ch.Size.x * scale;
+        float h = ch.Size.y * scale;
+        // update VBO for each character
+        float vertices[6][4] = {
+            { xpos,     ypos + h,   0.0f, 0.0f },            
+            { xpos,     ypos,       0.0f, 1.0f },
+            { xpos + w, ypos,       1.0f, 1.0f },
+
+            { xpos,     ypos + h,   0.0f, 0.0f },
+            { xpos + w, ypos,       1.0f, 1.0f },
+            { xpos + w, ypos + h,   1.0f, 0.0f }           
+        };
+        // render glyph texture over quad
+        glBindTexture(GL_TEXTURE_2D, ch.textureID);
+        // update content of VBO memory
+        glBindBuffer(GL_ARRAY_BUFFER, VBO);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices); 
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        // render quad
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        // now advance cursors for next glyph (note that advance is number of 1/64 pixels)
+        x += (ch.Advance &gt;&gt; 6) * scale; // bitshift by 6 to get value in pixels (2^6 = 64)
+    }
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}</code></pre>
+<p>Most of the content of the function should be relatively self-explanatory: we first calculate the origin position of the quad (as <code>xpos</code> and <code>ypos</code>) and the quad's size (as <code>w</code> and <code>h</code>) and generate a set of 6 vertices to form the 2D quad; note that we scale each metric by <code>scale</code>. We then update the content of the VBO and render the quad.</p>
+<p>The following line of code requires some extra attention though:</p>
+<pre><code>float ypos = y - (ch.Size.y - ch.Bearing.y);</code></pre>
+<p>Some characters (like 'p' or 'g') are rendered slightly below the baseline, so the quad should also be positioned slightly below <code>RenderText</code>'s <code>y</code> value. The exact amount we need to offset <code>ypos</code> below the baseline can be figured out from the glyph metrics:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter48/glyph-offset.png" alt="Offset below baseline of glyph to position 2D quad" width="388" height="253" loading="lazy">
+</figure>
+<p>To calculate this distance e.g. offset we need to figure out the distance a glyph extends below the baseline; this distance is indicated by the red arrow. As you can see from the glyph metrics, we can calculate the length of this vector by subtracting <code>bearingY</code> from the glyph's (bitmap) height. This value is then <code>0.0</code> for characters that rest on the baseline (like 'X') and positive for characters that reside slightly below the baseline (like 'g' or 'j').</p>
+<p>If you did everything correct you should now be able to successfully render strings of text with the following statements:</p>
+<pre><code>RenderText(shader, &quot;This is sample text&quot;, 25.0f, 25.0f, 1.0f, glm::vec3(0.5, 0.8f, 0.2f));
+RenderText(shader, &quot;(C) LearnOpenGL.com&quot;, 540.0f, 570.0f, 0.5f, glm::vec3(0.3, 0.7f, 0.9f));</code></pre>
+<p>This should then look similar to the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter48/text-rendering.png" alt="Image of text rendering with OpenGL using FreeType" width="600" height="470" loading="lazy">
+</figure>
+<p>You can find the code of this example <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/2.text_rendering/text_rendering.cpp">here</a>.</p>
+<p>To give you a feel for how we calculated the quad's vertices, we can disable blending to see what the actual rendered quads look like:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter48/text-rendering-quads.png" alt="Image of quads without transparency for text rendering in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>Here you can clearly see most quads resting on the (imaginary) baseline while the quads that corresponds to glyphs like 'p' or '(' are shifted downwards.</p>
+<h2 id="going-further">Going further</h2>
+<p>This chapter demonstrated a text rendering technique with TrueType fonts using the FreeType library. The approach is flexible, scalable, and works with many character encodings. However, this approach is likely going to be overkill for your application as we generate and render textures for each glyph. Performance-wise, bitmap fonts are preferable as we only need one texture for all our glyphs. The best approach would be to combine the two approaches by dynamically generating a bitmap font texture featuring all character glyphs as loaded with FreeType.  This saves the renderer from a significant amount of texture switches and, based on how tight each glyph is packed, could save quite some performance.</p>
+<p>Another issue with FreeType font bitmaps is that the glyph textures are stored with a fixed font size, so a significant amount of scaling may introduce jagged edges. Furthermore, rotations applied to the glyphs will cause them to appear blurry. This can be mitigated by, instead of storing the actual rasterized pixel colors, storing the distance to the closest glyph outline per pixel. This technique is called <strong>signed distance field fonts</strong> and Valve published a <a href="https://steamcdn-a.akamaihd.net/apps/valve/2007/SIGGRAPH2007_AlphaTestedMagnification.pdf">paper</a> a few years ago about their implementation of this technique which works surprisingly well for 3D rendering applications.</p>
+<h2 id="further-reading">Further reading</h2>
+<ul>
+  <li><a href="https://www.websiteplanet.com/blog/best-free-fonts/">70+ Best Free Fonts for Designers</a>: summarized list of a large group of fonts to use in your project for personal or commercial use.</li>
+  <li><a href="https://blog.fantasyonline2.com/blog/devlog-61-pxengine">Devlog #61 - PxEngine</a>: developers from Fantasy Online 2 talking about their WebGL approach of rendering TTF fonts via signed distance rendering.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="47-debugging.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Debugging</span>
+        </a>
+        <a href="49-breakout.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Breakout</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

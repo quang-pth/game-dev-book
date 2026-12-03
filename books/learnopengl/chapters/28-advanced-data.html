@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Advanced Data — Learn OpenGL</title>
+<meta name="description" content="Advanced Data — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">28 · Advanced Data</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#batching-vertex-attributes">Batching vertex attributes</a></li>
+<li><a href="#copying-buffers">Copying buffers</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced OpenGL · 28</p>
+      <h1>Advanced Data</h1>
+
+      <div lang="en">
+<p>Throughout most chapters we've been extensively using buffers in OpenGL to store data on the GPU. This chapter we'll briefly discuss a few alternative approaches to managing buffers.</p>
+<p>A buffer in OpenGL is, at its core, an object that manages a certain piece of GPU memory and nothing more. We give meaning to a buffer when binding it to a specific <strong>buffer target</strong>. A buffer is only a vertex array buffer when we bind it to <code>GL_ARRAY_BUFFER</code>, but we could just as easily bind it to <code>GL_ELEMENT_ARRAY_BUFFER</code>. OpenGL internally stores a reference to the buffer per target and, based on the target, processes the buffer differently.</p>
+<p>So far we've been filling the buffer's memory by calling <code>glBufferData</code>, which allocates a piece of GPU memory and adds data into this memory. If we were to pass <code>NULL</code> as its data argument, the function would only allocate memory and not fill it. This is useful if we first want to <em>reserve</em> a specific amount of memory and later come back to this buffer.</p>
+<p>Instead of filling the entire buffer with one function call we can also fill specific regions of the buffer by calling <code>glBufferSubData</code>. This function expects a buffer target, an offset, the size of the data and the actual data as its arguments. What's new with this function is that we can now give an offset that specifies from <em>where</em> we want to fill the buffer. This allows us to insert/update only certain parts of the buffer's memory. Do note that the buffer should have enough allocated memory so a call to <code>glBufferData</code> is necessary before calling <code>glBufferSubData</code> on the buffer.</p>
+<pre><code>glBufferSubData(GL_ARRAY_BUFFER, 24, sizeof(data), &amp;data); // Range: [24, 24 + sizeof(data)]</code></pre>
+<p>Yet another method for getting data into a buffer is to ask for a pointer to the buffer's memory and directly copy the data in memory yourself. By calling <code>glMapBuffer</code> OpenGL returns a pointer to the currently bound buffer's memory for us to operate on:</p>
+<pre><code>float data[] = {
+  0.5f, 1.0f, -0.35f
+  [...]
+};
+glBindBuffer(GL_ARRAY_BUFFER, buffer);
+// get pointer
+void *ptr = glMapBuffer(GL_ARRAY_BUFFER, GL_WRITE_ONLY);
+// now copy data into memory
+memcpy(ptr, data, sizeof(data));
+// make sure to tell OpenGL we're done with the pointer
+glUnmapBuffer(GL_ARRAY_BUFFER);</code></pre>
+<p>By telling OpenGL we're finished with the pointer operations via <code>glUnmapBuffer</code>, OpenGL knows you're done. By unmapping, the pointer becomes invalid and the function returns <code>GL_TRUE</code> if OpenGL was able to map your data successfully to the buffer.</p>
+<p>Using <code>glMapBuffer</code> is useful for directly mapping data to a buffer, without first storing it in temporary memory. Think of directly reading data from file and copying it into the buffer's memory.</p>
+<h2 id="batching-vertex-attributes">Batching vertex attributes</h2>
+<p>Using <code>glVertexAttribPointer</code> we were able to specify the attribute layout of the vertex array buffer's content. Within the vertex array buffer we <strong>interleaved</strong> the attributes; that is, we placed the position, normal and/or texture coordinates next to each other in memory for each vertex. Now that we know a bit more about buffers we can take a different approach.</p>
+<p>What we could also do is batch all the vector data into large chunks per attribute type instead of interleaving them. Instead of an interleaved layout <code>123123123123</code> we take a batched approach <code>111122223333</code>.</p>
+<p>When loading vertex data from file you generally retrieve an array of positions, an array of normals and/or an array of texture coordinates. It may cost some effort to combine these arrays into one large array of interleaved data. Taking the batching approach is then an easier solution that we can easily implement using <code>glBufferSubData</code>:</p>
+<pre><code>float positions[] = { ... };
+float normals[] = { ... };
+float tex[] = { ... };
+// fill buffer
+glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(positions), &amp;positions);
+glBufferSubData(GL_ARRAY_BUFFER, sizeof(positions), sizeof(normals), &amp;normals);
+glBufferSubData(GL_ARRAY_BUFFER, sizeof(positions) + sizeof(normals), sizeof(tex), &amp;tex);</code></pre>
+<p>This way we can directly transfer the attribute arrays as a whole into the buffer without first having to process them. We could have also combined them in one large array and fill the buffer right away using <code>glBufferData</code>, but using <code>glBufferSubData</code> lends itself perfectly for tasks like these.</p>
+<p>We'll also have to update the vertex attribute pointers to reflect these changes:</p>
+<pre><code>glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), 0);  
+glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)(sizeof(positions)));  
+glVertexAttribPointer(
+  2, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)(sizeof(positions) + sizeof(normals)));</code></pre>
+<p>Note that the <code>stride</code> parameter is equal to the size of the vertex attribute, since the next vertex attribute vector can be found directly after its 3 (or 2) components.</p>
+<p>This gives us yet another approach of setting and specifying vertex attributes. Using either approach is feasible, it is mostly a more organized way to set vertex attributes. However, the interleaved approach is still the recommended approach as the vertex attributes for each vertex shader run are then closely aligned in memory.</p>
+<h2 id="copying-buffers">Copying buffers</h2>
+<p>Once your buffers are filled with data you may want to share that data with other buffers or perhaps copy the buffer's content into another buffer. The function <code>glCopyBufferSubData</code> allows us to copy the data from one buffer to another buffer with relative ease. The function's prototype is as follows:</p>
+<pre><code>void glCopyBufferSubData(GLenum readtarget, GLenum writetarget, GLintptr readoffset,
+                         GLintptr writeoffset, GLsizeiptr size);</code></pre>
+<p>The <code>readtarget</code> and <code>writetarget</code> parameters expect to give the buffer targets that we want to copy from and to. We could for example copy from a  <code>VERTEX_ARRAY_BUFFER</code> buffer to a <code>VERTEX_ELEMENT_ARRAY_BUFFER</code> buffer by specifying those buffer targets as the read and write targets respectively. The buffers currently bound to those buffer targets will then be affected.</p>
+<p>But what if we wanted to read and write data into two different buffers that are both vertex array buffers? We can't bind two buffers at the same time to the same buffer target. For this reason, and this reason alone, OpenGL gives us two more buffer targets called <code>GL_COPY_READ_BUFFER</code> and <code>GL_COPY_WRITE_BUFFER</code>. We then bind the buffers of our choice to these new buffer targets and set those targets as the <code>readtarget</code> and <code>writetarget</code> argument.</p>
+<p><code>glCopyBufferSubData</code> then reads data of a given <code>size</code> from a given <code>readoffset</code> and writes it into the <code>writetarget</code> buffer at <code>writeoffset</code>. An example of copying the content of two vertex array buffers is shown below:</p>
+<pre><code>glBindBuffer(GL_COPY_READ_BUFFER, vbo1);
+glBindBuffer(GL_COPY_WRITE_BUFFER, vbo2);
+glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, 0, 0, 8 * sizeof(float));</code></pre>
+<p>We could've also done this by only binding the <code>writetarget</code> buffer to one of the new buffer target types:</p>
+<pre><code>float vertexData[] = { ... };
+glBindBuffer(GL_ARRAY_BUFFER, vbo1);
+glBindBuffer(GL_COPY_WRITE_BUFFER, vbo2);
+glCopyBufferSubData(GL_ARRAY_BUFFER, GL_COPY_WRITE_BUFFER, 0, 0, 8 * sizeof(float));</code></pre>
+<p>With some extra knowledge about how to manipulate buffers we can already use them in more interesting ways. The further you get in OpenGL, the more useful these new buffer methods start to become. In the <a href="29-advanced-glsl.html">next</a> chapter, where we'll discuss <strong>uniform buffer objects</strong>, we'll make good use of <code>glBufferSubData</code>.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="27-cubemaps.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Cubemaps</span>
+        </a>
+        <a href="29-advanced-glsl.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Advanced GLSL</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

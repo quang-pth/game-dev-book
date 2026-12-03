@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Light casters — Learn OpenGL</title>
+<meta name="description" content="Light casters — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">16 · Light casters</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#directional-light">Directional Light</a></li>
+<li><a href="#point-lights">Point lights</a>
+<ul>
+  <li><a href="#attenuation">Attenuation</a></li>
+</ul></li>
+<li><a href="#spotlight">Spotlight</a>
+<ul>
+  <li><a href="#flashlight">Flashlight</a></li>
+  <li><a href="#smooth-soft-edges">Smooth/Soft edges</a></li>
+  <li><a href="#exercises">Exercises</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Lighting · 16</p>
+      <h1>Light casters</h1>
+
+      <div lang="en">
+<p>All the lighting we've used so far came from a single source that is a single point in space. It gives good results, but in the real world we have several types of light that each act different. A light source that <em>casts</em> light upon objects is called a <strong>light caster</strong>. In this chapter we'll discuss several different types of light casters. Learning to simulate different light sources is yet another tool in your toolbox to further enrich your environments.</p>
+<p>We'll first discuss a directional light, then a point light which is an extension of what we had before, and lastly we'll discuss spotlights. In the <a href="17-multiple-lights.html">next</a> chapter we'll combine several of these different light types into one scene.</p>
+<h2 id="directional-light">Directional Light</h2>
+<p>When a light source is far away the light rays coming from the light source are close to parallel to each other. It looks like all the light rays are coming from the same direction, regardless of where the object and/or the viewer is. When a light source is modeled to be <em>infinitely</em> far away it is called a <strong>directional light</strong> since all its light rays have the same direction; it is independent of the location of the light source.</p>
+<p>A fine example of a directional light source is the sun as we know it. The sun is not infinitely far away from us, but it is so far away that we can perceive it as being infinitely far away  in the lighting calculations. All the light rays from the sun are then modeled as parallel light rays as we can see in the following image:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter16/light-casters-directional.png" alt="" width="515" height="322" loading="lazy">
+</figure>
+<p>Because all the light rays are parallel it does not matter how each object relates to the light source's position since the light direction remains the same for each object in the scene. Because the light's direction vector stays the same, the lighting calculations will be similar for each object in the scene.</p>
+<p>We can model such a directional light by defining a light direction vector instead of a position vector. The shader calculations remain mostly the same except this time we directly use the light's <code>direction</code> vector instead of calculating the <code>lightDir</code> vector using the light's <code>position</code> vector:</p>
+<pre><code>struct Light {
+    // vec3 position; // no longer necessary when using directional lights.
+    vec3 direction;
+  
+    vec3 ambient;
+    vec3 diffuse;
+    vec3 specular;
+};
+[...]
+void main()
+{
+  vec3 lightDir = normalize(-light.direction);
+  [...]
+}</code></pre>
+<p>Note that we first negate the <code>light.direction</code> vector. The lighting calculations we used so far expect the light direction to be a direction from the fragment <strong>towards</strong> the light source, but people generally prefer to specify a directional light as a global direction pointing <strong>from</strong> the light source. Therefore we have to negate the global light direction vector to switch its direction; it's now a direction vector pointing towards the light source. Also, be sure to normalize the vector since it is unwise to assume the input vector to be a unit vector.</p>
+<p>The resulting <code>lightDir</code> vector is then used as before in the diffuse and specular computations.</p>
+<p>To clearly demonstrate that a directional light has the same effect on multiple objects we revisit the container party scene from the end of the <a href="09-coordinate-systems.html">Coordinate systems</a> chapter. In case you missed the party we defined 10 different <a href="https://learnopengl.com/code_viewer.php?code=lighting/light_casters_container_positions">container positions</a> and generated a different model matrix per container where each model matrix contained the appropriate local-to-world transformations:</p>
+<pre><code>for(unsigned int i = 0; i &lt; 10; i++)
+{
+    glm::mat4 model = glm::mat4(1.0f);
+    model = glm::translate(model, cubePositions[i]);
+    float angle = 20.0f * i;
+    model = glm::rotate(model, glm::radians(angle), glm::vec3(1.0f, 0.3f, 0.5f));
+    lightingShader.setMat4(&quot;model&quot;, model);
+
+    glDrawArrays(GL_TRIANGLES, 0, 36);
+}</code></pre>
+<p>Also, don't forget to actually specify the direction of the light source (note that we define the  direction as a direction <strong>from</strong> the light source; you can quickly see the light's direction is pointing downwards):</p>
+<pre><code>lightingShader.setVec3(&quot;light.direction&quot;, -0.2f, -1.0f, -0.3f);</code></pre>
+<aside class="callout callout-note">
+<p>We've been passing the light's position and direction vectors as <code>vec3</code>s for a while now, but some people tend to prefer to keep all the vectors defined as <code>vec4</code>. When defining position vectors as a <code>vec4</code> it is important to set the <code>w</code> component to <code>1.0</code> so translation and projections are properly applied. However, when defining a direction vector as a <code>vec4</code> we don't want translations to have an effect (since they just represent directions, nothing more) so then we define the <code>w</code> component to be <code>0.0</code>.</p>
+<p>Direction vectors can then be represented as: <code>vec4(-0.2f, -1.0f, -0.3f, 0.0f)</code>. This can also function as an easy check for light types: you could check if the <code>w</code> component is equal to <code>1.0</code> to see that we now have a light's position vector and if <code>w</code> is equal to <code>0.0</code> we have a light's direction vector; so adjust the calculations based on that:</p>
+<pre><code>if(lightVector.w == 0.0) // note: be careful for floating point errors
+  // do directional light calculations
+else if(lightVector.w == 1.0)
+  // do light calculations using the light's position (as in previous chapters)</code></pre>
+<p>Fun fact: this is actually how the old OpenGL (fixed-functionality) determined if a light source was a directional light or a positional light source and adjusted its lighting based on that.</p>
+</aside>
+<p>If you'd now compile the application and fly through the scene it looks like there is a sun-like light source casting light on all the objects. Can you see that the diffuse and specular components all react as if there was a light source somewhere in the sky? It'll look something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter16/light-casters-directional-light.png" alt="" width="600" height="470" loading="lazy">
+</figure>
+<p>You can find the full source code of the application <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/5.1.light_casters_directional/light_casters_directional.cpp">here</a>.</p>
+<h2 id="point-lights">Point lights</h2>
+<p>Directional lights are great for global lights that illuminate the entire scene, but we usually also want several <strong>point lights</strong> scattered throughout the scene. A point light is a light source with a given position somewhere in a world that illuminates in all directions, where the light rays fade out over distance. Think of light bulbs and torches as light casters that act as a point light.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter16/light-casters-point.png" alt="" width="591" height="322" loading="lazy">
+</figure>
+<p>In the earlier chapters we've been working with a simplistic point light. We had a light source at a given position that scatters light in all directions from that given light position. However, the light source we defined simulated light rays that never fade out thus making it look like the light source is extremely strong. In most 3D applications we'd like to simulate a light source that only illuminates an area close to the light source and not the entire scene.</p>
+<p>If you'd add the 10 containers to the lighting scene from the previous chapters, you'd notice that the container all the way in the back is lit with the same intensity as the container in front of the light; there is no logic yet that diminishes light over distance. We want the container in the back to only be slightly lit in comparison to the containers close to the light source.</p>
+<h3 id="attenuation">Attenuation</h3>
+<p>To reduce the intensity of light over the distance a light ray travels is generally called <strong>attenuation</strong>. One way to reduce the light intensity over distance is to simply use a linear equation. Such an equation would linearly reduce the light intensity over the distance thus making sure that objects at a distance are less bright. However, such a linear function tends to look a bit fake. In the real world, lights are generally quite bright standing close by, but the brightness of a light source diminishes quickly at a distance; the remaining light intensity  then slowly diminishes over distance. We are thus in need of a different equation for reducing the light's intensity.</p>
+<p>Luckily some smart people already figured this out for us. The following formula calculates an attenuation value based on a fragment's distance to the light source which we later multiply with the light's intensity vector:</p>
+<p>\begin{equation} F_{att} = \frac{1.0}{K_c + K_l * d + K_q * d^2} \end{equation}</p>
+<p>Here <math><mi>d</mi></math> represents the distance from the fragment to the light source. Then to calculate the attenuation value we define 3 (configurable) terms: a <strong>constant</strong> term <math><msub><mi>K</mi><mi>c</mi></msub></math>, a <strong>linear</strong> term <math><msub><mi>K</mi><mi>l</mi></msub></math> and a <strong>quadratic</strong> term <math><msub><mi>K</mi><mi>q</mi></msub></math>.</p>
+<ul>
+  <li>The constant term is usually kept at <code>1.0</code> which is mainly there to make sure the denominator never gets smaller than <code>1</code> since it would otherwise boost the intensity with certain distances, which is not the effect we're looking for.</li>
+  <li>The linear term is multiplied with the distance value that reduces the intensity in a linear fashion.</li>
+  <li>The quadratic term is multiplied with the quadrant of the distance and sets a quadratic decrease of intensity for the light source. The quadratic term will be less significant compared to the linear term when the distance is small, but gets much larger as the distance grows.</li>
+</ul>
+<p>Due to the quadratic term the light will diminish mostly at a linear fashion until the distance becomes large enough for the quadratic term to surpass the linear term and then the light intensity will decrease a lot faster. The resulting effect is that the light is quite intense when at a close range, but quickly loses its brightness over distance until it eventually loses its brightness at a more slower pace. The following graph shows the effect such an attenuation has over a distance of <code>100</code>:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter16/attenuation.png" alt="" width="475" height="269" loading="lazy">
+</figure>
+<p>You can see that the light has the highest intensity when the distance is small, but as soon as the distance grows its intensity is significantly reduced and slowly reaches <code>0</code> intensity at around a distance of <code>100</code>. This is exactly what we want.</p>
+<h4 id="choosing-the-right-values">Choosing the right values</h4>
+<p>But at what values do we set those 3 terms? Setting the right values depend on many factors: the environment, the distance you want a light to cover, the type of light etc. In most cases, it simply is a question of experience and a moderate amount of tweaking. The following table shows some of the values these terms could take to simulate a realistic (sort of) light source that covers a specific radius (distance). The first column specifies the distance a light will cover with the given terms. These values are good starting points for most lights, with courtesy of <a href="http://www.ogre3d.org/tikiwiki/tiki-index.php?page=-Point+Light+Attenuation">Ogre3D's wiki</a>:</p>
+<div class="table-wrap"><table>
+<tr><th>Distance</th><th>Constant</th><th>Linear</th><th>Quadratic</th></tr>
+<tr><td><code>7</code></td><td><code>1.0</code></td><td><code>0.7</code></td><td><code>1.8</code></td></tr>
+<tr><td><code>13</code></td><td><code>1.0</code></td><td><code>0.35</code></td><td><code>0.44</code></td></tr>
+<tr><td><code>20</code></td><td><code>1.0</code></td><td><code>0.22</code></td><td><code>0.20</code></td></tr>
+<tr><td><code>32</code></td><td><code>1.0</code></td><td><code>0.14</code></td><td><code>0.07</code></td></tr>
+<tr><td><code>50</code></td><td><code>1.0</code></td><td><code>0.09</code></td><td><code>0.032</code></td></tr>
+<tr><td><code>65</code></td><td><code>1.0</code></td><td><code>0.07</code></td><td><code>0.017</code></td></tr>
+<tr><td><code>100</code></td><td><code>1.0</code></td><td><code>0.045</code></td><td><code>0.0075</code></td></tr>
+<tr><td><code>160</code></td><td><code>1.0</code></td><td><code>0.027</code></td><td><code>0.0028</code></td></tr>
+<tr><td><code>200</code></td><td><code>1.0</code></td><td><code>0.022</code></td><td><code>0.0019</code></td></tr>
+<tr><td><code>325</code></td><td><code>1.0</code></td><td><code>0.014</code></td><td><code>0.0007</code></td></tr>
+<tr><td><code>600</code></td><td><code>1.0</code></td><td><code>0.007</code></td><td><code>0.0002</code></td></tr>
+<tr><td><code>3250</code></td><td><code>1.0</code></td><td><code>0.0014</code></td><td><code>0.000007</code></td></tr>
+</table></div>
+<p>As you can see, the constant term <math><msub><mi>K</mi><mi>c</mi></msub></math> is kept at <code>1.0</code> in all cases. The linear term <math><msub><mi>K</mi><mi>l</mi></msub></math> is usually quite small to cover larger distances and the quadratic term <math><msub><mi>K</mi><mi>q</mi></msub></math> is even smaller. Try to experiment a bit with these values to see their effect in your implementation. In our environment a distance of <code>32</code> to <code>100</code> is generally enough for most lights.</p>
+<h4 id="implementing-attenuation">Implementing attenuation</h4>
+<p>To implement attenuation we'll be needing 3 extra values in the fragment shader: namely the constant, linear and quadratic terms of the equation. These are best stored in the <code>Light</code> struct we defined earlier. Note that we need to calculate <code>lightDir</code> again using <code>position</code> as this is a point light (as we did in the previous chapter) and not a directional light.</p>
+<pre><code>struct Light {
+    vec3 position;  
+  
+    vec3 ambient;
+    vec3 diffuse;
+    vec3 specular;
+	
+    float constant;
+    float linear;
+    float quadratic;
+};</code></pre>
+<p>Then we set the terms in our application: we want the light to cover a distance of <code>50</code> so we'll use the appropriate constant, linear and quadratic terms from the table:</p>
+<pre><code>lightingShader.setFloat(&quot;light.constant&quot;,  1.0f);
+lightingShader.setFloat(&quot;light.linear&quot;,    0.09f);
+lightingShader.setFloat(&quot;light.quadratic&quot;, 0.032f);</code></pre>
+<p>Implementing attenuation in the fragment shader is relatively straightforward: we simply calculate an attenuation value based on the equation and multiply this with the ambient, diffuse and specular components.</p>
+<p>We do need the distance to the light source for the equation to work though. Remember how we can calculate the length of a vector? We can retrieve the distance term by calculating the difference vector between the fragment and the light source and take that resulting vector's length. We can use GLSL's built-in <code>length</code> function for that purpose:</p>
+<pre><code>float distance    = length(light.position - FragPos);
+float attenuation = 1.0 / (light.constant + light.linear * distance + 
+    		    light.quadratic * (distance * distance));</code></pre>
+<p>Then we include this attenuation value in the lighting calculations by multiplying the attenuation value with the ambient, diffuse and specular colors.</p>
+<aside class="callout callout-note">
+<p>We could leave the ambient component alone so ambient lighting is not decreased over distance, but if we were to use more than 1 light source all the ambient components will start to stack up. In that case we want to attenuate ambient lighting as well. Simply play around with what's best for your environment.</p>
+</aside>
+<pre><code>ambient  *= attenuation; 
+diffuse  *= attenuation;
+specular *= attenuation;</code></pre>
+<p>If you'd run the application you'd get something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter16/light-casters-point-light.png" alt="" width="600" height="469" loading="lazy">
+</figure>
+<p>You can see that right now only the front containers are lit with the closest container being the brightest. The containers in the back are not lit at all since they're too far from the light source. You can find the source code of the application <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/5.2.light_casters_point/light_casters_point.cpp">here</a>.</p>
+<p>A point light is thus a light source with a configurable location and attenuation applied to its lighting calculations. Yet another type of light for our lighting arsenal.</p>
+<h2 id="spotlight">Spotlight</h2>
+<p>The last type of light we're going to discuss is a <strong>spotlight</strong>. A spotlight is a light source that is located somewhere in the environment that, instead of shooting light rays in all directions, only shoots them in a specific direction. The result is that only the objects within a certain radius of the spotlight's direction are lit and everything else stays dark. A good example of a spotlight would be a street lamp or a flashlight.</p>
+<p>A spotlight in OpenGL is represented by a world-space position, a direction and a <strong>cutoff</strong> angle that specifies the radius of the spotlight. For each fragment we calculate if the fragment is between the spotlight's cutoff directions (thus in its cone) and if so, we lit the fragment accordingly. The following image gives you an idea of how a spotlight works:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter16/light-casters-spotlight-angles.png" alt="" width="447" height="322" loading="lazy">
+</figure>
+<ul>
+  <li><code>LightDir</code>: the vector pointing from the fragment to the light source.</li>
+  <li><code>SpotDir</code>: the direction the spotlight is aiming at.</li>
+  <li><code>Phi</code> <math><mi>ϕ</mi></math>: the cutoff angle that specifies the spotlight's radius. Everything outside this angle is not lit by the spotlight.</li>
+  <li><code>Theta</code> <math><mi>θ</mi></math>: the angle between the <code>LightDir</code> vector and the <code>SpotDir</code> vector. The <math><mi>θ</mi></math> value should be smaller than <math><mrow><mi mathvariant="normal">Φ</mi><mspace></mspace></mrow></math> to be inside the spotlight.</li>
+</ul>
+<p>So what we basically need to do, is calculate the dot product (returns the cosine of the angle between two unit vectors) between the <code>LightDir</code> vector and the <code>SpotDir</code> vector and compare this with the cutoff angle <math><mi>ϕ</mi></math>. Now that you (sort of) understand what a spotlight is all about we're going to create one in the form of a flashlight.</p>
+<h3 id="flashlight">Flashlight</h3>
+<p>A flashlight is a spotlight located at the viewer's position and usually aimed straight ahead from the player's perspective. A flashlight is basically a normal spotlight, but with its position and direction continually updated based on the player's position and orientation.</p>
+<p>So, the values we're going to need for the fragment shader are the spotlight's position vector (to calculate the fragment-to-light's direction vector), the spotlight's direction vector and the cutoff angle. We can store these values in the <code>Light</code> struct:</p>
+<pre><code>struct Light {
+    vec3  position;
+    vec3  direction;
+    float cutOff;
+    ...
+};</code></pre>
+<p>Next we pass the appropriate values to the shader:</p>
+<pre><code>lightingShader.setVec3(&quot;light.position&quot;,  camera.Position);
+lightingShader.setVec3(&quot;light.direction&quot;, camera.Front);
+lightingShader.setFloat(&quot;light.cutOff&quot;,   glm::cos(glm::radians(12.5f)));</code></pre>
+<p>As you can see we're not setting an angle for the cutoff value but calculate the cosine value based on an angle and pass the cosine result to the fragment shader. The reason for this is that in the fragment shader we're calculating the dot product between the <code>LightDir</code> and the <code>SpotDir</code> vector and the dot product returns a cosine value and not an angle; and we can't directly compare an angle with a cosine value. To get the angle in the shader we then have to calculate the inverse cosine of the dot product's result which is an expensive operation. So to save some performance we calculate the cosine value of a given cutoff angle beforehand and pass this result to the fragment shader. Since both angles are now represented as cosines, we can directly compare between them without expensive operations.</p>
+<p>Now what's left to do is calculate the theta <math><mi>θ</mi></math> value and compare this with the cutoff <math><mi>ϕ</mi></math> value to determine if we're in or outside the spotlight:</p>
+<pre><code>float theta = dot(lightDir, normalize(-light.direction));
+    
+if(theta &gt; light.cutOff) 
+{       
+  // do lighting calculations
+}
+else  // else, use ambient light so scene isn't completely dark outside the spotlight.
+  color = vec4(light.ambient * vec3(texture(material.diffuse, TexCoords)), 1.0);</code></pre>
+<p>We first calculate the dot product between the <code>lightDir</code> vector and the negated <code>direction</code> vector (negated, because we want the vectors to point towards the light source, instead of from). Be sure to normalize all the relevant vectors.</p>
+<aside class="callout callout-note">
+<p>You may be wondering why there is a <code>&gt;</code> sign instead of a <code>&lt;</code> sign in the <code>if</code> guard. Shouldn't <code>theta</code> be smaller than the light's cutoff value to be inside the spotlight? That is right, but don't forget angle values are represented as cosine values and an angle of <code>0</code> degrees is represented as the cosine value of <code>1.0</code> while an angle of <code>90</code> degrees is represented as the cosine value of <code>0.0</code> as you can see here:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter16/light-casters-cos.png" alt="" width="394" height="244" loading="lazy">
+</figure>
+<p>You can now see that the closer the cosine value is to <code>1.0</code> the smaller its angle. Now it makes sense why <code>theta</code> needs to be larger than the cutoff value. The cutoff value is currently set at the cosine of <code>12.5</code> which is equal to <code>0.976</code> so a cosine <code>theta</code> value between <code>0.976</code> and <code>1.0</code> would result in the fragment being lit as if inside the spotlight.</p>
+</aside>
+<p>Running the application results in a spotlight that only lights the fragments that are directly inside the cone of the spotlight. It'll look something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter16/light-casters-spotlight-hard.png" alt="" width="600" height="469" loading="lazy">
+</figure>
+<p>You can find the full source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/5.3.light_casters_spot/light_casters_spot.cpp">here</a>.</p>
+<p>It still looks a bit fake though, mostly because the spotlight has hard edges. Wherever a fragment reaches the edge of the spotlight's cone it is shut down completely instead of with a nice smooth fade. A realistic spotlight would reduce the light gradually around its edges.</p>
+<h3 id="smooth-soft-edges">Smooth/Soft edges</h3>
+<p>To create the effect of a smoothly-edged spotlight we want to simulate a spotlight having an <strong>inner</strong> and an <strong>outer</strong> cone. We can set the inner cone as the cone defined in the previous section, but we also want an outer cone that gradually dims the light from the inner to the edges of the outer cone.</p>
+<p>To create an outer cone we simply define another cosine value that represents the angle between the spotlight's direction vector and the outer cone's vector (equal to its radius). Then, if a fragment is between the inner and the outer cone it should calculate an intensity value between <code>0.0</code> and <code>1.0</code>. If the fragment is inside the inner cone its intensity is equal to <code>1.0</code> and <code>0.0</code> if the fragment is outside the outer cone.</p>
+<p>We can calculate such a value using the following equation:
+  
+  \begin{equation} I = \frac{\theta - \gamma}{\epsilon} \end{equation}
+  
+  Here <math><mi>ϵ</mi></math> (epsilon) is the cosine difference between the inner (<math><mi>ϕ</mi></math>) and the outer cone (<math><mi>γ</mi></math>) (<math><mrow><mi>ϵ</mi><mo>=</mo><mi>ϕ</mi><mo>−</mo><mi>γ</mi></mrow></math>). The resulting <math><mi>I</mi></math> value is then the  intensity of the spotlight at the current fragment.</p>
+<p>It is a bit hard to visualize how this formula actually works so let's try it out with a few sample values:</p>
+<div class="table-wrap"><table>
+<tr><th><math><mi>θ</mi></math></th><th><math><mi>θ</mi></math> in degrees</th><th><math><mi>ϕ</mi></math> (inner cutoff)</th><th><math><mi>ϕ</mi></math> in degrees</th><th><math><mi>γ</mi></math> (outer cutoff)</th><th><math><mi>γ</mi></math> in degrees</th><th><math><mi>ϵ</mi></math></th><th><math><mi>I</mi></math></th></tr>
+<tr><td><code>0.87</code></td><td><code>30</code></td><td><code>0.91</code></td><td><code>25</code></td><td><code>0.82</code></td><td><code>35</code></td><td><code>0.91 - 0.82 = 0.09</code></td><td><code>0.87 - 0.82 / 0.09 = 0.56</code></td></tr>
+<tr><td><code>0.9</code></td><td><code>26</code></td><td><code>0.91</code></td><td><code>25</code></td><td><code>0.82</code></td><td><code>35</code></td><td><code>0.91 - 0.82 = 0.09</code></td><td><code>0.9 - 0.82 / 0.09 = 0.89</code></td></tr>
+<tr><td><code>0.97</code></td><td><code>14</code></td><td><code>0.91</code></td><td><code>25</code></td><td><code>0.82</code></td><td><code>35</code></td><td><code>0.91 - 0.82 = 0.09</code></td><td><code>0.97 - 0.82 / 0.09 = 1.67</code></td></tr>
+<tr><td><code>0.83</code></td><td><code>34</code></td><td><code>0.91</code></td><td><code>25</code></td><td><code>0.82</code></td><td><code>35</code></td><td><code>0.91 - 0.82 = 0.09</code></td><td><code>0.83 - 0.82 / 0.09 = 0.11</code></td></tr>
+<tr><td><code>0.64</code></td><td><code>50</code></td><td><code>0.91</code></td><td><code>25</code></td><td><code>0.82</code></td><td><code>35</code></td><td><code>0.91 - 0.82 = 0.09</code></td><td><code>0.64 - 0.82 / 0.09 = -2.0</code></td></tr>
+<tr><td><code>0.966</code></td><td><code>15</code></td><td><code>0.9978</code></td><td><code>12.5</code></td><td><code>0.953</code></td><td><code>17.5</code></td><td><code>0.9978 - 0.953 = 0.0448</code></td><td><code>0.966 - 0.953 / 0.0448 = 0.29</code></td></tr>
+</table></div>
+<p>As you can see we're basically interpolating between the outer cosine and the inner cosine based on the <math><mi>θ</mi></math> value. If you still don't really see what's going on, don't worry, you can simply take the formula for granted and return here when you're much older and wiser.</p>
+<p>We now have an intensity value that is either negative when outside the spotlight, higher than <code>1.0</code> when inside the inner cone, and somewhere in between around the edges. If we properly clamp the values we don't need an <code>if-else</code> in the fragment shader anymore and we can simply multiply the light components with the calculated intensity value:</p>
+<pre><code>float theta     = dot(lightDir, normalize(-light.direction));
+float epsilon   = light.cutOff - light.outerCutOff;
+float intensity = clamp((theta - light.outerCutOff) / epsilon, 0.0, 1.0);    
+...
+// we'll leave ambient unaffected so we always have a little light.
+diffuse  *= intensity;
+specular *= intensity;
+...</code></pre>
+<p>Note that we use the <code>clamp</code> function that <strong>clamps</strong> its first argument between the values <code>0.0</code> and <code>1.0</code>. This makes sure the intensity values won't end up outside the [<code>0</code>, <code>1</code>] range.</p>
+<p>Make sure you add the <code>outerCutOff</code> value to the <code>Light</code> struct and set its uniform value in the application. For the following image an inner cutoff angle of <code>12.5</code> and an outer cutoff angle of <code>17.5</code> was used:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter16/light-casters-spotlight.png" alt="" width="600" height="469" loading="lazy">
+</figure>
+<p>Ahhh, that's much better. Play around with the inner and outer cutoff angles and try to create a spotlight that better suits your needs. You can find the source code of the application <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/5.4.light_casters_spot_soft/light_casters_spot_soft.cpp">here</a>.</p>
+<p>Such a flashlight/spotlight type of lamp is perfect for horror games and combined with directional and point lights the environment will really start to light up.</p>
+<h3 id="exercises">Exercises</h3>
+<ul>
+  <li>Try experimenting with all the different light types and their fragment shaders. Try inverting some vectors and/or use &lt; instead of &gt;. Try to explain the different visual outcomes.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="15-lighting-maps.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Lighting maps</span>
+        </a>
+        <a href="17-multiple-lights.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Multiple lights</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collision resolution — Learn OpenGL</title>
+<meta name="description" content="Collision resolution — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">55 · Collision resolution</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+  <li><a href="#collision-repositioning">Collision repositioning</a></li>
+  <li><a href="#collision-direction">Collision direction</a></li>
+  <li><a href="#aabb-circle-collision-resolution">AABB - Circle collision resolution</a></li>
+<li><a href="#player-ball-collisions">Player - ball collisions</a>
+<ul>
+  <li><a href="#sticky-paddle">Sticky paddle</a></li>
+  <li><a href="#the-bottom-edge">The bottom edge</a></li>
+</ul></li>
+<li><a href="#a-few-notes">A few notes</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · In Practice · 2D Game · Collisions · 55</p>
+      <h1>Collision resolution</h1>
+
+      <div lang="en">
+<p>At the end of the last chapter we had a working collision detection system. However, the ball does not react in any way to the detected collisions; it moves straight through all the bricks. We want the ball to <em>bounce</em> of the collided bricks. This chapter discusses how we can accomplish this so called <strong>collision resolution</strong> within the AABB - circle collision detection logic.</p>
+<p>Whenever a collision occurs we want two things to happen: we want to reposition the ball so it is no longer inside the other object and second, we want to change the direction of the ball's velocity so it looks like it's bouncing of the object.</p>
+<h3 id="collision-repositioning">Collision repositioning</h3>
+<p>To position the ball object outside the collided AABB we have to figure out the distance the ball penetrated the bounding box. For this we'll revisit the diagram from the previous chapter:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter55/collisions-aabb-circle-resolution.png" alt="Collision resolution between circle and AABB" width="600" height="299" loading="lazy">
+</figure>
+<p>Here the ball moved slightly into the AABB and a collision was detected. We now want to move the ball out of the shape so that it merely touches the AABB as if no collision occurred. To figure out how much we need to move the ball out of the AABB we need to retrieve the vector <math><mrow><mover style="color:#BF8040;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>, which is the level of penetration into the AABB. To get this vector <math><mrow><mover style="color:#BF8040;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>, we subtract <math><mrow><mover style="color:#00FF00;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> from the ball's radius. Vector <math><mrow><mover style="color:#00FF00;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> is the difference between closest point <math><mrow><mover style="color:#ff0000;"><mi>P</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> and the ball's center <math><mrow><mover style="color:#0000FF;"><mi>C</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>.</p>
+<p>Knowing <math><mrow><mover style="color:#BF8040;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>, we offset the ball's position by <math><mrow><mover style="color:#BF8040;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> positioning it directly against the AABB; the ball is now properly positioned.</p>
+<h3 id="collision-direction">Collision direction</h3>
+<p>Next we need to figure out how to update the ball's velocity after a collision. For Breakout we use the following rules to change the ball's velocity:</p>
+<ol>
+  <li>If the ball collides with the right or left side of an AABB, its horizontal velocity (<code>x</code>) is reversed.</li>
+  <li>If the ball collides with the bottom or top side of an AABB, its vertical velocity (<code>y</code>) is reversed.</li>
+</ol>
+<p>But how do we figure out the direction the ball hit the AABB? There are several approaches to this problem. One of them is that, instead of 1 AABB, we use 4 AABBs for each brick that we each position at one of its edges. This way we can determine which AABB and thus which edge was hit. However, a simpler approach exists with the help of the dot product.</p>
+<p>You probably still remember from the <a href="08-transformations.html">transformations</a> chapter that the dot product gives us the angle between two normalized vectors. What if we were to define four vectors pointing north, south, west, and east, and calculate the dot product between them and a given vector? The resulting dot product between these four direction vectors and the given vector that is highest (dot product's maximum value is <code>1.0f</code> which represents a <code>0</code> degree angle) is then the direction of the vector.</p>
+<p>This procedure looks as follows in code:</p>
+<pre><code>Direction VectorDirection(glm::vec2 target)
+{
+    glm::vec2 compass[] = {
+        glm::vec2(0.0f, 1.0f),	// up
+        glm::vec2(1.0f, 0.0f),	// right
+        glm::vec2(0.0f, -1.0f),	// down
+        glm::vec2(-1.0f, 0.0f)	// left
+    };
+    float max = 0.0f;
+    unsigned int best_match = -1;
+    for (unsigned int i = 0; i &lt; 4; i++)
+    {
+        float dot_product = glm::dot(glm::normalize(target), compass[i]);
+        if (dot_product &gt; max)
+        {
+            max = dot_product;
+            best_match = i;
+        }
+    }
+    return (Direction)best_match;
+}</code></pre>
+<p>The function compares <code>target</code> to each of the direction vectors in the <code>compass</code> array. The compass vector <code>target</code> is closest to in angle, is the direction returned to the function caller. Here <code>Direction</code> is part of an enum defined in the game class's header file:</p>
+<pre><code>enum Direction {
+	UP,
+	RIGHT,
+	DOWN,
+	LEFT
+};</code></pre>
+<p>Now that we know how to get vector <math><mrow><mover style="color:#BF8040;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math> and how to determine the direction the ball hit the AABB, we can start writing the collision resolution code.</p>
+<h3 id="aabb-circle-collision-resolution">AABB - Circle collision resolution</h3>
+<p>To calculate the required values for collision resolution we need a bit more information from the collision function(s) than just a <code>true</code> or <code>false</code>. We're now going to return a <strong>tuple</strong> of information that tells us if a collision occurred, what direction it occurred, and the difference vector <math><mrow><mover style="color:#BF8040;"><mi>R</mi><mo stretchy="false" class="chr-med wbk-med-acc" style="math-depth:0;">‾</mo></mover></mrow></math>. You can find the <code>tuple</code> container in the <code>&lt;tuple&gt;</code> header.</p>
+<p>To keep the code slightly more organized we'll typedef the collision relevant data as <code>Collision</code>:</p>
+<pre><code>typedef std::tuple&lt;bool, Direction, glm::vec2&gt; Collision;</code></pre>
+<p>Then we change the code of the <code>CheckCollision</code> function to not only return <code>true</code> or <code>false</code>, but also the direction and difference vector:</p>
+<pre><code>Collision CheckCollision(BallObject &amp;one, GameObject &amp;two) // AABB - AABB collision
+{
+    [...]
+    if (glm::length(difference) &lt;= one.Radius)
+        return std::make_tuple(true, VectorDirection(difference), difference);
+    else
+        return std::make_tuple(false, UP, glm::vec2(0.0f, 0.0f));
+}</code></pre>
+<p>The game's <code>DoCollision</code> function now doesn't just check if  a collision occurred, but also acts appropriately whenever a collision did occur. The function now calculates the level of penetration (as shown in the diagram at the start of this tutorial) and adds or subtracts it from the ball's position based on the direction of the collision.</p>
+<pre><code>void Game::DoCollisions()
+{
+    for (GameObject &amp;box : this-&gt;Levels[this-&gt;Level].Bricks)
+    {
+        if (!box.Destroyed)
+        {
+            Collision collision = CheckCollision(*Ball, box);
+            if (std::get&lt;0&gt;(collision)) // if collision is true
+            {
+                // destroy block if not solid
+                if (!box.IsSolid)
+                    box.Destroyed = true;
+                // collision resolution
+                Direction dir = std::get&lt;1&gt;(collision);
+                glm::vec2 diff_vector = std::get&lt;2&gt;(collision);
+                if (dir == LEFT || dir == RIGHT) // horizontal collision
+                {
+                    Ball-&gt;Velocity.x = -Ball-&gt;Velocity.x; // reverse horizontal velocity
+                    // relocate
+                    float penetration = Ball-&gt;Radius - std::abs(diff_vector.x);
+                    if (dir == LEFT)
+                        Ball-&gt;Position.x += penetration; // move ball to right
+                    else
+                        Ball-&gt;Position.x -= penetration; // move ball to left;
+                }
+                else // vertical collision
+                {
+                    Ball-&gt;Velocity.y = -Ball-&gt;Velocity.y; // reverse vertical velocity
+                    // relocate
+                    float penetration = Ball-&gt;Radius - std::abs(diff_vector.y);
+                    if (dir == UP)
+                        Ball-&gt;Position.y -= penetration; // move ball back up
+                    else
+                        Ball-&gt;Position.y += penetration; // move ball back down
+                }
+            }
+        }
+    }
+}</code></pre>
+<p>Don't get too scared by the function's complexity since it is basically a direct translation of the concepts introduced so far. First we check for a collision and if so, we destroy the block if it is non-solid. Then we obtain the collision direction <code>dir</code> and the vector <math><mrow><mover style="color:#00FF00;"><mi>V</mi><mo stretchy="false" class="wbk-acc" style="math-depth:0;">‾</mo></mover></mrow></math> as <code>diff_vector</code> from the tuple and finally do the collision resolution.</p>
+<p>We first check if the collision direction is either horizontal or vertical and then reverse the velocity accordingly. If horizontal, we calculate the penetration value <math><mrow><mi style="color:#BF8040;">R</mi></mrow></math> from the <code>diff_vector</code>'s x component and either add or subtract this from the ball's position. The same applies to the vertical collisions, but this time we operate on the <code>y</code> component of all the vectors.</p>
+<p>Running your application should now give you working collision resolution, but it's probably difficult to really see its effect since the ball will bounce towards the bottom edge as soon as you hit a single block and be lost forever. We can fix this by also handling player paddle collisions.</p>
+<h2 id="player-ball-collisions">Player - ball collisions</h2>
+<p>Collisions between the ball and the player is handled slightly different from what we've previously discussed, since this time the ball's horizontal velocity should be updated based on how far it hit the paddle from its center. The further the ball hits the paddle from its center, the stronger its horizontal velocity change should be.</p>
+<pre><code>void Game::DoCollisions()
+{
+    [...]
+    Collision result = CheckCollision(*Ball, *Player);
+    if (!Ball-&gt;Stuck &amp;&amp; std::get&lt;0&gt;(result))
+    {
+        // check where it hit the board, and change velocity based on where it hit the board
+        float centerBoard = Player-&gt;Position.x + Player-&gt;Size.x / 2.0f;
+        float distance = (Ball-&gt;Position.x + Ball-&gt;Radius) - centerBoard;
+        float percentage = distance / (Player-&gt;Size.x / 2.0f);
+        // then move accordingly
+        float strength = 2.0f;
+        glm::vec2 oldVelocity = Ball-&gt;Velocity;
+        Ball-&gt;Velocity.x = INITIAL_BALL_VELOCITY.x * percentage * strength; 
+        Ball-&gt;Velocity.y = -Ball-&gt;Velocity.y;
+        Ball-&gt;Velocity = glm::normalize(Ball-&gt;Velocity) * glm::length(oldVelocity);
+    } 
+}</code></pre>
+<p>After we checked collisions between the ball and each brick, we'll check if the ball collided with the player paddle. If so (and the ball is not stuck to the paddle) we calculate the percentage of how far the ball's center is moved from the paddle's center compared to the half-extent of the paddle. The horizontal velocity of the ball is then updated based on the distance it hit the paddle from its center. In addition to updating the horizontal velocity, we also have to reverse the y velocity.</p>
+<p>Note that the old velocity is stored as <code>oldVelocity</code>. The reason for storing the old velocity is that we update the horizontal velocity of the ball's velocity vector while keeping its <code>y</code> velocity constant. This would mean that the length of the vector constantly changes, which has the effect that the ball's velocity vector is much larger (and thus stronger) if the ball hit the edge of the paddle compared to if the ball would hit the center of the paddle. For this reason, the new velocity vector is normalized and multiplied by the length of the old velocity vector. This way, the velocity of the ball is always consistent, regardless of where it hits the paddle.</p>
+<h3 id="sticky-paddle">Sticky paddle</h3>
+<p>You may or may not have noticed it when you ran the code, but there is still a large issue with the  player and ball collision resolution. The following shows what may happen:</p>
+<div class="table-wrap"><video controls preload="metadata" loop src="../images/chapter55/collisions-sticky-paddle.mp4" poster="../images/chapter55/collisions-sticky-paddle.png" style="display:block;margin:0 auto;max-width:100%;height:auto" width="600"></video></div>
+<p>This issue is called the <strong>sticky paddle</strong> issue. This happens, because the player paddle moves with a high velocity towards the ball with the ball's center ending up inside the player paddle. Since we did not account for the case where the ball's center is inside an AABB, the game tries to continuously react to all the collisions. Once it finally breaks free, it will have reversed its <code>y</code> velocity so much that it's unsure whether to go up or down after breaking free.</p>
+<p>We can easily fix this behavior by introducing a small hack made possible by the fact that the we can always assume we have a collision at the top of the paddle. Instead of reversing the <code>y</code> velocity, we simply always return a positive <code>y</code> direction so whenever it does get stuck, it will immediately break free.</p>
+<pre><code> //Ball-&gt;Velocity.y = -Ball-&gt;Velocity.y;
+Ball-&gt;Velocity.y = -1.0f * abs(Ball-&gt;Velocity.y);</code></pre>
+<p>If you try hard enough the effect is still noticeable, but I personally find it an acceptable trade-off.</p>
+<h3 id="the-bottom-edge">The bottom edge</h3>
+<p>The only thing that is still missing from the classic Breakout recipe is some loss condition that resets the level and the player. Within the game class's <code>Update</code> function we want to check if the ball reached the bottom edge, and if so, reset the game.</p>
+<pre><code>void Game::Update(float dt)
+{
+    [...]
+    if (Ball-&gt;Position.y &gt;= this-&gt;Height) // did ball reach bottom edge?
+    {
+        this-&gt;ResetLevel();
+        this-&gt;ResetPlayer();
+    }
+}</code></pre>
+<p>The <code>ResetLevel</code> and <code>ResetPlayer</code> functions re-load the level and reset the objects' values to their original starting values. The game should now look a bit like this:</p>
+<div class="table-wrap"><video controls preload="metadata" loop src="../images/chapter55/collisions-complete.mp4" style="display:block;margin:0 auto;max-width:100%;height:auto" width="600"></video></div>
+<p>And there you have it, we just finished creating a clone of the classical Breakout game with similar mechanics. You can find the game class' source code here: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/progress/5.game.h">header</a>, <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/progress/5.game.cpp">code</a>.</p>
+<h2 id="a-few-notes">A few notes</h2>
+<p>Collision detection is a difficult topic of video game development and possibly its most challenging. Most collision detection and resolution schemes are combined with physics engines as found in most modern-day games. The collision scheme we used for the Breakout game is a very simple scheme and one specialized specifically for this type of game.</p>
+<p>It should be stressed that this type of collision detection and resolution is not perfect. It calculates possible collisions only per frame and only for the positions exactly as they are at that timestep; this means that if an object would have such a velocity that it would pass over another object within a single frame, it would look like it never collided with this object. So if there are framedrops, or you reach high enough velocities, this collision detection scheme will not hold.</p>
+<p>Several of the issues that can still occur:</p>
+<ul>
+  <li>If the ball goes too fast, it may skip over an object entirely within a single frame, not detecting any collisions.</li>
+  <li>If the ball hits more than one object within a single frame, it will have detected two collisions and reversed its velocity twice; not affecting its original velocity.</li>
+  <li>Hitting a corner of a brick could reverse the ball's velocity in the wrong direction since the distance it travels in a single frame could decide the difference between <code>VectorDirection</code> returning a vertical or horizontal direction.</li>
+</ul>
+<p>These chapters are however aimed to teach the readers the basics of several aspects of graphics and game-development. For this reason, this collision scheme serves its purpose; its understandable and works quite well in normal scenarios. Just keep in mind that there exist better (more complicated) collision schemes that work well in almost all scenarios (including movable objects) like the <strong>separating axis theorem</strong>.</p>
+<p>Thankfully, there exist large, practical, and often quite efficient physics engines (with timestep-independent collision schemes) for use in your own games. If you wish to delve further into such systems or need  more advanced physics and have trouble figuring out the mathematics, <a href="http://box2d.org/">Box2D</a> is a perfect 2D physics library for implementing physics and collision detection in your applications.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="54-collision-detection.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Collision detection</span>
+        </a>
+        <a href="56-particles.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Particles</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

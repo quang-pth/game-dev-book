@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera — Learn OpenGL</title>
+<meta name="description" content="Camera — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">10 · Camera</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+  <li><a href="#camera-view-space">Camera/View space</a></li>
+  <li><a href="#look-at">Look At</a></li>
+<li><a href="#walk-around">Walk around</a>
+<ul>
+  <li><a href="#movement-speed">Movement speed</a></li>
+</ul></li>
+<li><a href="#look-around">Look around</a>
+<ul>
+  <li><a href="#euler-angles">Euler angles</a></li>
+  <li><a href="#mouse-input">Mouse input</a></li>
+  <li><a href="#zoom">Zoom</a></li>
+</ul></li>
+<li><a href="#camera-class">Camera class</a>
+<ul>
+  <li><a href="#exercises">Exercises</a></li>
+</ul></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Getting started · 10</p>
+      <h1>Camera</h1>
+
+      <div lang="en">
+<p>In the previous chapter we discussed the view matrix and how we can use the view matrix to move around the scene (we moved backwards a little). OpenGL by itself is not familiar with the concept of a <em>camera</em>, but we can try to simulate one by moving all objects in the scene in the reverse direction, giving the illusion that <strong>we</strong> are moving.</p>
+<p>In this chapter we'll discuss how we can set up a camera in OpenGL. We will discuss a fly style camera that allows you to freely move around in a 3D scene. We'll also discuss keyboard and mouse input and finish with a custom camera class.</p>
+<h3 id="camera-view-space">Camera/View space</h3>
+<p>When we're talking about camera/view space we're talking about all the vertex coordinates as seen from the camera's perspective as the origin of the scene: the view matrix transforms all the world coordinates into view coordinates that are relative to the camera's position and direction. To define a camera we need its position in world space, the direction it's looking at, a vector pointing to the right and a vector pointing upwards from the camera. A careful reader may notice that we're actually going to create a coordinate system with 3 perpendicular unit axes with the camera's position as the origin.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter10/camera-axes.png" alt="" width="800" height="175" loading="lazy">
+</figure>
+<h4 id="1-camera-position">1. Camera position</h4>
+<p>Getting the camera position is easy. The camera position is a vector in world space that points to the camera's position. We set the camera at the same position we've set the camera in the previous chapter:</p>
+<pre><code>glm::vec3 cameraPos = glm::vec3(0.0f, 0.0f, 3.0f);</code></pre>
+<aside class="callout callout-note">
+<p>Don't forget that the positive z-axis is going through your screen towards you so if we want the camera to move backwards, we move along the positive z-axis.</p>
+</aside>
+<h4 id="2-camera-direction">2. Camera direction</h4>
+<p>The next vector required is the camera's direction e.g. at what direction it is pointing at. For now we let the camera point to the origin of our scene: <code>(0,0,0)</code>. Remember that if we subtract two vectors from each other we get a vector that's the difference of these two vectors? Subtracting the camera position vector from the scene's origin vector thus results in the direction vector we want. For the view matrix's coordinate system we want its z-axis to be positive and because by convention (in OpenGL) the camera points towards the negative z-axis we want to negate the direction vector. If we switch the subtraction order around we now get a vector pointing towards the camera's positive z-axis:</p>
+<pre><code>glm::vec3 cameraTarget = glm::vec3(0.0f, 0.0f, 0.0f);
+glm::vec3 cameraDirection = glm::normalize(cameraPos - cameraTarget);</code></pre>
+<aside class="callout callout-warning">
+<p>The name <em>direction</em> vector is not the best chosen name, since it is actually pointing in the reverse direction of what it is targeting.</p>
+</aside>
+<h4 id="3-right-axis">3. Right axis</h4>
+<p>The next vector that we need is a <em>right</em> vector that represents the positive x-axis of the camera space. To get the <em>right</em> vector we use a little trick by first specifying an <em>up</em> vector that points upwards (in world space). Then we do a cross product on the up vector and the direction vector from step 2. Since the result of a cross product is a vector perpendicular to both vectors, we will get a vector that points in the positive x-axis's direction (if we would switch the cross product order we'd get a vector that points in the negative x-axis):</p>
+<pre><code>glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f); 
+glm::vec3 cameraRight = glm::normalize(glm::cross(up, cameraDirection));</code></pre>
+<h4 id="4-up-axis">4. Up axis</h4>
+<p>Now that we have both the x-axis vector and the z-axis vector, retrieving the vector that points to the camera's positive y-axis is relatively easy: we take the cross product of the right and direction vector:</p>
+<pre><code>glm::vec3 cameraUp = glm::cross(cameraDirection, cameraRight);</code></pre>
+<p>With the help of the cross product and a few tricks we were able to create all the vectors that form the view/camera space. For the more mathematically inclined readers, this process is known as the <a href="http://en.wikipedia.org/wiki/Gram%E2%80%93Schmidt_process">Gram-Schmidt</a> process in linear algebra. Using these camera vectors we can now create a <strong>LookAt</strong> matrix that proves very useful for creating a camera.</p>
+<h3 id="look-at">Look At</h3>
+<p>A great thing about matrices is that if you define a coordinate space using 3 perpendicular (or non-linear) axes you can create a matrix with those 3 axes plus a translation vector and you can  transform any vector to that coordinate space by multiplying it with this matrix. This is exactly what the <em>LookAt</em></p>
+<div class="math-display" role="math" aria-label="LookAt = \begin{bmatrix} \color{red}{R_x} &amp; \color{red}{R_y} &amp; \color{red}{R_z} &amp; 0 \\ \color{green}{U_x} &amp; \color{green}{U_y} &amp; \color{green}{U_z} &amp; 0 \\ \color{blue}{D_x} &amp; \color{blue}{D_y} &amp; \color{blue}{D_z} &amp; 0 \\ 0 &amp; 0 &amp; 0  &amp; 1 \end{bmatrix} * \begin{bmatrix} 1 &amp; 0 &amp; 0 &amp; -\color{purple}{P_x} \\ 0 &amp; 1 &amp; 0 &amp; -\color{purple}{P_y} \\ 0 &amp; 0 &amp; 1 &amp; -\color{purple}{P_z} \\ 0 &amp; 0 &amp; 0  &amp; 1 \end{bmatrix}"><math display="block" class="tml-display" style="display:block math;"><mrow><mi>L</mi><mi>o</mi><mi>o</mi><mi>k</mi><mi>A</mi><mi>t</mi><mo>=</mo><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mrow><msub style="color:#ff0000;"><mi>R</mi><mi>x</mi></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mrow><msub style="color:#ff0000;"><mi>R</mi><mi>y</mi></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mrow><msub style="color:#ff0000;"><mi>R</mi><mi>z</mi></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mn>0</mn></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mrow><msub style="color:#00FF00;"><mi>U</mi><mi>x</mi></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mrow><msub style="color:#00FF00;"><mi>U</mi><mi>y</mi></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mrow><msub style="color:#00FF00;"><mi>U</mi><mi>z</mi></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mn>0</mn></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mrow><msub style="color:#0000FF;"><mi>D</mi><mi>x</mi></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mrow><msub style="color:#0000FF;"><mi>D</mi><mi>y</mi></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mrow><msub style="color:#0000FF;"><mi>D</mi><mi>z</mi></msub></mrow></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mn>0</mn></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mn>1</mn></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow><mo>∗</mo><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mn>1</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mrow><mo form="prefix" stretchy="false">−</mo><msub style="color:#BF0040;"><mi>P</mi><mi>x</mi></msub></mrow></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>1</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mrow><mo form="prefix" stretchy="false">−</mo><msub style="color:#BF0040;"><mi>P</mi><mi>y</mi></msub></mrow></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>1</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mrow><mo form="prefix" stretchy="false">−</mo><msub style="color:#BF0040;"><mi>P</mi><mi>z</mi></msub></mrow></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:5.9776pt;"><mn>0</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mn>1</mn></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow></mrow></math></div>
+<p>matrix does and now that we have 3 perpendicular axes and a position vector to define the camera space we can create our own LookAt matrix:
+  
+  
+  
+  Where <math><mrow><mi style="color:#ff0000;">R</mi></mrow></math> is the right vector, <math><mrow><mi style="color:#00FF00;">U</mi></mrow></math> is the up vector, <math><mrow><mi style="color:#0000FF;">D</mi></mrow></math> is the direction vector and <math><mrow><mi style="color:#BF0040;">P</mi></mrow></math> is the camera's position vector. Note that the rotation (left matrix) and translation (right matrix) parts are inverted (transposed and negated respectively) since we want to rotate and translate the world in the opposite direction of where we want the camera to move. Using this LookAt matrix as our view matrix effectively transforms all the world coordinates to the view space we just defined. The LookAt matrix then does exactly what it says: it creates a view matrix that <em>looks</em> at a given target.</p>
+<p>Luckily for us, GLM already does all this work for us. We only have to specify a camera position, a target position and a vector that represents the up vector in world space (the up vector we used for calculating the right vector). GLM then creates the LookAt matrix that we can use as our view matrix:</p>
+<pre><code>glm::mat4 view;
+view = glm::lookAt(glm::vec3(0.0f, 0.0f, 3.0f), 
+  		   glm::vec3(0.0f, 0.0f, 0.0f), 
+  		   glm::vec3(0.0f, 1.0f, 0.0f));</code></pre>
+<p>The <code>glm::LookAt</code> function requires a position, target and up vector respectively. This example creates a view matrix that is the same as the one we created in the previous chapter.</p>
+<p>Before delving into user input, let's get a little funky first by rotating the camera around our scene. We keep the target of the scene at <code>(0,0,0)</code>. We use a little bit of trigonometry to create an <code>x</code> and <code>z</code> coordinate each frame that represents a point on a circle and we'll use these for our camera position. By re-calculating the <code>x</code> and <code>y</code> coordinate over time we're traversing all the points in a circle and thus the camera rotates around the scene. We enlarge this circle by a pre-defined <code>radius</code> and create a new view matrix each frame using GLFW's <code>glfwGetTime</code> function:</p>
+<pre><code>const float radius = 10.0f;
+float camX = sin(glfwGetTime()) * radius;
+float camZ = cos(glfwGetTime()) * radius;
+glm::mat4 view;
+view = glm::lookAt(glm::vec3(camX, 0.0, camZ), glm::vec3(0.0, 0.0, 0.0), glm::vec3(0.0, 1.0, 0.0));</code></pre>
+<p>If you run this code you should get something like this:</p>
+<div class="table-wrap"><video controls preload="metadata" loop src="../images/chapter10/camera-circle.mp4" poster="../images/chapter10/camera-circle.png" style="display:block;margin:0 auto;max-width:100%;height:auto" width="600"></video></div>
+<p>With this little snippet of code the camera now circles around the scene over time. Feel free to experiment with the radius and position/direction parameters to get the feel of how this <em>LookAt</em> matrix works. Also, check the  <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/7.1.camera_circle/camera_circle.cpp">source code</a> if you're stuck.</p>
+<h2 id="walk-around">Walk around</h2>
+<p>Swinging the camera around a scene is fun, but it's more fun to do all the movement ourselves! First we need to set up a camera system, so it is useful to define some camera variables at the top of our program:</p>
+<pre><code>glm::vec3 cameraPos   = glm::vec3(0.0f, 0.0f,  3.0f);
+glm::vec3 cameraFront = glm::vec3(0.0f, 0.0f, -1.0f);
+glm::vec3 cameraUp    = glm::vec3(0.0f, 1.0f,  0.0f);</code></pre>
+<p>The <code>LookAt</code> function now becomes:</p>
+<pre><code>view = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);</code></pre>
+<p>First we set the camera position to the previously defined <code>cameraPos</code>. The direction is the current position + the direction vector we just defined. This ensures that however we move, the camera keeps looking at the target direction. Let's play a bit with these variables by updating the <code>cameraPos</code> vector when we press some keys.</p>
+<p>We already defined a <code>processInput</code> function to manage GLFW's keyboard input so let's add a few extra key commands:</p>
+<pre><code>void processInput(GLFWwindow *window)
+{
+    ...
+    const float cameraSpeed = 0.05f; // adjust accordingly
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
+        cameraPos += cameraSpeed * cameraFront;
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
+        cameraPos -= cameraSpeed * cameraFront;
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
+        cameraPos -= glm::normalize(glm::cross(cameraFront, cameraUp)) * cameraSpeed;
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
+        cameraPos += glm::normalize(glm::cross(cameraFront, cameraUp)) * cameraSpeed;
+}</code></pre>
+<p>Whenever we press one of the <code>WASD</code> keys, the camera's position is updated accordingly. If we want to move forward or backwards we add or subtract the direction vector from the position vector scaled by some speed value. If we want to move sideways we do a cross product to create a <em>right</em> vector and we move along the right vector accordingly. This creates the familiar <strong>strafe</strong> effect when using the camera.</p>
+<aside class="callout callout-note">
+<p>Note that we normalize the resulting <em>right</em> vector. If we wouldn't normalize this vector, the resulting cross product may return differently sized vectors based on the <code>cameraFront</code> variable. If we would not normalize the vector we would move slow or fast based on the camera's orientation instead of at a consistent movement speed.</p>
+</aside>
+<p>By now, you should already be able to move the camera somewhat, albeit at a speed that's system-specific so you may need to adjust <code>cameraSpeed</code>.</p>
+<h3 id="movement-speed">Movement speed</h3>
+<p>Currently we used a constant value for movement speed when walking around. In theory this seems fine, but in practice people's machines have different processing powers and the result of that is that some people are able to render much more frames than others each second. Whenever a user renders more frames than another user he also calls <code>processInput</code> more often. The result is that some people move really fast and some really slow depending on their setup. When shipping your application you want to make sure it runs the same on all kinds of hardware.</p>
+<p>Graphics applications and games usually keep track of a <strong>deltatime</strong> variable that stores the time it took to render the last frame. We then multiply all velocities with this <code>deltaTime</code> value. The result is that when we have a large <code>deltaTime</code> in a frame, meaning that the last frame took longer than average, the velocity for that frame will also be a bit higher to balance it all out. When using this approach it does not matter if you have a very fast or slow pc, the velocity of the camera will be balanced out accordingly so each user will have the same experience.</p>
+<p>To calculate the <code>deltaTime</code> value we keep track of 2 global variables:</p>
+<pre><code>float deltaTime = 0.0f;	// Time between current frame and last frame
+float lastFrame = 0.0f; // Time of last frame</code></pre>
+<p>Within each frame we then calculate the new <code>deltaTime</code> value for later use:</p>
+<pre><code>float currentFrame = glfwGetTime();
+deltaTime = currentFrame - lastFrame;
+lastFrame = currentFrame;</code></pre>
+<p>Now that we have <code>deltaTime</code> we can take it into account when calculating the velocities:</p>
+<pre><code>void processInput(GLFWwindow *window)
+{
+    float cameraSpeed = 2.5f * deltaTime;
+    [...]
+}</code></pre>
+<p>Since we're using <code>deltaTime</code> the camera will now move at a constant speed of <code>2.5</code> units per second. Together with the previous section we should now have a much smoother and more consistent camera system for moving around the scene:</p>
+<div class="table-wrap"><video controls preload="metadata" loop src="../images/chapter10/camera-smooth.mp4" poster="../images/chapter10/camera-smooth.png" style="display:block;margin:0 auto;max-width:100%;height:auto" width="600"></video></div>
+<p>And now we have a camera that walks and looks equally fast on any system. Again, check the  <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/7.2.camera_keyboard_dt/camera_keyboard_dt.cpp">source code</a> if you're stuck. We'll see the <code>deltaTime</code> value frequently return with anything movement related.</p>
+<h2 id="look-around">Look around</h2>
+<p>Only using the keyboard keys to move around isn't that interesting. Especially since we can't turn around making the movement rather restricted. That's where the mouse comes in!</p>
+<p>To look around the scene we have to change the <code>cameraFront</code> vector based on the input of the mouse. However, changing the direction vector based on mouse rotations is a little complicated and requires some trigonometry. If you do not understand the trigonometry, don't worry, you can just skip to the code sections and paste them in your code; you can always come back later if you want to know more.</p>
+<h3 id="euler-angles">Euler angles</h3>
+<p>Euler angles are 3 values that can represent any rotation in 3D, defined by Leonhard Euler somewhere in the 1700s. There are 3 Euler angles: <em>pitch</em>, <em>yaw</em> and <em>roll</em>. The following image gives them a visual meaning:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter10/camera-pitch-yaw-roll.png" alt="Euler angles yaw pitch and roll" width="800" height="267" loading="lazy">
+</figure>
+<p>The <strong>pitch</strong> is the angle that depicts how much we're looking up or down as seen in the first image. The second image shows the <strong>yaw</strong> value which represents the magnitude we're looking to the left or to the right. The <strong>roll</strong> represents how much we <em>roll</em> as mostly used in space-flight cameras. Each of the Euler angles are represented by a single value and with the combination of all 3 of them we can calculate any rotation vector in 3D.</p>
+<p>For our camera system we only care about the yaw and pitch values so we won't discuss the roll value here. Given a pitch and a yaw value we can convert them into a 3D vector that represents a new direction vector. The process of converting yaw and pitch values to a direction vector requires a bit of trigonometry. and we start with a basic case:</p>
+<p>Let's start with a bit of a refresher and check the general right triangle case (with one side at a 90 degree angle):</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter10/camera-triangle.png" alt="" width="250" height="250" loading="lazy">
+</figure>
+<p>If we define the hypotenuse to be of length <code>1</code> we know from trigonometry (soh cah toa) that the adjacant side's length is <math><mrow><mrow><mi>cos</mi><mo>⁡</mo><mspace width="0.1667em"></mspace></mrow><mtext> </mtext><mi style="color:#ff0000;">x</mi><mi style="color:#ff0000;">/</mi><mi style="color:#BF0040;">h</mi><mo style="color:#BF0040;">=</mo><mrow style="color:#BF0040;"><mi>cos</mi><mo>⁡</mo><mspace width="0.1667em"></mspace></mrow><mtext style="color:#BF0040;"> </mtext><mi style="color:#ff0000;">x</mi><mi style="color:#ff0000;">/</mi><mn style="color:#BF0040;">1</mn><mo style="color:#BF0040;">=</mo><mrow style="color:#BF0040;"><mi>cos</mi><mo>⁡</mo><mspace width="0.1667em"></mspace></mrow><mtext style="color:#BF0040;"> </mtext><mi style="color:#ff0000;">x</mi></mrow></math> and that the opposing side's length is <math><mrow><mrow><mi>sin</mi><mo>⁡</mo><mspace width="0.1667em"></mspace></mrow><mtext> </mtext><mi style="color:#00FF00;">y</mi><mi style="color:#00FF00;">/</mi><mi style="color:#BF0040;">h</mi><mo style="color:#BF0040;">=</mo><mrow style="color:#BF0040;"><mi>sin</mi><mo>⁡</mo><mspace width="0.1667em"></mspace></mrow><mtext style="color:#BF0040;"> </mtext><mi style="color:#00FF00;">y</mi><mi style="color:#00FF00;">/</mi><mn style="color:#BF0040;">1</mn><mo style="color:#BF0040;">=</mo><mrow style="color:#BF0040;"><mi>sin</mi><mo>⁡</mo><mspace width="0.1667em"></mspace></mrow><mtext style="color:#BF0040;"> </mtext><mi style="color:#00FF00;">y</mi></mrow></math>.  This gives us some general formulas for retrieving the length in both the <code>x</code> and <code>y</code> sides on right triangles, depending on the given angle. Let's use this to calculate the components of the direction vector.</p>
+<p>Let's imagine this same triangle, but now looking at it from a top perspective with the adjacent and opposite sides being parallel to the scene's x and z axis (as if looking down the y-axis).</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter10/camera-yaw.png" alt="" width="231" height="237" loading="lazy">
+</figure>
+<p>If we visualize the yaw angle to be the counter-clockwise angle starting from the <code>x</code> side we can see that the length of the <code>x</code> side relates to <code>cos(yaw)</code>. And similarly how the length of the <code>z</code> side relates to <code>sin(yaw)</code>.</p>
+<p>If we take this knowledge and a given <code>yaw</code> value we can use it to create a camera direction vector:</p>
+<pre><code>glm::vec3 direction;
+direction.x = cos(glm::radians(yaw)); // Note that we convert the angle to radians first
+direction.z = sin(glm::radians(yaw));</code></pre>
+<p>This solves how we can get a 3D direction vector from a yaw value, but pitch needs to be included as well. Let's now look at the <code>y</code> axis side as if we're sitting on the <code>xz</code> plane:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter10/camera-pitch.png" alt="" width="231" height="237" loading="lazy">
+</figure>
+<p>Similarly, from this triangle we can see that the direction's y component equals <code>sin(pitch)</code> so let's fill that in:</p>
+<pre><code>direction.y = sin(glm::radians(pitch));</code></pre>
+<p>However, from the pitch triangle we can also see the <code>xz</code> sides are influenced by <code>cos(pitch)</code> so we need to make sure this is also part of the direction vector. With this included we get the final direction vector as translated from yaw and pitch Euler angles:</p>
+<pre><code>direction.x = cos(glm::radians(yaw)) * cos(glm::radians(pitch));
+direction.y = sin(glm::radians(pitch));
+direction.z = sin(glm::radians(yaw)) * cos(glm::radians(pitch));</code></pre>
+<p>This gives us a formula to convert yaw and pitch values to a 3-dimensional direction vector that we can use for looking around.</p>
+<p>We've set up the scene world so everything's positioned in the direction of the negative z-axis. However, if we look at the <code>x</code> and <code>z</code> yaw triangle we see that a <math><mi>θ</mi></math> of <code>0</code> results in the camera's <code>direction</code> vector to point towards the positive x-axis. To make sure the camera points towards the negative z-axis by default we can give the <code>yaw</code> a default value of a 90 degree clockwise rotation. Positive degrees rotate counter-clockwise so we set the default <code>yaw</code> value to:</p>
+<pre><code>yaw = -90.0f;</code></pre>
+<p>You've probably wondered by now: how do we set and modify these yaw and pitch values?</p>
+<h3 id="mouse-input">Mouse input</h3>
+<p>The yaw and pitch values are obtained from mouse (or controller/joystick) movement where horizontal mouse-movement affects the yaw and vertical mouse-movement affects the pitch. The idea is to store the last frame's mouse positions and calculate in the current frame how much the mouse values changed. The higher the horizontal or vertical difference, the more we update the pitch or yaw value and thus the more the camera should move.</p>
+<p>First we will tell GLFW that it should hide the cursor and <strong>capture</strong> it. Capturing a cursor means that, once the application has focus, the mouse cursor stays within the center of the window (unless the application loses focus or quits). We can do this with one simple configuration call:</p>
+<pre><code>glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);</code></pre>
+<p>After this call, wherever we move the mouse it won't be visible and it should not leave the window. This is perfect for an FPS camera system.</p>
+<p>To calculate the pitch and yaw values we need to tell GLFW to listen to mouse-movement events. We do this by creating a callback function with the following prototype:</p>
+<pre><code>void mouse_callback(GLFWwindow* window, double xpos, double ypos);</code></pre>
+<p>Here <code>xpos</code> and <code>ypos</code> represent the current mouse positions. As soon as we register the callback function with GLFW each time the mouse moves, the <code>mouse_callback</code> function is called:</p>
+<pre><code>glfwSetCursorPosCallback(window, mouse_callback);</code></pre>
+<p>When handling mouse input for a fly style camera there are several steps we have to take  before we're able to fully calculate the camera's direction vector:</p>
+<ol>
+  <li>Calculate the mouse's offset since the last frame.</li>
+  <li>Add the offset values to the camera's yaw and pitch values.</li>
+  <li>Add some constraints to the minimum/maximum pitch values.</li>
+  <li>Calculate the direction vector.</li>
+</ol>
+<p>The first step is to calculate the offset of the mouse since last frame. We first have to store the last mouse positions in the application, which we initialize to be in the center of the screen (screen size is <code>800</code> by <code>600</code>) initially:</p>
+<pre><code>float lastX = 400, lastY = 300;</code></pre>
+<p>Then in the mouse's callback function we calculate the offset movement between the last and current frame:</p>
+<pre><code>float xoffset = xpos - lastX;
+float yoffset = lastY - ypos; // reversed since y-coordinates range from bottom to top
+lastX = xpos;
+lastY = ypos;
+
+const float sensitivity = 0.1f;
+xoffset *= sensitivity;
+yoffset *= sensitivity;</code></pre>
+<p>Note that we multiply the offset values by a <code>sensitivity</code> value. If we omit this multiplication the mouse movement would be way too strong; fiddle around with the sensitivity value to your liking.</p>
+<p>Next we add the offset values to the globally declared <code>pitch</code> and <code>yaw</code> values:</p>
+<pre><code>yaw   += xoffset;
+pitch += yoffset;</code></pre>
+<p>In the third step we'd like to add some constraints to the camera so users won't be able to make weird camera movements (also causes a LookAt flip once direction vector is parallel to the world up direction). The pitch needs to be constrained in such a way that users won't be able to look higher than <code>89</code> degrees (at <code>90</code> degrees we get the LookAt flip) and also not below <code>-89</code> degrees. This ensures the user will be able to look up to the sky or below to his feet but not further. The constraints work by replacing the Euler value with its constraint value whenever it breaches the constraint:</p>
+<pre><code>if(pitch &gt; 89.0f)
+  pitch =  89.0f;
+if(pitch &lt; -89.0f)
+  pitch = -89.0f;</code></pre>
+<p>Note that we set no constraint on the yaw value since we don't want to constrain the user in horizontal rotation. However, it's just as easy to add a constraint to the yaw as well if you feel like it.</p>
+<p>The fourth and last step is to calculate the actual direction vector using the formula from the previous section:</p>
+<pre><code>glm::vec3 direction;
+direction.x = cos(glm::radians(yaw)) * cos(glm::radians(pitch));
+direction.y = sin(glm::radians(pitch));
+direction.z = sin(glm::radians(yaw)) * cos(glm::radians(pitch));
+cameraFront = glm::normalize(direction);</code></pre>
+<p>This computed direction vector then contains all the rotations calculated from the mouse's movement. Since the <code>cameraFront</code> vector is already included in glm's <code>lookAt</code> function we're set to go.</p>
+<p>If you'd now run the code you'll notice the camera makes a large sudden jump whenever the window first receives focus of your mouse cursor. The cause for this sudden jump is that as soon as your cursor enters the window the mouse callback function is called with an <code>xpos</code> and <code>ypos</code> position equal to the location your mouse entered the screen from. This is often a position that is significantly far away from the center of the screen, resulting in large offsets and thus a large movement jump. We can circumvent this issue by defining a global <code>bool</code> variable to check if this is the first time we receive mouse input. If it is the first time, we update the initial mouse positions to the new <code>xpos</code> and <code>ypos</code> values. The resulting mouse movements will then use the newly entered mouse's position coordinates to calculate the offsets:</p>
+<pre><code>if (firstMouse) // initially set to true
+{
+    lastX = xpos;
+    lastY = ypos;
+    firstMouse = false;
+}</code></pre>
+<p>The final code then becomes:</p>
+<pre><code>void mouse_callback(GLFWwindow* window, double xpos, double ypos)
+{
+    if (firstMouse)
+    {
+        lastX = xpos;
+        lastY = ypos;
+        firstMouse = false;
+    }
+  
+    float xoffset = xpos - lastX;
+    float yoffset = lastY - ypos; 
+    lastX = xpos;
+    lastY = ypos;
+
+    float sensitivity = 0.1f;
+    xoffset *= sensitivity;
+    yoffset *= sensitivity;
+
+    yaw   += xoffset;
+    pitch += yoffset;
+
+    if(pitch &gt; 89.0f)
+        pitch = 89.0f;
+    if(pitch &lt; -89.0f)
+        pitch = -89.0f;
+
+    glm::vec3 direction;
+    direction.x = cos(glm::radians(yaw)) * cos(glm::radians(pitch));
+    direction.y = sin(glm::radians(pitch));
+    direction.z = sin(glm::radians(yaw)) * cos(glm::radians(pitch));
+    cameraFront = glm::normalize(direction);
+}</code></pre>
+<p>There we go! Give it a spin and you'll see that we can now freely move through our 3D scene!</p>
+<h3 id="zoom">Zoom</h3>
+<p>As a little extra to the camera system we'll also implement a zooming interface. In the previous chapter we said the <em>Field of view</em> or <em>fov</em> largely defines how much we can see of the scene. When the field of view becomes smaller, the scene's projected space gets smaller. This smaller space is projected over the same NDC, giving the illusion of zooming in. To zoom in, we're going to use the mouse's scroll wheel. Similar to mouse movement and keyboard input we have a callback function for mouse scrolling:</p>
+<pre><code>void scroll_callback(GLFWwindow* window, double xoffset, double yoffset)
+{
+    fov -= (float)yoffset;
+    if (fov &lt; 1.0f)
+        fov = 1.0f;
+    if (fov &gt; 45.0f)
+        fov = 45.0f; 
+}</code></pre>
+<p>When scrolling, the <code>yoffset</code> value tells us the amount we scrolled vertically. When the <code>scroll_callback</code> function is called we change the content of the globally declared <code>fov</code> variable. Since <code>45.0</code> is the default fov value we want to constrain the zoom level between <code>1.0</code> and <code> 45.0</code>.</p>
+<p>We now have to upload the perspective projection matrix to the GPU each frame, but this time with the <code>fov</code> variable as its field of view:</p>
+<pre><code>projection = glm::perspective(glm::radians(fov), 800.0f / 600.0f, 0.1f, 100.0f);</code></pre>
+<p>And lastly don't forget to register the scroll callback function:</p>
+<pre><code>glfwSetScrollCallback(window, scroll_callback);</code></pre>
+<p>And there you have it. We implemented a simple camera system that allows for free movement in a 3D environment.</p>
+<div class="table-wrap"><video controls preload="metadata" loop src="../images/chapter10/camera-mouse.mp4" poster="../images/chapter10/camera-mouse.png" style="display:block;margin:0 auto;max-width:100%;height:auto" width="600"></video></div>
+<p>Feel free to experiment a little and if you're stuck compare your code with the  <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/7.3.camera_mouse_zoom/camera_mouse_zoom.cpp">source code</a>.</p>
+<h2 id="camera-class">Camera class</h2>
+<p>In the upcoming chapters we'll always use a camera to easily look around the scenes and see the results from all angles. However, since the camera code can take up a significant amount of space on each chapter we'll abstract its details a little and create our own camera object that does most of the work for us with some neat little extras. Unlike the Shader chapter we won't walk you through creating the camera class, but provide you with the (fully commented) source code if you want to know the inner workings.</p>
+<p>Like the <code>Shader</code> object, we define the camera class entirely in a single header file. You can find the camera class <a href="https://learnopengl.com/code_viewer_gh.php?code=includes/learnopengl/camera.h">here</a>; you should be able to understand the code after this chapter. It is advised to at least check the class out once as an example on how you could create your own camera system.</p>
+<aside class="callout callout-warning">
+<p>The camera system we introduced is a fly like camera that suits most purposes and works well with Euler angles, but be careful when creating different camera systems like an FPS camera, or a flight simulation camera. Each camera system has its own tricks and quirks so be sure to read up on them. For example, this fly camera doesn't allow for pitch values higher than or equal to <code>90</code> degrees and a static up vector of <code>(0,1,0)</code> doesn't work when we take roll values into account.</p>
+</aside>
+<p>The updated version of the source code using the new camera object can be found  <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/7.4.camera_class/camera_class.cpp">here</a>.</p>
+<h3 id="exercises">Exercises</h3>
+<ul>
+  <li>See if you can transform the camera class in such a way that it becomes a <strong>true</strong> fps camera where you cannot fly; you can only look around while staying on the <code>xz</code> plane: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/7.5.camera_exercise1/camera_exercise1.cpp">solution</a>.</li>
+  <li>Try to create your own LookAt function where you manually create a view matrix as discussed at the start of this chapter. Replace glm's LookAt function with your own implementation and see if it still acts the same: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/7.6.camera_exercise2/camera_exercise2.cpp">solution</a>.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="09-coordinate-systems.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Coordinate Systems</span>
+        </a>
+        <a href="11-review.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Review</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

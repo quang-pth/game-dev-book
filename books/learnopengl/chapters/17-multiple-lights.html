@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multiple lights — Learn OpenGL</title>
+<meta name="description" content="Multiple lights — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">17 · Multiple lights</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#directional-light">Directional light</a></li>
+<li><a href="#point-light">Point light</a></li>
+<li><a href="#putting-it-all-together">Putting it all together</a></li>
+<li><a href="#exercises">Exercises</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Lighting · 17</p>
+      <h1>Multiple lights</h1>
+
+      <div lang="en">
+<p>In the previous chapters we learned a lot about lighting in OpenGL. We learned about Phong shading, materials, lighting maps and different types of light casters. In this chapter we're going to combine all the previously obtained knowledge by creating a fully lit scene with 6 active light sources. We are going to simulate a sun-like light as a directional light source, 4 point lights scattered throughout the scene and we'll be adding a flashlight as well.</p>
+<p>To use more than one light source in the scene we want to encapsulate the lighting calculations into GLSL <strong>functions</strong>. The reason for that is that the code quickly gets nasty when we do lighting computations with multiple light types, each requiring different computations. If we were to do all these calculations in the <code>main</code> function only, the code quickly becomes difficult to understand.</p>
+<p>Functions in GLSL are just like C-functions. We have a function name, a return type and we need to declare a prototype at the top of the code file if the function hasn't been declared yet before the main function. We'll create a different function for each of the light types: directional lights, point lights and spotlights.</p>
+<p>When using multiple lights in a scene the approach is usually as follows: we have a single color vector that represents the fragment's output color. For each light, the light's contribution to the fragment is added to this output color vector. So each light in the scene will calculate its individual impact and contribute that to the final output color. A general structure would look something like this:</p>
+<pre><code>out vec4 FragColor;
+  
+void main()
+{
+  // define an output color value
+  vec3 output = vec3(0.0);
+  // add the directional light's contribution to the output
+  output += someFunctionToCalculateDirectionalLight();
+  // do the same for all point lights
+  for(int i = 0; i &lt; nr_of_point_lights; i++)
+  	output += someFunctionToCalculatePointLight();
+  // and add others lights as well (like spotlights)
+  output += someFunctionToCalculateSpotLight();
+  
+  FragColor = vec4(output, 1.0);
+}</code></pre>
+<p>The actual code will likely differ per implementation, but the general structure remains the same. We define several functions that calculate the impact per light source and add its resulting color to an output color vector. If for example two light sources are close to the fragment, their combined contribution would result in a more brightly lit fragment compared to the fragment being lit by a single light source.</p>
+<h2 id="directional-light">Directional light</h2>
+<p>We want to define a function in the fragment shader that calculates the contribution a directional light has on the corresponding fragment: a function that takes a few parameters and returns the calculated directional lighting color.</p>
+<p>First we need to set the required variables that we minimally need for a directional light source. We can store the variables in a struct called <code>DirLight</code> and define it as a uniform. The struct's variables should be familiar from the <a href="16-light-casters.html">previous</a> chapter:</p>
+<pre><code>struct DirLight {
+    vec3 direction;
+  
+    vec3 ambient;
+    vec3 diffuse;
+    vec3 specular;
+};  
+uniform DirLight dirLight;</code></pre>
+<p>We can then pass the <code>dirLight</code> uniform to a function with the following prototype:</p>
+<pre><code>vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir);</code></pre>
+<aside class="callout callout-note">
+<p>Just like C and C++, when we want to call a function (in this case inside the <code>main</code> function) the function should be defined somewhere before the caller's line number. In this case we'd prefer to define the functions below the <code>main</code> function so this requirement doesn't hold. Therefore we declare the function's prototypes somewhere above the <code>main</code> function, just like we would in C.</p>
+</aside>
+<p>You can see that the function requires a <code>DirLight</code> struct and two other vectors required for its computation. If you successfully completed the previous chapter then the content of this function should come as no surprise:</p>
+<pre><code>vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir)
+{
+    vec3 lightDir = normalize(-light.direction);
+    // diffuse shading
+    float diff = max(dot(normal, lightDir), 0.0);
+    // specular shading
+    vec3 reflectDir = reflect(-lightDir, normal);
+    float spec = pow(max(dot(viewDir, reflectDir), 0.0), material.shininess);
+    // combine results
+    vec3 ambient  = light.ambient  * vec3(texture(material.diffuse, TexCoords));
+    vec3 diffuse  = light.diffuse  * diff * vec3(texture(material.diffuse, TexCoords));
+    vec3 specular = light.specular * spec * vec3(texture(material.specular, TexCoords));
+    return (ambient + diffuse + specular);
+}</code></pre>
+<p>We basically copied the code from the previous chapter and used the vectors given as function arguments to calculate the directional light's contribution vector. The resulting ambient, diffuse and specular contributions are then returned as a single color vector.</p>
+<h2 id="point-light">Point light</h2>
+<p>Similar to directional lights we also want to define a function that calculates the contribution a point light has on the given fragment, including its attenuation. Just like directional lights we want to define a struct that specifies all the variables required for a point light:</p>
+<pre><code>struct PointLight {    
+    vec3 position;
+    
+    float constant;
+    float linear;
+    float quadratic;  
+
+    vec3 ambient;
+    vec3 diffuse;
+    vec3 specular;
+};  
+#define NR_POINT_LIGHTS 4  
+uniform PointLight pointLights[NR_POINT_LIGHTS];</code></pre>
+<p>As you can see we used a pre-processor directive in GLSL to define the number of point lights we want to have in our scene. We then use this <code>NR_POINT_LIGHTS</code> constant to create an array of <code>PointLight</code> structs. Arrays in GLSL are just like C arrays and can be created by the use of two square brackets. Right now we have 4 <code>PointLight</code> structs to fill with data.</p>
+<p>The prototype of the point light's function is as follows:</p>
+<pre><code>vec3 CalcPointLight(PointLight light, vec3 normal, vec3 fragPos, vec3 viewDir);</code></pre>
+<p>The function takes all the data it needs as its arguments and returns a <code>vec3</code> that represents the color contribution that this specific point light has on the fragment. Again, some intelligent copy-and-pasting results in the following function:</p>
+<pre><code>vec3 CalcPointLight(PointLight light, vec3 normal, vec3 fragPos, vec3 viewDir)
+{
+    vec3 lightDir = normalize(light.position - fragPos);
+    // diffuse shading
+    float diff = max(dot(normal, lightDir), 0.0);
+    // specular shading
+    vec3 reflectDir = reflect(-lightDir, normal);
+    float spec = pow(max(dot(viewDir, reflectDir), 0.0), material.shininess);
+    // attenuation
+    float distance    = length(light.position - fragPos);
+    float attenuation = 1.0 / (light.constant + light.linear * distance + 
+  			     light.quadratic * (distance * distance));    
+    // combine results
+    vec3 ambient  = light.ambient  * vec3(texture(material.diffuse, TexCoords));
+    vec3 diffuse  = light.diffuse  * diff * vec3(texture(material.diffuse, TexCoords));
+    vec3 specular = light.specular * spec * vec3(texture(material.specular, TexCoords));
+    ambient  *= attenuation;
+    diffuse  *= attenuation;
+    specular *= attenuation;
+    return (ambient + diffuse + specular);
+}</code></pre>
+<p>Abstracting this functionality away in a function like this has the advantage that we can easily calculate the lighting for multiple point lights without the need for duplicated code. In the <code>main</code> function we simply create a loop that iterates over the point light array that calls <code>CalcPointLight</code> for each point light.</p>
+<h2 id="putting-it-all-together">Putting it all together</h2>
+<p>Now that we defined both a function for directional lights and a function for point lights we can put it all together in the <code>main</code> function.</p>
+<pre><code>void main()
+{
+    // properties
+    vec3 norm = normalize(Normal);
+    vec3 viewDir = normalize(viewPos - FragPos);
+
+    // phase 1: Directional lighting
+    vec3 result = CalcDirLight(dirLight, norm, viewDir);
+    // phase 2: Point lights
+    for(int i = 0; i &lt; NR_POINT_LIGHTS; i++)
+        result += CalcPointLight(pointLights[i], norm, FragPos, viewDir);    
+    // phase 3: Spot light
+    //result += CalcSpotLight(spotLight, norm, FragPos, viewDir);    
+    
+    FragColor = vec4(result, 1.0);
+}</code></pre>
+<p>Each light type adds its contribution to the resulting output color until all light sources are processed. The resulting color contains the color impact of all the light sources in the scene combined. We leave the <code>CalcSpotLight</code> function as an exercise for the reader.</p>
+<aside class="callout callout-note">
+<p>There are lot of duplicated calculations in this approach spread out over the light type functions (e.g. calculating the reflect vector, diffuse and specular terms, and sampling the material textures) so there's room for optimization here.</p>
+</aside>
+<p>Setting the uniforms for the directional light struct shouldn't be too unfamiliar, but you may be wondering how to set the uniform values of the point lights since the point light uniform is actually an array of <code>PointLight</code> structs. This isn't something we've discussed before.</p>
+<p>Luckily for us, it isn't too complicated. Setting the uniform values of an array of structs works just like setting the uniforms of a single struct, although this time we also have to define the appropriate index when querying the uniform's location:</p>
+<pre><code>lightingShader.setFloat(&quot;pointLights[0].constant&quot;, 1.0f);</code></pre>
+<p>Here we index the first <code>PointLight</code> struct in the <code>pointLights</code> array and internally retrieve the location of its <code>constant</code> variable, which we set to <code>1.0</code>.</p>
+<p>Let's not forget that we also need to define a position vector for each of the 4 point lights so let's spread them up a bit around the scene. We'll define another <code>glm::vec3</code> array that contains the pointlights' positions:</p>
+<pre><code>glm::vec3 pointLightPositions[] = {
+	glm::vec3( 0.7f,  0.2f,  2.0f),
+	glm::vec3( 2.3f, -3.3f, -4.0f),
+	glm::vec3(-4.0f,  2.0f, -12.0f),
+	glm::vec3( 0.0f,  0.0f, -3.0f)
+};</code></pre>
+<p>Then we index the corresponding <code>PointLight</code> struct from the <code>pointLights</code> array and set its <code>position</code> attribute as one of the positions we just defined. Also be sure to now draw 4 light cubes instead of just 1. Simply create a different model matrix for each of the light objects just like we did with the containers.</p>
+<p>If you'd also use a flashlight, the result of all the combined lights looks something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter17/multiple-lights-combined.png" alt="" width="600" height="469" loading="lazy">
+</figure>
+<p>As you can see there appears to be some form of a global light (like a sun) somewhere in the sky, we have 4 lights scattered throughout the scene and a flashlight is visible from the player's perspective. Looks pretty neat doesn't it?</p>
+<p>You can find the full source code of the final application <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/6.multiple_lights/multiple_lights.cpp">here</a>.</p>
+<p>The image shows all the light sources set with the default light properties we've used in the previous chapters, but if you play around with these values you can get pretty interesting results. Artists and level designers generally tweak all these lighting variables in a large editor to make sure the lighting matches the environment. Using our simple environment you can already create some pretty interesting visuals simply by tweaking the lights' attributes:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter17/multiple-lights-atmospheres.png" alt="" width="600" height="457" loading="lazy">
+</figure>
+<p>We also changed the clear color to better reflect the lighting. You can see that by simply adjusting some of the lighting parameters you can create completely different atmospheres.</p>
+<p>By now you should have a pretty good understanding of lighting in OpenGL. With the knowledge so far we can already create interesting and visually rich environments and atmospheres. Try playing around with all the different values to create your own atmospheres.</p>
+<h2 id="exercises">Exercises</h2>
+<ul>
+  <li>Can you (sort of) re-create the different atmospheres of the last image by tweaking the light's attribute values? <a href="https://learnopengl.com/code_viewer_gh.php?code=src/2.lighting/6.multiple_lights_exercise1/multiple_lights_exercise1.cpp">solution</a>.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="16-light-casters.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Light casters</span>
+        </a>
+        <a href="18-review-2.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Review</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

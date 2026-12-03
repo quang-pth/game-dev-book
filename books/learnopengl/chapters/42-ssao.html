@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSAO — Learn OpenGL</title>
+<meta name="description" content="SSAO — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">42 · SSAO</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#sample-buffers">Sample buffers</a></li>
+<li><a href="#normal-oriented-hemisphere">Normal-oriented hemisphere</a></li>
+<li><a href="#random-kernel-rotations">Random kernel rotations</a></li>
+<li><a href="#the-ssao-shader">The SSAO shader</a></li>
+<li><a href="#ambient-occlusion-blur">Ambient occlusion blur</a></li>
+<li><a href="#applying-ambient-occlusion">Applying ambient occlusion</a></li>
+<li><a href="#additional-resources">Additional resources</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced Lighting · 42</p>
+      <h1>SSAO</h1>
+
+      <div lang="en">
+<p>We've briefly touched the topic in the basic lighting chapter: ambient lighting. Ambient lighting is a fixed light constant we add to the overall lighting of a scene to simulate the <strong>scattering</strong> of light. In reality, light scatters in all kinds of directions with varying intensities so the indirectly lit parts of a scene should also have varying intensities. One type of indirect lighting approximation is called <strong>ambient occlusion</strong> that tries to approximate indirect lighting by darkening creases, holes, and surfaces that are close to each other. These areas are largely occluded by surrounding geometry and thus light rays have fewer places to escape to, hence the areas appear darker. Take a look at the corners and creases of your room to see that the light there seems just a little darker.</p>
+<p>Below is an example image of a scene with and without ambient occlusion. Notice how especially between the creases, the (ambient) light is more occluded:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-example.png" alt="Example image of SSAO with and without" width="600" height="356" loading="lazy">
+</figure>
+<p>While not an incredibly obvious effect, the image with ambient occlusion enabled does feel a lot more realistic due to these small occlusion-like details, giving the entire scene a greater feel of depth.</p>
+<p>Ambient occlusion techniques are expensive as they have to take surrounding geometry into account. One could shoot a large number of rays for each point in space to determine its amount of occlusion, but that quickly becomes computationally infeasible for real-time solutions. In 2007, Crytek published a technique called <strong>screen-space ambient occlusion</strong> (SSAO) for use in their title <em>Crysis</em>. The technique uses a scene's depth buffer in screen-space to determine the amount of occlusion instead of real geometrical data. This approach is incredibly fast compared to real ambient occlusion and gives plausible results, making it the de-facto standard for approximating real-time ambient occlusion.</p>
+<p>The basics behind screen-space ambient occlusion are simple: for each fragment on a screen-filled quad we calculate an <strong>occlusion factor</strong> based on the fragment's surrounding depth values. The occlusion factor is then used to reduce or nullify the fragment's ambient lighting component. The occlusion factor is obtained by taking multiple depth samples in a sphere sample kernel surrounding the fragment position and compare each of the samples with the current fragment's depth value. The number of samples that have a higher depth value than the fragment's depth represents the occlusion factor.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-crysis-circle.png" alt="Image of circle based SSAO technique as done by Crysis" width="400" height="219" loading="lazy">
+</figure>
+<p>Each of the gray depth samples that are inside geometry contribute to the total occlusion factor; the more samples we find inside geometry, the less ambient lighting the fragment should eventually receive.</p>
+<p>It is clear the quality and precision of the effect directly relates to the number of surrounding samples we take. If the sample count is too low, the precision drastically reduces and we get an artifact called <strong>banding</strong>; if it is too high, we lose performance. We can reduce the amount of samples we have to test by introducing some randomness into the sample kernel. By randomly rotating the sample kernel each fragment we can get high quality results with a much smaller amount of samples. This does come at a price as the randomness introduces a noticeable <strong>noise pattern</strong> that we'll have to  fix by blurring the results. Below is an image (courtesy of <a href="http://john-chapman-graphics.blogspot.com/">John Chapman</a>) showcasing the banding effect and the effect randomness has on the results:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-banding-noise.jpg" alt="The SSAO image quality with multiple samples and a blur added" width="623" height="232" loading="lazy">
+</figure>
+<p>As you can see, even though we get noticeable banding on the SSAO results due to a low sample count, by introducing some randomness the banding effects are completely gone.</p>
+<p>The SSAO method developed by Crytek had a certain visual style. Because the sample kernel used was a sphere, it caused flat walls to look gray as half of the kernel samples end up being in the surrounding geometry. Below is an image of Crysis's screen-space ambient occlusion that clearly portrays this gray feel:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-crysis.jpg" alt="Screen space ambient occlusion in the Crysis game by Crytek showing a gray feel due to them using a sphere kernel instead of a normal oriented hemisphere sample kernel in OpenGL" width="500" height="317" loading="lazy">
+</figure>
+<p>For that reason we won't be using a sphere sample kernel, but rather a hemisphere sample kernel oriented along a surface's normal vector.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-hemisphere.png" alt="Image of normal oriented hemisphere sample kernel for SSAO in OpenGL" width="400" height="209" loading="lazy">
+</figure>
+<p>By sampling around this <strong>normal-oriented hemisphere</strong> we do not consider the fragment's underlying geometry to be a contribution to the occlusion factor. This removes the gray-feel of ambient occlusion and generally produces more realistic results.
+    This chapter's technique is based on this normal-oriented hemisphere method and a slightly modified version of John Chapman's brilliant <a href="http://john-chapman-graphics.blogspot.nl/2013/01/ssao-tutorial.html">SSAO tutorial</a>.</p>
+<h2 id="sample-buffers">Sample buffers</h2>
+<p>SSAO requires geometrical info as we need some way to determine the occlusion factor of a fragment. For each fragment, we're going to need the following data:</p>
+<ul>
+  <li>A per-fragment <strong>position</strong> vector.</li>
+  <li>A per-fragment <strong>normal</strong> vector.</li>
+  <li>A per-fragment <strong>albedo</strong> color.</li>
+  <li>A <strong>sample kernel</strong>.</li>
+  <li>A per-fragment <strong>random rotation</strong> vector used to rotate the sample kernel.</li>
+</ul>
+<p>Using a per-fragment view-space position we can orient a sample hemisphere kernel around the fragment's view-space surface normal and use this kernel to sample the position buffer texture at varying offsets. For each per-fragment kernel sample we compare its depth with its depth in the position buffer to determine the amount of occlusion. The resulting occlusion factor is then used to limit the final ambient lighting component. By also including a per-fragment rotation vector we can significantly reduce the number of samples we'll need to take as we'll soon see.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-overview.png" alt="An overview of the SSAO screen-space OpenGL technique" width="800" height="324" loading="lazy">
+</figure>
+<p>As SSAO is a screen-space technique we calculate its effect on each fragment on a screen-filled 2D quad. This does mean we have no geometrical information of the scene. What we could do, is render the geometrical per-fragment data into screen-space textures that we then later send to the SSAO shader so we have access to the per-fragment geometrical data. If you've followed along with the previous chapter you'll realize this looks quite like a deferred renderer's G-buffer setup. For that reason SSAO is perfectly suited in combination with deferred rendering as we already have the position and normal vectors in the G-buffer.</p>
+<aside class="callout callout-note">
+<p>In this chapter we're going to implement SSAO on top of a slightly simplified version of the deferred renderer from the <a href="41-deferred-shading.html">deferred shading</a> chapter. If you're not sure what deferred shading is, be sure to first read up on that.</p>
+</aside>
+<p>As we should have per-fragment position and normal data available from the scene objects, the fragment shader of the geometry stage is fairly simple:</p>
+<pre><code>#version 330 core
+layout (location = 0) out vec4 gPosition;
+layout (location = 1) out vec3 gNormal;
+layout (location = 2) out vec4 gAlbedoSpec;
+
+in vec2 TexCoords;
+in vec3 FragPos;
+in vec3 Normal;
+
+void main()
+{    
+    // store the fragment position vector in the first gbuffer texture
+    gPosition = FragPos;
+    // also store the per-fragment normals into the gbuffer
+    gNormal = normalize(Normal);
+    // and the diffuse per-fragment color, ignore specular
+    gAlbedoSpec.rgb = vec3(0.95);
+}</code></pre>
+<p>Since SSAO is a screen-space technique where occlusion is calculated from the visible view, it makes sense to implement the algorithm in view-space. Therefore, <code>FragPos</code> and <code>Normal</code> as supplied by the geometry stage's vertex shader are transformed to view space (multiplied by the view matrix as well).</p>
+<aside class="callout callout-note">
+<p>It is possible to reconstruct the position vectors from depth values alone, using some clever tricks as Matt Pettineo described in his <a href="https://mynameismjp.wordpress.com/2010/09/05/position-from-depth-3/">blog</a>. This requires a few extra calculations in the shaders, but saves us from having to store position data in the G-buffer (which costs a lot of memory). For the sake of a more simple example, we'll leave these optimizations out of the chapter.</p>
+</aside>
+<p>The <code>gPosition</code> color buffer texture is configured as follows:</p>
+<pre><code>glGenTextures(1, &amp;gPosition);
+glBindTexture(GL_TEXTURE_2D, gPosition);
+glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, SCR_WIDTH, SCR_HEIGHT, 0, GL_RGBA, GL_FLOAT, NULL);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);</code></pre>
+<p>This gives us a position texture that we can use to obtain depth values for each of the kernel samples. Note that we store the positions in a floating point data format; this way position values aren't clamped to [<code>0.0</code>,<code>1.0</code>] and we need the higher precision. Also note the texture wrapping method of <code>GL_CLAMP_TO_EDGE</code>. This ensures we don't accidentally oversample position/depth values in screen-space outside the texture's default coordinate region.</p>
+<p>Next, we need the actual hemisphere sample kernel and some method to randomly rotate it.</p>
+<h2 id="normal-oriented-hemisphere">Normal-oriented hemisphere</h2>
+<p>We need to generate a number of samples oriented along the normal of a surface. As we briefly discussed at the start of this chapter, we want to generate samples that form a hemisphere. As it is difficult nor plausible to generate a sample kernel for each surface normal direction, we're going to generate a sample kernel in <a href="37-normal-mapping.html">tangent space</a>, with the normal vector pointing in the positive z direction.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-hemisphere.png" alt="Image of normal oriented hemisphere sample kernel for use in SSAO in OpenGL" width="400" height="209" loading="lazy">
+</figure>
+<p>Assuming we have a unit hemisphere, we can obtain a sample kernel with a maximum of <code>64</code> sample values as follows:</p>
+<pre><code>std::uniform_real_distribution&lt;float&gt; randomFloats(0.0, 1.0); // random floats between [0.0, 1.0]
+std::default_random_engine generator;
+std::vector&lt;glm::vec3&gt; ssaoKernel;
+for (unsigned int i = 0; i &lt; 64; ++i)
+{
+    glm::vec3 sample(
+        randomFloats(generator) * 2.0 - 1.0, 
+        randomFloats(generator) * 2.0 - 1.0, 
+        randomFloats(generator)
+    );
+    sample  = glm::normalize(sample);
+    sample *= randomFloats(generator);
+    ssaoKernel.push_back(sample);  
+}</code></pre>
+<p>We vary the <code>x</code> and <code>y</code> direction in tangent space between <code>-1.0</code> and <code>1.0</code>, and vary the z direction of the samples between <code>0.0</code> and <code>1.0</code> (if we varied the z direction between <code>-1.0</code> and <code>1.0</code> as well we'd have a sphere sample kernel). As the sample kernel will be oriented along the surface normal, the resulting sample vectors will all end up in the hemisphere.</p>
+<p>Currently, all samples are randomly distributed in the sample kernel, but we'd rather place a larger weight on occlusions close to the actual fragment. We want to distribute more  kernel samples closer to the origin. We can do this with an accelerating interpolation function:</p>
+<pre><code>   float scale = (float)i / 64.0; 
+   scale   = lerp(0.1f, 1.0f, scale * scale);
+   sample *= scale;
+   ssaoKernel.push_back(sample);  
+}</code></pre>
+<p>Where <code>lerp</code> is defined as:</p>
+<pre><code>float lerp(float a, float b, float f)
+{
+    return a + f * (b - a);
+}</code></pre>
+<p>This gives us a kernel distribution that places most samples closer to its origin.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-kernel-weight.png" alt="SSAO Sample kernels (normal oriented hemisphere) with samples more closer aligned to the fragment's center position in OpenGL" width="700" height="210" loading="lazy">
+</figure>
+<p>Each of the kernel samples will be used to offset the view-space fragment position to sample surrounding geometry. We do need quite a lot of samples in view-space in order to get realistic results, which may be too heavy on performance. However, if we can introduce some semi-random rotation/noise on a per-fragment basis, we can significantly reduce the number of samples required.</p>
+<h2 id="random-kernel-rotations">Random kernel rotations</h2>
+<p>By introducing some randomness onto the sample kernels we largely reduce the number of samples necessary to get good results. We could create a random rotation vector for each fragment of a scene, but that quickly eats up memory. It makes more sense to create a small texture of random rotation vectors that we tile over the screen.</p>
+<p>We create a 4x4 array of random rotation vectors oriented around the tangent-space surface normal:</p>
+<pre><code>std::vector&lt;glm::vec3&gt; ssaoNoise;
+for (unsigned int i = 0; i &lt; 16; i++)
+{
+    glm::vec3 noise(
+        randomFloats(generator) * 2.0 - 1.0, 
+        randomFloats(generator) * 2.0 - 1.0, 
+        0.0f); 
+    ssaoNoise.push_back(noise);
+}</code></pre>
+<p>As the sample kernel is oriented along the positive z direction in tangent space, we leave the <code>z</code> component at <code>0.0</code> so we rotate around the <code>z</code> axis.</p>
+<p>We then create a 4x4 texture that holds the random rotation vectors; make sure to set its wrapping method to <code>GL_REPEAT</code> so it properly tiles over the screen.</p>
+<pre><code>unsigned int noiseTexture; 
+glGenTextures(1, &amp;noiseTexture);
+glBindTexture(GL_TEXTURE_2D, noiseTexture);
+glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, 4, 4, 0, GL_RGB, GL_FLOAT, &amp;ssaoNoise[0]);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);</code></pre>
+<p>We now have all the relevant input data we need to implement SSAO.</p>
+<h2 id="the-ssao-shader">The SSAO shader</h2>
+<p>The SSAO shader runs on a 2D screen-filled quad that calculates the occlusion value for each of its fragments. As we need to store the result of the SSAO stage (for use in the final lighting shader), we create yet another framebuffer object:</p>
+<pre><code>unsigned int ssaoFBO;
+glGenFramebuffers(1, &amp;ssaoFBO);  
+glBindFramebuffer(GL_FRAMEBUFFER, ssaoFBO);
+  
+unsigned int ssaoColorBuffer;
+glGenTextures(1, &amp;ssaoColorBuffer);
+glBindTexture(GL_TEXTURE_2D, ssaoColorBuffer);
+glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, SCR_WIDTH, SCR_HEIGHT, 0, GL_RED, GL_FLOAT, NULL);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  
+glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ssaoColorBuffer, 0);</code></pre>
+<p>As the ambient occlusion result is a single grayscale value we'll only need a texture's red component, so we set the color buffer's internal format to <code>GL_RED</code>.</p>
+<p>The complete process for rendering SSAO then looks a bit like this:</p>
+<pre><code>// geometry pass: render stuff into G-buffer
+glBindFramebuffer(GL_FRAMEBUFFER, gBuffer);
+    [...]
+glBindFramebuffer(GL_FRAMEBUFFER, 0);  
+  
+// use G-buffer to render SSAO texture
+glBindFramebuffer(GL_FRAMEBUFFER, ssaoFBO);
+    glClear(GL_COLOR_BUFFER_BIT);    
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, gPosition);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, gNormal);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, noiseTexture);
+    shaderSSAO.use();
+    SendKernelSamplesToShader();
+    shaderSSAO.setMat4(&quot;projection&quot;, projection);
+    RenderQuad();
+glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  
+// lighting pass: render scene lighting
+glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+shaderLightingPass.use();
+[...]
+glActiveTexture(GL_TEXTURE3);
+glBindTexture(GL_TEXTURE_2D, ssaoColorBuffer);
+[...]
+RenderQuad();</code></pre>
+<p>The <code>shaderSSAO</code> shader takes as input the relevant G-buffer textures, the noise texture, and the normal-oriented hemisphere kernel samples:</p>
+<pre><code>#version 330 core
+out float FragColor;
+  
+in vec2 TexCoords;
+
+uniform sampler2D gPosition;
+uniform sampler2D gNormal;
+uniform sampler2D texNoise;
+
+uniform vec3 samples[64];
+uniform mat4 projection;
+
+// tile noise texture over screen, based on screen dimensions divided by noise size
+const vec2 noiseScale = vec2(800.0/4.0, 600.0/4.0); // screen = 800x600
+
+void main()
+{
+    [...]
+}</code></pre>
+<p>Interesting to note here is the <code>noiseScale</code> variable. We want to tile the noise texture all over the screen, but as the <code>TexCoords</code> vary between <code>0.0</code> and <code>1.0</code>, the <code>texNoise</code> texture won't tile at all. So we'll calculate the required amount to scale <code>TexCoords</code> by dividing the screen's dimensions by the noise texture size.</p>
+<pre><code>vec3 fragPos   = texture(gPosition, TexCoords).xyz;
+vec3 normal    = texture(gNormal, TexCoords).rgb;
+vec3 randomVec = texture(texNoise, TexCoords * noiseScale).xyz;</code></pre>
+<p>As we set the tiling parameters of <code>texNoise</code> to <code>GL_REPEAT</code>, the random values will be repeated all over the screen. Together with the <code>fragPos</code> and <code>normal</code> vector, we then have enough data to create a TBN matrix that transforms any vector from tangent-space to view-space:</p>
+<pre><code>vec3 tangent   = normalize(randomVec - normal * dot(randomVec, normal));
+vec3 bitangent = cross(normal, tangent);
+mat3 TBN       = mat3(tangent, bitangent, normal);</code></pre>
+<p>Using a process called the <strong>Gramm-Schmidt process</strong> we create an orthogonal basis, each time slightly tilted based on the value of <code>randomVec</code>. Note that because we use a random vector for constructing the tangent vector, there is no need to have the TBN matrix exactly aligned to the geometry's surface, thus no need for per-vertex tangent (and bitangent) vectors.</p>
+<p>Next we iterate over each of the kernel samples, transform the samples from tangent to view-space, add them to the current fragment position, and compare the fragment position's depth with the sample depth stored in the view-space position buffer. Let's discuss this in a step-by-step fashion:</p>
+<pre><code>float occlusion = 0.0;
+for(int i = 0; i &lt; kernelSize; ++i)
+{
+    // get sample position
+    vec3 samplePos = TBN * samples[i]; // from tangent to view-space
+    samplePos = fragPos + samplePos * radius; 
+    
+    [...]
+}</code></pre>
+<p>Here <code>kernelSize</code> and <code>radius</code> are variables that we can use to tweak the effect; in this case a value of <code>64</code> and <code>0.5</code> respectively.
+  For each iteration we first transform the respective sample to view-space. We then add the view-space kernel offset sample to the view-space fragment position. Then we multiply the offset sample by <code>radius</code> to increase (or decrease) the effective sample radius of SSAO.</p>
+<p>Next we want to transform <code>sample</code> to screen-space so we can sample the position/depth value of <code>sample</code> as if we were rendering its position directly to the screen. As the vector is currently in view-space, we'll transform it to clip-space first using the <code>projection</code> matrix uniform:</p>
+<pre><code>vec4 offset = vec4(samplePos, 1.0);
+offset      = projection * offset;    // from view to clip-space
+offset.xyz /= offset.w;               // perspective divide
+offset.xyz  = offset.xyz * 0.5 + 0.5; // transform to range 0.0 - 1.0</code></pre>
+<p>After the variable is transformed to clip-space, we perform the perspective divide step by dividing its <code>xyz</code> components with its <code>w</code> component. The resulting normalized device coordinates are then transformed to the [<code>0.0</code>, <code>1.0</code>] range so we can use them to sample the position texture:</p>
+<pre><code>float sampleDepth = texture(gPosition, offset.xy).z;</code></pre>
+<p>We use the <code>offset</code> vector's <code>x</code> and <code>y</code> component to sample the position texture to retrieve the depth (or <code>z</code> value) of the sample position as seen from the viewer's perspective (the first non-occluded visible fragment). We then check if the sample's current depth value is larger than the stored depth value and if so, we add to the final contribution factor:</p>
+<pre><code>occlusion += (sampleDepth &gt;= samplePos.z + bias ? 1.0 : 0.0);</code></pre>
+<p>Note that we add a small <code>bias</code> here to the original fragment's depth value (set to <code>0.025</code> in this example). A bias isn't always necessary, but it helps visually tweak the SSAO effect and solves acne effects that may occur based on the scene's complexity.</p>
+<p>We're not completely finished yet as there is still a small issue we have to take into account. Whenever a fragment is tested for ambient occlusion that is aligned close to the edge of a surface, it will also consider depth values of surfaces far behind the test surface; these values will (incorrectly) contribute to the occlusion factor. We can solve this by introducing a range check as the following image (courtesy of <a href="http://john-chapman-graphics.blogspot.com/">John Chapman</a>) illustrates:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-range-check.png" alt="Image with and without range check of SSAO surface in OpenGL" width="500" height="265" loading="lazy">
+</figure>
+<p>We introduce a range check that makes sure a fragment contributes to the occlusion factor if its depth values is within the sample's radius. We change the last line to:</p>
+<pre><code>float rangeCheck = smoothstep(0.0, 1.0, radius / abs(fragPos.z - sampleDepth));
+occlusion       += (sampleDepth &gt;= samplePos.z + bias ? 1.0 : 0.0) * rangeCheck;</code></pre>
+<p>Here we used GLSL's <code>smoothstep</code> function that smoothly interpolates its third parameter between the first and second parameter's range, returning <code>0.0</code> if less than or equal to its first parameter and <code>1.0</code> if equal or higher to its second parameter. If the depth difference ends up between <code>radius</code>, its value gets smoothly interpolated between <code>0.0</code> and <code>1.0</code> by the following curve:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-smoothstep.png" alt="Image of smoothstep function in OpenGL used for rangecheck in SSAO in OpenGL" width="400" height="300" loading="lazy">
+</figure>
+<p>If we were to use a hard cut-off range check that would abruptly remove occlusion contributions if the depth values are outside <code>radius</code>, we'd see obvious (unattractive) borders at where the range check is applied.</p>
+<p>As a final step we normalize the occlusion contribution by the size of the kernel and output the results. Note that we subtract the occlusion factor from <code>1.0</code> so we can directly use the occlusion factor to scale the ambient lighting component.</p>
+<pre><code>}
+occlusion = 1.0 - (occlusion / kernelSize);
+FragColor = occlusion;</code></pre>
+<p>If we'd imagine a scene where our favorite backpack model is taking a little nap, the ambient occlusion shader produces the following texture:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-without-blur.png" alt="Image of SSAO shader result in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>As we can see, ambient occlusion gives a great sense of depth. With just the ambient occlusion texture we can already clearly see the model is indeed laying on the floor, instead of hovering slightly above it.</p>
+<p>It still doesn't look perfect, as the repeating pattern of the noise texture is clearly visible. To create a smooth ambient occlusion result we need to blur the ambient occlusion texture.</p>
+<h2 id="ambient-occlusion-blur">Ambient occlusion blur</h2>
+<p>Between the SSAO pass and the lighting pass, we first want to blur the SSAO texture. So let's create yet another framebuffer object for storing the blur result:</p>
+<pre><code>unsigned int ssaoBlurFBO, ssaoColorBufferBlur;
+glGenFramebuffers(1, &amp;ssaoBlurFBO);
+glBindFramebuffer(GL_FRAMEBUFFER, ssaoBlurFBO);
+glGenTextures(1, &amp;ssaoColorBufferBlur);
+glBindTexture(GL_TEXTURE_2D, ssaoColorBufferBlur);
+glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, SCR_WIDTH, SCR_HEIGHT, 0, GL_RED, GL_FLOAT, NULL);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ssaoColorBufferBlur, 0);</code></pre>
+<p>Because the tiled random vector texture gives us a consistent randomness, we can use this property to our advantage to create a simple blur shader:</p>
+<pre><code>#version 330 core
+out float FragColor;
+  
+in vec2 TexCoords;
+  
+uniform sampler2D ssaoInput;
+
+void main() {
+    vec2 texelSize = 1.0 / vec2(textureSize(ssaoInput, 0));
+    float result = 0.0;
+    for (int x = -2; x &lt; 2; ++x) 
+    {
+        for (int y = -2; y &lt; 2; ++y) 
+        {
+            vec2 offset = vec2(float(x), float(y)) * texelSize;
+            result += texture(ssaoInput, TexCoords + offset).r;
+        }
+    }
+    FragColor = result / (4.0 * 4.0);
+}</code></pre>
+<p>Here we traverse the surrounding SSAO texels between <code>-2.0</code> and <code>2.0</code>, sampling the SSAO texture an amount identical to the noise texture's dimensions. We offset each texture coordinate by the exact size of a single texel using <code>textureSize</code> that returns a <code>vec2</code> of the given texture's dimensions. We average the obtained results to get a simple, but effective blur:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao.png" alt="Image of SSAO texture with blur applied in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>And there we go, a texture with per-fragment ambient occlusion data; ready for use in the lighting pass.</p>
+<h2 id="applying-ambient-occlusion">Applying ambient occlusion</h2>
+<p>Applying the occlusion factors to the lighting equation is incredibly easy: all we have to do is multiply the per-fragment ambient occlusion factor to the lighting's ambient component and we're done. If we take the Blinn-Phong deferred lighting shader of the previous chapter and adjust it a bit, we get the following fragment shader:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+  
+in vec2 TexCoords;
+
+uniform sampler2D gPosition;
+uniform sampler2D gNormal;
+uniform sampler2D gAlbedo;
+uniform sampler2D ssao;
+
+struct Light {
+    vec3 Position;
+    vec3 Color;
+    
+    float Linear;
+    float Quadratic;
+    float Radius;
+};
+uniform Light light;
+
+void main()
+{             
+    // retrieve data from gbuffer
+    vec3 FragPos = texture(gPosition, TexCoords).rgb;
+    vec3 Normal = texture(gNormal, TexCoords).rgb;
+    vec3 Diffuse = texture(gAlbedo, TexCoords).rgb;
+    float AmbientOcclusion = texture(ssao, TexCoords).r;
+    
+    // blinn-phong (in view-space)
+    vec3 ambient = vec3(0.3 * Diffuse * AmbientOcclusion); // here we add occlusion factor
+    vec3 lighting  = ambient; 
+    vec3 viewDir  = normalize(-FragPos); // viewpos is (0.0.0) in view-space
+    // diffuse
+    vec3 lightDir = normalize(light.Position - FragPos);
+    vec3 diffuse = max(dot(Normal, lightDir), 0.0) * Diffuse * light.Color;
+    // specular
+    vec3 halfwayDir = normalize(lightDir + viewDir);  
+    float spec = pow(max(dot(Normal, halfwayDir), 0.0), 8.0);
+    vec3 specular = light.Color * spec;
+    // attenuation
+    float dist = length(light.Position - FragPos);
+    float attenuation = 1.0 / (1.0 + light.Linear * dist + light.Quadratic * dist * dist);
+    diffuse  *= attenuation;
+    specular *= attenuation;
+    lighting += diffuse + specular;
+
+    FragColor = vec4(lighting, 1.0);
+}</code></pre>
+<p>The only thing (aside from the change to view-space) we really changed is the multiplication of the scene's ambient component by <code>AmbientOcclusion</code>. With a single blue-ish point light in the scene we'd get the following result:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter42/ssao-final.png" alt="Image of SSAO applied in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>You can find the full source code of the demo scene <a href="https://learnopengl.com/code_viewer_gh.php?code=src/5.advanced_lighting/9.ssao/ssao.cpp">here</a>.</p>
+<p>Screen-space ambient occlusion is a highly customizable effect that relies heavily on tweaking its parameters based on the type of scene. There is no perfect combination of parameters for every type of scene. Some scenes only work with a small radius, while other scenes require a larger radius and a larger sample count for them to look realistic. The current demo uses <code>64</code> samples, which is a bit much; play around with a smaller kernel size and try to get good results.</p>
+<p>Some parameters you can tweak (by using uniforms for example): kernel size, radius, bias, and/or the size of the noise kernel. You can also raise the final occlusion value to a user-defined power to increase its strength:</p>
+<pre><code>occlusion = 1.0 - (occlusion / kernelSize);       
+FragColor = pow(occlusion, power);</code></pre>
+<p>Play around with different scenes and different parameters to appreciate the customizability of SSAO.</p>
+<p>Even though SSAO is a subtle effect that isn't too clearly noticeable, it adds a great deal of realism to properly lit scenes and is definitely a technique you'd want to have in your toolkit.</p>
+<h2 id="additional-resources">Additional resources</h2>
+<ul>
+  <li><a href="http://john-chapman-graphics.blogspot.nl/2013/01/ssao-tutorial.html">SSAO Tutorial</a>: excellent SSAO tutorial by John Chapman; a large portion of this chapter's code and techniques are based of his article.</li>
+  <li><a href="https://mtnphil.wordpress.com/2013/06/26/know-your-ssao-artifacts/">Know your SSAO artifacts</a>: great article about improving SSAO specific artifacts.</li>
+  <li><a href="http://ogldev.atspace.co.uk/www/tutorial46/tutorial46.html">SSAO With Depth Reconstruction</a>: extension tutorial on top of SSAO from OGLDev about reconstructing position vectors from depth alone, saving us from storing the expensive position vectors in the G-buffer.</li>
+</ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="41-deferred-shading.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Deferred Shading</span>
+        </a>
+        <a href="43-theory.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Theory</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geometry Shader — Learn OpenGL</title>
+<meta name="description" content="Geometry Shader — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">30 · Geometry Shader</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+  <li><a href="#using-geometry-shaders">Using geometry shaders</a></li>
+  <li><a href="#let-s-build-houses">Let's build houses</a></li>
+<li><a href="#exploding-objects">Exploding objects</a></li>
+<li><a href="#visualizing-normal-vectors">Visualizing normal vectors</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Advanced OpenGL · 30</p>
+      <h1>Geometry Shader</h1>
+
+      <div lang="en">
+<p>Between the vertex and the fragment shader there is an optional shader stage called the <strong>geometry shader</strong>. A geometry shader takes as input a set of vertices that form a single primitive e.g. a point or a triangle. The geometry shader can then transform these vertices as it sees fit before sending them to the next shader stage. What makes the geometry shader interesting is that it is able to convert the original primitive (set of vertices) to completely different primitives, possibly generating more vertices than were initially given.</p>
+<p>We're going to throw you right into the deep by showing you an example of a geometry shader:</p>
+<pre><code>#version 330 core
+layout (points) in;
+layout (line_strip, max_vertices = 2) out;
+
+void main() {    
+    gl_Position = gl_in[0].gl_Position + vec4(-0.1, 0.0, 0.0, 0.0); 
+    EmitVertex();
+
+    gl_Position = gl_in[0].gl_Position + vec4( 0.1, 0.0, 0.0, 0.0);
+    EmitVertex();
+    
+    EndPrimitive();
+}</code></pre>
+<p>At the start of a geometry shader we need to declare the type of primitive input we're receiving from the vertex shader. We do this by declaring a layout specifier in front of the <code>in</code> keyword. This input layout qualifier can take any of the following primitive values:</p>
+<ul>
+  <li><code>points</code>: when drawing <code>GL_POINTS</code> primitives (<code>1</code>).</li>
+  <li><code>lines</code>: when drawing <code>GL_LINES</code> or <code>GL_LINE_STRIP</code> (<code>2</code>).</li>
+  <li><code>lines_adjacency</code>: <code>GL_LINES_ADJACENCY</code> or <code>GL_LINE_STRIP_ADJACENCY</code> (<code>4</code>).</li>
+  <li><code>triangles</code>: <code>GL_TRIANGLES</code>, <code>GL_TRIANGLE_STRIP</code> or <code>GL_TRIANGLE_FAN</code> (<code>3</code>).</li>
+  <li><code>triangles_adjacency </code>: <code>GL_TRIANGLES_ADJACENCY</code> or <code>GL_TRIANGLE_STRIP_ADJACENCY </code> (<code>6</code>).</li>
+</ul>
+<p>These are almost all the rendering primitives we're able to give to rendering calls like <code>glDrawArrays</code>. If we'd chosen to draw vertices as <code>GL_TRIANGLES</code> we should set the input qualifier to <code>triangles</code>. The number within the parenthesis represents the minimal number of vertices a single primitive contains.</p>
+<p>We also need to specify a primitive type that the geometry shader will output and we do this via a layout specifier in front of the <code>out</code> keyword. Like the input layout qualifier, the output layout qualifier can take several primitive values:</p>
+<ul>
+  <li><code>points</code></li>
+  <li><code>line_strip</code></li>
+  <li><code>triangle_strip</code></li>
+</ul>
+<p>With just these 3 output specifiers we can create almost any shape we want from the input primitives. To generate a single triangle for example we'd specify <code>triangle_strip</code> as the output and output 3 vertices.</p>
+<p>The geometry shader also expects us to set a maximum number of vertices it outputs (if you exceed this number, OpenGL won't draw the <em>extra</em> vertices) which we can also do within the layout qualifier of the <code>out</code> keyword. In this particular case we're going to output a <code>line_strip</code> with a maximum number of 2 vertices.</p>
+<aside class="callout callout-note">
+<p>In case you're wondering what a line strip is: a line strip binds together a set of points to form one continuous line between them with a minimum of 2 points. Each extra point results in a new line between the new point and the previous point as you can see in the following image with 5 point vertices:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-line-strip.png" alt="Image of line_strip primitive in geometry shader" width="400" height="164" loading="lazy">
+</figure>
+</aside>
+<p>To generate meaningful results we need some way to retrieve the output from the previous shader stage. GLSL gives us a <strong>built-in</strong> variable called <code>gl_in</code> that internally (probably) looks something like this:</p>
+<pre><code>in gl_Vertex
+{
+    vec4  gl_Position;
+    float gl_PointSize;
+    float gl_ClipDistance[];
+} gl_in[];</code></pre>
+<p>Here it is declared as an <strong>interface block</strong> (as discussed in the <a href="29-advanced-glsl.html">previous</a> chapter) that contains a few interesting variables of which the most interesting one is <code>gl_Position</code> that contains the vector we set as the vertex shader's output.</p>
+<p>Note that it is declared as an array, because most render primitives contain more than 1 vertex. The geometry shader receives <strong>all</strong> vertices of a primitive as its input.</p>
+<p>Using the vertex data from the vertex shader stage we can generate new data with 2 geometry shader functions called <code>EmitVertex</code> and <code>EndPrimitive</code>. The geometry shader expects you to generate/output at least one of the primitives you specified as output. In our case we want to at least generate one line strip primitive.</p>
+<pre><code>#version 330 core
+layout (points) in;
+layout (line_strip, max_vertices = 2) out;
+  
+void main() {    
+    gl_Position = gl_in[0].gl_Position + vec4(-0.1, 0.0, 0.0, 0.0); 
+    EmitVertex();
+
+    gl_Position = gl_in[0].gl_Position + vec4( 0.1, 0.0, 0.0, 0.0);
+    EmitVertex();
+    
+    EndPrimitive();
+}</code></pre>
+<p>Each time we call <code>EmitVertex</code>, the vector currently set to <code>gl_Position</code> is added to the output primitive. Whenever <code>EndPrimitive</code> is called, all emitted vertices for this primitive are combined into the specified output render primitive. By repeatedly calling <code>EndPrimitive</code>, after one or more <code>EmitVertex</code> calls, multiple primitives can be generated. This particular case emits two vertices that were translated by a small offset from the original vertex position and then calls <code>EndPrimitive</code>, combining the two vertices into a single line strip of 2 vertices.</p>
+<p>Now that you (sort of) know how geometry shaders work you can probably guess what this geometry shader does. This geometry shader takes a point primitive as its input and creates a horizontal line primitive with the input point at its center. If we were to render this it looks something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-lines.png" alt="Geometry shader drawing lines out of points in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>Not very impressive yet, but it's interesting to consider that this output was generated using just the following render call:</p>
+<pre><code>glDrawArrays(GL_POINTS, 0, 4);</code></pre>
+<p>While this is a relatively simple example, it does show you how we can use geometry shaders to (dynamically) generate new shapes on the fly. Later in this chapter we'll discuss a few interesting effects that we can create using geometry shaders, but for now we're going to start with a simple example.</p>
+<h3 id="using-geometry-shaders">Using geometry shaders</h3>
+<p>To demonstrate the use of a geometry shader we're going to render a really simple scene where we draw 4 points on the z-plane in normalized device coordinates. The coordinates of the points are:</p>
+<pre><code>float points[] = {
+	-0.5f,  0.5f, // top-left
+	 0.5f,  0.5f, // top-right
+	 0.5f, -0.5f, // bottom-right
+	-0.5f, -0.5f  // bottom-left
+};</code></pre>
+<p>The vertex shader needs to draw the points on the z-plane so we'll create a basic vertex shader:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec2 aPos;
+
+void main()
+{
+    gl_Position = vec4(aPos.x, aPos.y, 0.0, 1.0); 
+}</code></pre>
+<p>And we'll output the color green for all points which we code directly in the fragment shader:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+void main()
+{
+    FragColor = vec4(0.0, 1.0, 0.0, 1.0);   
+}</code></pre>
+<p>Generate a VAO and a VBO for the points' vertex data and then draw them via <code>glDrawArrays</code>:</p>
+<pre><code>shader.use();
+glBindVertexArray(VAO);
+glDrawArrays(GL_POINTS, 0, 4);</code></pre>
+<p>The result is a dark scene with 4 (difficult to see) green points:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-points.png" alt="4 Points drawn using OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>But didn't we already learn to do all this? Yes, and now we're going to spice this little scene up by adding geometry shader magic to the scene.</p>
+<p>For learning purposes we're first going to create what is called a <strong>pass-through</strong> geometry shader that takes a point primitive as its input and <em>passes</em> it to the next shader unmodified:</p>
+<pre><code>#version 330 core
+layout (points) in;
+layout (points, max_vertices = 1) out;
+
+void main() {    
+    gl_Position = gl_in[0].gl_Position; 
+    EmitVertex();
+    EndPrimitive();
+}</code></pre>
+<p>By now this geometry shader should be fairly easy to understand. It simply emits the unmodified vertex position it received as input and generates a point primitive.</p>
+<p>A geometry shader needs to be compiled and linked to a program just like the vertex and fragment shader, but this time we'll create the shader using <code>GL_GEOMETRY_SHADER</code> as the shader type:</p>
+<pre><code>geometryShader = glCreateShader(GL_GEOMETRY_SHADER);
+glShaderSource(geometryShader, 1, &amp;gShaderCode, NULL);
+glCompileShader(geometryShader);  
+[...]
+glAttachShader(program, geometryShader);
+glLinkProgram(program);</code></pre>
+<p>The shader compilation code is the same as the vertex and fragment shaders. Be sure to check for compile or linking errors!</p>
+<p>If you'd now compile and run you should be looking at a result that looks a bit like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-points.png" alt="4 Points drawn using OpenGL (with geometry shader this time!)" width="600" height="470" loading="lazy">
+</figure>
+<p>It's exactly the same as without the geometry shader! It's a bit dull, I'll admit that, but the fact that we were still able to draw the points means that the geometry shader works, so now it's time for the more funky stuff!</p>
+<h3 id="let-s-build-houses">Let's build houses</h3>
+<p>Drawing points and lines isn't <strong>that</strong> interesting so we're going to get a little creative by using the geometry shader to draw a house for us at the location of each point. We can accomplish this by setting the output of the geometry shader to <strong>triangle_strip</strong> and draw a total of three triangles: two for the square house and one for the roof.</p>
+<p>A triangle strip in OpenGL is a more efficient way to draw triangles with fewer vertices. After the first triangle is drawn, each subsequent vertex generates another triangle next to the first triangle: every 3 adjacent vertices will form a triangle. If we have a total of 6 vertices that form a triangle strip we'd get the following triangles: (1,2,3), (2,3,4), (3,4,5) and (4,5,6); forming a total of 4 triangles. A triangle strip needs at least 3 vertices and will generate N-2 triangles; with 6 vertices we created 6-2 = 4 triangles. The following image illustrates this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-triangle-strip.png" alt="Image of a triangle strip with their index order in OpenGL" width="365" height="299" loading="lazy">
+</figure>
+<p>Using a triangle strip as the output of the geometry shader we can easily create the house shape we're after by generating 3 adjacent triangles in the correct order. The following image shows in what order we need to draw what vertices to get the triangles we need with the blue dot being the input point:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-house.png" alt="How a house figure should be drawn from a single point using geometry shaders" width="275" height="349" loading="lazy">
+</figure>
+<p>This translates to the following geometry shader:</p>
+<pre><code>#version 330 core
+layout (points) in;
+layout (triangle_strip, max_vertices = 5) out;
+
+void build_house(vec4 position)
+{    
+    gl_Position = position + vec4(-0.2, -0.2, 0.0, 0.0);    // 1:bottom-left
+    EmitVertex();   
+    gl_Position = position + vec4( 0.2, -0.2, 0.0, 0.0);    // 2:bottom-right
+    EmitVertex();
+    gl_Position = position + vec4(-0.2,  0.2, 0.0, 0.0);    // 3:top-left
+    EmitVertex();
+    gl_Position = position + vec4( 0.2,  0.2, 0.0, 0.0);    // 4:top-right
+    EmitVertex();
+    gl_Position = position + vec4( 0.0,  0.4, 0.0, 0.0);    // 5:top
+    EmitVertex();
+    EndPrimitive();
+}
+
+void main() {    
+    build_house(gl_in[0].gl_Position);
+}</code></pre>
+<p>This geometry shader generates 5 vertices, with each vertex being the point's position plus an offset to form one large triangle strip. The resulting primitive is then rasterized and the fragment shader runs on the entire triangle strip, resulting in a green house for each point we've rendered:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-houses.png" alt="Houses drawn with points using geometry shader in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>You can see that each house indeed consists of 3 triangles - all drawn using a single point in space. The green houses do look a bit boring though, so let's liven it up a bit by giving each house a unique color. To do this we're going to add an extra vertex attribute in the vertex shader with color information per vertex and direct it to the geometry shader that further forwards it to the fragment shader.</p>
+<p>The updated vertex data is given below:</p>
+<pre><code>float points[] = {
+    -0.5f,  0.5f, 1.0f, 0.0f, 0.0f, // top-left
+     0.5f,  0.5f, 0.0f, 1.0f, 0.0f, // top-right
+     0.5f, -0.5f, 0.0f, 0.0f, 1.0f, // bottom-right
+    -0.5f, -0.5f, 1.0f, 1.0f, 0.0f  // bottom-left
+};</code></pre>
+<p>Then we update the vertex shader to forward the color attribute to the geometry shader using an interface block:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec2 aPos;
+layout (location = 1) in vec3 aColor;
+
+out VS_OUT {
+    vec3 color;
+} vs_out;
+
+void main()
+{
+    gl_Position = vec4(aPos.x, aPos.y, 0.0, 1.0); 
+    vs_out.color = aColor;
+}</code></pre>
+<p>Then we also need to declare the same interface block (with a different interface name) in the geometry shader:</p>
+<pre><code>in VS_OUT {
+    vec3 color;
+} gs_in[];</code></pre>
+<p>Because the geometry shader acts on a set of vertices as its input, its input data from the vertex shader is always represented as arrays of vertex data even though we only have a single vertex right now.</p>
+<aside class="callout callout-note">
+<p>We don't necessarily have to use interface blocks to transfer data to the geometry shader. We could have also written it as:</p>
+<pre><code>in vec3 outColor[];</code></pre>
+<p>This works if the vertex shader forwarded the color vector as <code>out</code> <code>vec3</code> <code>outColor</code>. However, interface blocks are easier to work with in shaders like the geometry shader. In practice, geometry shader inputs can get quite large and grouping them in one large interface block array makes a lot more sense.</p>
+</aside>
+<p>We should also declare an output color vector for the next fragment shader stage:</p>
+<pre><code>out vec3 fColor;</code></pre>
+<p>Because the fragment shader expects only a single (interpolated) color it doesn't make sense to forward multiple colors. The <code>fColor</code> vector is thus not an array, but a single vector. When emitting a vertex, that vertex will store the last stored value in <code>fColor</code> as that vertex's output value. For the houses, we can fill <code>fColor</code> once with the color from the vertex shader before the first vertex is emitted to color the entire house:</p>
+<pre><code>fColor = gs_in[0].color; // gs_in[0] since there's only one input vertex
+gl_Position = position + vec4(-0.2, -0.2, 0.0, 0.0);    // 1:bottom-left   
+EmitVertex();   
+gl_Position = position + vec4( 0.2, -0.2, 0.0, 0.0);    // 2:bottom-right
+EmitVertex();
+gl_Position = position + vec4(-0.2,  0.2, 0.0, 0.0);    // 3:top-left
+EmitVertex();
+gl_Position = position + vec4( 0.2,  0.2, 0.0, 0.0);    // 4:top-right
+EmitVertex();
+gl_Position = position + vec4( 0.0,  0.4, 0.0, 0.0);    // 5:top
+EmitVertex();
+EndPrimitive();</code></pre>
+<p>All the emitted vertices will have the last stored value in <code>fColor</code> embedded into their data, which is equal to the input vertex's color as we defined in its attributes. All the houses will now have a color of their own:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-houses-colored.png" alt="Colored houses, generating using points with geometry shaders in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>Just for fun we could also pretend it's winter and give their roofs a little snow by giving the last vertex a color of its own:</p>
+<pre><code>fColor = gs_in[0].color; 
+gl_Position = position + vec4(-0.2, -0.2, 0.0, 0.0);    // 1:bottom-left   
+EmitVertex();   
+gl_Position = position + vec4( 0.2, -0.2, 0.0, 0.0);    // 2:bottom-right
+EmitVertex();
+gl_Position = position + vec4(-0.2,  0.2, 0.0, 0.0);    // 3:top-left
+EmitVertex();
+gl_Position = position + vec4( 0.2,  0.2, 0.0, 0.0);    // 4:top-right
+EmitVertex();
+gl_Position = position + vec4( 0.0,  0.4, 0.0, 0.0);    // 5:top
+fColor = vec3(1.0, 1.0, 1.0);
+EmitVertex();
+EndPrimitive();</code></pre>
+<p>The result now looks something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-houses-snow.png" alt="Snow-colored houses, generating using points with geometry shaders in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>You can compare your source code with the OpenGL code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/9.1.geometry_shader_houses/geometry_shader_houses.cpp">here</a>.</p>
+<p>You can see that with geometry shaders you can get pretty creative, even with the simplest primitives. Because the shapes are generated dynamically on the ultra-fast hardware of your GPU this can be a lot more powerful than defining these shapes yourself within vertex buffers. Geometry shaders are a great tool for simple (often-repeating) shapes, like cubes in a voxel world or grass leaves on a large outdoor field.</p>
+<h2 id="exploding-objects">Exploding objects</h2>
+<p>While drawing houses is fun and all, it's not something we're going to use that much. That's why we're now going to take it up one notch and explode objects! That is something we're also probably not going to use that much either, but it's definitely fun to do!</p>
+<p>When we say <em>exploding</em> an object we're not actually going to blow up our precious bundled sets of vertices, but we're going to move each triangle along the direction of their normal vector over a small period of time. The effect is that the entire object's triangles seem to <em>explode</em>. The effect of exploding triangles on the backpack model looks a bit like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-explosion.png" alt="Explosion effect with geometry shaders in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>The great thing about such a geometry shader effect is that it works on all objects, regardless of their complexity.</p>
+<p>Because we're going to translate each vertex into the direction of the triangle's normal vector we first need to calculate this normal vector. What we need to do is calculate a vector that is perpendicular to the surface of a triangle, using just the 3 vertices we have access to. You may remember from the <a href="08-transformations.html">transformations</a> chapter that we can retrieve a vector perpendicular to two other vectors using the <strong>cross product</strong>. If we were to retrieve two vectors <code>a</code> and <code>b</code> that are parallel to the surface of a triangle we can retrieve its normal vector by doing a cross product on those vectors. The following geometry shader function does exactly this to retrieve the normal vector using 3 input vertex coordinates:</p>
+<pre><code>vec3 GetNormal()
+{
+   vec3 a = vec3(gl_in[0].gl_Position) - vec3(gl_in[1].gl_Position);
+   vec3 b = vec3(gl_in[2].gl_Position) - vec3(gl_in[1].gl_Position);
+   return normalize(cross(a, b));
+}</code></pre>
+<p>Here we retrieve two vectors <code>a</code> and <code>b</code> that are parallel to the surface of the triangle using vector subtraction. Subtracting two vectors from each other results in a vector that is the difference of the two vectors. Since all 3 points lie on the triangle plane, subtracting any of its vectors from each other results in a vector parallel to the plane. Do note that if we switched <code>a</code> and <code>b</code> in the <code>cross</code> function we'd get a normal vector that points in the opposite direction - order is important here!</p>
+<p>Now that we know how to calculate a normal vector we can create an <code>explode</code> function that takes this normal vector along with a vertex position vector. The function returns a new vector that translates the position vector along the direction of the normal vector:</p>
+<pre><code>vec4 explode(vec4 position, vec3 normal)
+{
+    float magnitude = 2.0;
+    vec3 direction = normal * ((sin(time) + 1.0) / 2.0) * magnitude; 
+    return position + vec4(direction, 0.0);
+}</code></pre>
+<p>The function itself shouldn't be too complicated. The <code>sin</code> function receives a <code>time</code> uniform variable as its argument that, based on the time, returns a value between <code>-1.0</code> and <code>1.0</code>. Because we don't want to <em>implode</em> the object we transform the sin value to the <code>[0,1]</code> range. The resulting value is then used to scale the <code>normal</code> vector and the resulting <code>direction</code> vector is added to the position vector.</p>
+<p>The complete geometry shader for the <strong>explode</strong> effect, while drawing a model loaded using our <a href="19-assimp.html">model loader</a>, looks a bit like this:</p>
+<pre><code>#version 330 core
+layout (triangles) in;
+layout (triangle_strip, max_vertices = 3) out;
+
+in VS_OUT {
+    vec2 texCoords;
+} gs_in[];
+
+out vec2 TexCoords; 
+
+uniform float time;
+
+vec4 explode(vec4 position, vec3 normal) { ... }
+
+vec3 GetNormal() { ... }
+
+void main() {    
+    vec3 normal = GetNormal();
+
+    gl_Position = explode(gl_in[0].gl_Position, normal);
+    TexCoords = gs_in[0].texCoords;
+    EmitVertex();
+    gl_Position = explode(gl_in[1].gl_Position, normal);
+    TexCoords = gs_in[1].texCoords;
+    EmitVertex();
+    gl_Position = explode(gl_in[2].gl_Position, normal);
+    TexCoords = gs_in[2].texCoords;
+    EmitVertex();
+    EndPrimitive();
+}</code></pre>
+<p>Note that we're also outputting the appropriate texture coordinates before emitting a vertex.</p>
+<p>Also don't forget to actually set the <code>time</code> uniform in your OpenGL code:</p>
+<pre><code>shader.setFloat(&quot;time&quot;, glfwGetTime());</code></pre>
+<p>The result is a 3D model that seems to continually explode its vertices over time after which it returns to normal again. Although not exactly super useful, it does show you a more advanced use of the geometry shader. You can compare your source code with the complete source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/9.2.geometry_shader_exploding/geometry_shader_exploding.cpp">here</a>.</p>
+<h2 id="visualizing-normal-vectors">Visualizing normal vectors</h2>
+<p>To shake things up we're going to now discuss an example of using the geometry shader that is actually useful: visualizing the normal vectors of any object. When programming lighting shaders you will eventually run into weird visual outputs of which the cause is hard to determine. A common cause of lighting errors is incorrect normal vectors. Either caused by incorrectly loading vertex data, improperly specifying them as vertex attributes, or by incorrectly managing them in the shaders. What we want is some way to detect if the normal vectors we supplied are correct. A great way to determine if your normal vectors are correct is by visualizing them, and it just so happens that the geometry shader is an extremely useful tool for this purpose.</p>
+<p>The idea is as follows: we first draw the scene as normal without a geometry shader and then we draw the scene a second time, but this time only displaying normal vectors that we generate via a geometry shader. The geometry shader takes as input a triangle primitive and generates 3 lines from them in the directions of their normal - one normal vector for each vertex. In code it'll look something like this:</p>
+<pre><code>shader.use();
+DrawScene();
+normalDisplayShader.use();
+DrawScene();</code></pre>
+<p>This time we're creating a geometry shader that uses the vertex normals supplied by the model instead of generating it ourself. To accommodate for scaling and rotations (due to the view and model matrix) we'll transform the normals with a normal matrix. The geometry shader receives its position vectors as view-space coordinates so we should also transform the normal vectors to the same space. This can all be done in the vertex shader:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+
+out VS_OUT {
+    vec3 normal;
+} vs_out;
+
+uniform mat4 view;
+uniform mat4 model;
+
+void main()
+{
+    gl_Position = view * model * vec4(aPos, 1.0); 
+    mat3 normalMatrix = mat3(transpose(inverse(view * model)));
+    vs_out.normal = normalize(vec3(vec4(normalMatrix * aNormal, 0.0)));
+}</code></pre>
+<p>The transformed view-space normal vector is then passed to the next shader stage via an interface block. The geometry shader then takes each vertex (with a position and a normal vector) and draws a normal vector from each position vector:</p>
+<pre><code>#version 330 core
+layout (triangles) in;
+layout (line_strip, max_vertices = 6) out;
+
+in VS_OUT {
+    vec3 normal;
+} gs_in[];
+
+const float MAGNITUDE = 0.4;
+  
+uniform mat4 projection;
+
+void GenerateLine(int index)
+{
+    gl_Position = projection * gl_in[index].gl_Position;
+    EmitVertex();
+    gl_Position = projection * (gl_in[index].gl_Position + 
+                                vec4(gs_in[index].normal, 0.0) * MAGNITUDE);
+    EmitVertex();
+    EndPrimitive();
+}
+
+void main()
+{
+    GenerateLine(0); // first vertex normal
+    GenerateLine(1); // second vertex normal
+    GenerateLine(2); // third vertex normal
+}</code></pre>
+<p>The contents of geometry shaders like these should be self-explanatory by now. Note that we're multiplying the normal vector by a <code>MAGNITUDE</code> vector to restrain the size of the displayed normal vectors (otherwise they'd be a bit too large).</p>
+<p>Since visualizing normals are mostly used for debugging purposes we can just display them as mono-colored lines (or super-fancy lines if you feel like it) with the help of the fragment shader:</p>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+void main()
+{
+    FragColor = vec4(1.0, 1.0, 0.0, 1.0);
+}</code></pre>
+<p>Now rendering your model with normal shaders first and then with the special <em>normal-visualizing</em> shader you'll see something like this:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter30/geometry-shader-normals.png" alt="Image of geometry shader displaying normal vectors in OpenGL" width="600" height="470" loading="lazy">
+</figure>
+<p>Apart from the fact that our backpack now looks a bit hairy, it gives us a really useful method for determining if the normal vectors of a model are indeed correct. You can imagine that geometry shaders like this could also be used for adding <strong>fur</strong> to objects.</p>
+<p>You can find the OpenGL's source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/4.advanced_opengl/9.3.geometry_shader_normals/normal_visualization.cpp">here</a>.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="29-advanced-glsl.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Advanced GLSL</span>
+        </a>
+        <a href="31-instancing.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Instancing</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

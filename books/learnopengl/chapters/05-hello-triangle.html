@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello Triangle — Learn OpenGL</title>
+<meta name="description" content="Hello Triangle — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">05 · Hello Triangle</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+  <li><a href="#vertex-input">Vertex input</a></li>
+  <li><a href="#vertex-shader">Vertex shader</a></li>
+  <li><a href="#compiling-a-shader">Compiling a shader</a></li>
+  <li><a href="#fragment-shader">Fragment shader</a></li>
+  <li><a href="#linking-vertex-attributes">Linking Vertex Attributes</a></li>
+  <li><a href="#element-buffer-objects">Element Buffer Objects</a></li>
+  <li><a href="#additional-resources">Additional resources</a></li>
+<li><a href="#exercises">Exercises</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · Getting started · 05</p>
+      <h1>Hello Triangle</h1>
+
+      <div lang="en">
+<p>In OpenGL everything is in 3D space, but the screen or window is a 2D array of pixels so a large part of OpenGL's work is about transforming all 3D coordinates to 2D pixels that fit on your screen. The process of transforming 3D coordinates to 2D pixels is managed by the <strong>graphics pipeline</strong> of OpenGL. The graphics pipeline can be divided into two large parts: the first transforms your 3D coordinates into 2D coordinates and the second part transforms the 2D coordinates into actual colored pixels. In this chapter we'll briefly discuss the graphics pipeline and how we can use it to our advantage to create fancy pixels.</p>
+<p>The graphics pipeline takes as input a set of 3D coordinates and transforms these to colored 2D pixels on your screen. The graphics pipeline can be divided into several steps where each step requires the output of the previous step as its input. All of these steps are highly specialized (they have one specific function) and can easily be executed in parallel. Because of their parallel nature, graphics cards of today have thousands of small processing cores to quickly process your data within the graphics pipeline. The processing cores run small programs on the GPU for each step of the pipeline. These small programs are called <strong>shaders</strong>.</p>
+<p>Some of these shaders are configurable by the developer which allows us to write our own shaders to replace the existing default shaders. This gives us much more fine-grained control over specific parts of the pipeline and because they run on the GPU, they can also save us valuable CPU time. Shaders are written in the <strong>OpenGL Shading Language</strong> (<strong>GLSL</strong>) and we'll delve more into that in the next chapter.</p>
+<p>Below you'll find an abstract representation of all the stages of the graphics pipeline. Note that the blue sections represent sections where we can inject our own shaders.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter5/pipeline.png" alt="The OpenGL graphics pipeline with shader stages" width="628" height="359" loading="lazy">
+</figure>
+<p>As you can see, the graphics pipeline contains a large number of sections that each handle one specific part of converting your vertex data to a fully rendered pixel. We will briefly explain each  part of the pipeline in a simplified way to give you a good overview of how the pipeline operates.</p>
+<p>As input to the graphics pipeline we pass in a list of three 3D coordinates that should form a triangle in an array here called <code>Vertex Data</code>; this vertex data is a collection of vertices. A <strong>vertex</strong> is a collection of data per 3D coordinate. This vertex's data is represented using <strong>vertex attributes</strong> that can contain any data we'd like, but for simplicity's sake let's assume that each vertex consists of just a 3D position and some color value.</p>
+<aside class="callout callout-note">
+<p>In order for OpenGL to know what to make of your collection of coordinates and color values OpenGL requires you to hint what kind of render types you want to form with the data. Do we want the data rendered as a collection of points, a collection of triangles or perhaps just one long line? Those hints are called <strong>primitives</strong> and are given to OpenGL while calling any of the drawing commands. Some of these hints are <code>GL_POINTS</code>, <code>GL_TRIANGLES</code> and <code>GL_LINE_STRIP</code>.</p>
+</aside>
+<p>The first part of the pipeline is the <strong>vertex shader</strong> that takes as input a single vertex. The main purpose of the vertex shader is to transform 3D coordinates into different 3D coordinates (more on that later) and the vertex shader allows us to do some basic processing on the vertex attributes.</p>
+<p>The output of the vertex shader stage is optionally passed to the <strong>geometry shader</strong>. The geometry shader takes as input a collection of vertices that form a primitive and has the ability to generate other shapes by emitting new vertices to form new (or other) primitive(s). In this example case, it generates a second triangle out of the given shape.</p>
+<p>The <strong>primitive assembly</strong> stage takes as input all the vertices (or vertex if <code>GL_POINTS</code> is chosen) from the vertex (or geometry) shader that form one or more primitives and assembles all the point(s) in the primitive shape given; in this case two triangles.</p>
+<p>The output of the primitive assembly stage is then passed on to the <strong>rasterization stage</strong> where it maps the resulting primitive(s) to the corresponding pixels on the final screen, resulting in fragments for the fragment shader to use. Before the fragment shaders run, <strong>clipping</strong> is performed. Clipping discards all fragments that are outside your view, increasing performance.</p>
+<aside class="callout callout-note">
+<p>A fragment in OpenGL is all the data required for OpenGL to render a single pixel.</p>
+</aside>
+<p>The main purpose of the <strong>fragment shader</strong> is to calculate the final color of a pixel and this is usually the stage where all the advanced OpenGL effects occur. Usually the fragment shader contains data about the 3D scene that it can use to calculate the final pixel color (like lights, shadows, color of the light and so on).</p>
+<p>After all the corresponding color values have been determined, the final object will then pass through one more stage that we call the <strong>alpha test</strong> and <strong>blending</strong> stage. This stage checks the corresponding depth (and stencil) value (we'll get to those later) of the fragment and uses those to check if the resulting fragment is in front or behind other objects and should be discarded accordingly. The stage also checks for <strong>alpha</strong> values (alpha values define the opacity of an object) and <strong>blends</strong> the objects accordingly. So even if a pixel output color is calculated in the fragment shader, the final pixel color could still be something entirely different when rendering multiple triangles.</p>
+<p>As you can see, the graphics pipeline is quite a complex whole and contains many configurable parts. However, for almost all the cases we only have to work with the vertex and fragment shader. The geometry shader is optional and usually left to its default shader. There is also the tessellation stage and transform feedback loop that we haven't depicted here, but that's something for later.</p>
+<p>In modern OpenGL we are <strong>required</strong> to define at least a vertex and fragment shader of our own (there are no default vertex/fragment shaders on the GPU). For this reason it is often quite difficult to start learning modern OpenGL since a great deal of knowledge is required before being able to render your first triangle. Once you do get to finally render your triangle at the end  of this chapter you will end up knowing a lot more about graphics programming.</p>
+<h3 id="vertex-input">Vertex input</h3>
+<p>To start drawing something we have to first give OpenGL some input vertex data. OpenGL is a 3D graphics library so all coordinates that we specify in OpenGL are in 3D (<code>x</code>, <code>y</code> and <code>z</code> coordinate). OpenGL doesn't simply transform <strong>all</strong> your 3D coordinates to 2D pixels on your screen; OpenGL only processes 3D coordinates when they're in a specific range between <code>-1.0</code> and <code>1.0</code> on all 3 axes (<code>x</code>, <code>y</code> and <code>z</code>). All coordinates within this so called <strong>normalized device coordinates</strong> range will end up visible on your screen (and all coordinates outside this region won't).</p>
+<p>Because we want to render a single triangle we want to specify a total of three vertices with each vertex having a 3D position. We define them in normalized device coordinates (the visible region of OpenGL) in a <code>float</code> array:</p>
+<pre><code>float vertices[] = {
+    -0.5f, -0.5f, 0.0f,
+     0.5f, -0.5f, 0.0f,
+     0.0f,  0.5f, 0.0f
+};</code></pre>
+<p>Because OpenGL works in 3D space we render a 2D triangle with each vertex having a <code>z</code> coordinate of <code>0.0</code>. This way the <em>depth</em> of the triangle remains the same making it look like it's 2D.</p>
+<aside class="callout callout-note">
+<p><strong>Normalized Device Coordinates (NDC)</strong></p>
+<p>Once your vertex coordinates have been processed in the vertex shader, they should be in <strong>normalized device coordinates</strong> which is a small space where the <code>x</code>, <code>y</code> and <code>z</code> values vary from <code>-1.0</code> to <code>1.0</code>. Any coordinates that fall outside this range will be discarded/clipped and won't be visible on your screen. Below you can see the triangle we specified within normalized device coordinates (ignoring the <code>z</code> axis):</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter5/ndc.png" alt="2D Normalized Device Coordinates as shown in a graph" width="400" height="197" loading="lazy">
+</figure>
+<p>Unlike usual screen coordinates the positive y-axis points in the up-direction and the <code>(0,0)</code> coordinates are at the center of the graph, instead of top-left. Eventually you want all the (transformed) coordinates to end up in this coordinate space, otherwise they won't be visible.</p>
+<p>Your NDC coordinates will then be transformed to <strong>screen-space coordinates</strong> via the <strong>viewport transform</strong> using the data you provided with <code>glViewport</code>. The resulting screen-space coordinates are then transformed to fragments as inputs to your fragment shader.</p>
+</aside>
+<p>With the vertex data defined we'd like to send it as input to the first process of the graphics pipeline: the vertex shader. This is done by creating memory on the GPU where we store the vertex data, configure how OpenGL should interpret the memory and specify how to send the data to the graphics card. The vertex shader then processes as much vertices as we tell it to from its memory.</p>
+<p>We manage this memory via so called <strong>vertex buffer objects</strong> (<strong>VBO</strong>) that can store a large number of vertices in the GPU's memory. The advantage of using those buffer objects is that we can send large batches of data all at once to the graphics card, and keep it there if there's enough memory left, without having to send data one vertex at a time. Sending data to the graphics card from the CPU is relatively slow, so wherever we can we try to send as much data as possible at once. Once the data is in the graphics card's memory the vertex shader has almost instant access to the vertices making it extremely fast</p>
+<p>A vertex buffer object is our first occurrence of an OpenGL object as we've discussed in the <a href="02-opengl.html">OpenGL</a> chapter. Just like any object in OpenGL, this buffer has a unique ID corresponding to that buffer, so we can generate one with a buffer ID using the <code>glGenBuffers</code> function:</p>
+<pre><code>unsigned int VBO;
+glGenBuffers(1, &amp;VBO);</code></pre>
+<p>OpenGL has many types of buffer objects and the buffer type of a vertex buffer object is <code>GL_ARRAY_BUFFER</code>. OpenGL allows us to bind to several buffers at once as long as they have a different buffer type. We can bind the newly created buffer to the <code>GL_ARRAY_BUFFER</code> target with the <code>glBindBuffer</code> function:</p>
+<pre><code>glBindBuffer(GL_ARRAY_BUFFER, VBO);</code></pre>
+<p>From that point on any buffer calls we make (on the <code>GL_ARRAY_BUFFER</code> target) will be used to configure the currently bound buffer, which is <code>VBO</code>. Then we can make a call to the 
+  <code>glBufferData</code> function that copies the previously defined vertex data into the buffer's memory:</p>
+<pre><code>glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);</code></pre>
+<p><code>glBufferData</code> is a function specifically targeted to copy user-defined data into the currently bound buffer. Its first argument is the type of the buffer we want to copy data into: the vertex buffer object currently bound to the <code>GL_ARRAY_BUFFER</code> target. The second argument specifies the size of the data (in bytes) we want to pass to the buffer; a simple <code>sizeof</code> of the vertex data suffices. The third parameter is the actual data we want to send.</p>
+<p>The fourth parameter specifies how we want the graphics card to manage the given data. This can take 3 forms:</p>
+<ul>
+  <li><code>GL_STREAM_DRAW</code>: the data is set only once and used by the GPU at most a few times.</li>
+  <li><code>GL_STATIC_DRAW</code>: the data is set only once and used many times.</li>
+  <li><code>GL_DYNAMIC_DRAW</code>: the data is changed a lot and used many times.</li>
+</ul>
+<p>The position data of the triangle does not change, is used a lot, and stays the same for every render call so its usage type should best be <code>GL_STATIC_DRAW</code>. If, for instance, one would have a buffer with data that is likely to change frequently, a usage type of <code>GL_DYNAMIC_DRAW</code> ensures the graphics card will place the data in memory that allows for faster writes.</p>
+<p>As of now we stored the vertex data within memory on the graphics card as managed by a vertex buffer object named <code>VBO</code>. Next we want to create a vertex and fragment shader that actually processes this data, so let's start building those.</p>
+<h3 id="vertex-shader">Vertex shader</h3>
+<p>The vertex shader is one of the shaders that are programmable by people like us. Modern OpenGL requires that we at least set up a vertex and fragment shader if we want to do some rendering so we will briefly introduce shaders and configure two very simple shaders for drawing our first triangle. In the next chapter we'll discuss shaders in more detail.</p>
+<p>The first thing we need to do is write the vertex shader in the shader language GLSL (OpenGL Shading Language) and then compile this shader so we can use it in our application. Below you'll find the source code of a very basic vertex shader in GLSL:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec3 aPos;
+
+void main()
+{
+    gl_Position = vec4(aPos.x, aPos.y, aPos.z, 1.0);
+}</code></pre>
+<p>As you can see, GLSL looks similar to C. Each shader begins with a declaration of its version. Since OpenGL 3.3 and higher the version numbers of GLSL match the version of OpenGL (GLSL version 420 corresponds to OpenGL version 4.2 for example). We also explicitly mention we're using core profile functionality.</p>
+<p>Next we declare all the input vertex attributes in the vertex shader with the <code>in</code> keyword. Right now we only care about position data so we only need a single vertex attribute. GLSL has a vector datatype that contains 1 to 4 floats based on its postfix digit. Since each vertex has a 3D coordinate we create a <code>vec3</code> input variable with the name <code>aPos</code>. We also specifically set the location of the input variable via <code>layout (location = 0)</code> and you'll later see that why we're going to need that location.</p>
+<aside class="callout callout-note">
+<p><strong>Vector</strong><br>
+  In graphics programming we use the mathematical concept of a vector quite often, since it neatly represents positions/directions in any space and has useful mathematical properties. A vector in GLSL has a maximum size of 4 and each of its values can be retrieved via <code>vec.x</code>, <code>vec.y</code>, <code>vec.z</code> and <code>vec.w</code> respectively where each of them represents a coordinate in space. Note that the <code>vec.w</code> component is not used as a position in space (we're dealing with 3D, not 4D) but is used for something called <strong>perspective division</strong>. We'll discuss vectors in much greater depth in a later chapter.</p>
+</aside>
+<p>To set the output of the vertex shader we have to assign the position data to the predefined <code>gl_Position</code> variable which is a <code>vec4</code> behind the scenes. At the end of the <code>main</code> function, whatever we set <code>gl_Position</code> to will be used as the output of the  vertex shader. Since our input is a vector of size 3 we have to cast this to a vector of size 4. We can do this by inserting the <code>vec3</code> values inside the constructor of <code>vec4</code> and set its <code>w</code> component to <code>1.0f</code> (we will explain why in a later chapter).</p>
+<p>The current vertex shader is probably the most simple vertex shader we can imagine because we did no processing whatsoever on the input data and simply forwarded it to the shader's output. In real applications the input data is usually not already in normalized device coordinates so we first have to transform the input data to coordinates that fall within OpenGL's visible region.</p>
+<h3 id="compiling-a-shader">Compiling a shader</h3>
+<p>We take the source code for the vertex shader and store it in a const C string at the top of the code file for now:</p>
+<pre><code>const char *vertexShaderSource = &quot;#version 330 core\n&quot;
+    &quot;layout (location = 0) in vec3 aPos;\n&quot;
+    &quot;void main()\n&quot;
+    &quot;{\n&quot;
+    &quot;   gl_Position = vec4(aPos.x, aPos.y, aPos.z, 1.0);\n&quot;
+    &quot;}\0&quot;;</code></pre>
+<p>In order for OpenGL to use the shader it has to dynamically compile it at run-time from its source code. The first thing we need to do is create a shader object, again referenced by an ID. So we store the vertex shader as an <code>unsigned int</code> and create the shader with <code>glCreateShader</code>:</p>
+<pre><code>unsigned int vertexShader;
+vertexShader = glCreateShader(GL_VERTEX_SHADER);</code></pre>
+<p>We provide the type of shader we want to create as an argument to <code>glCreateShader</code>. Since we're creating a vertex shader we pass in <code>GL_VERTEX_SHADER</code>.</p>
+<p>Next we attach the shader source code to the shader object and compile the shader:</p>
+<pre><code>glShaderSource(vertexShader, 1, &amp;vertexShaderSource, NULL);
+glCompileShader(vertexShader);</code></pre>
+<p>The <code>glShaderSource</code> function takes the shader object to compile to as its first argument. The second argument specifies how many strings we're passing as source code, which is only one. The third parameter is the actual source code of the vertex shader and we can leave the 4th parameter to <code>NULL</code>.</p>
+<aside class="callout callout-note">
+<p>You probably want to check if compilation was successful after the call to <code>glCompileShader</code> and if not, what errors were found so you can fix those. Checking for compile-time errors is accomplished as follows:</p>
+<pre><code>int  success;
+char infoLog[512];
+glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &amp;success);</code></pre>
+<p>First we define an integer to indicate success and a storage container for the error messages (if any). Then we check if compilation was successful with <code>glGetShaderiv</code>. If compilation failed, we should retrieve the error message with <code>glGetShaderInfoLog</code> and print the error message.</p>
+<pre><code>if(!success)
+{
+    glGetShaderInfoLog(vertexShader, 512, NULL, infoLog);
+    std::cout &lt;&lt; &quot;ERROR::SHADER::VERTEX::COMPILATION_FAILED\n&quot; &lt;&lt; infoLog &lt;&lt; std::endl;
+}</code></pre>
+</aside>
+<p>If no errors were detected while compiling the vertex shader it is now compiled.</p>
+<h3 id="fragment-shader">Fragment shader</h3>
+<p>The fragment shader is the second and final shader we're going to create for rendering a triangle. The fragment shader is all about calculating the color output of your pixels. To keep things simple the fragment shader will always output an orange-ish color.</p>
+<aside class="callout callout-note">
+<p>Colors in computer graphics are represented as an array of 4 values: the red, green, blue and alpha (opacity) component, commonly abbreviated to RGBA. When defining a color in OpenGL or GLSL we set the strength of each component to a value between <code>0.0</code> and <code>1.0</code>. If, for example, we would set red to <code>1.0</code> and green to <code>1.0</code> we would get a mixture of both colors and get the color yellow. Given those 3 color components we can generate over 16 million different colors!</p>
+</aside>
+<pre><code>#version 330 core
+out vec4 FragColor;
+
+void main()
+{
+    FragColor = vec4(1.0f, 0.5f, 0.2f, 1.0f);
+}</code></pre>
+<p>The fragment shader only requires one output variable and that is a vector of size 4 that defines the final color output that we should calculate ourselves. We can declare output values with the <code>out</code> keyword, that we here promptly named <code>FragColor</code>. Next we simply assign a <code>vec4</code> to the color output as an orange color with an alpha value of <code>1.0</code> (<code>1.0</code> being completely opaque).</p>
+<p>The process for compiling a fragment shader is similar to the vertex shader, although this time we use the <code>GL_FRAGMENT_SHADER</code> constant as the shader type:</p>
+<pre><code>unsigned int fragmentShader;
+fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+glShaderSource(fragmentShader, 1, &amp;fragmentShaderSource, NULL);
+glCompileShader(fragmentShader);</code></pre>
+<p>Both the shaders are now compiled and the only thing left to do is link both shader objects into a <strong>shader program</strong> that we can use for rendering. Make sure to check for compile errors here as well!</p>
+<h4 id="shader-program">Shader program</h4>
+<p>A shader program object is the final linked version of multiple shaders combined. To use the recently compiled shaders we have to <strong>link</strong> them to a shader program object and then activate this shader program when rendering objects. The activated shader program's shaders will be used when we issue render calls.</p>
+<p>When linking the shaders into a program it links the outputs of each shader to the inputs of the next shader. This is also where you'll get linking errors if your outputs and inputs do not match.</p>
+<p>Creating a program object is easy:</p>
+<pre><code>unsigned int shaderProgram;
+shaderProgram = glCreateProgram();</code></pre>
+<p>The <code>glCreateProgram</code> function creates a program and returns the ID reference to the newly created program object. Now we need to attach the previously compiled shaders to the program object and then link them with <code>glLinkProgram</code>:</p>
+<pre><code>glAttachShader(shaderProgram, vertexShader);
+glAttachShader(shaderProgram, fragmentShader);
+glLinkProgram(shaderProgram);</code></pre>
+<p>The code should be pretty self-explanatory, we attach the shaders to the program and link them via <code>glLinkProgram</code>.</p>
+<aside class="callout callout-note">
+<p>Just like shader compilation we can also check if linking a shader program failed and retrieve the corresponding log. However, instead of using <code>glGetShaderiv</code> and <code>glGetShaderInfoLog</code> we now use:</p>
+<pre><code>glGetProgramiv(shaderProgram, GL_LINK_STATUS, &amp;success);
+if(!success) {
+    glGetProgramInfoLog(shaderProgram, 512, NULL, infoLog);
+    ...
+}</code></pre>
+</aside>
+<p>The result is a program object that we can activate by calling <code>glUseProgram</code> with the newly created program object as its argument:</p>
+<pre><code>glUseProgram(shaderProgram);</code></pre>
+<p>Every shader and rendering call after <code>glUseProgram</code> will now use this program object (and thus the shaders).</p>
+<p>Oh yeah, and don't forget to delete the shader objects once we've linked them into the program object; we no longer need them anymore:</p>
+<pre><code>glDeleteShader(vertexShader);
+glDeleteShader(fragmentShader);</code></pre>
+<p>Right now we sent the input vertex data to the GPU and instructed the GPU how it should process the vertex data within a vertex and fragment shader. We're almost there, but not quite yet. OpenGL does not yet know how it should interpret the vertex data in memory and how it should connect the vertex data to the vertex shader's attributes. We'll be nice and tell OpenGL how to do that.</p>
+<h3 id="linking-vertex-attributes">Linking Vertex Attributes</h3>
+<p>The vertex shader allows us to specify any input we want in the form of vertex attributes and while this allows for great flexibility, it does mean we have to manually specify what part of our input data goes to which vertex attribute in the vertex shader. This means we have to specify how OpenGL should interpret the vertex data before rendering.</p>
+<p>Our vertex buffer data is formatted as follows:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter5/vertex-attribute-pointer.png" alt="Vertex attribte pointer setup of OpenGL VBO" width="666" height="162" loading="lazy">
+</figure>
+<ul>
+  <li>The position data is stored as 32-bit (4 byte) floating point values.</li>
+  <li>Each position is composed of 3 of those values.</li>
+  <li>There is no space (or other values) between each set of 3 values. The values are <strong>tightly packed</strong> in the array.</li>
+  <li>The first value in the data is at the beginning of the buffer.</li>
+</ul>
+<p>With this knowledge we can tell OpenGL how it should interpret the vertex data (per vertex attribute) using <code>glVertexAttribPointer</code>:</p>
+<pre><code>glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+glEnableVertexAttribArray(0);</code></pre>
+<p>The function <code>glVertexAttribPointer</code> has quite a few parameters so let's carefully walk through them:</p>
+<ul>
+  <li>The first parameter specifies which vertex attribute we want to configure. Remember that we specified the location of the <code>position</code> vertex attribute in the vertex shader with <code>layout (location = 0)</code>. This sets the location of the vertex attribute to <code>0</code> and since we want to pass data to this vertex attribute, we pass in <code>0</code>.</li>
+  <li>The next argument specifies the size of the vertex attribute. The vertex attribute is a <code>vec3</code> so it is composed of <code>3</code> values.</li>
+  <li>The third argument specifies the type of the data which is <code>GL_FLOAT</code> (a <code>vec*</code> in GLSL consists of floating point values).</li>
+  <li>The next argument specifies if we want the data to be normalized. If we're inputting integer data types (int, byte) and we've set this to <code>GL_TRUE</code>, the integer data is normalized to <code>0</code> (or <code>-1</code> for signed data) and <code>1</code> when converted to float. This is not relevant for us so we'll leave this at <code>GL_FALSE</code>.</li>
+  <li>The fifth argument is known as the <strong>stride</strong> and tells us the space between consecutive vertex attributes. Since the next set of position data is located exactly 3 times the size of a <code>float</code> away we specify that value as the stride. Note that since we know that the array is tightly packed (there is no space between the next vertex attribute value) we could've also specified the stride as <code>0</code> to let OpenGL determine the stride (this only works when values are tightly packed). Whenever we have more vertex attributes we have to carefully define the spacing between each vertex attribute but we'll get to see more examples of that later on.</li>
+  <li>The last parameter is of type <code>void*</code> and thus requires that weird cast. This is the <strong>offset</strong> of where the position data begins in the buffer. Since the position data is at the start of the data array this value is just <code>0</code>. We will explore this parameter in more detail later on</li>
+</ul>
+<aside class="callout callout-note">
+<p>Each vertex attribute takes its data from memory managed by a VBO and which VBO it takes its data from (you can have multiple VBOs) is determined by the VBO currently bound to <code>GL_ARRAY_BUFFER</code> when calling <code>glVertexAttribPointer</code>. Since the previously defined <code>VBO</code> is still bound before calling <code>glVertexAttribPointer</code> vertex attribute <code>0</code> is now associated with its vertex data.</p>
+</aside>
+<p>Now that we specified how OpenGL should interpret the vertex data we should also enable the vertex attribute with <code>glEnableVertexAttribArray</code> giving the vertex attribute location as its argument; vertex attributes are disabled by default. From that point on we have everything set up: we initialized the vertex data in a buffer using a vertex buffer object, set up a vertex and fragment shader and told OpenGL how to link the vertex data to the vertex shader's vertex attributes. Drawing an object in OpenGL would now look something like this:</p>
+<pre><code>// 0. copy our vertices array in a buffer for OpenGL to use
+glBindBuffer(GL_ARRAY_BUFFER, VBO);
+glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+// 1. then set the vertex attributes pointers
+glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+glEnableVertexAttribArray(0);  
+// 2. use our shader program when we want to render an object
+glUseProgram(shaderProgram);
+// 3. now draw the object 
+someOpenGLFunctionThatDrawsOurTriangle();</code></pre>
+<p>We have to repeat this process every time we want to draw an object. It may not look like that much, but imagine if we have over 5 vertex attributes and perhaps 100s of different objects (which is not uncommon). Binding the appropriate buffer objects and configuring all vertex attributes for each of those objects quickly becomes a cumbersome process. What if there was some way we could store all these state configurations into an object and simply bind this object to restore its state?</p>
+<h4 id="vertex-array-object">Vertex Array Object</h4>
+<p>A <strong>vertex array object</strong> (also known as <strong>VAO</strong>) can be bound just like a vertex buffer object and any subsequent vertex attribute calls from that point on will be stored inside the VAO. This has the advantage that when configuring vertex attribute pointers you only have to make those calls once and whenever we want to draw the object, we can just bind the corresponding VAO. This makes switching between different vertex data and attribute configurations as easy as binding a different VAO. All the state we just set is stored inside the VAO.</p>
+<aside class="callout callout-warning">
+<p>Core OpenGL <strong>requires</strong> that we use a VAO so it knows what to do with our vertex inputs. If we fail to bind a VAO, OpenGL will most likely refuse to draw anything.</p>
+</aside>
+<p>A vertex array object stores the following:</p>
+<ul>
+  <li>Calls to <code>glEnableVertexAttribArray</code> or <code>glDisableVertexAttribArray</code>.</li>
+  <li>Vertex attribute configurations via <code>glVertexAttribPointer</code>.</li>
+  <li>Vertex buffer objects associated with vertex attributes by calls to <code>glVertexAttribPointer</code>.</li>
+</ul>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter5/vertex-array-objects.png" alt="Image of how a VAO (Vertex Array Object) operates and what it stores in OpenGL" width="546" height="369" loading="lazy">
+</figure>
+<p>The process to generate a VAO looks similar to that of a VBO:</p>
+<pre><code>unsigned int VAO;
+glGenVertexArrays(1, &amp;VAO);</code></pre>
+<p>To use a VAO all you have to do is bind the VAO using <code>glBindVertexArray</code>. From that point on we should bind/configure the corresponding VBO(s) and attribute pointer(s) and then unbind the VAO for later use. As soon as we want to draw an object, we simply bind the VAO with the preferred settings before drawing the object and that is it. In code this would look a bit like this:</p>
+<pre><code>// ..:: Initialization code (done once (unless your object frequently changes)) :: ..
+// 1. bind Vertex Array Object
+glBindVertexArray(VAO);
+// 2. copy our vertices array in a buffer for OpenGL to use
+glBindBuffer(GL_ARRAY_BUFFER, VBO);
+glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+// 3. then set our vertex attributes pointers
+glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+glEnableVertexAttribArray(0);  
+
+  
+[...]
+
+// ..:: Drawing code (in render loop) :: ..
+// 4. draw the object
+glUseProgram(shaderProgram);
+glBindVertexArray(VAO);
+someOpenGLFunctionThatDrawsOurTriangle();</code></pre>
+<p>And that is it! Everything we did the last few million pages led up to this moment, a VAO that stores our vertex attribute configuration and which VBO to use. Usually when you have multiple objects you want to draw, you first generate/configure all the VAOs (and thus the required VBO and attribute pointers) and store those for later use. The moment we want to draw one of our objects, we take the corresponding VAO, bind it, then draw the object and unbind the VAO again.</p>
+<h4 id="the-triangle-we-ve-all-been-waiting-for">The triangle we've all been waiting for</h4>
+<p>To draw our objects of choice, OpenGL provides us with the <code>glDrawArrays</code> function that draws primitives using the currently active shader, the previously defined vertex attribute configuration and with the VBO's vertex data (indirectly bound via the VAO).</p>
+<pre><code>glUseProgram(shaderProgram);
+glBindVertexArray(VAO);
+glDrawArrays(GL_TRIANGLES, 0, 3);</code></pre>
+<p>The <code>glDrawArrays</code> function takes as its first argument the OpenGL primitive type we would like to draw. Since I said at the start we wanted to draw a triangle, and I don't like lying to you, we pass in <code>GL_TRIANGLES</code>. The second argument specifies the starting index of the vertex array we'd like to draw; we just leave this at <code>0</code>. The last argument specifies how many vertices we want to draw, which is <code>3</code> (we only render 1 triangle from our data, which is exactly 3 vertices long).</p>
+<p>Now try to compile the code and work your way backwards if any errors popped up. As soon as your application compiles, you should see the following result:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter5/hellotriangle.png" alt="An image of a basic triangle rendered in modern OpenGL" width="802" height="632" loading="lazy">
+</figure>
+<p>The source code for the complete program can be found  <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/2.1.hello_triangle/hello_triangle.cpp">here</a> .</p>
+<p>If your output does not look the same you probably did something wrong along the way so check the complete source code and see if you missed anything.</p>
+<h3 id="element-buffer-objects">Element Buffer Objects</h3>
+<p>There is one last thing we'd like to discuss when rendering vertices and that is <strong>element buffer objects</strong> abbreviated to EBO. To explain how element buffer objects work it's best to give an example: suppose we want to draw a rectangle instead of a triangle. We can draw a rectangle using two triangles (OpenGL mainly works with triangles). This will generate the following set of vertices:</p>
+<pre><code>float vertices[] = {
+    // first triangle
+     0.5f,  0.5f, 0.0f,  // top right
+     0.5f, -0.5f, 0.0f,  // bottom right
+    -0.5f,  0.5f, 0.0f,  // top left 
+    // second triangle
+     0.5f, -0.5f, 0.0f,  // bottom right
+    -0.5f, -0.5f, 0.0f,  // bottom left
+    -0.5f,  0.5f, 0.0f   // top left
+};</code></pre>
+<p>As you can see, there is some overlap on the vertices specified. We specify <code>bottom right</code> and <code>top left</code> twice! This is an overhead of 50% since the same rectangle could also be specified with only 4 vertices, instead of 6. This will only get worse as soon as we have more complex models that have over 1000s of triangles where there will be large chunks that overlap. What would be a better solution is to store only the unique vertices and then specify the order at which we want to draw these vertices in. In that case we would only have to store 4 vertices for the rectangle, and then just specify at which order we'd like to draw them. Wouldn't it be great if OpenGL provided us with a feature like that?</p>
+<p>Thankfully, element buffer objects work exactly like that. An EBO is a buffer, just like a vertex buffer object, that stores indices that OpenGL uses to decide what vertices to draw. This so called <strong>indexed drawing</strong> is exactly the solution to our problem. To get started we first have to specify the (unique) vertices and the indices to draw them as a rectangle:</p>
+<pre><code>float vertices[] = {
+     0.5f,  0.5f, 0.0f,  // top right
+     0.5f, -0.5f, 0.0f,  // bottom right
+    -0.5f, -0.5f, 0.0f,  // bottom left
+    -0.5f,  0.5f, 0.0f   // top left 
+};
+unsigned int indices[] = {  // note that we start from 0!
+    0, 1, 3,   // first triangle
+    1, 2, 3    // second triangle
+};</code></pre>
+<p>You can see that, when using indices, we only need 4 vertices instead of 6. Next we need to create the element buffer object:</p>
+<pre><code>unsigned int EBO;
+glGenBuffers(1, &amp;EBO);</code></pre>
+<p>Similar to the VBO we bind the EBO and copy the indices into the buffer with <code>glBufferData</code>. Also, just like the VBO we want to place those calls between a bind and an unbind call, although this time we specify <code>GL_ELEMENT_ARRAY_BUFFER</code> as the buffer type.</p>
+<pre><code>glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);</code></pre>
+<p>Note that we're now giving <code>GL_ELEMENT_ARRAY_BUFFER</code> as the buffer target. The last thing left to do is replace the <code>glDrawArrays</code> call with <code>glDrawElements</code> to indicate we want to render the triangles from an index buffer. When using <code>glDrawElements</code> we're going to draw using indices provided in the element buffer object currently bound:</p>
+<pre><code>glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);</code></pre>
+<p>The first argument specifies the mode we want to draw in, similar to <code>glDrawArrays</code>. The second argument is the count or number of elements we'd like to draw. We specified 6 indices so we want to draw 6 vertices in total. The third argument is the type of the indices which is of type <code>GL_UNSIGNED_INT</code>. The last argument allows us to specify an offset in the EBO (or pass in an index array, but that is when you're not using element buffer objects), but we're just going to leave this at 0.</p>
+<p>The <code>glDrawElements</code> function takes its indices from the EBO currently bound to the <code>GL_ELEMENT_ARRAY_BUFFER</code> target. This means we have to bind the corresponding EBO each time we want to render an object with indices which again is a bit cumbersome. It just so happens that a vertex array object also keeps track of element buffer object bindings. The last element buffer object that gets bound while a VAO is bound, is stored as the VAO's element buffer object. Binding to a VAO then also automatically binds that EBO.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter5/vertex-array-objects-ebo.png" alt="Image of VAO's structure / what it stores now also with EBO bindings." width="546" height="369" loading="lazy">
+</figure>
+<aside class="callout callout-warning">
+<p>A VAO stores the <code>glBindBuffer</code> calls when the target is <code>GL_ELEMENT_ARRAY_BUFFER</code>. This also means it stores its unbind calls so make sure you don't unbind the element array buffer before unbinding your VAO, otherwise it doesn't have an EBO configured.</p>
+</aside>
+<p>The resulting initialization and drawing code now looks something like this:</p>
+<pre><code>// ..:: Initialization code :: ..
+// 1. bind Vertex Array Object
+glBindVertexArray(VAO);
+// 2. copy our vertices array in a vertex buffer for OpenGL to use
+glBindBuffer(GL_ARRAY_BUFFER, VBO);
+glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+// 3. copy our index array in a element buffer for OpenGL to use
+glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+// 4. then set the vertex attributes pointers
+glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+glEnableVertexAttribArray(0);  
+
+[...]
+  
+// ..:: Drawing code (in render loop) :: ..
+glUseProgram(shaderProgram);
+glBindVertexArray(VAO);
+glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+glBindVertexArray(0);</code></pre>
+<p>Running the program should give an image as depicted below. The left image should look familiar and the right image is the rectangle drawn in <strong>wireframe mode</strong>. The wireframe rectangle shows that the rectangle indeed consists of two triangles.</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter5/hellotriangle2.png" alt="A rectangle drawn using indexed rendering in OpenGL" width="802" height="316" loading="lazy">
+</figure>
+<aside class="callout callout-note">
+<p><strong>Wireframe mode</strong><br>
+  To draw your triangles in wireframe mode, you can configure how OpenGL draws its primitives via <code>glPolygonMode(GL_FRONT_AND_BACK, GL_LINE)</code>. The first argument says we want to apply it to the front and back of all triangles and the second line tells us to draw them as lines. Any subsequent drawing calls will render the triangles in wireframe mode until we set it back to its default using <code>glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)</code>.</p>
+</aside>
+<p>If you have any errors, work your way backwards and see if you missed anything. You can find the complete source code <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/2.2.hello_triangle_indexed/hello_triangle_indexed.cpp">here</a>.</p>
+<p>If you managed to draw a triangle or a rectangle just like we did then congratulations, you managed to make it past one of the hardest parts of modern OpenGL: drawing your first triangle. This is a difficult part since there is a large chunk of knowledge required before being able to draw your first triangle. Thankfully, we now made it past that barrier and the upcoming chapters will hopefully be much easier to understand.</p>
+<h3 id="additional-resources">Additional resources</h3>
+<ul>
+  <li><a href="http://antongerdelan.net/opengl/hellotriangle.html">antongerdelan.net/hellotriangle</a>: Anton Gerdelan's take on rendering the first triangle.</li>
+  <li><a href="https://open.gl/drawing">open.gl/drawing</a>: Alexander Overvoorde's take on rendering the first triangle.</li>
+  <li><a href="http://antongerdelan.net/opengl/vertexbuffers.html">antongerdelan.net/vertexbuffers</a>: some extra insights into vertex buffer objects.</li>
+  <li><a href="47-debugging.html">learnopengl.com/In-Practice/Debugging</a>: there are a lot of steps involved in this chapter; if you're stuck it may be worthwhile to read a bit on debugging in OpenGL (up until the debug output section).</li>
+</ul>
+<h2 id="exercises">Exercises</h2>
+<p>To really get a good grasp of the concepts discussed a few exercises were set up. It is advised to work through them before continuing to the next subject to make sure you get a good grasp of what's going on.</p>
+<ol>
+  <li>Try to draw 2 triangles next to each other using <code>glDrawArrays</code> by adding more vertices to your data:  <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/2.3.hello_triangle_exercise1/hello_triangle_exercise1.cpp">solution</a>.</li>
+  <li>Now create the same 2 triangles using two different VAOs and VBOs for their data:  <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/2.4.hello_triangle_exercise2/hello_triangle_exercise2.cpp">solution</a>.</li>
+  <li>Create two shader programs where the second program uses a different fragment shader that outputs the color yellow; draw both triangles again where one outputs the color yellow:  <a href="https://learnopengl.com/code_viewer_gh.php?code=src/1.getting_started/2.5.hello_triangle_exercise3/hello_triangle_exercise3.cpp">solution</a>.</li>
+</ol>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="04-hello-window.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Hello Window</span>
+        </a>
+        <a href="06-shaders.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Shaders</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

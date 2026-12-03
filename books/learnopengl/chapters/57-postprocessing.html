@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Postprocessing — Learn OpenGL</title>
+<meta name="description" content="Postprocessing — Learn OpenGL, Joey de Vries">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html">Learn OpenGL</a>
+    <a class="toc-chapter-label" href="#top">57 · Postprocessing</a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+<li><a href="#shake-it">Shake it</a></li>
+</ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">Learn OpenGL</a> · In Practice · 2D Game · 57</p>
+      <h1>Postprocessing</h1>
+
+      <div lang="en">
+<p>Wouldn't it be fun if we could completely spice up the visuals of the Breakout game with just a few postprocessing effects? We could create a blurry shake effect, inverse all the colors of the scene, do crazy vertex movement, and/or make use of other interesting effects with relative ease thanks to OpenGL's framebuffers.</p>
+<aside class="callout callout-note">
+<p>This chapters makes extensive use of concepts from the <a href="26-framebuffers.html">framebuffers</a> and <a href="https://learnopengl.com!advanced-opengl/Anti-Aliasing">anti-aliasing</a> chapters.</p>
+</aside>
+<p>In the framebuffers chapter we demonstrated how we could use postprocessing to achieve interesting effects using just a single texture. In Breakout we're going to do something similar: we're going to create a framebuffer object with a multisampled renderbuffer object attached as its color attachment. All the game's render code should render to this multisampled framebuffer that then blits its content to a different framebuffer with a texture attachment as its color buffer. This texture contains the rendered anti-aliased image of the game that we'll render to a full-screen 2D quad with zero or more postprocessing effects applied.</p>
+<p>So to summarize, the rendering steps are:</p>
+<ol>
+  <li>Bind to multisampled framebuffer.</li>
+  <li>Render game as normal.</li>
+  <li>Blit multisampled framebuffer to normal framebuffer with texture attachment.</li>
+  <li>Unbind framebuffer (use default framebuffer).</li>
+  <li>Use color buffer texture from normal framebuffer in postprocessing shader.</li>
+  <li>Render quad of screen-size as output of postprocessing shader.</li>
+</ol>
+<p>The postprocessing shader allows for three type of effects: shake, confuse, and chaos.</p>
+<ul>
+  <li><strong>shake</strong>: slightly shakes the scene with a small blur.</li>
+  <li><strong>confuse</strong>: inverses the colors of the scene, but also the <code>x</code> and <code>y</code> axis.</li>
+  <li><strong>chaos</strong>: makes use of an edge detection kernel to create interesting visuals and also moves the textured image in a circular fashion for an interesting <em>chaotic</em> effect.</li>
+</ul>
+<p>Below is a glimpse of what these effects are going to look like:</p>
+<figure class="table-wrap figure-img">
+  <img src="../images/chapter57/postprocessing-effects.png" alt="Postprocessing effects in OpenGL Breakout game" width="800" height="209" loading="lazy">
+</figure>
+<p>Operating on a 2D quad, the vertex shader looks as follows:</p>
+<pre><code>#version 330 core
+layout (location = 0) in vec4 vertex; // &lt;vec2 position, vec2 texCoords&gt;
+
+out vec2 TexCoords;
+
+uniform bool  chaos;
+uniform bool  confuse;
+uniform bool  shake;
+uniform float time;
+
+void main()
+{
+    gl_Position = vec4(vertex.xy, 0.0f, 1.0f); 
+    vec2 texture = vertex.zw;
+    if (chaos)
+    {
+        float strength = 0.3;
+        vec2 pos = vec2(texture.x + sin(time) * strength, texture.y + cos(time) * strength);        
+        TexCoords = pos;
+    }
+    else if (confuse)
+    {
+        TexCoords = vec2(1.0 - texture.x, 1.0 - texture.y);
+    }
+    else
+    {
+        TexCoords = texture;
+    }
+    if (shake)
+    {
+        float strength = 0.01;
+        gl_Position.x += cos(time * 10) * strength;        
+        gl_Position.y += cos(time * 15) * strength;        
+    }
+}</code></pre>
+<p>Based on whatever uniform is set to <code>true</code>, the vertex shader takes different paths. If either <code>chaos</code> or <code>confuse</code> is set to <code>true</code>, the vertex shader will manipulate the texture coordinates to move the scene around (either translate texture coordinates in a circle-like fashion, or inverse them). Because we set the texture wrapping methods to <code>GL_REPEAT</code>, the chaos effect will cause the scene to repeat itself at various parts of the quad. Additionally if <code>shake</code> is set to <code>true</code>, it will move the vertex positions around by a small amount, as if the screen shakes. Note that <code>chaos</code> and <code>confuse</code> shouldn't be <code>true</code> at the same time while <code>shake</code> is able to work with any of the other effects on.</p>
+<p>In addition to offsetting the vertex positions or texture coordinates, we'd also like to create some visual change as soon as any of the effects are active. We can accomplish this within the fragment shader:</p>
+<pre><code>#version 330 core
+in  vec2  TexCoords;
+out vec4  color;
+  
+uniform sampler2D scene;
+uniform vec2      offsets[9];
+uniform int       edge_kernel[9];
+uniform float     blur_kernel[9];
+
+uniform bool chaos;
+uniform bool confuse;
+uniform bool shake;
+
+void main()
+{
+    color = vec4(0.0f);
+    vec3 sample[9];
+    // sample from texture offsets if using convolution matrix
+    if(chaos || shake)
+        for(int i = 0; i &lt; 9; i++)
+            sample[i] = vec3(texture(scene, TexCoords.st + offsets[i]));
+
+    // process effects
+    if (chaos)
+    {           
+        for(int i = 0; i &lt; 9; i++)
+            color += vec4(sample[i] * edge_kernel[i], 0.0f);
+        color.a = 1.0f;
+    }
+    else if (confuse)
+    {
+        color = vec4(1.0 - texture(scene, TexCoords).rgb, 1.0);
+    }
+    else if (shake)
+    {
+        for(int i = 0; i &lt; 9; i++)
+            color += vec4(sample[i] * blur_kernel[i], 0.0f);
+        color.a = 1.0f;
+    }
+    else
+    {
+        color =  texture(scene, TexCoords);
+    }
+}</code></pre>
+<p>This long shader almost directly builds upon the fragment shader from the framebuffers chapter and processes several postprocessing effects based on the effect type activated. This time though, the offset matrix and convolution kernels are defined as a uniform that we set from the OpenGL code. The advantage is that we only have to set this once, instead of recalculating these matrices each fragment shader run. For example, the <code>offsets</code> matrix is configured as follows:</p>
+<pre><code>float offset = 1.0f / 300.0f;
+float offsets[9][2] = {
+    { -offset,  offset  },  // top-left
+    {  0.0f,    offset  },  // top-center
+    {  offset,  offset  },  // top-right
+    { -offset,  0.0f    },  // center-left
+    {  0.0f,    0.0f    },  // center-center
+    {  offset,  0.0f    },  // center - right
+    { -offset, -offset  },  // bottom-left
+    {  0.0f,   -offset  },  // bottom-center
+    {  offset, -offset  }   // bottom-right    
+};
+glUniform2fv(glGetUniformLocation(shader.ID, &quot;offsets&quot;), 9, (float*)offsets);</code></pre>
+<p>Since all of the concepts of managing (multisampled) framebuffers were already extensively discussed in earlier chapters, I won't delve into the details this time. Below you'll find the code of a <code>PostProcessor</code> class that manages initialization, writing/reading the framebuffers, and rendering a screen quad. You should be able to understand the code if you understood the framebuffers and anti-aliasing chapter:</p>
+<ul>
+  <li><strong>PostProcessor</strong>: <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/post_processor.h">header</a>, <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/post_processor.cpp">code</a>.</li>
+</ul>
+<p>What is interesting to note here are the <code>BeginRender</code> and <code>EndRender</code> functions. Since we have to render the entire game scene into the framebuffer we can conventiently call <code>BeginRender()</code> and <code>EndRender()</code> before and after the scene's rendering code respectively. The class will then handle the behind-the-scenes framebuffer operations. For example, using the <code>PostProcessor</code> class will look like this within the game's <code>Render</code> function:</p>
+<pre><code>PostProcessor   *Effects;
+  
+void Game::Render()
+{
+    if (this-&gt;State == GAME_ACTIVE)
+    {
+        Effects-&gt;BeginRender();
+            // draw background
+            // draw level
+            // draw player
+            // draw particles	
+            // draw ball
+        Effects-&gt;EndRender();
+        Effects-&gt;Render(glfwGetTime());
+    }
+}</code></pre>
+<p>Wherever we want, we can now conveniently set the required effect property of the postprocessing class to <code>true</code> and its effect will be immediately active.</p>
+<h2 id="shake-it">Shake it</h2>
+<p>As a (practical) demonstration of these effects we'll emulate the visual impact of the ball when it hits a solid concrete block. By enabling the shake effect for a short period of time wherever a solid collision occurs, it'll look like the collision had a stronger impact.</p>
+<p>We want to enable the screen shake effect only over a small period of time. We can get this to work by creating a variable called <code>ShakeTime</code> that manages the duration the shake effect is supposed to be active. Wherever a solid collision occurs, we reset this variable to a specific duration:</p>
+<pre><code>float ShakeTime = 0.0f;  
+
+void Game::DoCollisions()
+{
+    for (GameObject &amp;box : this-&gt;Levels[this-&gt;Level].Bricks)
+    {
+        if (!box.Destroyed)
+        {
+            Collision collision = CheckCollision(*Ball, box);
+            if (std::get&lt;0&gt;(collision)) // if collision is true
+            {
+                // destroy block if not solid
+                if (!box.IsSolid)
+                    box.Destroyed = true;
+                else
+                {   // if block is solid, enable shake effect
+                    ShakeTime = 0.05f;
+                    Effects-&gt;Shake = true;
+                }
+                [...]
+            }
+        }    
+    }
+    [...]
+}</code></pre>
+<p>Then within the game's <code>Update</code> function, we decrease the <code>ShakeTime</code> variable until it's <code>0.0</code> after which we disable the shake effect:</p>
+<pre><code>void Game::Update(float dt)
+{
+    [...]
+    if (ShakeTime &gt; 0.0f)
+    {
+        ShakeTime -= dt;
+        if (ShakeTime &lt;= 0.0f)
+            Effects-&gt;Shake = false;
+    }
+}</code></pre>
+<p>Then each time we hit a solid block, the screen briefly starts to shake and blur, giving the player some visual feedback the ball collided with a solid object.</p>
+<div class="table-wrap"><video controls preload="metadata" loop src="../images/chapter57/postprocessing-shake.mp4" poster="../images/chapter57/postprocessing-shake.png" style="display:block;margin:0 auto;max-width:100%;height:auto" width="600"></video></div>
+<p>You can find the updated source code of the game class <a href="https://learnopengl.com/code_viewer_gh.php?code=src/7.in_practice/3.2d_game/0.full_source/progress/7.game.cpp">here</a>.</p>
+<p>In the <a href="58-powerups.html">next</a> chapter about powerups we'll bring the other two postprocessing effects to good use.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="56-particles.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span>Particles</span>
+        </a>
+        <a href="58-powerups.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span>Powerups</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Unofficial offline reader copy of LearnOpenGL by Joey de Vries (learnopengl.com), scraped automatically. Formatting may differ from the original; all content belongs to its author — refer to the original site for the authoritative version and its licence.</p>
+<p data-lang="ja">Joey de Vries 著 LearnOpenGL (learnopengl.com) を自動取得した非公式のオフライン閲覧用コピーです。体裁は原文と異なる場合があります。内容の権利は著者に帰属します。正確な内容とライセンスは元サイトをご参照ください。</p>
+<p data-lang="vi">Bản đọc ngoại tuyến không chính thức của LearnOpenGL (learnopengl.com) của Joey de Vries, được tải tự động. Định dạng có thể khác bản gốc; toàn bộ nội dung thuộc về tác giả — vui lòng xem trang gốc để có nội dung và giấy phép chính xác.</p>
+    <p>
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>
