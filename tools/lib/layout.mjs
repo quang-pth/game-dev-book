@@ -202,18 +202,63 @@ export function bookFooter(book) {
   return { notice, links: f.links || [] };
 }
 
-export function bookIndexPage(book) {
-  const root = '../../';
-  const cards = (book.chapters || [])
-    .map((c, i) => {
-      const num = c.num ?? String(i + 1).padStart(2, '0');
-      return `  <a class="chapter-card" href="${esc(c.file)}">
+/**
+ * Chapters with a `part` path (["In Practice", "2D Game"]) form a tree of parts; a chapter
+ * whose title names the part that follows it ("Design Patterns Revisited" then its patterns)
+ * becomes that part's heading link instead of a card of its own.
+ */
+export function chapterTree(chapters) {
+  const root = { children: [] };
+  for (const c of chapters) {
+    let node = root;
+    for (const name of c.part || []) {
+      const last = node.children[node.children.length - 1];
+      if (last?.isPart && plain(last.name) === plain(name)) node = last;
+      else if (last && !last.isPart && plain(last.title) === plain(name)) {
+        node.children[node.children.length - 1] = { isPart: true, name, chapter: last, children: [] };
+        node = node.children[node.children.length - 1];
+      } else {
+        node.children.push({ isPart: true, name, children: [] });
+        node = node.children[node.children.length - 1];
+      }
+    }
+    node.children.push(c);
+  }
+  return root.children;
+}
+
+function chapterCard(c, i) {
+  const num = c.num ?? String(i + 1).padStart(2, '0');
+  return `  <a class="chapter-card" href="${esc(c.file)}">
     <span class="num">${esc(num)}</span>
     ${block('h3', c.title)}
     ${c.summary ? block('p', c.summary) : ''}
   </a>`;
+}
+
+function renderTree(nodes, chapters, depth = 0) {
+  const count = (n) => (n.isPart ? (n.chapter ? 1 : 0) + n.children.reduce((s, k) => s + count(k), 0) : 1);
+  return nodes
+    .map((n) => {
+      if (!n.isPart) return chapterCard(n, chapters.indexOf(n));
+      const title = n.chapter
+        ? `<a class="part-title" href="${esc(n.chapter.file)}"><span class="num">${esc(n.chapter.num ?? '')}</span> ${inline(n.name)}</a>`
+        : `<span class="part-title">${inline(n.name)}</span>`;
+      return `<details class="part part-depth-${depth}" open>
+  <summary>${title}<span class="part-count">${count(n)}</span></summary>
+  <div class="part-body">
+${renderTree(n.children, chapters, depth + 1)}
+  </div>
+</details>`;
     })
     .join('\n\n');
+}
+
+export function bookIndexPage(book) {
+  const root = '../../';
+  const chapters = book.chapters || [];
+  const tree = chapters.some((c) => c.part?.length);
+  const cards = tree ? renderTree(chapterTree(chapters), chapters) : chapters.map(chapterCard).join('\n\n');
 
   const links = (book.links || [])
     .map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${inline(l.label)}</a>`)
@@ -228,7 +273,7 @@ export function bookIndexPage(book) {
 
 <h2 class="chapter-list-heading" ${t('book.chapters')}</h2>
 
-<div class="chapter-list">
+<div class="chapter-list${tree ? ' chapter-tree' : ''}">
 ${cards}
 </div>`;
 
@@ -405,7 +450,7 @@ export function chapterPage(book, chapter, entry, prev, next) {
 
   <main>
     <article id="top">
-      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">${esc(bookTitle)}</a> · ${esc(num)}</p>
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none">${esc(bookTitle)}</a> · ${(entry.part || []).map((p) => `${inline(p)} · `).join('')}${esc(num)}</p>
       <h1>${esc(plain(chapter.title))}</h1>
 
       <div lang="${esc(book.lang || 'en')}">

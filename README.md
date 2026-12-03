@@ -29,6 +29,7 @@ changed.
 | `node tools/build.mjs --force --only <slug>` | Re-parse just one book                     |
 | `npm run dev`     | Build, watch `books/`, serve on localhost                             |
 | `npm run check`   | Open every chapter of the auto books in a browser and flag broken layout |
+| `npm run scrape -- <url>` | Scrape a website (tutorial / online book) into a new book — see [Scraping a website](#scraping-a-website) |
 
 Requires Node ≥ 20. The generated pages are plain files — commit them and push;
 no build is needed on the server.
@@ -44,9 +45,11 @@ books/
     book.json                  Metadata (auto-created; edit to override)
     index.html                 Book contents page (generated)
     chapters/NN-title.html     One page per chapter
-    images/                    Images extracted from the source
+    images/                    Images extracted from the source (scraped books: images/chapterN/)
 tools/
   build.mjs                    CLI (build / --force / --watch / --serve)
+  scrape.mjs                   CLI: website -> book
+  lib/scraper/                 Crawler, HTML -> blocks converter, site profiles (sites/*.mjs)
   lib/library.mjs              Scans books/, decides what to (re)ingest
   lib/layout.mjs               HTML templates (library, book index, chapter)
   lib/extractors/              One module per source format
@@ -163,6 +166,57 @@ writes `.layout-check/<book>/report.md` plus contact sheets (`sheet-NN.png`).
 Add `--overview` for scaled page slices of every chapter (`overview-NN.png`), and
 `--book <slug>` to check one book. Flags are heuristics: look at the sheets.
 
+## Scraping a website
+
+```bash
+npm run scrape -- https://learnopengl.com/                 # known site: has its own profile
+npm run scrape -- https://example.com/book/ --slug my-book  # any other site: generic profile
+npm run scrape -- --slug learnopengl                        # re-scrape with the saved settings
+```
+
+The scraper reads the site's table of contents, downloads every chapter page and
+writes a normal book: `books/<slug>/chapters/NN-title.html`, images (and videos)
+in `books/<slug>/images/chapterN/` (the same layout as *Data-Oriented Design*),
+and `book.json` with `"mode": "scraped"` and the original URL of each chapter.
+Links between chapters point at the local pages; LaTeX math (MathJax/KaTeX:
+`\( \)`, `\[ \]`, `$$ $$`) is converted to MathML, so pages need no math script.
+It then regenerates the book's contents page and the library home.
+
+The nesting of the site's menu is kept: each chapter gets a `part` path in
+`book.json` (e.g. `["In Practice", "2D Game", "Collisions"]`), and the contents
+page shows the chapters as a collapsible tree of parts. A menu entry that is a
+page *and* has sub-pages becomes a part whose heading links to that page. You
+can add or edit `part` by hand in any book; books without it keep the flat list.
+
+For a site without a profile, the generic profile guesses the table of contents
+(the navigation/list block with the most links into the start page's folder)
+and the article body (the `article`/`main`/`#content`-like element with the most
+text). When it guesses wrong, point it at the right elements; the selectors are
+saved in `book.json` → `scrape.selectors`, so re-scrapes don't need them again:
+
+| Option             | Meaning                                                            |
+| ------------------ | ------------------------------------------------------------------ |
+| `--toc <css>`      | element(s) holding the chapter links, in reading order             |
+| `--content <css>`  | article body on each chapter page                                  |
+| `--title <css>`    | chapter title on each chapter page                                 |
+| `--remove <css>`   | extra elements to strip from the body (comma-separated)            |
+| `--single`         | the URL is the only chapter                                        |
+| `--slug <name>`    | book folder (default: from the site)                               |
+| `--limit <n>` / `--only <regex>` | scrape only some chapters (quick test)                |
+| `--no-video`       | keep a poster image + link instead of downloading videos           |
+| `--delay <ms>`     | pause between page requests (default 800)                          |
+| `--refresh`        | download again instead of using `.scrape-cache/`                  |
+
+Downloads are cached in `.scrape-cache/` (git-ignored), so re-running after a
+parser change is offline and takes about a second. Pages are fetched one at a
+time and `robots.txt` is respected. A site that needs more than selectors (custom
+tags, a menu the heuristic can't find) gets a profile in
+`tools/lib/scraper/sites/` — copy `learnopengl.mjs`, list it in `PROFILES` in
+`tools/lib/scraper/index.mjs`.
+
+Scraped content belongs to its authors: check the site's licence before
+publishing a scraped book.
+
 ## `book.json`
 
 Created on first ingest; every field is optional and **your values win over
@@ -180,7 +234,7 @@ detected ones**:
 }
 ```
 
-Machine-written keys (`mode`, `detected`, `source`, `chapters`) track the last
+Machine-written keys (`mode`, `detected`, `source`, `scrape`, `chapters`) track the last
 ingest — edit chapter titles there and run `npm run build` to refresh the
 contents page (the chapter pages themselves keep the old titles until
 `npm run rebuild`).

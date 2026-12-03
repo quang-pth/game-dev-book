@@ -15,19 +15,22 @@ Static, responsive reader for online books, with English / Japanese / Vietnamese
   - `chapters/NN-kebab-title.html` — one page per chapter.
   - `images/` — chapter images (auto books: extracted; DOD: `images/chapterN/` dropped in manually).
   - `original/` — (DOD only) raw LaTeX2HTML scrape. Reference material, never linked from the site.
-- `tools/` — Node build tooling (`npm run build | rebuild | dev`):
+- `tools/` — Node build tooling (`npm run build | rebuild | dev | scrape`):
   - `build.mjs` CLI; `lib/library.mjs` scan/ingest/sync; `lib/layout.mjs` HTML templates; `lib/extractors/{index,pdf,docx}.mjs` one extractor per format; `lib/png.mjs`, `lib/util.mjs`.
+  - `scrape.mjs` CLI; `lib/scraper/index.mjs` fetch (cache in `.scrape-cache/`, robots.txt, delay) + crawl + write; `lib/scraper/html.mjs` web HTML → IR blocks (LaTeX → MathML via `temml`); `lib/scraper/sites/*.mjs` one profile per site (`generic.mjs` is the selector/heuristic fallback, `learnopengl.mjs` the reference profile).
 
-## Two kinds of books (`book.json` → `"mode"`)
+## Kinds of books (`book.json` → `"mode"`)
 
 - **`"auto"`** — produced by the build from `books/<slug>/source/<file>.pdf|docx`. The build owns `chapters/`, `images/`, `index.html` and the `mode/detected/source/chapters` keys of `book.json`; a re-ingest (source SHA-256 changed, or `npm run rebuild`) **wipes and rewrites** them. Don't hand-edit generated chapter pages — fix the parser, or override metadata in `book.json` (user keys beat `detected`).
 - **`"manual"`** — hand-curated (*Data-Oriented Design*). The build never touches `chapters/`; it only regenerates that book's `index.html` and the library home from `book.json`. `book.json.chapters[]` holds `{file, num, title{en,ja,vi}, summary{en,ja,vi}, originalUrl}` and is the source of truth for the contents page — keep it in sync when adding a chapter.
+- **`"scraped"`** — produced by `npm run scrape -- <url>` from a website. The scraper owns `chapters/`, `images/chapterN/` (DOD-style folders) and the `mode/detected/scrape/chapters` keys, and wipes/rewrites them on every scrape; the build treats the book like a manual one (index pages only). Chapters carry `part: ["In Practice", "2D Game"]` (their place in the site's menu tree); `layout.mjs` → `chapterTree()` renders any book whose chapters have `part` as a collapsible tree on its contents page (a chapter titled like the part that follows it becomes that part's heading link) and adds the path to the chapter kicker. Books without `part` render exactly as before. `scrape.selectors` / `scrape.site` in `book.json` make `npm run scrape -- --slug <slug>` reproducible. The scraper refuses to write into a folder holding a manual/auto book.
 
 A folder that has a source file *and* an existing `chapters/` but no `"mode"` is skipped with a message rather than overwritten.
 
 ## Adding a book / format
 
 - New book: put the file in `books/<slug>/source/` (or loose in `books/`), run `npm run build`. Verify the result (chapter split, headings, code, images) — PDF parsing is heuristic; known limits are listed in README.
+- New website: try `npm run scrape -- <url> --limit 3 --slug zz-test` first (generic profile; tune with `--toc/--content/--title/--remove`), check the pages in a browser, delete the test book. Add `lib/scraper/sites/<site>.mjs` (exports `name, match, defaults, book, toc, content, title, remove, inline, callouts`, optional `block` hook) only when selectors aren't enough, and register it in `PROFILES` before `generic`. Iterating on the converter is cheap: re-runs come from `.scrape-cache/`.
 - New format: add `tools/lib/extractors/<fmt>.mjs` (`extensions`, `async extract(file, opts)` returning the IR documented in `extractors/index.mjs`) and register it in `EXTRACTORS`. Keep extractors free of HTML — they emit blocks; `layout.mjs` renders.
 - Path depth matters: chapter pages sit at `books/<slug>/chapters/` so assets are `../../../assets/…`, images `../images/…`, and `../index.html` is the book's contents page. `layout.mjs` already encodes this; any hand-written chapter must match.
 
