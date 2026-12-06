@@ -1,0 +1,879 @@
+
+      <div data-lang="en" class="lang-active">
+        <p>Chapter 1 used <code>ENQUEUE_MESSAGE_N</code> as a black box: give it a queue, a name, some <em>name, value</em> pairs and a block of code, and the code runs later on the device thread. This appendix opens the box. We will read the macros line by line, see exactly which bytes land in a memory chunk, follow one value from the caller to the device thread, and collect the traps that come with writing classes through the preprocessor. The macros live in <code>native/cocos/base/threading/MessageQueue.h</code>; there are ten of them, <code>ENQUEUE_MESSAGE_0</code> to <code>ENQUEUE_MESSAGE_9</code>, used about 110 times, almost all of them in <code>renderer/gfx-agent</code>. The one- and two-parameter forms alone account for more than 80 of those uses.</p>
+      </div><div data-lang="ja" >
+        <p>第 1 章では <code>ENQUEUE_MESSAGE_N</code> をブラックボックスとして扱った。キュー、名前、いくつかの<em>名前と値</em>の組、そしてコードブロックを渡せば、そのコードが後でデバイススレッド上で実行される、というものだ。この付録ではその箱を開ける。マクロを一行ずつ読み、どのバイトがメモリチャンクに置かれるのかを正確に確かめ、一つの値を呼び出し側からデバイススレッドまで追いかけ、プリプロセッサでクラスを書くことに伴う罠を集めていく。マクロは <code>native/cocos/base/threading/MessageQueue.h</code> にあり、<code>ENQUEUE_MESSAGE_0</code> から <code>ENQUEUE_MESSAGE_9</code> までの十個が約 110 回使われている。そのほとんどは <code>renderer/gfx-agent</code> の中だ。パラメータ一つと二つの形だけで、そのうち 80 回以上を占める。</p>
+</div>
+      <div data-lang="vi">
+        <p>Chương 1 dùng <code>ENQUEUE_MESSAGE_N</code> như một hộp đen: đưa cho nó một hàng đợi, một cái tên, vài cặp <em>tên, giá trị</em> và một khối mã, rồi khối mã sẽ chạy sau đó trên luồng thiết bị. Phụ lục này mở chiếc hộp ra. Chúng ta sẽ đọc các macro từng dòng, xem chính xác những byte nào nằm trong một khối nhớ, đi theo một giá trị từ người gọi sang luồng thiết bị, và gom lại những cái bẫy đi kèm với việc viết class bằng bộ tiền xử lý. Các macro nằm trong <code>native/cocos/base/threading/MessageQueue.h</code>; có mười cái, từ <code>ENQUEUE_MESSAGE_0</code> đến <code>ENQUEUE_MESSAGE_9</code>, được dùng khoảng 110 lần, gần như toàn bộ trong <code>renderer/gfx-agent</code>. Riêng dạng một và hai tham số đã chiếm hơn 80 lần trong số đó.</p>
+      </div>
+
+      <h2 id="a-base"><span class="sec-num">1.A.1</span><span data-lang="en" class="lang-active">The Message base class</span><span data-lang="ja" >Message 基底クラス</span><span data-lang="vi">Lớp cơ sở Message</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Every message, whether a macro generates it or someone writes it by hand, derives from one small class:</p>
+      </div><div data-lang="ja" >
+        <p>マクロが生成するものも、誰かが手で書くものも、すべてのメッセージは一つの小さなクラスから派生する:</p>
+</div>
+      <div data-lang="vi">
+        <p>Mọi thông điệp, dù do macro sinh ra hay được viết tay, đều kế thừa từ một lớp nhỏ:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>class Message {
+public:
+    Message() = default;
+    virtual ~Message() = default;     // called explicitly, see below
+    Message(Message const &amp;) = delete;
+    Message(Message &amp;&amp;) = delete;
+    Message &amp;operator=(Message const &amp;) = delete;
+    Message &amp;operator=(Message &amp;&amp;) = delete;
+
+    virtual void execute() = 0;       // the work, on the reader thread
+    virtual char const *getName() const noexcept = 0; // for debugging
+    inline Message *getNext() const noexcept { return _next; }
+
+private:
+    // explicitly assigned beforehand,
+    // don't init the member here
+    Message *_next;
+
+    friend class MessageQueue;
+};</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>class Message {
+public:
+    Message() = default;
+    virtual ~Message() = default;     // 明示的に呼ばれる(後述)
+    Message(Message const &amp;) = delete;
+    Message(Message &amp;&amp;) = delete;
+    Message &amp;operator=(Message const &amp;) = delete;
+    Message &amp;operator=(Message &amp;&amp;) = delete;
+
+    virtual void execute() = 0;       // 仕事。読み手のスレッドで
+    virtual char const *getName() const noexcept = 0; // デバッグ用
+    inline Message *getNext() const noexcept { return _next; }
+
+private:
+    // explicitly assigned beforehand,
+    // don't init the member here
+    Message *_next;
+
+    friend class MessageQueue;
+};</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>class Message {
+public:
+    Message() = default;
+    virtual ~Message() = default;     // được gọi tường minh, xem dưới
+    Message(Message const &amp;) = delete;
+    Message(Message &amp;&amp;) = delete;
+    Message &amp;operator=(Message const &amp;) = delete;
+    Message &amp;operator=(Message &amp;&amp;) = delete;
+
+    virtual void execute() = 0;       // công việc, trên luồng đọc
+    virtual char const *getName() const noexcept = 0; // để gỡ lỗi
+    inline Message *getNext() const noexcept { return _next; }
+
+private:
+    // được gán từ trước,
+    // đừng khởi tạo thành viên này ở đây
+    Message *_next;
+
+    friend class MessageQueue;
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.A.1: The base class of every message (comments partly the original’s)</span><span data-lang="ja" >リスト 1.A.1:すべてのメッセージの基底クラス(コメントの一部は原文のまま)</span><span data-lang="vi">Listing 1.A.1: Lớp cơ sở của mọi thông điệp (một phần chú thích là của bản gốc)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Four decisions are packed into these few lines.</p>
+        <ul>
+          <li><strong>A message cannot be copied or moved.</strong> It lives at one address inside a chunk, and the next message’s position is stored as a raw pointer (<code>_next</code>). Moving a message would break the chain, so the class forbids it outright.</li>
+          <li><strong>The destructor is virtual and called by hand.</strong> Nobody ever writes <code>delete msg</code>: the memory belongs to the chunk, not to the heap. After <code>execute()</code>, <code>executeMessages</code> calls <code>msg-&gt;~Message()</code> directly. Because the destructor is virtual, that one call runs the destructor of the real, macro-generated class, which in turn destroys every member: a <code>std::unique_ptr</code> frees its buffer, a <code>std::function</code> releases its captures.</li>
+          <li><strong><code>getName()</code> is for humans.</strong> No engine code calls it. It exists so that, stopped in a debugger inside <code>executeMessages</code>, you can ask the current message what it is, without decoding a mangled class name.</li>
+          <li><strong><code>_next</code> is uninitialised on purpose.</strong> This is the subtle one, and the original comment explains it in nine words.</li>
+        </ul>
+        <p>Recall the order of operations from §1.3.2. <code>allocate&lt;T&gt;()</code> reserves raw bytes, <em>writes <code>_next</code> into them</em>, and returns the pointer; only then does <code>WRITE_MESSAGE</code> run placement new on those bytes. If <code>Message</code> had a default member initialiser, <code>Message *_next{nullptr};</code>, the constructor would run after <code>allocate</code> and overwrite the link with <code>nullptr</code>. The reader would then follow a null pointer straight after the first message. Leaving the member uninitialised means the defaulted constructor does not touch those eight bytes, so the value written beforehand survives.<sup><a href="#fn-a1-en" id="fnref-a1-en">1</a></sup></p>
+      </div><div data-lang="ja" >
+        <p>この数行に四つの決定が詰め込まれている。</p>
+        <ul>
+          <li><strong>メッセージはコピーもムーブもできない。</strong>メッセージはチャンク内の一つのアドレスに住み、次のメッセージの位置は生ポインタ(<code>_next</code>)として保存されている。メッセージを動かせば鎖が切れるので、クラスはそれをきっぱり禁じている。</li>
+          <li><strong>デストラクタは仮想で、手で呼ばれる。</strong>誰も <code>delete msg</code> とは書かない。メモリはヒープではなくチャンクのものだからだ。<code>execute()</code> の後、<code>executeMessages</code> は <code>msg-&gt;~Message()</code> を直接呼ぶ。デストラクタが仮想なので、その一回の呼び出しでマクロが生成した本当のクラスのデストラクタが走り、それがすべてのメンバを破棄する。<code>std::unique_ptr</code> はバッファを解放し、<code>std::function</code> はキャプチャを手放す。</li>
+          <li><strong><code>getName()</code> は人間のためにある。</strong>エンジンのコードはこれを呼ばない。デバッガで <code>executeMessages</code> の中に止まったとき、マングルされたクラス名を解読しなくても、今のメッセージが何であるかを尋ねられるように存在している。</li>
+          <li><strong><code>_next</code> は意図的に初期化されていない。</strong>これが微妙なところで、元の英語のコメントはそれをわずか九語で説明している。</li>
+        </ul>
+        <p>§1.3.2 の操作の順序を思い出してほしい。<code>allocate&lt;T&gt;()</code> は生のバイトを確保し、<em>そこに <code>_next</code> を書き込んで</em>からポインタを返す。<code>WRITE_MESSAGE</code> がそのバイトの上で placement new を実行するのは、その後である。もし <code>Message</code> にデフォルトメンバ初期化子 <code>Message *_next{nullptr};</code> があったら、コンストラクタは <code>allocate</code> の後に走ってリンクを <code>nullptr</code> で上書きしてしまう。すると読み手は最初のメッセージの直後にヌルポインタをたどることになる。メンバを初期化しないでおけば、デフォルトのコンストラクタはその 8 バイトに触れないので、先に書かれた値が生き残る。<sup><a href="#fn-a1-ja" id="fnref-a1-ja">1</a></sup></p>
+</div>
+      <div data-lang="vi">
+        <p>Mấy dòng này chứa bốn quyết định.</p>
+        <ul>
+          <li><strong>Thông điệp không thể sao chép hay di chuyển.</strong> Nó sống ở một địa chỉ cố định trong khối nhớ, và vị trí của thông điệp kế tiếp được lưu bằng một con trỏ thô (<code>_next</code>). Di chuyển một thông điệp sẽ làm đứt chuỗi, nên lớp này cấm hẳn.</li>
+          <li><strong>Destructor là ảo và được gọi bằng tay.</strong> Không ai viết <code>delete msg</code>: bộ nhớ thuộc về khối nhớ, không thuộc heap. Sau <code>execute()</code>, <code>executeMessages</code> gọi thẳng <code>msg-&gt;~Message()</code>. Vì destructor là ảo, lời gọi đó chạy destructor của lớp thật do macro sinh ra, và lớp này hủy từng thành viên: <code>std::unique_ptr</code> giải phóng buffer của nó, <code>std::function</code> thả các giá trị nó bắt.</li>
+          <li><strong><code>getName()</code> là dành cho con người.</strong> Không đoạn mã nào của engine gọi nó. Nó tồn tại để khi bạn dừng debugger bên trong <code>executeMessages</code>, bạn có thể hỏi thông điệp hiện tại là gì, mà không phải giải mã một tên lớp đã bị mangle.</li>
+          <li><strong><code>_next</code> cố tình không được khởi tạo.</strong> Đây là điểm tinh tế nhất, và dòng chú thích gốc giải thích nó chỉ bằng chín chữ.</li>
+        </ul>
+        <p>Nhớ lại thứ tự thao tác ở §1.3.2. <code>allocate&lt;T&gt;()</code> giữ chỗ các byte thô, <em>ghi <code>_next</code> vào đó</em>, rồi trả về con trỏ; chỉ sau đó <code>WRITE_MESSAGE</code> mới chạy placement new trên các byte ấy. Nếu <code>Message</code> có một bộ khởi tạo mặc định cho thành viên, <code>Message *_next{nullptr};</code>, thì constructor sẽ chạy sau <code>allocate</code> và ghi đè liên kết bằng <code>nullptr</code>. Khi đó người đọc sẽ đi theo một con trỏ null ngay sau thông điệp đầu tiên. Để thành viên không được khởi tạo nghĩa là constructor mặc định không đụng vào tám byte đó, nên giá trị được ghi từ trước vẫn còn nguyên.<sup><a href="#fn-a1-vi" id="fnref-a1-vi">1</a></sup></p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 250" role="img" aria-label="Byte layout of two messages">
+          <rect class="c-main" x="20" y="34" width="80" height="34"/><rect class="c-main" x="100" y="34" width="80" height="34"/>
+          <rect class="c-data" x="180" y="34" width="80" height="34"/><rect class="c-data" x="260" y="34" width="80" height="34"/>
+          <text class="t-mono t-s" x="60" y="55" text-anchor="middle">vptr</text><text class="t-mono t-s" x="140" y="55" text-anchor="middle">_next</text>
+          <text class="t-mono t-s" x="220" y="55" text-anchor="middle">actor</text><text class="t-mono t-s" x="300" y="48" text-anchor="middle">staging</text><text class="t-mono t-s" x="300" y="62" text-anchor="middle">Buffer</text>
+          <g class="t-mono t-s t-muted">
+            <text x="20" y="84" text-anchor="middle">0</text><text x="100" y="84" text-anchor="middle">8</text><text x="180" y="84" text-anchor="middle">16</text><text x="260" y="84" text-anchor="middle">24</text><text x="340" y="84" text-anchor="middle">32</text>
+          </g>
+          <rect class="c-main" x="20" y="130" width="80" height="34"/><rect class="c-main" x="100" y="130" width="80" height="34"/>
+          <rect class="c-data" x="180" y="130" width="80" height="34"/><rect class="c-data" x="260" y="130" width="280" height="34"/>
+          <rect class="c-off" x="540" y="130" width="40" height="34"/><rect class="c-free" x="580" y="130" width="80" height="34"/>
+          <text class="t-mono t-s" x="60" y="151" text-anchor="middle">vptr</text><text class="t-mono t-s" x="140" y="151" text-anchor="middle">_next</text>
+          <text class="t-mono t-s" x="220" y="151" text-anchor="middle">actor</text><text class="t-mono t-s" x="400" y="151" text-anchor="middle">info (DrawInfo, 7 × uint32)</text>
+          <g class="t-mono t-s t-muted">
+            <text x="20" y="180" text-anchor="middle">0</text><text x="100" y="180" text-anchor="middle">8</text><text x="180" y="180" text-anchor="middle">16</text><text x="260" y="180" text-anchor="middle">24</text><text x="540" y="180" text-anchor="middle">52</text><text x="580" y="180" text-anchor="middle">56</text><text x="660" y="180" text-anchor="middle">64</text>
+          </g>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="20" y="24">BufferDestruct: sizeof = 32, already a multiple of 16 → slot of 32 bytes</text>
+            <text class="t-b t-s" x="20" y="120">CommandBufferDraw: 52 bytes of fields → sizeof = 56 → slot of 64 bytes</text>
+            <rect class="c-main" x="20" y="204" width="14" height="12"/><text class="t-s" x="40" y="214">from Message</text>
+            <rect class="c-data" x="140" y="204" width="14" height="12"/><text class="t-s" x="160" y="214">macro-generated members</text>
+            <rect class="c-off" x="330" y="204" width="14" height="12"/><text class="t-s" x="350" y="214">padding to alignof = 8</text>
+            <rect class="c-free" x="510" y="204" width="14" height="12"/><text class="t-s" x="530" y="214">align(…, 16) in the queue</text>
+            <text class="t-s t-muted" x="20" y="240">Every message costs 16 bytes of header before its own data, and its slot is rounded up to 16.</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="20" y="24">BufferDestruct:sizeof = 32、すでに 16 の倍数 → 32 バイトのスロット</text>
+            <text class="t-b t-s" x="20" y="120">CommandBufferDraw:フィールド 52 バイト → sizeof = 56 → 64 バイトのスロット</text>
+            <rect class="c-main" x="20" y="204" width="14" height="12"/><text class="t-s" x="40" y="214">Message 由来</text>
+            <rect class="c-data" x="140" y="204" width="14" height="12"/><text class="t-s" x="160" y="214">マクロが生成したメンバ</text>
+            <rect class="c-off" x="330" y="204" width="14" height="12"/><text class="t-s" x="350" y="214">alignof = 8 へのパディング</text>
+            <rect class="c-free" x="510" y="204" width="14" height="12"/><text class="t-s" x="530" y="214">キュー内の align(…, 16)</text>
+            <text class="t-s t-muted" x="20" y="240">どのメッセージも自分のデータの前に 16 バイトのヘッダを持ち、スロットは 16 に切り上げられる。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="24">BufferDestruct: sizeof = 32, vốn đã là bội của 16 → ô 32 byte</text>
+            <text class="t-b t-s" x="20" y="120">CommandBufferDraw: 52 byte trường → sizeof = 56 → ô 64 byte</text>
+            <rect class="c-main" x="20" y="204" width="14" height="12"/><text class="t-s" x="40" y="214">từ Message</text>
+            <rect class="c-data" x="140" y="204" width="14" height="12"/><text class="t-s" x="160" y="214">thành viên do macro sinh</text>
+            <rect class="c-off" x="330" y="204" width="14" height="12"/><text class="t-s" x="350" y="214">đệm cho alignof = 8</text>
+            <rect class="c-free" x="510" y="204" width="14" height="12"/><text class="t-s" x="530" y="214">align(…, 16) trong hàng đợi</text>
+            <text class="t-s t-muted" x="20" y="240">Mỗi thông điệp tốn 16 byte đầu trước dữ liệu của chính nó, và ô của nó được làm tròn lên bội 16.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.A.1: What a message is in memory, on a 64-bit build. Two real messages, drawn to scale.</span><span data-lang="ja" >図 1.A.1:64 ビットビルドでのメッセージのメモリ上の姿。実在の二つのメッセージを縮尺どおりに描いた。</span><span data-lang="vi">Hình 1.A.1: Một thông điệp trông thế nào trong bộ nhớ, trên bản build 64-bit. Hai thông điệp thật, vẽ đúng tỉ lệ.</span></figcaption>
+      </figure>
+
+      <h2 id="a-write"><span class="sec-num">1.A.2</span><span data-lang="en" class="lang-active">WRITE_MESSAGE: placement or stack</span><span data-lang="ja" >WRITE_MESSAGE:placement かスタックか</span><span data-lang="vi">WRITE_MESSAGE: đặt vào khối nhớ hay lên stack</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>All ten <code>ENQUEUE_MESSAGE_N</code> macros end in the same helper, which decides <em>where</em> the object is built:</p>
+        <div class="fn-card">
+          <p class="fn-sig">#define WRITE_MESSAGE(queue, MessageName, Params)</p>
+          <p class="fn-ctx"><b>Thread:</b> the writer (main thread for the device queue) · <b>Used by:</b> every <code>ENQUEUE_MESSAGE_N</code>; you never call it yourself.</p>
+          <dl>
+            <dt>queue</dt><dd>A <code>MessageQueue *</code>. It appears twice in the expansion, so it should be a plain variable or a cheap call.</dd>
+            <dt>MessageName</dt><dd>The local class just defined by the outer macro.</dd>
+            <dt>Params</dt><dd>The constructor arguments <em>including their parentheses</em>, for example <code>(Value1, Value2)</code>, or nothing at all for <code>ENQUEUE_MESSAGE_0</code>. The macro pastes them right after the class name.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>十個の <code>ENQUEUE_MESSAGE_N</code> マクロはすべて、オブジェクトを<em>どこに</em>作るかを決める同じヘルパーで終わる:</p>
+        <div class="fn-card">
+          <p class="fn-sig">#define WRITE_MESSAGE(queue, MessageName, Params)</p>
+          <p class="fn-ctx"><b>スレッド:</b> 書き手(デバイスキューならメインスレッド) · <b>使用箇所:</b> すべての <code>ENQUEUE_MESSAGE_N</code>。自分で呼ぶことはない。</p>
+          <dl>
+            <dt>queue</dt><dd><code>MessageQueue *</code>。展開後に二回現れるので、ただの変数か安い呼び出しであるべき。</dd>
+            <dt>MessageName</dt><dd>外側のマクロが定義したばかりのローカルクラス。</dd>
+            <dt>Params</dt><dd>コンストラクタの引数を<em>括弧ごと</em>渡す。例えば <code>(Value1, Value2)</code>。<code>ENQUEUE_MESSAGE_0</code> では何も渡さない。マクロはそれをクラス名の直後に貼り付ける。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Cả mười macro <code>ENQUEUE_MESSAGE_N</code> đều kết thúc bằng cùng một macro phụ, nơi quyết định đối tượng được dựng <em>ở đâu</em>:</p>
+        <div class="fn-card">
+          <p class="fn-sig">#define WRITE_MESSAGE(queue, MessageName, Params)</p>
+          <p class="fn-ctx"><b>Luồng:</b> người ghi (luồng chính với hàng đợi thiết bị) · <b>Được dùng bởi:</b> mọi <code>ENQUEUE_MESSAGE_N</code>; bạn không bao giờ tự gọi nó.</p>
+          <dl>
+            <dt>queue</dt><dd>Một <code>MessageQueue *</code>. Nó xuất hiện hai lần trong bản khai triển, nên nên là một biến thường hoặc một lời gọi rẻ.</dd>
+            <dt>MessageName</dt><dd>Lớp cục bộ vừa được macro bên ngoài định nghĩa.</dd>
+            <dt>Params</dt><dd>Các đối số của constructor <em>kèm cả dấu ngoặc</em>, ví dụ <code>(Value1, Value2)</code>, hoặc không có gì với <code>ENQUEUE_MESSAGE_0</code>. Macro dán chúng ngay sau tên lớp.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+<pre><code>#define WRITE_MESSAGE(queue, MessageName, Params)             \
+    {                                                         \
+        if (!queue-&gt;isImmediateMode()) {                      \
+            ccnew_placement(queue-&gt;allocate&lt;MessageName&gt;(1))  \
+                MessageName Params;                           \
+        } else {                                              \
+            MessageName msg Params;                           \
+            msg.execute();                                    \
+        }                                                     \
+    }
+// base/memory/Memory.h
+#define ccnew_placement(...) new (__VA_ARGS__)</code></pre>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.A.2: The two homes of a message (reflowed to fit the page)</span><span data-lang="ja" >リスト 1.A.2:メッセージの二つの住まい(ページに収まるよう改行を調整)</span><span data-lang="vi">Listing 1.A.2: Hai chỗ ở của một thông điệp (xuống dòng lại cho vừa trang)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>In normal operation the first branch runs: <code>allocate&lt;MessageName&gt;(1)</code> picks the message overload of §1.3.2 (because <code>MessageName</code> derives from <code>Message</code>), returns raw memory inside the current chunk with <code>_next</code> already written, and <code>new (ptr) MessageName(Value1, Value2)</code> constructs the object there. Nothing is published yet; that waits for the next <code>kick()</code>.</p>
+        <p>In immediate mode (§1.9.3) the second branch builds the same object as a local variable, calls <code>execute()</code> at once, and lets the closing brace destroy it. Note what does <em>not</em> change between the two: the class, its members, the copies into them, and the code in <code>execute()</code>. Only the address and the moment differ. That is why switching multithreading off is such a faithful debugging tool: the work done is byte-for-byte the same, only the thread that does it changes.</p>
+      </div><div data-lang="ja" >
+        <p>通常の動作では最初の分岐が走る。<code>allocate&lt;MessageName&gt;(1)</code> は(<code>MessageName</code> が <code>Message</code> から派生しているので)§1.3.2 のメッセージ用オーバーロードを選び、<code>_next</code> が書き込み済みの、現在のチャンク内の生メモリを返す。そして <code>new (ptr) MessageName(Value1, Value2)</code> がそこにオブジェクトを構築する。まだ何も公開されていない。公開は次の <code>kick()</code> を待つ。</p>
+        <p>即時モード(§1.9.3)では、二つ目の分岐が同じオブジェクトをローカル変数として作り、すぐに <code>execute()</code> を呼び、閉じ括弧で破棄させる。二つの間で何が変わら<em>ない</em>かに注目してほしい。クラス、そのメンバ、メンバへのコピー、<code>execute()</code> の中のコード。違うのはアドレスとタイミングだけだ。だからこそ、マルチスレッドを切ることはこれほど忠実なデバッグの道具になる。行われる仕事はバイト単位で同じで、それを行うスレッドだけが変わるのである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Khi chạy bình thường, nhánh đầu tiên được thực thi: <code>allocate&lt;MessageName&gt;(1)</code> chọn overload dành cho thông điệp ở §1.3.2 (vì <code>MessageName</code> kế thừa <code>Message</code>), trả về bộ nhớ thô trong khối hiện tại với <code>_next</code> đã được ghi sẵn, và <code>new (ptr) MessageName(Value1, Value2)</code> dựng đối tượng tại đó. Chưa có gì được công bố; việc đó phải đợi lần <code>kick()</code> tiếp theo.</p>
+        <p>Ở chế độ tức thời (§1.9.3), nhánh thứ hai dựng đúng đối tượng đó dưới dạng biến cục bộ, gọi <code>execute()</code> ngay, rồi để dấu ngoặc đóng hủy nó. Hãy để ý những gì <em>không</em> thay đổi giữa hai nhánh: lớp, các thành viên, các bản sao vào thành viên, và mã trong <code>execute()</code>. Chỉ địa chỉ và thời điểm là khác. Đó là lý do tắt đa luồng là một công cụ gỡ lỗi trung thực đến vậy: công việc được làm giống hệt từng byte, chỉ có luồng làm việc đó là thay đổi.</p>
+      </div>
+
+      <h2 id="a-enqueue"><span class="sec-num">1.A.3</span><span data-lang="en" class="lang-active">ENQUEUE_MESSAGE_2, line by line</span><span data-lang="ja" >ENQUEUE_MESSAGE_2 を一行ずつ</span><span data-lang="vi">ENQUEUE_MESSAGE_2, từng dòng một</span></h2>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">#define ENQUEUE_MESSAGE_2(queue, MessageName, Param1, Value1, Param2, Value2, Code)</p>
+          <p class="fn-ctx"><b>Thread:</b> the writer · <b>Siblings:</b> <code>ENQUEUE_MESSAGE_0</code> … <code>_9</code> differ only in how many <em>name, value</em> pairs they take.</p>
+          <dl>
+            <dt>queue</dt><dd>The <code>MessageQueue *</code> to write to.</dd>
+            <dt>MessageName</dt><dd>An identifier that becomes the name of a local class, and (as a string) what <code>getName()</code> returns. Must be unique only within the enclosing block.</dd>
+            <dt>ParamN</dt><dd>The name the value will have <em>inside</em> <code>Code</code>. It becomes a data member.</dd>
+            <dt>ValueN</dt><dd>Any expression, evaluated once, on the writer thread, when the message is written. Its decayed type becomes the member’s type.</dd>
+            <dt>Code</dt><dd>A braced block that becomes the body of <code>execute()</code>. It may use only the <code>ParamN</code> names, plus things visible at namespace scope.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <div class="fn-card">
+          <p class="fn-sig">#define ENQUEUE_MESSAGE_2(queue, MessageName, Param1, Value1, Param2, Value2, Code)</p>
+          <p class="fn-ctx"><b>スレッド:</b> 書き手 · <b>兄弟:</b> <code>ENQUEUE_MESSAGE_0</code> … <code>_9</code> は、受け取る<em>名前と値</em>の組の数が違うだけ。</p>
+          <dl>
+            <dt>queue</dt><dd>書き込む先の <code>MessageQueue *</code>。</dd>
+            <dt>MessageName</dt><dd>ローカルクラスの名前になる識別子。(文字列として)<code>getName()</code> が返すものでもある。囲むブロック内で一意でありさえすればよい。</dd>
+            <dt>ParamN</dt><dd><code>Code</code> の<em>中で</em>値が持つ名前。データメンバになる。</dd>
+            <dt>ValueN</dt><dd>任意の式。メッセージが書かれるときに書き手のスレッドで一度だけ評価される。その decay した型がメンバの型になる。</dd>
+            <dt>Code</dt><dd>波括弧で囲んだブロック。<code>execute()</code> の本体になる。使えるのは <code>ParamN</code> の名前と、名前空間スコープから見えるものだけ。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">#define ENQUEUE_MESSAGE_2(queue, MessageName, Param1, Value1, Param2, Value2, Code)</p>
+          <p class="fn-ctx"><b>Luồng:</b> người ghi · <b>Anh em:</b> <code>ENQUEUE_MESSAGE_0</code> … <code>_9</code> chỉ khác nhau ở số cặp <em>tên, giá trị</em> mà chúng nhận.</p>
+          <dl>
+            <dt>queue</dt><dd><code>MessageQueue *</code> để ghi vào.</dd>
+            <dt>MessageName</dt><dd>Một định danh, trở thành tên của một lớp cục bộ, và (dưới dạng chuỗi) là thứ <code>getName()</code> trả về. Chỉ cần duy nhất trong khối bao quanh.</dd>
+            <dt>ParamN</dt><dd>Tên mà giá trị sẽ mang <em>bên trong</em> <code>Code</code>. Nó trở thành một thành viên dữ liệu.</dd>
+            <dt>ValueN</dt><dd>Một biểu thức bất kỳ, được tính một lần, trên luồng ghi, lúc thông điệp được ghi. Kiểu sau khi decay của nó trở thành kiểu của thành viên.</dd>
+            <dt>Code</dt><dd>Một khối trong ngoặc nhọn, trở thành thân của <code>execute()</code>. Nó chỉ được dùng các tên <code>ParamN</code>, cộng với những thứ thấy được ở phạm vi namespace.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// line-continuation backslashes omitted
+#define ENQUEUE_MESSAGE_2(queue, MessageName,
+                          Param1, Value1,
+                          Param2, Value2,
+                          Code)
+    {                                                     // ①
+        using Type1 =                                     // ②
+            typename std::decay&lt;decltype(Value1)&gt;::type;
+        using Type2 =
+            typename std::decay&lt;decltype(Value2)&gt;::type;
+
+        class MessageName final : public Message {        // ③
+        public:
+            MessageName(
+                Type1 In##Param1, Type2 In##Param2)       // ④
+            : Param1(std::move(In##Param1)),              // ⑤
+              Param2(std::move(In##Param2)) {
+            }
+            void execute() override {
+                Code                                      // ⑥
+            }
+            char const *getName() const noexcept override {
+                return (#MessageName);                    // ⑦
+            }
+
+        private:
+            Type1 Param1;
+            Type2 Param2;
+        };
+        WRITE_MESSAGE(queue, MessageName, (Value1, Value2)) // ⑧
+    }</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>// 行継続のバックスラッシュは省略
+#define ENQUEUE_MESSAGE_2(queue, MessageName,
+                          Param1, Value1,
+                          Param2, Value2,
+                          Code)
+    {                                                     // ①
+        using Type1 =                                     // ②
+            typename std::decay&lt;decltype(Value1)&gt;::type;
+        using Type2 =
+            typename std::decay&lt;decltype(Value2)&gt;::type;
+
+        class MessageName final : public Message {        // ③
+        public:
+            MessageName(
+                Type1 In##Param1, Type2 In##Param2)       // ④
+            : Param1(std::move(In##Param1)),              // ⑤
+              Param2(std::move(In##Param2)) {
+            }
+            void execute() override {
+                Code                                      // ⑥
+            }
+            char const *getName() const noexcept override {
+                return (#MessageName);                    // ⑦
+            }
+
+        private:
+            Type1 Param1;
+            Type2 Param2;
+        };
+        WRITE_MESSAGE(queue, MessageName, (Value1, Value2)) // ⑧
+    }</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// đã bỏ các dấu \ nối dòng
+#define ENQUEUE_MESSAGE_2(queue, MessageName,
+                          Param1, Value1,
+                          Param2, Value2,
+                          Code)
+    {                                                     // ①
+        using Type1 =                                     // ②
+            typename std::decay&lt;decltype(Value1)&gt;::type;
+        using Type2 =
+            typename std::decay&lt;decltype(Value2)&gt;::type;
+
+        class MessageName final : public Message {        // ③
+        public:
+            MessageName(
+                Type1 In##Param1, Type2 In##Param2)       // ④
+            : Param1(std::move(In##Param1)),              // ⑤
+              Param2(std::move(In##Param2)) {
+            }
+            void execute() override {
+                Code                                      // ⑥
+            }
+            char const *getName() const noexcept override {
+                return (#MessageName);                    // ⑦
+            }
+
+        private:
+            Type1 Param1;
+            Type2 Param2;
+        };
+        WRITE_MESSAGE(queue, MessageName, (Value1, Value2)) // ⑧
+    }</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.A.3: The two-parameter macro, reflowed, with numbered markers added</span><span data-lang="ja" >リスト 1.A.3:パラメータ二つのマクロ。改行を調整し、番号付きの目印を加えた</span><span data-lang="vi">Listing 1.A.3: Macro hai tham số, xuống dòng lại, thêm các mốc đánh số</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <ol>
+          <li><strong>The outer braces</strong> open a block scope. The class and the two type aliases exist only inside it, so the same <code>MessageName</code> (and the names <code>Type1</code>, <code>Type2</code>) can be used again in the next statement. The engine relies on this more than it intends: <code>CommandBufferAgent::customCommand</code> reuses the name <code>CommandBufferCompleteQueryPool</code>, copied from the function above it. It compiles fine; only <code>getName()</code> now tells a small lie.</li>
+          <li><strong><code>decltype</code> then <code>std::decay</code></strong> turn “the type of this expression” into “a type you can store”. <code>decltype</code> does not evaluate anything; it only asks the compiler for a type, which may be a reference or carry <code>const</code>. <code>std::decay</code> strips references and top-level <code>const</code>/<code>volatile</code>, and turns arrays and functions into pointers, exactly what happens to a function argument passed by value. The worked example below runs through real cases.</li>
+          <li><strong>A local class</strong>, defined inside the function that writes the message. Each call site gets its own type; no registry or switch statement is needed: the vtable <em>is</em> the dispatch table.</li>
+          <li><strong><code>In##Param1</code></strong> is token pasting: with <code>Param1</code> = <code>actor</code> the parameter is named <code>Inactor</code>. The prefix exists only so that the parameter and the member, which the initialiser list must tell apart, have different names.</li>
+          <li><strong><code>std::move</code> into the member.</strong> The parameter was already a fresh copy made for this message, so stealing its contents is free. For a pointer or an <code>int</code> this is a plain copy; for a <code>std::unique_ptr</code> or a vector it saves a second deep copy. Appendix 1.D.1 explains what <code>std::move</code> really is (a cast).</li>
+          <li><strong><code>Code</code> is pasted verbatim</strong> into <code>execute()</code>. Inside it, <code>actor</code> means the <em>member</em> <code>this-&gt;actor</code> of the message object, not anything in the enclosing function.</li>
+          <li><strong><code>#MessageName</code></strong> is stringising: the preprocessor turns the identifier into the literal <code>"MessageName"</code>.</li>
+          <li><strong>The values appear here, and only here.</strong> In ② they sit inside <code>decltype</code>, which does not evaluate. So each <code>ValueN</code> is evaluated exactly once, on the writer thread, when the constructor is called.</li>
+        </ol>
+      </div><div data-lang="ja" >
+        <ol>
+          <li><strong>外側の波括弧</strong>はブロックスコープを開く。クラスと二つの型別名はその中にしか存在しないので、同じ <code>MessageName</code>(および <code>Type1</code>、<code>Type2</code> という名前)を次の文でまた使える。エンジンは意図した以上にこれに頼っている。<code>CommandBufferAgent::customCommand</code> は、すぐ上の関数からコピーした <code>CommandBufferCompleteQueryPool</code> という名前を再利用している。問題なくコンパイルできるが、<code>getName()</code> が小さな嘘をつくようになる。</li>
+          <li><strong><code>decltype</code>、次に <code>std::decay</code></strong> が、「この式の型」を「保存できる型」に変える。<code>decltype</code> は何も評価しない。コンパイラに型を尋ねるだけで、その型は参照だったり <code>const</code> 付きだったりする。<code>std::decay</code> は参照とトップレベルの <code>const</code>/<code>volatile</code> を剥がし、配列と関数をポインタに変える。値渡しされた関数引数に起きることとまったく同じだ。下の具体例で実際のケースを確かめる。</li>
+          <li><strong>ローカルクラス</strong>。メッセージを書く関数の中で定義される。呼び出し箇所ごとに独自の型ができるので、レジストリも switch 文もいらない。vtable <em>そのもの</em>がディスパッチ表なのだ。</li>
+          <li><strong><code>In##Param1</code></strong> はトークン連結である。<code>Param1</code> = <code>actor</code> ならパラメータ名は <code>Inactor</code> になる。この接頭辞は、初期化子リストで区別しなければならないパラメータとメンバに別々の名前を与えるためだけにある。</li>
+          <li><strong>メンバへの <code>std::move</code>。</strong>パラメータはすでにこのメッセージのために作られた新しいコピーなので、中身を奪ってもタダである。ポインタや <code>int</code> ならただのコピーで、<code>std::unique_ptr</code> や vector なら二度目のディープコピーを省ける。<code>std::move</code> が実際には何なのか(キャストである)は付録 1.D.1 で説明する。</li>
+          <li><strong><code>Code</code> はそのまま</strong> <code>execute()</code> に貼り付けられる。その中の <code>actor</code> は、囲む関数の何かではなく、メッセージオブジェクトの<em>メンバ</em> <code>this-&gt;actor</code> を意味する。</li>
+          <li><strong><code>#MessageName</code></strong> は文字列化である。プリプロセッサが識別子をリテラル <code>"MessageName"</code> に変える。</li>
+          <li><strong>値が現れるのはここ、ここだけである。</strong>② では値は評価を行わない <code>decltype</code> の中にある。したがって各 <code>ValueN</code> は、コンストラクタが呼ばれるときに書き手のスレッドでちょうど一度だけ評価される。</li>
+        </ol>
+</div>
+      <div data-lang="vi">
+        <ol>
+          <li><strong>Cặp ngoặc nhọn ngoài cùng</strong> mở một phạm vi khối. Lớp và hai bí danh kiểu chỉ tồn tại bên trong nó, nên cùng một <code>MessageName</code> (và các tên <code>Type1</code>, <code>Type2</code>) có thể dùng lại ở câu lệnh kế tiếp. Engine dựa vào điều này nhiều hơn nó định: <code>CommandBufferAgent::customCommand</code> dùng lại tên <code>CommandBufferCompleteQueryPool</code>, chép từ hàm ngay phía trên. Nó vẫn biên dịch tốt; chỉ có <code>getName()</code> giờ nói dối một chút.</li>
+          <li><strong><code>decltype</code> rồi <code>std::decay</code></strong> biến “kiểu của biểu thức này” thành “một kiểu có thể lưu trữ”. <code>decltype</code> không tính gì cả; nó chỉ hỏi trình biên dịch về kiểu, có thể là một tham chiếu hoặc mang <code>const</code>. <code>std::decay</code> bỏ tham chiếu và <code>const</code>/<code>volatile</code> ở mức ngoài cùng, và biến mảng và hàm thành con trỏ, đúng như điều xảy ra với một đối số hàm truyền theo giá trị. Ví dụ cụ thể bên dưới chạy qua các trường hợp thật.</li>
+          <li><strong>Một lớp cục bộ</strong>, định nghĩa ngay trong hàm ghi thông điệp. Mỗi nơi gọi có kiểu riêng của mình; không cần sổ đăng ký hay câu lệnh switch nào: vtable <em>chính là</em> bảng phân phối.</li>
+          <li><strong><code>In##Param1</code></strong> là phép dán token: với <code>Param1</code> = <code>actor</code>, tham số mang tên <code>Inactor</code>. Tiền tố này chỉ để tham số và thành viên, thứ mà danh sách khởi tạo phải phân biệt được, có tên khác nhau.</li>
+          <li><strong><code>std::move</code> vào thành viên.</strong> Tham số vốn đã là một bản sao mới làm riêng cho thông điệp này, nên lấy trộm nội dung của nó là miễn phí. Với con trỏ hay <code>int</code>, đây chỉ là một phép chép thường; với <code>std::unique_ptr</code> hay vector, nó tiết kiệm một lần sao chép sâu thứ hai. Phụ lục 1.D.1 giải thích <code>std::move</code> thực chất là gì (một phép ép kiểu).</li>
+          <li><strong><code>Code</code> được dán nguyên văn</strong> vào <code>execute()</code>. Bên trong nó, <code>actor</code> nghĩa là <em>thành viên</em> <code>this-&gt;actor</code> của đối tượng thông điệp, không phải thứ gì trong hàm bao quanh.</li>
+          <li><strong><code>#MessageName</code></strong> là phép biến thành chuỗi: bộ tiền xử lý biến định danh thành chuỗi hằng <code>"MessageName"</code>.</li>
+          <li><strong>Các giá trị xuất hiện ở đây, và chỉ ở đây.</strong> Ở ② chúng nằm trong <code>decltype</code>, vốn không tính toán. Nên mỗi <code>ValueN</code> được tính đúng một lần, trên luồng ghi, khi constructor được gọi.</li>
+        </ol>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: what type does each value get?</p>
+          <p>Real arguments from <code>gfx-agent</code>, plus two invented ones to show the edges. The last column is the question that matters: what does the device thread end up holding?</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>ValueN</code> as written</th><th><code>decltype</code></th><th>Member type after <code>decay</code></th><th>What the message holds</th></tr></thead>
+              <tbody>
+                <tr><td><code>_actor</code> in <code>BufferAgent</code></td><td><code>Buffer *</code></td><td><code>Buffer *</code></td><td>The pointer. The actor itself must stay alive; §1.4.3 explains how.</td></tr>
+                <tr><td><code>getActor()</code></td><td><code>CommandBuffer *</code></td><td><code>CommandBuffer *</code></td><td>The pointer, computed on the main thread.</td></tr>
+                <tr><td><code>info</code>, a <code>const DrawInfo &amp;</code> parameter</td><td><code>const DrawInfo &amp;</code></td><td><code>DrawInfo</code></td><td>A full 28-byte copy. The caller may reuse its <code>DrawInfo</code> immediately.</td></tr>
+                <tr><td><code>std::move(_stagingBuffer)</code></td><td><code>std::unique_ptr&lt;uint8_t[]&gt; &amp;&amp;</code></td><td><code>std::unique_ptr&lt;uint8_t[]&gt;</code></td><td>Ownership of the heap buffer. The agent’s member is now empty (Figure 1.A.3).</td></tr>
+                <tr><td><code>cmd</code>, a <code>CustomCommand &amp;&amp;</code> parameter</td><td><code>std::function&lt;void(void *)&gt; &amp;&amp;</code></td><td><code>std::function&lt;void(void *)&gt;</code></td><td>A <em>copy</em>. A named rvalue reference is an lvalue, so the constructor parameter is copy-constructed. <code>std::move(cmd)</code> would have saved it.</td></tr>
+                <tr><td><code>"label"</code>, a string literal</td><td><code>const char (&amp;)[6]</code></td><td><code>const char *</code></td><td>A pointer to static storage: safe.</td></tr>
+                <tr><td><code>name</code>, a local <code>char name[32]</code> (invented)</td><td><code>char[32]</code></td><td><code>char *</code></td><td>A pointer into the caller’s stack frame, which is gone when the device thread runs. <strong>Bug.</strong></td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>The two rows to remember are the last two that involve the caller. Moving is explicit: writing <code>cmd</code> where you meant <code>std::move(cmd)</code> costs a copy, and with a move-only type it would not even compile, which is what makes <code>std::move(_stagingBuffer)</code> mandatory in <code>BufferAgent</code>. And <code>decay</code> silently turns an array into a pointer: the type system will not warn you that you just sent the address of a local buffer to another thread.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <div class="worked">
+          <p class="worked-title">具体例:それぞれの値はどんな型になるか?</p>
+          <p><code>gfx-agent</code> の実際の引数に、境界を示すための架空の例を二つ加えた。最後の列が肝心の問いである。デバイススレッドは最終的に何を持つのか。</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>書かれた <code>ValueN</code></th><th><code>decltype</code></th><th><code>decay</code> 後のメンバの型</th><th>メッセージが持つもの</th></tr></thead>
+              <tbody>
+                <tr><td><code>BufferAgent</code> 内の <code>_actor</code></td><td><code>Buffer *</code></td><td><code>Buffer *</code></td><td>ポインタ。アクター自身は生きていなければならない。その方法は §1.4.3 で説明した。</td></tr>
+                <tr><td><code>getActor()</code></td><td><code>CommandBuffer *</code></td><td><code>CommandBuffer *</code></td><td>メインスレッドで計算されたポインタ。</td></tr>
+                <tr><td><code>info</code>(<code>const DrawInfo &amp;</code> パラメータ)</td><td><code>const DrawInfo &amp;</code></td><td><code>DrawInfo</code></td><td>28 バイトの完全なコピー。呼び出し側は自分の <code>DrawInfo</code> をすぐに再利用してよい。</td></tr>
+                <tr><td><code>std::move(_stagingBuffer)</code></td><td><code>std::unique_ptr&lt;uint8_t[]&gt; &amp;&amp;</code></td><td><code>std::unique_ptr&lt;uint8_t[]&gt;</code></td><td>ヒープバッファの所有権。エージェントのメンバは空になる(図 1.A.3)。</td></tr>
+                <tr><td><code>cmd</code>(<code>CustomCommand &amp;&amp;</code> パラメータ)</td><td><code>std::function&lt;void(void *)&gt; &amp;&amp;</code></td><td><code>std::function&lt;void(void *)&gt;</code></td><td><em>コピー</em>。名前の付いた右辺値参照は左辺値なので、コンストラクタのパラメータはコピー構築される。<code>std::move(cmd)</code> と書けば省けた。</td></tr>
+                <tr><td><code>"label"</code>(文字列リテラル)</td><td><code>const char (&amp;)[6]</code></td><td><code>const char *</code></td><td>静的記憶域へのポインタ。安全。</td></tr>
+                <tr><td><code>name</code>(ローカルの <code>char name[32]</code>、架空)</td><td><code>char[32]</code></td><td><code>char *</code></td><td>呼び出し側のスタックフレームへのポインタ。デバイススレッドが実行する頃には消えている。<strong>バグ。</strong></td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>覚えておくべきは、呼び出し側が関わる最後の二行である。ムーブは明示的だ。<code>std::move(cmd)</code> のつもりで <code>cmd</code> と書けばコピーのコストがかかり、ムーブ専用の型ならコンパイルすら通らない。<code>BufferAgent</code> で <code>std::move(_stagingBuffer)</code> が必須なのはそのためだ。そして <code>decay</code> は配列を黙ってポインタに変える。ローカルバッファのアドレスを別のスレッドに送ったところで、型システムは警告してくれない。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: mỗi giá trị nhận kiểu gì?</p>
+          <p>Các đối số thật từ <code>gfx-agent</code>, cộng hai cái tự đặt ra để thấy các trường hợp biên. Cột cuối là câu hỏi quan trọng: rốt cuộc luồng thiết bị cầm trong tay cái gì?</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>ValueN</code> như đã viết</th><th><code>decltype</code></th><th>Kiểu thành viên sau <code>decay</code></th><th>Thông điệp giữ gì</th></tr></thead>
+              <tbody>
+                <tr><td><code>_actor</code> trong <code>BufferAgent</code></td><td><code>Buffer *</code></td><td><code>Buffer *</code></td><td>Con trỏ. Bản thân actor phải còn sống; §1.4.3 giải thích cách đảm bảo.</td></tr>
+                <tr><td><code>getActor()</code></td><td><code>CommandBuffer *</code></td><td><code>CommandBuffer *</code></td><td>Con trỏ, được tính trên luồng chính.</td></tr>
+                <tr><td><code>info</code>, tham số <code>const DrawInfo &amp;</code></td><td><code>const DrawInfo &amp;</code></td><td><code>DrawInfo</code></td><td>Một bản sao đủ 28 byte. Người gọi có thể dùng lại <code>DrawInfo</code> của mình ngay.</td></tr>
+                <tr><td><code>std::move(_stagingBuffer)</code></td><td><code>std::unique_ptr&lt;uint8_t[]&gt; &amp;&amp;</code></td><td><code>std::unique_ptr&lt;uint8_t[]&gt;</code></td><td>Quyền sở hữu buffer trên heap. Thành viên của agent giờ rỗng (Hình 1.A.3).</td></tr>
+                <tr><td><code>cmd</code>, tham số <code>CustomCommand &amp;&amp;</code></td><td><code>std::function&lt;void(void *)&gt; &amp;&amp;</code></td><td><code>std::function&lt;void(void *)&gt;</code></td><td>Một <em>bản sao</em>. Tham chiếu rvalue có tên là một lvalue, nên tham số constructor được dựng bằng sao chép. <code>std::move(cmd)</code> lẽ ra đã tiết kiệm được nó.</td></tr>
+                <tr><td><code>"label"</code>, chuỗi hằng</td><td><code>const char (&amp;)[6]</code></td><td><code>const char *</code></td><td>Con trỏ tới vùng nhớ tĩnh: an toàn.</td></tr>
+                <tr><td><code>name</code>, một <code>char name[32]</code> cục bộ (tự đặt ra)</td><td><code>char[32]</code></td><td><code>char *</code></td><td>Con trỏ vào khung stack của người gọi, thứ đã biến mất khi luồng thiết bị chạy. <strong>Lỗi.</strong></td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>Hai dòng cần nhớ là hai dòng cuối có liên quan đến người gọi. Di chuyển phải viết tường minh: viết <code>cmd</code> khi bạn định viết <code>std::move(cmd)</code> sẽ tốn một lần sao chép, và với kiểu chỉ-di-chuyển thì thậm chí không biên dịch được, đó là lý do <code>std::move(_stagingBuffer)</code> là bắt buộc trong <code>BufferAgent</code>. Và <code>decay</code> lặng lẽ biến mảng thành con trỏ: hệ thống kiểu sẽ không cảnh báo rằng bạn vừa gửi địa chỉ của một buffer cục bộ sang luồng khác.</p>
+        </div>
+      </div>
+
+      <h2 id="a-journey"><span class="sec-num">1.A.4</span><span data-lang="en" class="lang-active">The journey of one value</span><span data-lang="ja" >一つの値の旅</span><span data-lang="vi">Hành trình của một giá trị</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Put ② to ⑧ together and every value goes through the same five stations. Two of them happen on the writer thread, two on the reader thread, and between them sits a <code>kick()</code>, which is the only synchronisation the value ever needs (§1.3.3).</p>
+      </div><div data-lang="ja" >
+        <p>② から ⑧ をつなげると、どの値も同じ五つの駅を通る。二つは書き手のスレッドで、二つは読み手のスレッドで起こり、その間に <code>kick()</code> がある。値が必要とする同期はそれだけである(§1.3.3)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Ghép ② đến ⑧ lại, mọi giá trị đều đi qua cùng năm trạm. Hai trạm xảy ra trên luồng ghi, hai trạm trên luồng đọc, và ở giữa là một lần <code>kick()</code>, cũng là sự đồng bộ duy nhất mà giá trị cần đến (§1.3.3).</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 252" role="img" aria-label="Journey of a value through a message">
+          <defs>
+            <marker id="ah-a-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+            <marker id="ah-a-2b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-acc"/></marker>
+          </defs>
+          <rect class="lane" x="0" y="8" width="680" height="96" rx="6"/>
+          <rect class="lane" x="0" y="146" width="680" height="96" rx="6"/>
+          <rect class="c-main" x="16" y="40" width="170" height="52" rx="6"/>
+          <rect class="c-main" x="250" y="40" width="170" height="52" rx="6"/>
+          <rect class="c-data" x="484" y="40" width="180" height="52" rx="6"/>
+          <rect class="c-dev" x="250" y="178" width="170" height="52" rx="6"/>
+          <rect class="c-dev" x="484" y="178" width="180" height="52" rx="6"/>
+          <path class="ln" d="M188,66 H246" marker-end="url(#ah-a-2)"/>
+          <path class="ln" d="M422,66 H480" marker-end="url(#ah-a-2)"/>
+          <path class="ln-acc dash" d="M574,94 V120 H335 V174" marker-end="url(#ah-a-2b)"/>
+          <path class="ln" d="M422,204 H480" marker-end="url(#ah-a-2)"/>
+          <text class="t-mono t-s" x="101" y="62" text-anchor="middle">Value1</text>
+          <text class="t-mono t-s" x="335" y="62" text-anchor="middle">Type1 In##Param1</text>
+          <text class="t-mono t-s" x="574" y="62" text-anchor="middle">Type1 Param1</text>
+          <text class="t-mono t-s" x="335" y="200" text-anchor="middle">execute(): Code</text>
+          <text class="t-mono t-s" x="574" y="200" text-anchor="middle">msg-&gt;~Message()</text>
+          <text class="t-mono t-s t-acc" x="345" y="136">kick()</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="10" y="26">writer thread (main)</text>
+            <text class="t-b t-s" x="10" y="164">reader thread (device)</text>
+            <text class="t-s" x="101" y="80" text-anchor="middle">evaluated once</text>
+            <text class="t-s" x="335" y="80" text-anchor="middle">constructor parameter</text>
+            <text class="t-s" x="574" y="80" text-anchor="middle">member, inside the chunk</text>
+            <text class="t-s t-muted" x="217" y="58" text-anchor="middle">copy</text>
+            <text class="t-s t-muted" x="217" y="84" text-anchor="middle">or move</text>
+            <text class="t-mono t-s t-muted" x="451" y="58" text-anchor="middle">std::</text>
+            <text class="t-mono t-s t-muted" x="451" y="84" text-anchor="middle">move</text>
+            <text class="t-s" x="335" y="218" text-anchor="middle">reads Param1 by name</text>
+            <text class="t-s" x="574" y="218" text-anchor="middle">destroys Param1</text>
+            <text class="t-s t-muted" x="400" y="136">publishes the message, much later</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="10" y="26">書き手のスレッド(メイン)</text>
+            <text class="t-b t-s" x="10" y="164">読み手のスレッド(デバイス)</text>
+            <text class="t-s" x="101" y="80" text-anchor="middle">一度だけ評価</text>
+            <text class="t-s" x="335" y="80" text-anchor="middle">コンストラクタの引数</text>
+            <text class="t-s" x="574" y="80" text-anchor="middle">メンバ(チャンク内)</text>
+            <text class="t-s t-muted" x="217" y="58" text-anchor="middle">コピー</text>
+            <text class="t-s t-muted" x="217" y="84" text-anchor="middle">かムーブ</text>
+            <text class="t-mono t-s t-muted" x="451" y="58" text-anchor="middle">std::</text>
+            <text class="t-mono t-s t-muted" x="451" y="84" text-anchor="middle">move</text>
+            <text class="t-s" x="335" y="218" text-anchor="middle">Param1 を名前で読む</text>
+            <text class="t-s" x="574" y="218" text-anchor="middle">Param1 を破棄</text>
+            <text class="t-s t-muted" x="400" y="136">メッセージを公開(ずっと後で)</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="10" y="26">luồng ghi (luồng chính)</text>
+            <text class="t-b t-s" x="10" y="164">luồng đọc (luồng thiết bị)</text>
+            <text class="t-s" x="101" y="80" text-anchor="middle">được tính một lần</text>
+            <text class="t-s" x="335" y="80" text-anchor="middle">tham số constructor</text>
+            <text class="t-s" x="574" y="80" text-anchor="middle">thành viên, trong khối nhớ</text>
+            <text class="t-s t-muted" x="217" y="58" text-anchor="middle">chép</text>
+            <text class="t-s t-muted" x="217" y="84" text-anchor="middle">hoặc dời</text>
+            <text class="t-mono t-s t-muted" x="451" y="58" text-anchor="middle">std::</text>
+            <text class="t-mono t-s t-muted" x="451" y="84" text-anchor="middle">move</text>
+            <text class="t-s" x="335" y="218" text-anchor="middle">đọc Param1 theo tên</text>
+            <text class="t-s" x="574" y="218" text-anchor="middle">hủy Param1</text>
+            <text class="t-s t-muted" x="400" y="136">công bố thông điệp, sau đó khá lâu</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.A.2: Five stations. Only the member, in the purple box, ever crosses the thread boundary.</span><span data-lang="ja" >図 1.A.2:五つの駅。スレッドの境界を越えるのは、紫の箱のメンバだけである。</span><span data-lang="vi">Hình 1.A.2: Năm trạm. Chỉ có thành viên, ở ô màu tím, là đi qua ranh giới luồng.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>The most instructive real instance is the destruction of a buffer agent that owns a staging buffer, which §1.4.3 showed from the point of view of lifetimes. Here is the same code seen through the macro:</p>
+      </div><div data-lang="ja" >
+        <p>最も教訓的な実例は、ステージングバッファを所有するバッファエージェントの破棄である。§1.4.3 では寿命の観点から見た。同じコードをマクロを通して見るとこうなる:</p>
+</div>
+      <div data-lang="vi">
+        <p>Ví dụ thật đáng học nhất là việc hủy một buffer agent có sở hữu staging buffer, thứ mà §1.4.3 đã trình bày từ góc nhìn vòng đời. Đây là cùng đoạn mã đó, nhìn qua lăng kính macro:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (renderer/gfx-agent/BufferAgent.h)
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer; // 2 × size, or empty
+// inherited from Agent&lt;Buffer&gt;
+Buffer *_actor{nullptr};</code></pre>
+<pre><code>BufferAgent::~BufferAgent() {
+    ENQUEUE_MESSAGE_2(
+        DeviceAgent::getInstance()-&gt;getMessageQueue(),
+        BufferDestruct,
+        actor, _actor,
+        stagingBuffer, std::move(_stagingBuffer),
+        {
+            CC_SAFE_DELETE(actor);
+        });
+    // stagingBuffer is destroyed with the message,
+    // on the device thread, after the delete above
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(renderer/gfx-agent/BufferAgent.h)
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer; // 2 × size か空
+// Agent&lt;Buffer&gt; から継承
+Buffer *_actor{nullptr};</code></pre>
+<pre><code>BufferAgent::~BufferAgent() {
+    ENQUEUE_MESSAGE_2(
+        DeviceAgent::getInstance()-&gt;getMessageQueue(),
+        BufferDestruct,
+        actor, _actor,
+        stagingBuffer, std::move(_stagingBuffer),
+        {
+            CC_SAFE_DELETE(actor);
+        });
+    // stagingBuffer はメッセージとともに破棄される。
+    // デバイススレッド上で、上の delete の後に
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (renderer/gfx-agent/BufferAgent.h)
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer; // 2 × size, hoặc rỗng
+// kế thừa từ Agent&lt;Buffer&gt;
+Buffer *_actor{nullptr};</code></pre>
+<pre><code>BufferAgent::~BufferAgent() {
+    ENQUEUE_MESSAGE_2(
+        DeviceAgent::getInstance()-&gt;getMessageQueue(),
+        BufferDestruct,
+        actor, _actor,
+        stagingBuffer, std::move(_stagingBuffer),
+        {
+            CC_SAFE_DELETE(actor);
+        });
+    // stagingBuffer bị hủy cùng thông điệp,
+    // trên luồng thiết bị, sau lệnh delete ở trên
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.A.4: A message whose only job is to own something until the right moment</span><span data-lang="ja" >リスト 1.A.4:正しい瞬間まで何かを所有することだけが仕事のメッセージ</span><span data-lang="vi">Listing 1.A.4: Một thông điệp mà việc duy nhất là sở hữu một thứ cho tới đúng thời điểm</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Notice that <code>Code</code> never mentions <code>stagingBuffer</code>. The member is there only for its destructor. The staging buffer may still be referenced by <code>BufferUpdate</code> messages that are queued but not yet run, so it must not be freed when the agent dies on the main thread. Moving it into the destruct message hands it to the one object that is guaranteed to be destroyed <em>after</em> all of those messages: the last one in the stream that mentions this buffer.</p>
+      </div><div data-lang="ja" >
+        <p><code>Code</code> が <code>stagingBuffer</code> に一度も触れていないことに注目してほしい。このメンバはデストラクタのためだけにある。ステージングバッファは、キューに積まれたがまだ実行されていない <code>BufferUpdate</code> メッセージからまだ参照されているかもしれないので、エージェントがメインスレッドで死ぬときに解放してはならない。それを破棄メッセージにムーブすると、それらすべてのメッセージの<em>後に</em>破棄されることが保証された唯一のオブジェクト、つまりストリームの中でこのバッファに言及する最後のメッセージに手渡されることになる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Để ý rằng <code>Code</code> không hề nhắc tới <code>stagingBuffer</code>. Thành viên này có mặt chỉ vì destructor của nó. Staging buffer có thể vẫn đang được các thông điệp <code>BufferUpdate</code> đã xếp hàng nhưng chưa chạy tham chiếu tới, nên nó không được giải phóng khi agent chết trên luồng chính. Dời nó vào thông điệp hủy là trao nó cho đối tượng duy nhất chắc chắn bị hủy <em>sau</em> tất cả các thông điệp đó: thông điệp cuối cùng trong dòng chảy có nhắc tới buffer này.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 214" role="img" aria-label="Ownership hand-off of a staging buffer">
+          <defs>
+            <marker id="ah-a-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-data"/></marker>
+          </defs>
+          <rect class="box" x="8" y="30" width="212" height="150" rx="8"/>
+          <rect class="box" x="234" y="30" width="212" height="150" rx="8"/>
+          <rect class="box" x="460" y="30" width="212" height="150" rx="8"/>
+          <rect class="c-main" x="24" y="58" width="180" height="30" rx="4"/>
+          <rect class="c-data" x="54" y="130" width="120" height="30" rx="4"/>
+          <path class="ln-data" d="M114,90 V126" marker-end="url(#ah-a-3)"/>
+          <rect class="c-main" x="250" y="56" width="180" height="30" rx="4"/>
+          <rect class="c-dev" x="250" y="96" width="90" height="30" rx="4"/>
+          <rect class="c-data" x="310" y="140" width="120" height="30" rx="4"/>
+          <path class="ln-data" d="M295,128 V155 H306" marker-end="url(#ah-a-3)"/>
+          <rect class="c-off" x="536" y="130" width="120" height="30" rx="4"/>
+          <rect class="c-free" x="476" y="56" width="180" height="30" rx="4"/>
+          <text class="t-mono t-s" x="114" y="77" text-anchor="middle">_stagingBuffer</text>
+          <text class="t-mono t-s" x="114" y="149" text-anchor="middle">uint8_t[2 × size]</text>
+          <text class="t-mono t-s" x="340" y="75" text-anchor="middle">_stagingBuffer = null</text>
+          <text class="t-mono t-s" x="295" y="115" text-anchor="middle">stagingBuffer</text>
+          <text class="t-mono t-s" x="370" y="159" text-anchor="middle">uint8_t[2 × size]</text>
+                    <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="16" y="22">① before: the agent owns it</text>
+            <text class="t-b t-s" x="242" y="22">② after ENQUEUE (main thread)</text>
+            <text class="t-b t-s" x="468" y="22">③ after ~Message() (device)</text>
+            <text class="t-s t-muted" x="24" y="50">BufferAgent (main thread)</text>
+            <text class="t-s t-muted" x="350" y="115">message in chunk</text>
+            <text class="t-s" x="596" y="149" text-anchor="middle">freed (delete[])</text>
+            <text class="t-s t-muted" x="476" y="110">agent and actor gone</text>
+            <text class="t-s" x="566" y="75" text-anchor="middle">(chunk slot reusable)</text>
+            <text class="t-s t-muted" x="8" y="204">Exactly one owner at every moment. The heap block itself never moves; only the right to free it does.</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="16" y="22">① 前:エージェントが所有</text>
+            <text class="t-b t-s" x="242" y="22">② ENQUEUE の後(メイン)</text>
+            <text class="t-b t-s" x="468" y="22">③ ~Message() の後(デバイス)</text>
+            <text class="t-s t-muted" x="24" y="50">BufferAgent(メインスレッド)</text>
+            <text class="t-s t-muted" x="350" y="115">チャンク内</text>
+            <text class="t-s" x="596" y="149" text-anchor="middle">解放(delete[])</text>
+            <text class="t-s t-muted" x="476" y="110">エージェントもアクターも消滅</text>
+            <text class="t-s" x="566" y="75" text-anchor="middle">(チャンクのスロットは再利用可)</text>
+            <text class="t-s t-muted" x="8" y="204">どの瞬間も所有者はちょうど一人。ヒープブロック自体は動かず、動くのはそれを解放する権利だけである。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="16" y="22">① trước: agent sở hữu nó</text>
+            <text class="t-b t-s" x="242" y="22">② sau ENQUEUE (luồng chính)</text>
+            <text class="t-b t-s" x="468" y="22">③ sau ~Message() (thiết bị)</text>
+            <text class="t-s t-muted" x="24" y="50">BufferAgent (luồng chính)</text>
+            <text class="t-s t-muted" x="350" y="108">thông điệp</text><text class="t-s t-muted" x="350" y="122">trong khối</text>
+            <text class="t-s" x="596" y="149" text-anchor="middle">giải phóng (delete[])</text>
+            <text class="t-s t-muted" x="476" y="110">agent và actor đã mất</text>
+            <text class="t-s" x="566" y="75" text-anchor="middle">(ô trong khối dùng lại được)</text>
+            <text class="t-s t-muted" x="8" y="204">Luôn có đúng một chủ sở hữu. Bản thân khối heap không hề di chuyển; chỉ có quyền giải phóng nó là di chuyển.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.A.3: <code>std::move(_stagingBuffer)</code> transfers a right, not bytes</span><span data-lang="ja" >図 1.A.3:<code>std::move(_stagingBuffer)</code> が移すのはバイトではなく権利である</span><span data-lang="vi">Hình 1.A.3: <code>std::move(_stagingBuffer)</code> chuyển một quyền, không chuyển byte</span></figcaption>
+      </figure>
+
+      <h2 id="a-traps"><span class="sec-num">1.A.5</span><span data-lang="en" class="lang-active">Traps</span><span data-lang="ja" >罠</span><span data-lang="vi">Những cái bẫy</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Writing a class through the preprocessor buys brevity and pays for it in sharp edges. Here are the ones you will meet, roughly in the order you will meet them.</p>
+      </div><div data-lang="ja" >
+        <p>プリプロセッサでクラスを書くと簡潔さが手に入るが、その代わりに鋭い角がいくつもできる。出会うであろうものを、だいたい出会う順に並べた。</p>
+</div>
+      <div data-lang="vi">
+        <p>Viết class bằng bộ tiền xử lý mua được sự ngắn gọn và trả giá bằng những cạnh sắc. Dưới đây là những cái bạn sẽ gặp, gần đúng theo thứ tự bạn sẽ gặp chúng.</p>
+      </div>
+      <h3 id="a-trap-comma"><span class="sec-num">1.A.5.1</span><span data-lang="en" class="lang-active">A comma in the code block</span><span data-lang="ja" >コードブロックの中のカンマ</span><span data-lang="vi">Dấu phẩy trong khối mã</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The preprocessor knows nothing about braces. It splits macro arguments at every comma that is not inside <em>parentheses</em>. So this fails to compile, with an error about passing too many arguments:</p>
+<pre><code>ENQUEUE_MESSAGE_1(queue, Broken, actor, getActor(), {
+    uint32_t first = 0, last = 4;          // comma splits Code
+    actor-&gt;doSomething(first, last);       // this one is fine
+});</code></pre>
+        <p>The comma in the function call is safe because it sits inside parentheses. The comma in the declaration is not. The same goes for template arguments: <code>std::pair&lt;int, int&gt; p;</code> inside <code>Code</code> breaks the macro, because angle brackets do not protect commas either. The fixes are to write one declaration per line, add a type alias outside the macro, or wrap the expression in parentheses.</p>
+      </div><div data-lang="ja" >
+        <p>プリプロセッサは波括弧について何も知らない。マクロ引数は、<em>丸括弧</em>の中にないすべてのカンマで区切られる。だからこれは、引数が多すぎるというエラーでコンパイルに失敗する:</p>
+<pre><code>ENQUEUE_MESSAGE_1(queue, Broken, actor, getActor(), {
+    uint32_t first = 0, last = 4;          // カンマが Code を分割
+    actor-&gt;doSomething(first, last);       // こちらは問題ない
+});</code></pre>
+        <p>関数呼び出しの中のカンマは丸括弧の中にあるので安全である。宣言の中のカンマはそうではない。テンプレート引数も同じで、<code>Code</code> の中の <code>std::pair&lt;int, int&gt; p;</code> はマクロを壊す。山括弧もカンマを守ってくれないからだ。対処法は、宣言を一行に一つずつ書くか、マクロの外に型別名を置くか、式を丸括弧で包むことである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Bộ tiền xử lý không biết gì về ngoặc nhọn. Nó tách các đối số macro tại mọi dấu phẩy không nằm trong <em>ngoặc tròn</em>. Nên đoạn này không biên dịch được, với lỗi báo truyền quá nhiều đối số:</p>
+<pre><code>ENQUEUE_MESSAGE_1(queue, Broken, actor, getActor(), {
+    uint32_t first = 0, last = 4;          // dấu phẩy tách Code
+    actor-&gt;doSomething(first, last);       // cái này thì ổn
+});</code></pre>
+        <p>Dấu phẩy trong lời gọi hàm an toàn vì nó nằm trong ngoặc tròn. Dấu phẩy trong khai báo thì không. Đối số template cũng vậy: <code>std::pair&lt;int, int&gt; p;</code> trong <code>Code</code> làm hỏng macro, vì ngoặc nhọn cũng không bảo vệ dấu phẩy. Cách sửa là viết mỗi khai báo một dòng, thêm bí danh kiểu bên ngoài macro, hoặc bọc biểu thức trong ngoặc tròn.</p>
+      </div>
+      <h3 id="a-trap-this"><span class="sec-num">1.A.5.2</span><span data-lang="en" class="lang-active">No <code>this</code>, no locals</span><span data-lang="ja" ><code>this</code> もローカル変数もない</span><span data-lang="vi">Không có <code>this</code>, không có biến cục bộ</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Inside <code>Code</code>, <code>this</code> is the message, not the agent. You cannot write <code>_actor-&gt;destroy()</code> in <code>Code</code>, because <code>_actor</code> is not a member of the message. That is why nearly every call site starts with <code>actor, getActor()</code>. Likewise, a local class may not use the automatic variables of the function around it, so forgetting to pass a local value is a compile error rather than a race. This restriction is a feature: the compiler forces you to list everything that crosses the thread boundary. The gap in the net is anything with static storage, such as globals, <code>static</code> locals and singletons. Those compile without complaint and are then read on the device thread while the main thread may be writing them.</p>
+      </div><div data-lang="ja" >
+        <p><code>Code</code> の中の <code>this</code> はメッセージであって、エージェントではない。<code>_actor</code> はメッセージのメンバではないので、<code>Code</code> の中に <code>_actor-&gt;destroy()</code> とは書けない。ほぼすべての呼び出し箇所が <code>actor, getActor()</code> で始まるのはそのためだ。同様に、ローカルクラスは周囲の関数の自動変数を使えないので、ローカルな値を渡し忘れると競合ではなくコンパイルエラーになる。この制限は利点である。スレッドの境界を越えるものをすべて列挙するよう、コンパイラが強制してくれるのだ。網の穴は静的記憶域を持つもの、つまりグローバル変数、<code>static</code> ローカル変数、シングルトンである。これらは文句なくコンパイルされ、メインスレッドが書いているかもしれないときにデバイススレッドで読まれる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Bên trong <code>Code</code>, <code>this</code> là thông điệp, không phải agent. Bạn không thể viết <code>_actor-&gt;destroy()</code> trong <code>Code</code>, vì <code>_actor</code> không phải thành viên của thông điệp. Đó là lý do gần như mọi nơi gọi đều mở đầu bằng <code>actor, getActor()</code>. Tương tự, một lớp cục bộ không được dùng các biến tự động của hàm bao quanh, nên quên truyền một giá trị cục bộ là lỗi biên dịch chứ không phải một race. Giới hạn này là một tính năng: trình biên dịch buộc bạn liệt kê mọi thứ đi qua ranh giới luồng. Lỗ hổng của tấm lưới là những thứ có thời gian lưu trữ tĩnh, như biến toàn cục, biến cục bộ <code>static</code> và singleton. Chúng biên dịch không một lời phàn nàn, rồi bị đọc trên luồng thiết bị trong khi luồng chính có thể đang ghi chúng.</p>
+      </div>
+      <h3 id="a-trap-ptr"><span class="sec-num">1.A.5.3</span><span data-lang="en" class="lang-active">Pointers must outlive the message</span><span data-lang="ja" >ポインタはメッセージより長生きしなければならない</span><span data-lang="vi">Con trỏ phải sống lâu hơn thông điệp</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>A pointer value is copied, the pointee is not. Passing <code>&amp;someLocal</code> is a bug, with one deliberate exception: <code>kickAndWait()</code> passes the address of an <code>EventSem</code> on its own stack, which is safe only because the function does not return until the message has run (§1.6.1). If you find yourself passing the address of anything short-lived, either copy the data into the queue with <code>allocateAndCopy</code> (§1.3.2) or wait.</p>
+      </div><div data-lang="ja" >
+        <p>ポインタの値はコピーされるが、指す先はコピーされない。<code>&amp;someLocal</code> を渡すのはバグである。意図的な例外が一つある。<code>kickAndWait()</code> は自分のスタック上の <code>EventSem</code> のアドレスを渡すが、それが安全なのはメッセージが実行されるまで関数が戻らないからにすぎない(§1.6.1)。短命なもののアドレスを渡しそうになったら、<code>allocateAndCopy</code>(§1.3.2)でデータをキューにコピーするか、待つことだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Giá trị con trỏ được sao chép, thứ nó trỏ tới thì không. Truyền <code>&amp;someLocal</code> là lỗi, với một ngoại lệ có chủ ý: <code>kickAndWait()</code> truyền địa chỉ của một <code>EventSem</code> trên chính stack của nó, an toàn chỉ vì hàm không trả về cho đến khi thông điệp đã chạy (§1.6.1). Nếu bạn thấy mình đang truyền địa chỉ của thứ gì sống ngắn, hãy hoặc chép dữ liệu vào hàng đợi bằng <code>allocateAndCopy</code> (§1.3.2), hoặc chờ.</p>
+      </div>
+      <h3 id="a-trap-when"><span class="sec-num">1.A.5.4</span><span data-lang="en" class="lang-active">Values now, code later</span><span data-lang="ja" >値は今、コードは後で</span><span data-lang="vi">Giá trị tính bây giờ, mã chạy sau</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p><code>ValueN</code> runs now, on the main thread; <code>Code</code> runs later, on the device thread. So <code>getActor()</code> belongs in a value, and anything that must observe the backend’s state at execution time belongs in <code>Code</code>. Mixing the two up is the easiest way to read stale state or, worse, to touch the backend from the main thread.</p>
+      </div><div data-lang="ja" >
+        <p><code>ValueN</code> は今、メインスレッドで実行され、<code>Code</code> は後で、デバイススレッドで実行される。だから <code>getActor()</code> は値の側に置き、実行時点のバックエンドの状態を観察しなければならないものは <code>Code</code> の側に置く。この二つを取り違えるのが、古い状態を読んでしまう、あるいはもっと悪いことにメインスレッドからバックエンドに触れてしまう、いちばん簡単な道である。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>ValueN</code> chạy bây giờ, trên luồng chính; <code>Code</code> chạy sau, trên luồng thiết bị. Nên <code>getActor()</code> thuộc về phần giá trị, còn những gì cần quan sát trạng thái của backend lúc thực thi thì thuộc về <code>Code</code>. Lẫn lộn hai thứ là cách dễ nhất để đọc phải trạng thái cũ, hoặc tệ hơn, chạm vào backend từ luồng chính.</p>
+      </div>
+
+      <h2 id="a-builtin"><span class="sec-num">1.A.6</span><span data-lang="en" class="lang-active">The queue’s own messages</span><span data-lang="ja" >キュー自身のメッセージ</span><span data-lang="vi">Các thông điệp của chính hàng đợi</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The queue uses its own mechanism for housekeeping. Six message types are not about graphics at all; recognising them saves time when you step through <code>executeMessages</code> in a debugger.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Message</th><th>Written by</th><th>What <code>execute()</code> does on the reader</th></tr></thead>
+            <tbody>
+              <tr><td><code>DummyMessage</code></td><td><code>allocateImpl</code>, at the start of every new chunk</td><td>Nothing. It gives the next real message a predecessor whose <code>_next</code> can be patched, so the reader never needs a special case for “first message in a chunk”.</td></tr>
+              <tr><td><code>MemoryChunkSwitchMessage</code></td><td><code>allocateImpl</code>, when the current chunk is full</td><td>Moves the reader to the new chunk. Its <em>destructor</em> recycles the old chunk (§1.3.2), which is why it must run after the switch.</td></tr>
+              <tr><td><code>finishWriting</code> (macro)</td><td><code>MessageQueue::finishWriting()</code></td><td>Sets <code>_reader.flushingFinished = true</code>, ending the current <code>flushMessages()</code> loop: the frame boundary of §1.5.3.</td></tr>
+              <tr><td><code>WaitUntilFinish</code> (macro)</td><td><code>kickAndWait()</code></td><td>Signals the caller’s <code>EventSem</code>: “everything before me has run”.</td></tr>
+              <tr><td><code>FreeChunksInFreeQueue</code> (macro)</td><td><code>freeChunksInFreeQueue()</code>, from <code>present</code> and <code>flushCommands</code></td><td>Moves recycled chunks back into the pool, or frees them if 64 are already pooled.</td></tr>
+              <tr><td><code>TerminateConsumerThreadMessage</code></td><td><code>terminateConsumerThread()</code></td><td>Sets <code>terminateConsumerThread</code> and <code>flushingFinished</code> on the reader context, then signals an event so the writer can join the thread.</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Three are hand-written classes because they need a destructor or constructor the macros cannot express; the other three are ordinary macro messages. The pattern is the same as in §1.9.2: whenever the queue needs to do something <em>at a precise point in the stream</em>, it does not add a flag or a lock, it writes a message.</p>
+      </div><div data-lang="ja" >
+        <p>キューは後始末のために自分自身の仕組みを使う。六種類のメッセージはグラフィックスとはまったく関係がない。デバッガで <code>executeMessages</code> をステップ実行するとき、それらを見分けられれば時間の節約になる。</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>メッセージ</th><th>書き手</th><th>読み手で <code>execute()</code> がすること</th></tr></thead>
+            <tbody>
+              <tr><td><code>DummyMessage</code></td><td><code>allocateImpl</code>。新しいチャンクの先頭ごとに</td><td>何もしない。次の本物のメッセージに、<code>_next</code> を書き換えられる前任者を与えるので、読み手は「チャンクの最初のメッセージ」を特別扱いする必要がない。</td></tr>
+              <tr><td><code>MemoryChunkSwitchMessage</code></td><td><code>allocateImpl</code>。現在のチャンクが満杯のとき</td><td>読み手を新しいチャンクに移す。その<em>デストラクタ</em>が古いチャンクを再利用に回す(§1.3.2)。切り替えの後に走らなければならないのはそのため。</td></tr>
+              <tr><td><code>finishWriting</code>(マクロ)</td><td><code>MessageQueue::finishWriting()</code></td><td><code>_reader.flushingFinished = true</code> を設定し、現在の <code>flushMessages()</code> ループを終わらせる。§1.5.3 のフレーム境界。</td></tr>
+              <tr><td><code>WaitUntilFinish</code>(マクロ)</td><td><code>kickAndWait()</code></td><td>呼び出し側の <code>EventSem</code> に合図する。「私より前のものはすべて実行された」。</td></tr>
+              <tr><td><code>FreeChunksInFreeQueue</code>(マクロ)</td><td><code>freeChunksInFreeQueue()</code>。<code>present</code> と <code>flushCommands</code> から</td><td>再利用待ちのチャンクをプールに戻す。すでに 64 個プールにあれば解放する。</td></tr>
+              <tr><td><code>TerminateConsumerThreadMessage</code></td><td><code>terminateConsumerThread()</code></td><td>読み手のコンテキストに <code>terminateConsumerThread</code> と <code>flushingFinished</code> を設定し、イベントに合図して書き手がスレッドを join できるようにする。</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>三つはマクロでは表現できないデストラクタやコンストラクタを必要とするので手書きのクラスであり、残りの三つは普通のマクロメッセージである。パターンは §1.9.2 と同じだ。キューが<em>ストリームの正確な位置で</em>何かをする必要があるとき、フラグやロックを足すのではなく、メッセージを書くのである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Hàng đợi dùng chính cơ chế của nó cho việc dọn dẹp. Sáu loại thông điệp chẳng liên quan gì tới đồ họa; nhận ra chúng giúp tiết kiệm thời gian khi bạn bước qua <code>executeMessages</code> trong debugger.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Thông điệp</th><th>Ai ghi</th><th><code>execute()</code> làm gì trên luồng đọc</th></tr></thead>
+            <tbody>
+              <tr><td><code>DummyMessage</code></td><td><code>allocateImpl</code>, ở đầu mỗi khối mới</td><td>Không gì cả. Nó cho thông điệp thật kế tiếp một người đứng trước có <code>_next</code> để vá, nên luồng đọc không bao giờ cần trường hợp đặc biệt cho “thông điệp đầu tiên của khối”.</td></tr>
+              <tr><td><code>MemoryChunkSwitchMessage</code></td><td><code>allocateImpl</code>, khi khối hiện tại đã đầy</td><td>Chuyển luồng đọc sang khối mới. <em>Destructor</em> của nó tái chế khối cũ (§1.3.2), vì vậy việc đó phải xảy ra sau khi chuyển.</td></tr>
+              <tr><td><code>finishWriting</code> (macro)</td><td><code>MessageQueue::finishWriting()</code></td><td>Đặt <code>_reader.flushingFinished = true</code>, kết thúc vòng <code>flushMessages()</code> hiện tại: ranh giới khung ở §1.5.3.</td></tr>
+              <tr><td><code>WaitUntilFinish</code> (macro)</td><td><code>kickAndWait()</code></td><td>Báo hiệu <code>EventSem</code> của người gọi: “mọi thứ trước tôi đã chạy xong”.</td></tr>
+              <tr><td><code>FreeChunksInFreeQueue</code> (macro)</td><td><code>freeChunksInFreeQueue()</code>, từ <code>present</code> và <code>flushCommands</code></td><td>Đưa các khối đã tái chế về pool, hoặc giải phóng chúng nếu pool đã có 64 khối.</td></tr>
+              <tr><td><code>TerminateConsumerThreadMessage</code></td><td><code>terminateConsumerThread()</code></td><td>Đặt <code>terminateConsumerThread</code> và <code>flushingFinished</code> trên ngữ cảnh đọc, rồi báo hiệu một event để người ghi có thể join luồng.</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Ba cái là lớp viết tay vì chúng cần destructor hoặc constructor mà macro không biểu đạt được; ba cái còn lại là thông điệp macro bình thường. Khuôn mẫu giống hệt ở §1.9.2: bất cứ khi nào hàng đợi cần làm gì đó <em>tại một điểm chính xác trong dòng chảy</em>, nó không thêm cờ hay khóa, nó ghi một thông điệp.</p>
+      </div>
+
+      <h2 id="a-why"><span class="sec-num">1.A.7</span><span data-lang="en" class="lang-active">Why not std::function, or a lambda?</span><span data-lang="ja" >なぜ std::function やラムダではないのか?</span><span data-lang="vi">Sao không dùng std::function, hay lambda?</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>A reasonable first reaction to ten near-identical macros is “this is what lambdas are for”. It is worth being precise about what each alternative would cost.</p>
+        <p><strong>A queue of <code>std::function&lt;void()&gt;</code></strong> is what Cocos uses for the low-traffic mailbox of §1.8.1, and it is the wrong tool on the hot path. A <code>std::function</code> stores small callables inline but heap-allocates larger ones (the threshold is implementation-specific, usually two to four pointers), so a <code>draw</code> carrying a 28-byte <code>DrawInfo</code> would typically cost one <code>malloc</code> on the main thread and one <code>free</code> on the device thread. It also requires the callable to be copyable, which rules out capturing a <code>std::unique_ptr</code>.</p>
+        <p><strong>A lambda stored in place</strong> avoids both problems, and a template makes it short:</p>
+<pre><code>template &lt;typename F&gt;
+class LambdaMessage final : public Message {
+public:
+    explicit LambdaMessage(F &amp;&amp;f) : _f(std::move(f)) {}
+    void execute() override { _f(); }
+    char const *getName() const noexcept override {
+        return "LambdaMessage";               // the cost: no name
+    }
+private:
+    F _f;
+};
+
+template &lt;typename F&gt;
+void enqueue(MessageQueue *q, F f) {
+    if (q-&gt;isImmediateMode()) { f(); return; }
+    ccnew_placement(q-&gt;allocate&lt;LambdaMessage&lt;F&gt;&gt;(1))
+        LambdaMessage&lt;F&gt;(std::move(f));
+}
+// enqueue(queue, [actor = getActor(), info] {
+//     actor-&gt;draw(info);
+// });</code></pre>
+        <p>Same layout, same single virtual call, no allocation, and commas no longer matter. So why keep the macros? Two things: a readable name in the debugger, and safety. A lambda with a default capture <code>[=]</code> captures <code>this</code> implicitly in C++17, so <code>[=] { _actor-&gt;draw(info); }</code> compiles and dereferences the <em>agent</em> from the device thread. With <code>[&amp;]</code> it captures references to locals that are gone by the time it runs. The macro has no default capture: each value is named, copied, and visible at the call site. If you adopt the lambda version in your own engine, a code review rule of “explicit init-captures only” recovers most of that safety.</p>
+      </div><div data-lang="ja" >
+        <p>ほとんど同じマクロが十個並んでいるのを見て、「それこそラムダの出番だ」と思うのは自然な最初の反応である。それぞれの代替案が何を代償にするのかを正確に見ておく価値がある。</p>
+        <p><strong><code>std::function&lt;void()&gt;</code> のキュー</strong>は、Cocos が §1.8.1 の通信量の少ない郵便受けに使っているものであり、ホットパスには向かない道具である。<code>std::function</code> は小さな呼び出し可能オブジェクトはインラインに保存するが、大きなものはヒープに確保する(閾値は実装依存で、たいていポインタ二つから四つ分)。そのため 28 バイトの <code>DrawInfo</code> を運ぶ <code>draw</code> では、通常メインスレッドで <code>malloc</code> が一回、デバイススレッドで <code>free</code> が一回かかる。また呼び出し可能オブジェクトがコピー可能である必要があるので、<code>std::unique_ptr</code> をキャプチャすることもできない。</p>
+        <p><strong>その場に保存されたラムダ</strong>なら両方の問題を避けられ、テンプレートを使えば短く書ける:</p>
+<pre><code>template &lt;typename F&gt;
+class LambdaMessage final : public Message {
+public:
+    explicit LambdaMessage(F &amp;&amp;f) : _f(std::move(f)) {}
+    void execute() override { _f(); }
+    char const *getName() const noexcept override {
+        return "LambdaMessage";               // 代償: 名前がない
+    }
+private:
+    F _f;
+};
+
+template &lt;typename F&gt;
+void enqueue(MessageQueue *q, F f) {
+    if (q-&gt;isImmediateMode()) { f(); return; }
+    ccnew_placement(q-&gt;allocate&lt;LambdaMessage&lt;F&gt;&gt;(1))
+        LambdaMessage&lt;F&gt;(std::move(f));
+}
+// enqueue(queue, [actor = getActor(), info] {
+//     actor-&gt;draw(info);
+// });</code></pre>
+        <p>同じレイアウト、同じ一回の仮想呼び出し、確保なし、そしてもうカンマも問題にならない。ではなぜマクロを残すのか。二つある。デバッガで読める名前と、安全性だ。デフォルトキャプチャ <code>[=]</code> のラムダは C++17 では <code>this</code> を暗黙にキャプチャするので、<code>[=] { _actor-&gt;draw(info); }</code> はコンパイルが通り、デバイススレッドから<em>エージェント</em>を参照外しする。<code>[&amp;]</code> なら、実行される頃には消えているローカル変数への参照をキャプチャする。マクロにはデフォルトキャプチャがない。どの値も名前を付けられ、コピーされ、呼び出し箇所から見える。自分のエンジンでラムダ版を採用するなら、「明示的な初期化キャプチャのみ」というコードレビューの規則で、その安全性の大部分を取り戻せる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Phản ứng đầu tiên hợp lý khi thấy mười macro gần giống nhau là “đây chính là việc của lambda”. Đáng để nói chính xác mỗi lựa chọn thay thế sẽ tốn gì.</p>
+        <p><strong>Một hàng đợi <code>std::function&lt;void()&gt;</code></strong> là thứ Cocos dùng cho hộp thư lưu lượng thấp ở §1.8.1, và nó là công cụ sai trên đường nóng. <code>std::function</code> lưu các callable nhỏ ngay bên trong nhưng cấp phát heap cho cái lớn hơn (ngưỡng tùy cài đặt, thường từ hai đến bốn con trỏ), nên một lệnh <code>draw</code> mang theo <code>DrawInfo</code> 28 byte thường sẽ tốn một lần <code>malloc</code> trên luồng chính và một lần <code>free</code> trên luồng thiết bị. Nó còn đòi callable phải sao chép được, nên loại trừ việc bắt một <code>std::unique_ptr</code>.</p>
+        <p><strong>Một lambda lưu tại chỗ</strong> tránh được cả hai vấn đề, và một template làm nó ngắn gọn:</p>
+<pre><code>template &lt;typename F&gt;
+class LambdaMessage final : public Message {
+public:
+    explicit LambdaMessage(F &amp;&amp;f) : _f(std::move(f)) {}
+    void execute() override { _f(); }
+    char const *getName() const noexcept override {
+        return "LambdaMessage";               // cái giá: mất tên
+    }
+private:
+    F _f;
+};
+
+template &lt;typename F&gt;
+void enqueue(MessageQueue *q, F f) {
+    if (q-&gt;isImmediateMode()) { f(); return; }
+    ccnew_placement(q-&gt;allocate&lt;LambdaMessage&lt;F&gt;&gt;(1))
+        LambdaMessage&lt;F&gt;(std::move(f));
+}
+// enqueue(queue, [actor = getActor(), info] {
+//     actor-&gt;draw(info);
+// });</code></pre>
+        <p>Cùng bố cục, cùng một lời gọi ảo, không cấp phát, và dấu phẩy không còn là vấn đề. Vậy sao vẫn giữ macro? Hai điều: một cái tên dễ đọc trong debugger, và sự an toàn. Lambda với capture mặc định <code>[=]</code> bắt <code>this</code> một cách ngầm định trong C++17, nên <code>[=] { _actor-&gt;draw(info); }</code> biên dịch được và truy cập <em>agent</em> từ luồng thiết bị. Với <code>[&amp;]</code>, nó bắt tham chiếu tới các biến cục bộ đã biến mất khi nó chạy. Macro không có capture mặc định: mỗi giá trị được đặt tên, được sao chép, và hiện rõ ở nơi gọi. Nếu bạn dùng phiên bản lambda trong engine của mình, một quy tắc review “chỉ dùng init-capture tường minh” sẽ lấy lại phần lớn sự an toàn đó.</p>
+      </div>
+
+      <div class="footnotes lang-active" data-lang="en">
+        <ol>
+          <li id="fn-a1-en">Strictly, the C++ standard says that a default-initialised member has an indeterminate value when the object’s lifetime begins, so reading the value written before placement new is not something the language promises. Every compiler Cocos targets leaves the bytes alone, and the engine depends on it. A standard-blessed design would pass the link into the constructor, or keep it outside the object. <a href="#fnref-a1-en">↩</a></li>
+        </ol>
+      </div><div class="footnotes" data-lang="ja">
+        <ol>
+          <li id="fn-a1-ja">厳密に言えば、C++ 標準は、デフォルト初期化されたメンバはオブジェクトの寿命が始まった時点で不定値を持つとしている。したがって placement new の前に書かれた値を読めることは、言語が約束していることではない。Cocos が対象とするすべてのコンパイラはそのバイトに手を触れず、エンジンはそれに依存している。標準のお墨付きを得られる設計にするなら、リンクをコンストラクタに渡すか、オブジェクトの外に置くことになる。<a href="#fnref-a1-ja">↩</a></li>
+        </ol>
+</div>
+      <div class="footnotes" data-lang="vi">
+        <ol>
+          <li id="fn-a1-vi">Nói chặt chẽ, chuẩn C++ quy định một thành viên được khởi tạo mặc định có giá trị không xác định khi vòng đời đối tượng bắt đầu, nên việc đọc giá trị đã ghi trước placement new không phải điều ngôn ngữ hứa hẹn. Mọi trình biên dịch mà Cocos nhắm tới đều để nguyên các byte đó, và engine dựa vào điều này. Một thiết kế đúng chuẩn sẽ truyền liên kết vào constructor, hoặc giữ nó bên ngoài đối tượng. <a href="#fnref-a1-vi">↩</a></li>
+        </ol>
+      </div>

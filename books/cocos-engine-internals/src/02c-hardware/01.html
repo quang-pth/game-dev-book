@@ -1,0 +1,310 @@
+
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>An allocator hands out addresses; the hardware decides what an address costs. The same <code>memcpy</code> into a mapped buffer can be nearly free on a phone and cross a PCIe bus on a desktop; a read from the wrong kind of memory can be twenty times slower than a write to it; and an attachment that is stored at the end of a pass can cost more bandwidth than everything drawn into it. This appendix collects the hardware facts behind the decisions of Chapter 2 and checks, in each case, what Cocos asks the hardware and what it assumes. Paths are relative to <code>native/cocos/</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Bộ cấp phát trao ra địa chỉ; phần cứng quyết định một địa chỉ tốn bao nhiêu. Cùng một lệnh <code>memcpy</code> vào một buffer đã map có thể gần như miễn phí trên điện thoại nhưng phải đi qua bus PCIe trên máy desktop; đọc từ sai loại bộ nhớ có thể chậm hơn hai mươi lần so với ghi vào nó; và một attachment được lưu ở cuối pass có thể tốn băng thông hơn mọi thứ được vẽ vào nó. Phụ lục này gom các sự thật phần cứng đứng sau những quyết định của Chương 2 và kiểm tra, trong từng trường hợp, Cocos hỏi phần cứng điều gì và giả định điều gì. Đường dẫn tính từ <code>native/cocos/</code>.</p>
+      </div>
+
+      <h2 id="hw-unified"><span class="sec-num">2.C.1</span><span data-lang="en" class="lang-active ja-fallback">One pool of RAM, or two</span><span data-lang="vi">Một khối RAM, hay hai</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A desktop graphics card has its own memory, VRAM, on the far side of a PCIe bus. The CPU can only see a window of it, traditionally 256 MB unless the platform enables Resizable BAR, and everything else must be copied across the bus. A phone, a Switch-class handheld or an Apple Silicon Mac has one pool of RAM that the CPU and GPU share, and “uploading” a buffer is a question of caches and layouts, not of moving bytes between chips. The current home consoles are also unified; Appendix 2.D looks at the one that was not quite.</p>
+        <p>Vulkan describes all of this with <em>memory heaps</em> (physical pools) and <em>memory types</em> (ways to access a heap, as property flags). Cocos never reads that table itself: it states an intention, one of the three classes of §2.3.4, and lets VMA choose the type. Listing 2.C.1 is VMA’s translation.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một card đồ họa desktop có bộ nhớ riêng, VRAM, nằm ở phía bên kia bus PCIe. CPU chỉ nhìn thấy một cửa sổ của nó, theo truyền thống là 256 MB trừ khi nền tảng bật Resizable BAR, và mọi thứ khác phải được chép qua bus. Một chiếc điện thoại, một máy cầm tay cỡ Switch hay một máy Mac Apple Silicon có một khối RAM mà CPU và GPU dùng chung, và việc “tải lên” một buffer là chuyện của cache và bố cục, không phải chuyện chuyển byte giữa các con chip. Các console gia đình hiện nay cũng là bộ nhớ hợp nhất; Phụ lục 2.D xem xét chiếc console từng không hẳn như vậy.</p>
+        <p>Vulkan mô tả tất cả những điều này bằng <em>memory heap</em> (các khối vật lý) và <em>memory type</em> (các cách truy cập một heap, biểu diễn bằng cờ thuộc tính). Cocos không bao giờ tự đọc bảng đó: nó nêu một ý định, một trong ba lớp ở §2.3.4, rồi để VMA chọn type. Listing 2.C.1 là bản dịch của VMA.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// renderer/gfx-vulkan/vk_mem_alloc.h:16560 (VMA 3.0.0-development)
+case VMA_MEMORY_USAGE_GPU_ONLY:          // Cocos: DEVICE
+    if (!allocator-&gt;IsIntegratedGpu() ||
+        (preferredFlags &amp; VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0) {
+        preferredFlags |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    }
+    break;
+case VMA_MEMORY_USAGE_CPU_ONLY:          // Cocos: HOST (staging)
+    requiredFlags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    break;
+case VMA_MEMORY_USAGE_CPU_TO_GPU:        // Cocos: HOST | DEVICE (rings)
+    requiredFlags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    if (!allocator-&gt;IsIntegratedGpu() ||
+        (preferredFlags &amp; VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0) {
+        preferredFlags |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    }
+    break;
+// ...
+case VMA_MEMORY_USAGE_GPU_LAZILY_ALLOCATED:   // memoryless, §2.5.1
+    requiredFlags |= VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT;
+    break;</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// renderer/gfx-vulkan/vk_mem_alloc.h:16560 (VMA 3.0.0-development)
+case VMA_MEMORY_USAGE_GPU_ONLY:          // Cocos: DEVICE
+    if (!allocator-&gt;IsIntegratedGpu() ||
+        (preferredFlags &amp; VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0) {
+        preferredFlags |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    }
+    break;
+case VMA_MEMORY_USAGE_CPU_ONLY:          // Cocos: HOST (staging)
+    requiredFlags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    break;
+case VMA_MEMORY_USAGE_CPU_TO_GPU:        // Cocos: HOST | DEVICE (vòng)
+    requiredFlags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    if (!allocator-&gt;IsIntegratedGpu() ||
+        (preferredFlags &amp; VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0) {
+        preferredFlags |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    }
+    break;
+// ...
+case VMA_MEMORY_USAGE_GPU_LAZILY_ALLOCATED:   // memoryless, §2.5.1
+    requiredFlags |= VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT;
+    break;</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.C.1: Intentions become property flags: what is required, and what is merely preferred</span><span data-lang="vi">Listing 2.C.1: Ý định trở thành cờ thuộc tính: cái gì là bắt buộc, cái gì chỉ là ưu tiên</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 300" role="img" aria-label="Where Cocos memory classes land on a discrete GPU and on a phone">
+          <rect class="lane" x="20" y="40" width="310" height="244" rx="10"/>
+          <rect class="lane" x="350" y="40" width="310" height="244" rx="10"/>
+          <rect class="c-dev" x="36" y="76" width="278" height="44" rx="6"/>
+          <rect class="c-data" x="36" y="128" width="278" height="44" rx="6"/>
+          <rect class="c-main" x="36" y="220" width="278" height="44" rx="6"/>
+          <path class="ln dash" d="M36,196 H314"/>
+          <rect class="c-dev" x="366" y="76" width="278" height="44" rx="6"/>
+          <rect class="c-data" x="366" y="128" width="278" height="44" rx="6"/>
+          <rect class="c-wrk" x="366" y="180" width="278" height="44" rx="6"/>
+          <text class="t-mono t-s" x="175" y="96" text-anchor="middle">DEVICE_LOCAL</text>
+          <text class="t-mono t-s" x="175" y="148" text-anchor="middle">DEVICE_LOCAL | HOST_VISIBLE</text>
+          <text class="t-mono t-s" x="175" y="240" text-anchor="middle">HOST_VISIBLE | HOST_COHERENT</text>
+          <text class="t-mono t-s" x="505" y="96" text-anchor="middle">DEVICE_LOCAL</text>
+          <text class="t-mono t-s" x="505" y="148" text-anchor="middle">DEVICE_LOCAL | HOST_VISIBLE …</text>
+          <text class="t-mono t-s" x="505" y="200" text-anchor="middle">DEVICE_LOCAL | LAZILY_ALLOCATED</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="175" y="30" text-anchor="middle">Desktop, discrete GPU</text>
+            <text class="t-b" x="505" y="30" text-anchor="middle">Phone, one shared RAM</text>
+            <text class="t-muted t-s" x="36" y="64">VRAM heap</text>
+            <text class="t-muted t-s" x="36" y="212">system RAM heap, across PCIe</text>
+            <text class="t-muted t-s" x="366" y="64">one heap (LPDDR)</text>
+            <text class="t-s" x="175" y="112" text-anchor="middle">DEVICE: textures, meshes, UBOs</text>
+            <text class="t-s" x="175" y="164" text-anchor="middle">HOST|DEVICE rings (CPU-visible window)</text>
+            <text class="t-s" x="175" y="256" text-anchor="middle">HOST: staging chunks</text>
+            <text class="t-s" x="505" y="112" text-anchor="middle">DEVICE</text>
+            <text class="t-s" x="505" y="164" text-anchor="middle">HOST|DEVICE rings and HOST staging</text>
+            <text class="t-s" x="505" y="216" text-anchor="middle">memoryless MSAA targets</text>
+            <text class="t-muted t-s" x="505" y="256" text-anchor="middle">same chips, so staging copies are</text>
+            <text class="t-muted t-s" x="505" y="274" text-anchor="middle">RAM-to-RAM, not bus transfers</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="175" y="30" text-anchor="middle">Desktop, GPU rời</text>
+            <text class="t-b" x="505" y="30" text-anchor="middle">Điện thoại, một RAM dùng chung</text>
+            <text class="t-muted t-s" x="36" y="64">heap VRAM</text>
+            <text class="t-muted t-s" x="36" y="212">heap RAM hệ thống, qua PCIe</text>
+            <text class="t-muted t-s" x="366" y="64">một heap (LPDDR)</text>
+            <text class="t-s" x="175" y="112" text-anchor="middle">DEVICE: texture, mesh, UBO</text>
+            <text class="t-s" x="175" y="164" text-anchor="middle">vòng HOST|DEVICE (cửa sổ CPU thấy)</text>
+            <text class="t-s" x="175" y="256" text-anchor="middle">HOST: các chunk staging</text>
+            <text class="t-s" x="505" y="112" text-anchor="middle">DEVICE</text>
+            <text class="t-s" x="505" y="164" text-anchor="middle">vòng HOST|DEVICE và staging HOST</text>
+            <text class="t-s" x="505" y="216" text-anchor="middle">target MSAA memoryless</text>
+            <text class="t-muted t-s" x="505" y="256" text-anchor="middle">cùng các chip, nên chép staging là</text>
+            <text class="t-muted t-s" x="505" y="274" text-anchor="middle">RAM sang RAM, không qua bus</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.C.1: Typical memory types and where VMA places Cocos’ classes. Orange: GPU-only; purple: visible to both; blue: CPU-side; green: on-chip. Exact tables vary by driver</span><span data-lang="vi">Hình 2.C.1: Các memory type điển hình và nơi VMA đặt các lớp của Cocos. Cam: chỉ GPU; tím: cả hai thấy; xanh dương: phía CPU; xanh lá: trên chip. Bảng cụ thể thay đổi theo driver</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The consequence for Chapter 2’s copy ladder (§2.3.5) is direct. On a phone, the staging copy of a <code>DEVICE</code> buffer is a second trip through the same RAM, which is why the chapter suggested merging copies 5 and 6 there. On a desktop, the ring buffers live in the CPU-visible window of VRAM, which is small, and VMA falls back to system RAM read across the bus if the window fills; nothing in Cocos notices when that happens.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hệ quả cho chiếc thang bản sao của Chương 2 (§2.3.5) là trực tiếp. Trên điện thoại, bản sao staging của một buffer <code>DEVICE</code> là một chuyến đi thứ hai qua cùng một khối RAM, đó là lý do chương gợi ý gộp bản sao 5 và 6 ở đó. Trên desktop, các buffer vòng nằm trong cửa sổ VRAM mà CPU nhìn thấy, vốn nhỏ, và VMA lùi về RAM hệ thống đọc qua bus nếu cửa sổ đầy; không có gì trong Cocos nhận ra khi điều đó xảy ra.</p>
+      </div>
+
+      <h2 id="hw-coherent"><span class="sec-num">2.C.2</span><span data-lang="en" class="lang-active ja-fallback">Coherent, cached and write-combined</span><span data-lang="vi">Coherent, cached và write-combined</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two more property flags decide what a CPU access costs. <code>HOST_COHERENT</code> means the GPU sees CPU writes without an explicit flush. <code>HOST_CACHED</code> means CPU accesses go through the CPU caches. Host-visible memory that is <em>not</em> cached is usually mapped write-combined: the CPU gathers writes in a small buffer and sends whole lines, so writing sequentially is fast, but every read bypasses the cache and waits for memory. Such reads are often an order of magnitude slower than reads from cached memory.</p>
+        <p>Cocos writes to host-visible memory in exactly two ways, and both are sequential: <code>memcpy</code> into a ring slice and <code>memcpy</code> into a staging chunk. That is the access pattern write-combined memory is built for. The read case is the exception: <code>copyTextureToBuffers</code> (§2.B.4) reads the downloaded pixels back with a <code>memcpy</code> from a <code>HOST</code> buffer, and <code>CPU_ONLY</code> requires coherent memory but does not ask for cached memory. VMA has a usage for this case, <code>GPU_TO_CPU</code>, which prefers <code>HOST_CACHED</code>. Cocos does not use it, so a screenshot readback may read from uncached memory.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Có thêm hai cờ thuộc tính quyết định một lần truy cập từ CPU tốn bao nhiêu. <code>HOST_COHERENT</code> nghĩa là GPU thấy các lần ghi của CPU mà không cần flush tường minh. <code>HOST_CACHED</code> nghĩa là truy cập từ CPU đi qua cache của CPU. Bộ nhớ nhìn thấy từ host mà <em>không</em> được cache thường được map kiểu write-combined: CPU gom các lần ghi trong một buffer nhỏ rồi gửi cả dòng, nên ghi tuần tự thì nhanh, nhưng mỗi lần đọc bỏ qua cache và phải chờ bộ nhớ. Những lần đọc như vậy thường chậm hơn cả một bậc độ lớn so với đọc từ bộ nhớ được cache.</p>
+        <p>Cocos ghi vào bộ nhớ nhìn thấy từ host theo đúng hai cách, và cả hai đều tuần tự: <code>memcpy</code> vào một lát của vòng và <code>memcpy</code> vào một chunk staging. Đó chính là kiểu truy cập mà bộ nhớ write-combined được thiết kế cho. Trường hợp đọc là ngoại lệ: <code>copyTextureToBuffers</code> (§2.B.4) đọc các điểm ảnh tải về bằng một lần <code>memcpy</code> từ một buffer <code>HOST</code>, và <code>CPU_ONLY</code> đòi bộ nhớ coherent nhưng không xin bộ nhớ được cache. VMA có một usage cho trường hợp này, <code>GPU_TO_CPU</code>, thứ ưu tiên <code>HOST_CACHED</code>. Cocos không dùng nó, nên một lần đọc ảnh chụp màn hình về có thể phải đọc từ bộ nhớ không được cache.</p>
+      </div>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="callout">
+          <p class="callout-title">A small crack</p>
+          <p>The ring buffers use <code>CPU_TO_GPU</code>, which requires <code>HOST_VISIBLE</code> but not <code>HOST_COHERENT</code>. Memory that is visible but not coherent needs <code>vmaFlushAllocation</code> (or <code>vkFlushMappedMemoryRanges</code>) after the CPU writes, or the GPU may read stale bytes. Grep the Vulkan backend: the flush function pointer is handed to VMA (<code>VKDevice.cpp:365</code>), and nothing ever calls a flush. The code is correct only as long as VMA picks a coherent type for <code>CPU_TO_GPU</code>, which it does on the drivers Cocos targets in practice, because their device-local, host-visible types are coherent. The Vulkan specification does not promise that. On hardware that offers a non-coherent type first, the symptom would be flickering transforms and skinning: exactly the data that lives in the rings.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ</p>
+          <p>Các buffer vòng dùng <code>CPU_TO_GPU</code>, thứ đòi <code>HOST_VISIBLE</code> nhưng không đòi <code>HOST_COHERENT</code>. Bộ nhớ nhìn thấy được nhưng không coherent cần <code>vmaFlushAllocation</code> (hoặc <code>vkFlushMappedMemoryRanges</code>) sau khi CPU ghi, nếu không GPU có thể đọc phải byte cũ. Hãy grep backend Vulkan: con trỏ hàm flush được trao cho VMA (<code>VKDevice.cpp:365</code>), và không có gì từng gọi flush. Mã chỉ đúng chừng nào VMA chọn một type coherent cho <code>CPU_TO_GPU</code>, điều mà trên thực tế nó làm với các driver Cocos nhắm tới, vì các type device-local, host-visible của chúng đều coherent. Đặc tả Vulkan không hứa điều đó. Trên phần cứng đưa ra một type không coherent trước, triệu chứng sẽ là transform và skinning nhấp nháy: đúng những dữ liệu nằm trong các vòng.</p>
+        </div>
+      </div>
+
+      <h2 id="hw-align"><span class="sec-num">2.C.3</span><span data-lang="en" class="lang-active ja-fallback">Alignment the hardware imposes</span><span data-lang="vi">Căn lề do phần cứng áp đặt</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three device limits shape Cocos’ GPU allocations. <code>minUniformBufferOffsetAlignment</code> is copied into <code>_caps.uboOffsetAlignment</code> (<code>VKDevice.cpp:326</code>) and sets the size of a ring slice, as the worked example of §2.3.4 showed. The other two govern uploads to textures, and Listing 2.C.2 shows how the texture upload path combines them.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Ba giới hạn của thiết bị định hình các lần cấp phát GPU của Cocos. <code>minUniformBufferOffsetAlignment</code> được chép vào <code>_caps.uboOffsetAlignment</code> (<code>VKDevice.cpp:326</code>) và quyết định kích thước một lát của vòng, như ví dụ cụ thể ở §2.3.4 đã cho thấy. Hai giới hạn còn lại chi phối việc tải lên texture, và Listing 2.C.2 cho thấy đường tải texture kết hợp chúng ra sao.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// renderer/gfx-vulkan/VKCommands.cpp:1338
+uint32_t optimalOffsetAlignment = /* ... */
+    limits.optimalBufferCopyOffsetAlignment;      // read, not used
+uint32_t optimalRowPitchAlignment = /* ... */
+    limits.optimalBufferCopyRowPitchAlignment;
+uint32_t offsetAlignment =
+    lcm(GFX_FORMAT_INFOS[toNumber(gpuTexture-&gt;format)].size,
+        optimalRowPitchAlignment);
+// ... per region:
+uint32_t rowPitchSize = formatSize(gpuTexture-&gt;format,
+                                   extent.width, 1, 1);
+rowPitchSize = utils::alignTo(rowPitchSize, optimalRowPitchAlignment);
+// ... per chunk of rows:
+IntrusivePtr&lt;CCVKGPUBufferView&gt; stagingBuffer =
+    device-&gt;gpuStagingBufferPool()-&gt;alloc(stagingBufferSize,
+                                          offsetAlignment);</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// renderer/gfx-vulkan/VKCommands.cpp:1338
+uint32_t optimalOffsetAlignment = /* ... */
+    limits.optimalBufferCopyOffsetAlignment;      // đọc, không dùng
+uint32_t optimalRowPitchAlignment = /* ... */
+    limits.optimalBufferCopyRowPitchAlignment;
+uint32_t offsetAlignment =
+    lcm(GFX_FORMAT_INFOS[toNumber(gpuTexture-&gt;format)].size,
+        optimalRowPitchAlignment);
+// ... cho mỗi vùng:
+uint32_t rowPitchSize = formatSize(gpuTexture-&gt;format,
+                                   extent.width, 1, 1);
+rowPitchSize = utils::alignTo(rowPitchSize, optimalRowPitchAlignment);
+// ... cho mỗi chunk hàng:
+IntrusivePtr&lt;CCVKGPUBufferView&gt; stagingBuffer =
+    device-&gt;gpuStagingBufferPool()-&gt;alloc(stagingBufferSize,
+                                          offsetAlignment);</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.C.2: Each staged row is padded to the device’s preferred pitch, and each chunk starts at a multiple of both the texel size and that pitch</span><span data-lang="vi">Listing 2.C.2: Mỗi hàng staging được đệm tới pitch mà thiết bị ưa thích, và mỗi chunk bắt đầu ở một bội của cả kích thước texel lẫn pitch đó</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: staging a 1000×1000 RGBA8 texture</p>
+          <p>Take a device that reports <code>optimalBufferCopyRowPitchAlignment</code> = 64; the value varies by vendor, and many report 1, which turns all of this into a no-op.</p>
+          <ul>
+            <li>Row size: <code>formatSize(RGBA8, 1000, 1, 1)</code> = 4,000 bytes, rounded up to 4,032, so each row carries 32 bytes of padding.</li>
+            <li>Staging slice: 4,032 × 1,000 = 4,032,000 bytes instead of 4,000,000, 0.8% more. The CPU still copies only 4,000 bytes per row (<code>destRowSize</code>), skipping the padding.</li>
+            <li>Chunk start: <code>lcm(4, 64)</code> = 64. For a 3-byte RGB8 texture it would be <code>lcm(3, 64)</code> = 192, so that each slice starts on a whole texel <em>and</em> on the preferred boundary.</li>
+          </ul>
+          <p>Edge case: compressed formats list a “size” of 1 in <code>GFX_FORMAT_INFOS</code>, so for them the alignment is just the pitch alignment, and the row pitch is the size of one row of <em>blocks</em>, not texels.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: staging một texture 1000×1000 RGBA8</p>
+          <p>Lấy một thiết bị báo <code>optimalBufferCopyRowPitchAlignment</code> = 64; giá trị này khác nhau theo hãng, và nhiều thiết bị báo 1, khiến toàn bộ chuyện này thành không làm gì.</p>
+          <ul>
+            <li>Kích thước hàng: <code>formatSize(RGBA8, 1000, 1, 1)</code> = 4.000 byte, làm tròn lên 4.032, nên mỗi hàng mang 32 byte đệm.</li>
+            <li>Lát staging: 4.032 × 1.000 = 4.032.000 byte thay vì 4.000.000, nhiều hơn 0,8%. CPU vẫn chỉ chép 4.000 byte mỗi hàng (<code>destRowSize</code>), bỏ qua phần đệm.</li>
+            <li>Điểm bắt đầu chunk: <code>lcm(4, 64)</code> = 64. Với texture RGB8 3 byte, nó sẽ là <code>lcm(3, 64)</code> = 192, để mỗi lát bắt đầu trên một texel trọn vẹn <em>và</em> trên biên ưa thích.</li>
+          </ul>
+          <p>Trường hợp biên: các định dạng nén ghi “size” là 1 trong <code>GFX_FORMAT_INFOS</code>, nên với chúng căn lề chỉ là căn lề pitch, và pitch của hàng là kích thước một hàng <em>khối</em>, không phải texel.</p>
+        </div>
+      </div>
+
+      <h2 id="hw-tiles"><span class="sec-num">2.C.4</span><span data-lang="en" class="lang-active ja-fallback">Tiles, load and store</span><span data-lang="vi">Ô, load và store</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>On a tiled GPU, the cost of a render pass is dominated less by what it draws than by what it moves between tile memory and RAM at its two ends. Each attachment has a load operation (read the old contents into the tile, clear them, or ignore them) and a store operation (write the tile out, or drop it). Cocos maps its own enums one to one: <code>LoadOp::DISCARD</code> becomes <code>VK_ATTACHMENT_LOAD_OP_DONT_CARE</code> and <code>StoreOp::DISCARD</code> becomes <code>VK_ATTACHMENT_STORE_OP_DONT_CARE</code> (<code>VKUtils.cpp:175, 186</code>). Memoryless memory (§2.5.1) is the extreme case: an attachment that is cleared or ignored on load and dropped on store does not need RAM at all.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trên một GPU dạng ô (tiled), chi phí của một render pass bị chi phối không phải bởi thứ nó vẽ mà bởi thứ nó chuyển giữa bộ nhớ ô và RAM ở hai đầu pass. Mỗi attachment có một thao tác load (đọc nội dung cũ vào ô, xóa nó, hoặc bỏ qua) và một thao tác store (ghi ô ra, hoặc bỏ đi). Cocos ánh xạ các enum của nó một-một: <code>LoadOp::DISCARD</code> thành <code>VK_ATTACHMENT_LOAD_OP_DONT_CARE</code> và <code>StoreOp::DISCARD</code> thành <code>VK_ATTACHMENT_STORE_OP_DONT_CARE</code> (<code>VKUtils.cpp:175, 186</code>). Bộ nhớ memoryless (§2.5.1) là trường hợp cực đoan: một attachment được xóa hoặc bỏ qua lúc load và bị bỏ lúc store thì hoàn toàn không cần RAM.</p>
+      </div>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: the price of LOAD and STORE at 1080p</p>
+          <p>One 1920×1080 pass with an RGBA8 colour target and a 4-byte depth buffer: each attachment is 8,294,400 bytes.</p>
+          <ul>
+            <li><strong>Careless</strong>: LOAD and STORE both: 4 × 8.3 MB = 33.2 MB of RAM traffic for this one pass.</li>
+            <li><strong>Careful</strong>: CLEAR colour and STORE it, CLEAR depth and DISCARD it: 8.3 MB, a quarter.</li>
+          </ul>
+          <p>At 60 frames per second, the difference is 2.0 GB/s against 0.5 GB/s, for one pass. A frame with a shadow pass, a main pass and two post-processing passes multiplies it. On a phone, that bandwidth is shared with the CPU and is the largest single consumer of power after the screen, which is why load and store operations matter more than most shader micro-optimisations.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: cái giá của LOAD và STORE ở 1080p</p>
+          <p>Một pass 1920×1080 với target màu RGBA8 và buffer độ sâu 4 byte: mỗi attachment là 8.294.400 byte.</p>
+          <ul>
+            <li><strong>Cẩu thả</strong>: cả LOAD lẫn STORE: 4 × 8,3 MB = 33,2 MB lưu lượng RAM cho riêng pass này.</li>
+            <li><strong>Cẩn thận</strong>: CLEAR màu rồi STORE nó, CLEAR độ sâu rồi DISCARD nó: 8,3 MB, một phần tư.</li>
+          </ul>
+          <p>Ở 60 khung mỗi giây, khác biệt là 2,0 GB/s so với 0,5 GB/s, cho một pass. Một khung có pass bóng đổ, pass chính và hai pass hậu kỳ sẽ nhân con số đó lên. Trên điện thoại, băng thông ấy được dùng chung với CPU và là thứ tiêu thụ điện lớn nhất sau màn hình, đó là lý do các thao tác load và store quan trọng hơn phần lớn các tối ưu vi mô trong shader.</p>
+        </div>
+      </div>
+
+      <h2 id="hw-unasked"><span class="sec-num">2.C.5</span><span data-lang="en" class="lang-active ja-fallback">What Cocos does not ask the hardware</span><span data-lang="vi">Những gì Cocos không hỏi phần cứng</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Cocos knows how much GPU memory it has allocated: <code>MemoryStatus</code> counts buffer and texture bytes as they are created and destroyed (<code>VKBuffer.cpp:111</code>, <code>VKTexture.cpp:129</code>). It never asks how much the device has, or how much the operating system will let it use.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Cocos biết nó đã cấp phát bao nhiêu bộ nhớ GPU: <code>MemoryStatus</code> đếm số byte buffer và texture khi chúng được tạo và hủy (<code>VKBuffer.cpp:111</code>, <code>VKTexture.cpp:129</code>). Nó không bao giờ hỏi thiết bị có bao nhiêu, hay hệ điều hành sẽ cho nó dùng bao nhiêu.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// renderer/gfx-vulkan/VKDevice.cpp:394
+if (checkExtension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME)) {
+    if (_gpuDevice-&gt;minorVersion &gt; 0) {
+        vmaVulkanFunc.vkGetPhysicalDeviceMemoryProperties2KHR =
+            vkGetPhysicalDeviceMemoryProperties2;
+    } else if (/* ... properties2 extension ... */) {
+        vmaVulkanFunc.vkGetPhysicalDeviceMemoryProperties2KHR =
+            vkGetPhysicalDeviceMemoryProperties2KHR;
+    }
+}
+// ... but VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT is never set,
+// and vmaGetBudget is never called
+VK_CHECK(vmaCreateAllocator(&amp;allocatorInfo,
+                            &amp;_gpuDevice-&gt;memoryAllocator));
+
+// renderer/gfx-base/GFXDef-common.h:1630
+struct MemoryStatus {
+    uint32_t bufferSize{0};     // bytes, wraps at 4 GiB
+    uint32_t textureSize{0};
+};</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// renderer/gfx-vulkan/VKDevice.cpp:394
+if (checkExtension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME)) {
+    if (_gpuDevice-&gt;minorVersion &gt; 0) {
+        vmaVulkanFunc.vkGetPhysicalDeviceMemoryProperties2KHR =
+            vkGetPhysicalDeviceMemoryProperties2;
+    } else if (/* ... extension properties2 ... */) {
+        vmaVulkanFunc.vkGetPhysicalDeviceMemoryProperties2KHR =
+            vkGetPhysicalDeviceMemoryProperties2KHR;
+    }
+}
+// ... nhưng VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT không bao giờ
+// được đặt, và vmaGetBudget không bao giờ được gọi
+VK_CHECK(vmaCreateAllocator(&amp;allocatorInfo,
+                            &amp;_gpuDevice-&gt;memoryAllocator));
+
+// renderer/gfx-base/GFXDef-common.h:1630
+struct MemoryStatus {
+    uint32_t bufferSize{0};     // byte, quay vòng ở 4 GiB
+    uint32_t textureSize{0};
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.C.3: The budget extension is half wired, and the engine’s own counters are 32-bit</span><span data-lang="vi">Listing 2.C.3: Extension ngân sách mới nối được một nửa, và bộ đếm của chính engine là 32-bit</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>VK_EXT_memory_budget</code> exists for exactly the question a mobile game needs answered: how close am I to the point where the system starts evicting or killing? The backend detects the extension and hands VMA the function it needs, then never sets the allocator flag that turns budget tracking on, and never calls <code>vmaGetBudget</code>. It looks like work that stopped halfway. The engine’s own counters have a quieter limit: they are <code>uint32_t</code>, so a desktop game that keeps more than 4 GiB of textures sees the statistic wrap round to a small number.</p>
+        <p>This is the background against which the two comparison appendices should be read. Cocos targets machines whose memory it does not control and whose budget it does not query, and it relies on the operating system’s low-memory signal, which, as §2.1.1 showed, reaches script and stops there. A console engine lives in the opposite world: a fixed amount of memory, known when the game is designed, and no operating system that will politely tell you when you have used too much. Appendix 2.D shows what CRYENGINE built for that world; Appendix 2.E shows how Godot sits between the two.</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>VK_EXT_memory_budget</code> tồn tại cho đúng câu hỏi mà một game di động cần trả lời: tôi còn cách bao xa tới điểm mà hệ thống bắt đầu đẩy bộ nhớ ra hay giết ứng dụng? Backend phát hiện extension và trao cho VMA hàm nó cần, rồi không bao giờ đặt cờ của bộ cấp phát để bật việc theo dõi ngân sách, và không bao giờ gọi <code>vmaGetBudget</code>. Trông như một việc dừng giữa chừng. Bộ đếm của chính engine có một giới hạn kín đáo hơn: chúng là <code>uint32_t</code>, nên một game desktop giữ hơn 4 GiB texture sẽ thấy con số thống kê quay vòng về một số nhỏ.</p>
+        <p>Đây là bối cảnh để đọc hai phụ lục so sánh. Cocos nhắm tới những cỗ máy có bộ nhớ mà nó không kiểm soát và có ngân sách mà nó không hỏi, và nó dựa vào tín hiệu thiếu bộ nhớ của hệ điều hành, thứ mà, như §2.1.1 đã cho thấy, tới được script rồi dừng ở đó. Một engine console sống trong thế giới ngược lại: một lượng bộ nhớ cố định, biết trước khi game được thiết kế, và không có hệ điều hành nào lịch sự báo cho bạn khi bạn đã dùng quá nhiều. Phụ lục 2.D cho thấy CRYENGINE đã xây gì cho thế giới ấy; Phụ lục 2.E cho thấy Godot đứng giữa hai bên ra sao.</p>
+      </div>

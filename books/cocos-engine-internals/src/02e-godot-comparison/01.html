@@ -1,0 +1,537 @@
+
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Godot targets the same kind of hardware as Cocos: desktops, phones and the web, with consoles reached through third-party ports that are not in the public tree. Its memory design is nonetheless different in almost every layer: a small header in front of allocations, page allocators for objects, 64-bit handles in place of pointers for every server resource, and a Vulkan driver that pools small buffers and asks for the right memory for reads. This appendix reads those layers in the 4.8 release candidate (commit 5ba7e0ac41, MIT licence) and compares each with Cocos. Paths are relative to the repository root.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Godot nhắm tới cùng loại phần cứng với Cocos: desktop, điện thoại và web, còn console thì đến qua các bản port của bên thứ ba không có trong cây mã công khai. Dù vậy, thiết kế bộ nhớ của nó khác ở gần như mọi tầng: một header nhỏ trước các khối cấp phát, bộ cấp phát theo trang cho đối tượng, handle 64-bit thay cho con trỏ với mọi tài nguyên của server, và một driver Vulkan gom các buffer nhỏ vào pool và xin đúng loại bộ nhớ cho việc đọc. Phụ lục này đọc các tầng ấy trong bản 4.8 release candidate (commit 5ba7e0ac41, giấy phép MIT) và so sánh từng tầng với Cocos. Đường dẫn tính từ gốc repository.</p>
+      </div>
+
+      <h2 id="gd-prepad"><span class="sec-num">2.E.1</span><span data-lang="en" class="lang-active ja-fallback">A header in front of the block</span><span data-lang="vi">Một header trước khối nhớ</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Like CRYENGINE and unlike Cocos, Godot sends its allocations through its own functions, <code>Memory::alloc_static</code> and friends, reached through <code>memnew</code>, <code>memalloc</code> and <code>memnew_arr</code>. Unlike CRYENGINE, it does not replace the allocator underneath: the bytes still come from <code>malloc</code>. What it adds is an optional <em>prepad</em>, a header placed in front of the block.</p>
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;bool p_ensure_zero&gt; void *Memory::alloc_static(size_t p_bytes, bool p_pad_align)</p>
+          <p class="fn-ctx"><b>File:</b> <code>core/os/memory.cpp:82</code> · <b>Thread:</b> any · <b>Called by:</b> <code>memnew</code> through <code>DefaultAllocator</code> (<code>p_pad_align = false</code>), <code>memalloc</code>, and <code>memnew_arr_template</code> (<code>p_pad_align = true</code>).</p>
+          <dl>
+            <dt>p_bytes</dt><dd>Bytes the caller wants.</dd>
+            <dt>p_pad_align</dt><dd>Ask for the header even in release builds. Arrays need it to remember their element count.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Giống CRYENGINE và khác Cocos, Godot đưa các lần cấp phát qua hàm của riêng nó, <code>Memory::alloc_static</code> và các hàm đi kèm, gọi tới qua <code>memnew</code>, <code>memalloc</code> và <code>memnew_arr</code>. Khác CRYENGINE, nó không thay bộ cấp phát bên dưới: các byte vẫn đến từ <code>malloc</code>. Thứ nó thêm vào là một <em>prepad</em> tùy chọn, một header đặt trước khối nhớ.</p>
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;bool p_ensure_zero&gt; void *Memory::alloc_static(size_t p_bytes, bool p_pad_align)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>core/os/memory.cpp:82</code> · <b>Luồng:</b> bất kỳ · <b>Được gọi bởi:</b> <code>memnew</code> qua <code>DefaultAllocator</code> (<code>p_pad_align = false</code>), <code>memalloc</code>, và <code>memnew_arr_template</code> (<code>p_pad_align = true</code>).</p>
+          <dl>
+            <dt>p_bytes</dt><dd>Số byte nơi gọi cần.</dd>
+            <dt>p_pad_align</dt><dd>Xin header kể cả ở bản release. Mảng cần nó để nhớ số phần tử của mình.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (core/os/memory.h:60)
+inline constexpr size_t SIZE_OFFSET = 0;
+inline constexpr size_t ELEMENT_OFFSET =                    // 8
+    get_aligned_address(SIZE_OFFSET + sizeof(uint64_t),
+                        alignof(uint64_t));
+inline constexpr size_t DATA_OFFSET =                       // 16
+    get_aligned_address(ELEMENT_OFFSET + sizeof(uint64_t), MAX_ALIGN);</code></pre>
+<pre><code>// core/os/memory.cpp:82
+#ifdef DEBUG_ENABLED
+    bool prepad = true;                  // always in debug builds
+#else
+    bool prepad = p_pad_align;           // release: only when asked
+#endif
+    void *mem = malloc(p_bytes + (prepad ? DATA_OFFSET : 0));
+    // ...
+    if (prepad) {
+        uint8_t *s8 = (uint8_t *)mem;
+        uint64_t *s = (uint64_t *)(s8 + SIZE_OFFSET);
+        *s = p_bytes;                    // remember the size
+#ifdef DEBUG_ENABLED
+        uint64_t new_mem_usage = _current_mem_usage.add(p_bytes);
+        _max_mem_usage.exchange_if_greater(new_mem_usage);
+#endif
+        return s8 + DATA_OFFSET;
+    } else {
+        return mem;
+    }</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (core/os/memory.h:60)
+inline constexpr size_t SIZE_OFFSET = 0;
+inline constexpr size_t ELEMENT_OFFSET =                    // 8
+    get_aligned_address(SIZE_OFFSET + sizeof(uint64_t),
+                        alignof(uint64_t));
+inline constexpr size_t DATA_OFFSET =                       // 16
+    get_aligned_address(ELEMENT_OFFSET + sizeof(uint64_t), MAX_ALIGN);</code></pre>
+<pre><code>// core/os/memory.cpp:82
+#ifdef DEBUG_ENABLED
+    bool prepad = true;                  // luôn có ở bản debug
+#else
+    bool prepad = p_pad_align;           // release: chỉ khi được xin
+#endif
+    void *mem = malloc(p_bytes + (prepad ? DATA_OFFSET : 0));
+    // ...
+    if (prepad) {
+        uint8_t *s8 = (uint8_t *)mem;
+        uint64_t *s = (uint64_t *)(s8 + SIZE_OFFSET);
+        *s = p_bytes;                    // nhớ kích thước
+#ifdef DEBUG_ENABLED
+        uint64_t new_mem_usage = _current_mem_usage.add(p_bytes);
+        _max_mem_usage.exchange_if_greater(new_mem_usage);
+#endif
+        return s8 + DATA_OFFSET;
+    } else {
+        return mem;
+    }</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.E.1: Sixteen bytes in front of the block hold its size and, for arrays, its element count</span><span data-lang="vi">Listing 2.E.1: Mười sáu byte trước khối nhớ giữ kích thước của nó và, với mảng, số phần tử</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: what the header costs, on x86-64</p>
+          <p><code>ELEMENT_OFFSET</code> = 8, and <code>DATA_OFFSET</code> rounds 16 up to <code>MAX_ALIGN</code>, which is 8 or 16 depending on the compiler’s <code>max_align_t</code>; either way, <code>DATA_OFFSET</code> = 16.</p>
+          <ul>
+            <li><code>memnew</code> of a 40-byte object: in a debug build, <code>malloc(56)</code>, and the object starts 16 bytes in; in a release build, <code>malloc(40)</code>, no header.</li>
+            <li><code>memnew_arr(float, 10)</code>: 40 bytes of data, but <code>p_pad_align</code> is true, so <code>malloc(56)</code> in every build. The size goes at offset 0 and the count, 10, at offset 8, where <code>memdelete_arr</code> will find it to run the right number of destructors.</li>
+          </ul>
+          <p>The trade is the opposite of CRYENGINE’s: Godot pays a header so that a debug build can count every byte it holds, at the price of 16 bytes per allocation; CRYENGINE pays nothing per allocation because its buckets know sizes from addresses. Cocos does neither: in no build does it know how much heap it holds.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: header tốn bao nhiêu, trên x86-64</p>
+          <p><code>ELEMENT_OFFSET</code> = 8, và <code>DATA_OFFSET</code> làm tròn 16 lên bội của <code>MAX_ALIGN</code>, là 8 hoặc 16 tùy <code>max_align_t</code> của trình biên dịch; dù thế nào, <code>DATA_OFFSET</code> = 16.</p>
+          <ul>
+            <li><code>memnew</code> một đối tượng 40 byte: ở bản debug, <code>malloc(56)</code>, và đối tượng bắt đầu ở byte thứ 16; ở bản release, <code>malloc(40)</code>, không có header.</li>
+            <li><code>memnew_arr(float, 10)</code>: 40 byte dữ liệu, nhưng <code>p_pad_align</code> là true, nên <code>malloc(56)</code> ở mọi bản build. Kích thước nằm ở offset 0 và số phần tử, 10, nằm ở offset 8, nơi <code>memdelete_arr</code> sẽ tìm thấy để gọi đúng số lần hàm hủy.</li>
+          </ul>
+          <p>Cách đánh đổi ngược với CRYENGINE: Godot trả một header để bản debug có thể đếm mọi byte nó giữ, với giá 16 byte mỗi lần cấp phát; CRYENGINE không trả gì cho mỗi lần cấp phát vì các bucket của nó biết kích thước từ địa chỉ. Cocos không làm cả hai: không bản build nào của nó biết mình đang giữ bao nhiêu heap.</p>
+        </div>
+      </div>
+
+      <h2 id="gd-paged"><span class="sec-num">2.E.2</span><span data-lang="en" class="lang-active ja-fallback">Pages of objects, and a paged free stack</span><span data-lang="vi">Các trang đối tượng, và một stack tự do chia trang</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>For objects that are created and destroyed in large numbers, Godot uses <code>PagedAllocator</code>, a close relative of Cocos’ <code>memop::Pool</code> (§2.B.1). Both keep a stack of free pointers; the difference is in how they grow. <code>memop::Pool</code> allocates each object separately and keeps its free stack in one <code>vector</code>. <code>PagedAllocator</code> allocates objects a page at a time, 4,096 by default, and keeps the free stack in pages too, so neither the objects nor the stack ever move.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Với những đối tượng được tạo và hủy với số lượng lớn, Godot dùng <code>PagedAllocator</code>, một họ hàng gần của <code>memop::Pool</code> trong Cocos (§2.B.1). Cả hai giữ một stack con trỏ tự do; khác biệt nằm ở cách chúng lớn lên. <code>memop::Pool</code> cấp phát từng đối tượng riêng và giữ stack tự do trong một <code>vector</code>. <code>PagedAllocator</code> cấp phát đối tượng theo từng trang, mặc định 4.096 cái, và cũng giữ stack tự do theo trang, nên cả đối tượng lẫn stack không bao giờ bị dời chỗ.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (core/templates/paged_allocator.h:43)
+template &lt;typename T, bool thread_safe = false,
+          uint32_t DEFAULT_PAGE_SIZE = 4096&gt;
+class PagedAllocator {
+    T **page_pool = nullptr;          // one array of T per page
+    T ***available_pool = nullptr;    // the free stack, paged too
+    uint32_t pages_allocated = 0;
+    uint32_t allocs_available = 0;    // height of the free stack
+    uint32_t page_shift, page_mask, page_size;
+};</code></pre>
+<pre><code>T *alloc(Args &amp;&amp;...p_args) {
+    if (unlikely(allocs_available == 0)) {      // stack empty
+        uint32_t pages_used = pages_allocated;
+        pages_allocated++;
+        page_pool = (T **)memrealloc(page_pool,
+                                     sizeof(T *) * pages_allocated);
+        available_pool = (T ***)memrealloc(available_pool,
+                                     sizeof(T **) * pages_allocated);
+        page_pool[pages_used] = (T *)memalloc(sizeof(T) * page_size);
+        available_pool[pages_used] =
+            (T **)memalloc(sizeof(T *) * page_size);
+        for (uint32_t i = 0; i &lt; page_size; i++) {
+            available_pool[0][i] = &amp;page_pool[pages_used][i];
+        }
+        allocs_available += page_size;
+    }
+    allocs_available--;
+    T *alloc = available_pool[allocs_available &gt;&gt; page_shift]
+                             [allocs_available &amp; page_mask];
+    memnew_placement(alloc, T(p_args...));
+    return alloc;
+}
+
+void free(T *p_mem) {
+    p_mem-&gt;~T();
+    available_pool[allocs_available &gt;&gt; page_shift]
+                  [allocs_available &amp; page_mask] = p_mem;
+    allocs_available++;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (core/templates/paged_allocator.h:43)
+template &lt;typename T, bool thread_safe = false,
+          uint32_t DEFAULT_PAGE_SIZE = 4096&gt;
+class PagedAllocator {
+    T **page_pool = nullptr;          // mỗi trang một mảng T
+    T ***available_pool = nullptr;    // stack tự do, cũng chia trang
+    uint32_t pages_allocated = 0;
+    uint32_t allocs_available = 0;    // chiều cao stack tự do
+    uint32_t page_shift, page_mask, page_size;
+};</code></pre>
+<pre><code>T *alloc(Args &amp;&amp;...p_args) {
+    if (unlikely(allocs_available == 0)) {      // stack rỗng
+        uint32_t pages_used = pages_allocated;
+        pages_allocated++;
+        page_pool = (T **)memrealloc(page_pool,
+                                     sizeof(T *) * pages_allocated);
+        available_pool = (T ***)memrealloc(available_pool,
+                                     sizeof(T **) * pages_allocated);
+        page_pool[pages_used] = (T *)memalloc(sizeof(T) * page_size);
+        available_pool[pages_used] =
+            (T **)memalloc(sizeof(T *) * page_size);
+        for (uint32_t i = 0; i &lt; page_size; i++) {
+            available_pool[0][i] = &amp;page_pool[pages_used][i];
+        }
+        allocs_available += page_size;
+    }
+    allocs_available--;
+    T *alloc = available_pool[allocs_available &gt;&gt; page_shift]
+                             [allocs_available &amp; page_mask];
+    memnew_placement(alloc, T(p_args...));
+    return alloc;
+}
+
+void free(T *p_mem) {
+    p_mem-&gt;~T();
+    available_pool[allocs_available &gt;&gt; page_shift]
+                  [allocs_available &amp; page_mask] = p_mem;
+    allocs_available++;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.E.2: Objects and free stack both grow a page at a time (spin-lock lines cut)</span><span data-lang="vi">Listing 2.E.2: Cả đối tượng lẫn stack tự do đều lớn lên từng trang một (đã cắt các dòng spin-lock)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: 5,000 objects, then 5,000 frees</p>
+          <ul>
+            <li><strong>First allocation</strong>: the stack is empty; page 0 of objects and page 0 of the stack are made, and the stack is filled with 4,096 pointers into page 0. One is popped; 4,095 remain.</li>
+            <li><strong>Allocation 4,097</strong>: empty again. A second page of objects arrives, and a second page of stack space with it. The new pointers go into <code>available_pool[0]</code>, which is right because the stack height is 0, so its bottom 4,096 slots are exactly page 0 of the stack. After 5,000 allocations the height is 3,192.</li>
+            <li><strong>5,000 frees</strong>: the height climbs back to 8,192, filling page 0 and then page 1 of the stack. Page 1 was allocated for exactly this moment: the stack can hold as many pointers as there are objects, so <code>free</code> never allocates.</li>
+          </ul>
+          <p>That last point is what <code>memop::Pool</code> gets wrong in a small way: its <code>free</code> may <code>resize</code> the vector, which allocates, which can move the whole stack. <code>PagedAllocator</code> pays for one pointer of stack per object up front and never touches the heap on <code>free</code>.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: 5.000 đối tượng, rồi 5.000 lần giải phóng</p>
+          <ul>
+            <li><strong>Lần cấp phát đầu</strong>: stack rỗng; trang 0 của đối tượng và trang 0 của stack được tạo, và stack được lấp bằng 4.096 con trỏ vào trang 0. Lấy ra một cái; còn 4.095.</li>
+            <li><strong>Lần cấp phát thứ 4.097</strong>: lại rỗng. Một trang đối tượng thứ hai được tạo, kèm theo một trang không gian stack thứ hai. Các con trỏ mới được đặt vào <code>available_pool[0]</code>, và điều đó đúng vì chiều cao stack đang là 0, nên 4.096 ô dưới cùng của nó chính là trang 0 của stack. Sau 5.000 lần cấp phát, chiều cao là 3.192.</li>
+            <li><strong>5.000 lần giải phóng</strong>: chiều cao leo lại tới 8.192, lấp đầy trang 0 rồi trang 1 của stack. Trang 1 được cấp phát cho đúng khoảnh khắc này: stack chứa được đúng bằng số đối tượng, nên <code>free</code> không bao giờ cấp phát.</li>
+          </ul>
+          <p>Điểm cuối cùng ấy là chỗ <code>memop::Pool</code> làm sai một chút: <code>free</code> của nó có thể <code>resize</code> vector, tức là cấp phát, và có thể dời cả stack. <code>PagedAllocator</code> trả trước một con trỏ stack cho mỗi đối tượng và không bao giờ chạm vào heap khi <code>free</code>.</p>
+        </div>
+      </div>
+
+      <h2 id="gd-rid"><span class="sec-num">2.E.3</span><span data-lang="en" class="lang-active ja-fallback">Handles instead of pointers</span><span data-lang="vi">Handle thay cho con trỏ</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The biggest difference from Cocos is how resources are named. In Cocos, script holds a wrapper and C++ holds an <code>IntrusivePtr</code>; the name of a texture is its address. In Godot, every resource that lives in a server (textures, meshes, materials, physics bodies) is named by an <code>RID</code>, a 64-bit integer, and found through an <code>RID_Alloc</code>.</p>
+        <div class="fn-card">
+          <p class="fn-sig">T *RID_Alloc&lt;T, THREAD_SAFE&gt;::get_or_null(const RID &amp;p_rid, bool p_initialize)</p>
+          <p class="fn-ctx"><b>File:</b> <code>core/templates/rid_owner.h:191</code> · <b>Thread:</b> any if <code>THREAD_SAFE</code>, else the owning server’s · <b>Called by:</b> every server function that receives an <code>RID</code>, thousands of times per frame.</p>
+          <dl>
+            <dt>p_rid</dt><dd>The handle: validator in the high 32 bits, slot index in the low 32 bits.</dd>
+            <dt>p_initialize</dt><dd>True only for the first access after <code>make_rid</code>; clears the “uninitialised” bit.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Khác biệt lớn nhất so với Cocos là cách đặt tên tài nguyên. Trong Cocos, script giữ một đối tượng bọc và C++ giữ một <code>IntrusivePtr</code>; tên của một texture là địa chỉ của nó. Trong Godot, mọi tài nguyên sống trong một server (texture, mesh, material, vật thể vật lý) được đặt tên bằng một <code>RID</code>, một số nguyên 64-bit, và được tìm qua một <code>RID_Alloc</code>.</p>
+        <div class="fn-card">
+          <p class="fn-sig">T *RID_Alloc&lt;T, THREAD_SAFE&gt;::get_or_null(const RID &amp;p_rid, bool p_initialize)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>core/templates/rid_owner.h:191</code> · <b>Luồng:</b> bất kỳ nếu <code>THREAD_SAFE</code>, ngược lại là luồng của server sở hữu · <b>Được gọi bởi:</b> mọi hàm server nhận một <code>RID</code>, hàng nghìn lần mỗi khung.</p>
+          <dl>
+            <dt>p_rid</dt><dd>Handle: validator ở 32 bit cao, chỉ số ô ở 32 bit thấp.</dd>
+            <dt>p_initialize</dt><dd>Chỉ true ở lần truy cập đầu tiên sau <code>make_rid</code>; xóa bit “chưa khởi tạo”.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (core/templates/rid_owner.h:92)
+struct Chunk {
+    T data;
+    uint32_t validator;          // 0xFFFFFFFF: free slot
+};
+Chunk **chunks = nullptr;
+uint32_t **free_list_chunks = nullptr;
+uint32_t elements_in_chunk;      // 65536 / sizeof(T), at least 1</code></pre>
+<pre><code>// rid_owner.h:157, in _allocate_rid(): a fresh validator per handle
+uint32_t validator = 1 + (uint32_t)(_gen_id() % 0x7FFFFFFE);
+uint64_t id = validator;
+id &lt;&lt;= 32;
+id |= free_index;
+chunks[free_chunk][free_element].validator = validator;
+chunks[free_chunk][free_element].validator |= 0x80000000; // uninit
+
+// rid_owner.h:200, in get_or_null(): two divisions and a compare
+uint64_t id = p_rid.get_id();
+uint32_t idx = uint32_t(id &amp; 0xFFFFFFFF);
+if (unlikely(idx &gt;= ma)) {       // ma: max_alloc
+    return nullptr;
+}
+uint32_t idx_chunk = idx / elements_in_chunk;
+uint32_t idx_element = idx % elements_in_chunk;
+uint32_t validator = uint32_t(id &gt;&gt; 32);
+Chunk &amp;c = chunks[idx_chunk][idx_element];
+// ...
+if (unlikely(c.validator != validator)) {
+    return nullptr;              // freed, or reused by another RID
+}
+return &amp;c.data;</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (core/templates/rid_owner.h:92)
+struct Chunk {
+    T data;
+    uint32_t validator;          // 0xFFFFFFFF: ô trống
+};
+Chunk **chunks = nullptr;
+uint32_t **free_list_chunks = nullptr;
+uint32_t elements_in_chunk;      // 65536 / sizeof(T), tối thiểu 1</code></pre>
+<pre><code>// rid_owner.h:157, trong _allocate_rid(): mỗi handle một validator mới
+uint32_t validator = 1 + (uint32_t)(_gen_id() % 0x7FFFFFFE);
+uint64_t id = validator;
+id &lt;&lt;= 32;
+id |= free_index;
+chunks[free_chunk][free_element].validator = validator;
+chunks[free_chunk][free_element].validator |= 0x80000000; // chưa init
+
+// rid_owner.h:200, trong get_or_null(): hai phép chia và một phép so
+uint64_t id = p_rid.get_id();
+uint32_t idx = uint32_t(id &amp; 0xFFFFFFFF);
+if (unlikely(idx &gt;= ma)) {       // ma: max_alloc
+    return nullptr;
+}
+uint32_t idx_chunk = idx / elements_in_chunk;
+uint32_t idx_element = idx % elements_in_chunk;
+uint32_t validator = uint32_t(id &gt;&gt; 32);
+Chunk &amp;c = chunks[idx_chunk][idx_element];
+// ...
+if (unlikely(c.validator != validator)) {
+    return nullptr;              // đã giải phóng, hoặc bị dùng lại
+}
+return &amp;c.data;</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.E.3: A handle carries its own proof of freshness (thread-safety and debug branches cut)</span><span data-lang="vi">Listing 2.E.3: Một handle mang theo bằng chứng rằng nó còn mới (đã cắt nhánh an toàn đa luồng và debug)</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 210" role="img" aria-label="Layout of a Godot RID and how it finds its slot">
+          <defs>
+            <marker id="ah-2e-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-data" x="40" y="44" width="300" height="40" rx="4"/>
+          <rect class="c-main" x="340" y="44" width="300" height="40" rx="4"/>
+          <text class="t-mono t-s" x="190" y="69" text-anchor="middle">validator = 0x0000_2A41</text>
+          <text class="t-mono t-s" x="490" y="69" text-anchor="middle">index = 1000</text>
+          <text class="t-mono t-s" x="40" y="104">63</text>
+          <text class="t-mono t-s" x="340" y="104" text-anchor="middle">32 | 31</text>
+          <text class="t-mono t-s" x="640" y="104" text-anchor="end">0</text>
+          <rect class="lane" x="340" y="134" width="300" height="52" rx="6"/>
+          <rect class="c-main" x="520" y="142" width="110" height="36" rx="4"/>
+          <path class="ln" d="M490,86 V118 H575 V138" marker-end="url(#ah-2e-1)"/>
+          <text class="t-mono t-s" x="575" y="158" text-anchor="middle">T data</text>
+          <text class="t-mono t-s" x="575" y="173" text-anchor="middle">validator</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="40" y="30">RID, 64 bits (sizeof(T) = 120, so 546 slots per chunk)</text>
+            <text class="t-s" x="352" y="158">chunk 1</text>
+            <text class="t-muted t-s" x="352" y="176">element 454</text>
+            <text class="t-muted t-s" x="40" y="150">must equal the slot’s</text>
+            <text class="t-muted t-s" x="40" y="168">validator, or the RID</text>
+            <text class="t-muted t-s" x="40" y="186">is stale: nullptr</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="40" y="30">RID, 64 bit (sizeof(T) = 120, nên mỗi chunk 546 ô)</text>
+            <text class="t-s" x="352" y="158">chunk 1</text>
+            <text class="t-muted t-s" x="352" y="176">phần tử 454</text>
+            <text class="t-muted t-s" x="40" y="150">phải bằng validator của ô,</text>
+            <text class="t-muted t-s" x="40" y="168">nếu không thì RID đã cũ:</text>
+            <text class="t-muted t-s" x="40" y="186">nullptr</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.E.1: An RID is an index plus a check. The index finds the slot with a division; the validator proves that the slot still holds the object the RID was made for</span><span data-lang="vi">Hình 2.E.1: Một RID là một chỉ số cộng một phép kiểm tra. Chỉ số tìm ra ô bằng một phép chia; validator chứng minh ô vẫn giữ đúng đối tượng mà RID được tạo ra cho</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: a 120-byte resource</p>
+          <ul>
+            <li><code>elements_in_chunk</code> = 65,536 / 120 = 546. A <code>Chunk</code> is 120 + 4 bytes, padded to 128 if <code>T</code> has 8-byte alignment, so one chunk is 546 × 128 = 69,888 bytes: the “64 KB” target is a target for the data, not for the chunk.</li>
+            <li>Index 1,000: chunk 1,000 / 546 = 1, element 1,000 % 546 = 454.</li>
+            <li>Free the resource: its slot’s validator becomes <code>0xFFFFFFFF</code>, and index 1,000 goes back on the free list. The next <code>make_rid</code> may reuse index 1,000 with a new validator, say <code>0x2A42</code>. The old RID, still held by some careless script, carries <code>0x2A41</code>: <code>get_or_null</code> sees the mismatch and returns <code>nullptr</code> instead of the new object.</li>
+          </ul>
+          <p>Validators come from a global counter modulo 2<sup>31</sup> − 2, so a stale RID could only be mistaken for a new one after about two billion allocations of handles; in practice the check catches every use-after-free. Cocos has no equivalent: a script that keeps a reference to a destroyed native object either keeps it alive (§2.4.2) or, for raw pointers like the views of §2.A.2, reads freed memory.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một tài nguyên 120 byte</p>
+          <ul>
+            <li><code>elements_in_chunk</code> = 65.536 / 120 = 546. Một <code>Chunk</code> là 120 + 4 byte, được đệm thành 128 nếu <code>T</code> căn lề 8 byte, nên một chunk là 546 × 128 = 69.888 byte: mục tiêu “64 KB” là mục tiêu cho phần dữ liệu, không phải cho cả chunk.</li>
+            <li>Chỉ số 1.000: chunk 1.000 / 546 = 1, phần tử 1.000 % 546 = 454.</li>
+            <li>Giải phóng tài nguyên: validator của ô thành <code>0xFFFFFFFF</code>, và chỉ số 1.000 quay về danh sách tự do. Lần <code>make_rid</code> tiếp theo có thể dùng lại chỉ số 1.000 với validator mới, chẳng hạn <code>0x2A42</code>. RID cũ, vẫn bị một đoạn script cẩu thả nào đó giữ, mang <code>0x2A41</code>: <code>get_or_null</code> thấy không khớp và trả về <code>nullptr</code> thay vì đối tượng mới.</li>
+          </ul>
+          <p>Validator lấy từ một bộ đếm toàn cục modulo 2<sup>31</sup> − 2, nên một RID cũ chỉ có thể bị nhầm với một RID mới sau khoảng hai tỷ lần cấp phát handle; trên thực tế phép kiểm tra bắt được mọi lần dùng sau khi giải phóng. Cocos không có thứ tương đương: một script giữ tham chiếu tới một đối tượng native đã hủy thì hoặc giữ nó sống (§2.4.2), hoặc, với con trỏ thô như các view ở §2.A.2, đọc vùng nhớ đã giải phóng.</p>
+        </div>
+      </div>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>One more contrast belongs here. Godot’s <code>RefCounted</code> holds its count in a <code>SafeRefCount</code> (<code>core/object/ref_counted.h:38</code>), which is atomic, because Godot objects may be referenced from worker threads. Cocos chose a plain integer (§2.4.1) and the rule that only one thread touches it. Godot pays a locked instruction per reference change; Cocos pays with a rule that nothing enforces.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Còn một điểm tương phản nữa thuộc về đây. <code>RefCounted</code> của Godot giữ bộ đếm trong một <code>SafeRefCount</code> (<code>core/object/ref_counted.h:38</code>), thứ là atomic, vì đối tượng Godot có thể được tham chiếu từ các worker thread. Cocos chọn một số nguyên thường (§2.4.1) và quy tắc chỉ một luồng chạm vào nó. Godot trả một lệnh có khóa cho mỗi lần đổi tham chiếu; Cocos trả bằng một quy tắc mà không gì cưỡng chế.</p>
+      </div>
+
+      <h2 id="gd-vulkan"><span class="sec-num">2.E.4</span><span data-lang="en" class="lang-active ja-fallback">The Vulkan driver: the right memory for each use</span><span data-lang="vi">Driver Vulkan: đúng bộ nhớ cho từng việc</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Godot’s Vulkan driver uses VMA, like Cocos, but asks it more precise questions. Listing 2.E.4 shows the CPU-side case of <code>buffer_create</code>, the small-allocation pool for GPU buffers, and the transient texture path.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Driver Vulkan của Godot dùng VMA, giống Cocos, nhưng hỏi nó những câu chính xác hơn. Listing 2.E.4 cho thấy trường hợp phía CPU của <code>buffer_create</code>, pool cho các lần cấp phát nhỏ của buffer GPU, và đường đi của texture tạm thời.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// drivers/vulkan/rendering_device_driver_vulkan.cpp:2021
+if (p_usage.has_flag(BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT)) {
+    p_size = p_size * frame_count;       // like Cocos' ring (§2.3.4)
+}
+// ...
+case MEMORY_ALLOCATION_TYPE_CPU: {
+    if (is_src &amp;&amp; !is_dst) {             // staging: write, then copy
+        alloc_create_info.flags =
+            VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+        // ... a DEVICE_LOCAL hint, stripped again at line 2086
+    }
+    if (is_dst &amp;&amp; !is_src) {             // readback: copy, then read
+        alloc_create_info.flags =
+            VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
+        // ... a HOST_CACHED hint, stripped again at line 2086
+    }
+    vma_usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    alloc_create_info.requiredFlags =
+        (VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+} break;
+case MEMORY_ALLOCATION_TYPE_GPU: {
+    // ...
+    if (p_size &lt;= SMALL_ALLOCATION_MAX_SIZE) {     // 4096 bytes
+        // ... find the memory type, then:
+        alloc_create_info.pool =
+            _find_or_create_small_allocs_pool(mem_type_index);
+    }
+} break;
+
+// rendering_device_driver_vulkan.cpp:2408, texture_create
+if (p_format.usage_bits &amp; TEXTURE_USAGE_TRANSIENT_BIT) {
+    lazy_memory_requirements.usage =
+        VMA_MEMORY_USAGE_GPU_LAZILY_ALLOCATED;
+    // ... if such a type exists, use it, else DEVICE_LOCAL
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// drivers/vulkan/rendering_device_driver_vulkan.cpp:2021
+if (p_usage.has_flag(BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT)) {
+    p_size = p_size * frame_count;       // như vòng Cocos (§2.3.4)
+}
+// ...
+case MEMORY_ALLOCATION_TYPE_CPU: {
+    if (is_src &amp;&amp; !is_dst) {             // staging: ghi, rồi chép
+        alloc_create_info.flags =
+            VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+        // ... gợi ý DEVICE_LOCAL, bị gỡ lại ở dòng 2086
+    }
+    if (is_dst &amp;&amp; !is_src) {             // đọc về: chép, rồi đọc
+        alloc_create_info.flags =
+            VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
+        // ... gợi ý HOST_CACHED, bị gỡ lại ở dòng 2086
+    }
+    vma_usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    alloc_create_info.requiredFlags =
+        (VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+} break;
+case MEMORY_ALLOCATION_TYPE_GPU: {
+    // ...
+    if (p_size &lt;= SMALL_ALLOCATION_MAX_SIZE) {     // 4096 byte
+        // ... tìm memory type, rồi:
+        alloc_create_info.pool =
+            _find_or_create_small_allocs_pool(mem_type_index);
+    }
+} break;
+
+// rendering_device_driver_vulkan.cpp:2408, texture_create
+if (p_format.usage_bits &amp; TEXTURE_USAGE_TRANSIENT_BIT) {
+    lazy_memory_requirements.usage =
+        VMA_MEMORY_USAGE_GPU_LAZILY_ALLOCATED;
+    // ... nếu có type như vậy thì dùng, không thì DEVICE_LOCAL
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.E.4: Each CPU-side buffer states how the CPU will touch it, and every CPU-side type must be coherent</span><span data-lang="vi">Listing 2.E.4: Mỗi buffer phía CPU nói rõ CPU sẽ chạm vào nó ra sao, và mọi type phía CPU đều phải coherent</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Set this beside Appendix 2.C and the differences line up one by one. Godot’s readback buffers declare random host access, which VMA 3 turns into a preference for <code>HOST_CACHED</code> memory (<code>thirdparty/vulkan/vk_mem_alloc.h:4078</code>): exactly what Cocos’ <code>copyTextureToBuffers</code> lacks (§2.C.2). Its staging buffers declare sequential writes, which VMA steers away from cached memory towards the write-combined kind that suits <code>memcpy</code>. Its CPU-side buffers <em>require</em> <code>HOST_COHERENT</code>, so there is never a missing flush to worry about. (The explicit preferred-flag hints in the listing serve only the extra GPU-memory-tracking path; the normal path removes them before calling VMA.) Small GPU buffers, up to 4 KB, share a dedicated VMA pool per memory type, so a thousand tiny uniform buffers do not cost a thousand dedicated allocations.</p>
+        <p>The transient path is the mirror image of §2.5.1. Godot’s driver supports lazily allocated textures, and so does its Metal driver, but its renderer does not ask for them yet: <code>servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp:188</code> carries a TODO to detect when the depth and MSAA buffers could be transient. Here Cocos is ahead: its builtin pipeline already marks the MSAA targets memoryless.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Đặt phần này cạnh Phụ lục 2.C, các khác biệt khớp với nhau từng cái một. Buffer đọc về của Godot khai báo truy cập ngẫu nhiên từ host, thứ mà VMA 3 biến thành sự ưu tiên bộ nhớ <code>HOST_CACHED</code> (<code>thirdparty/vulkan/vk_mem_alloc.h:4078</code>): đúng thứ mà <code>copyTextureToBuffers</code> của Cocos thiếu (§2.C.2). Buffer staging của nó khai báo ghi tuần tự, thứ mà VMA hướng ra khỏi bộ nhớ được cache, về phía loại write-combined hợp với <code>memcpy</code>. Buffer phía CPU của nó <em>bắt buộc</em> <code>HOST_COHERENT</code>, nên không bao giờ phải lo thiếu flush. (Các gợi ý preferred-flag tường minh trong listing chỉ phục vụ nhánh theo dõi bộ nhớ GPU mở rộng; nhánh bình thường gỡ chúng đi trước khi gọi VMA.) Các buffer GPU nhỏ, tới 4 KB, dùng chung một pool VMA riêng cho mỗi memory type, nên một nghìn uniform buffer tí hon không tốn một nghìn lần cấp phát riêng.</p>
+        <p>Đường texture tạm thời là hình ảnh phản chiếu của §2.5.1. Driver của Godot hỗ trợ texture cấp phát lười, driver Metal của nó cũng vậy, nhưng bộ render của nó chưa xin chúng: <code>servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp:188</code> mang một TODO về việc phát hiện khi nào buffer độ sâu và buffer MSAA có thể là tạm thời. Ở điểm này Cocos đi trước: pipeline builtin của nó đã đánh dấu các target MSAA là memoryless.</p>
+      </div>
+
+      <h2 id="gd-frames"><span class="sec-num">2.E.5</span><span data-lang="en" class="lang-active ja-fallback">Frees wait for their frame, one frame sooner</span><span data-lang="vi">Giải phóng chờ khung của nó, sớm hơn một khung</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Godot solves the problem of §2.4.4 the same way Cocos does. Each frame slot has a fence and lists of resources to dispose of; at the start of a frame, <code>_stall_for_frame</code> waits on that slot’s fence (<code>servers/rendering/rendering_device.cpp:8308</code>), and <code>_free_pending_resources(frame)</code> then frees what was queued when the slot was last used (line 8334). The number of slots is <code>rendering/rendering_device/vsync/frame_queue_size</code>, which defaults to 2 and may be 3 (<code>core/config/project_settings.cpp:1874</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Godot giải bài toán của §2.4.4 theo đúng cách Cocos làm. Mỗi ô khung có một fence và các danh sách tài nguyên cần hủy; ở đầu một khung, <code>_stall_for_frame</code> chờ fence của ô đó (<code>servers/rendering/rendering_device.cpp:8308</code>), rồi <code>_free_pending_resources(frame)</code> giải phóng những gì đã được xếp hàng lần trước ô đó được dùng (dòng 8334). Số ô là <code>rendering/rendering_device/vsync/frame_queue_size</code>, mặc định là 2 và có thể là 3 (<code>core/config/project_settings.cpp:1874</code>).</p>
+      </div>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: the destroyed render target again</p>
+          <p>Repeat the experiment of §2.4.4: a 16 MB render target destroyed and recreated every frame. With Godot’s default of 2 frame slots, a target destroyed in frame <em>n</em> is freed when slot <code>n % 2</code> comes round again, at the start of frame <em>n</em> + 2, after its fence has been waited on. The peak is the live target plus two queued ones, 48 MB, against Cocos’ 64 MB with 3 back buffers. The same holds for staging: Godot rotates its upload staging blocks once per frame (line 8337), on the same rhythm.</p>
+          <p>The price of the shorter queue is less room for the CPU to run ahead of the GPU, which is why the setting can be raised to 3. Both engines thus make the same trade, latency against memory held for the GPU; Godot exposes it as a project setting, while Cocos takes it from the swapchain’s image count.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: lại là render target bị hủy</p>
+          <p>Lặp lại thí nghiệm ở §2.4.4: một render target 16 MB bị hủy và tạo lại mỗi khung. Với mặc định 2 ô khung của Godot, một target bị hủy ở khung <em>n</em> được giải phóng khi ô <code>n % 2</code> quay lại, ở đầu khung <em>n</em> + 2, sau khi fence của nó đã được chờ. Đỉnh là target đang sống cộng hai cái đang xếp hàng, 48 MB, so với 64 MB của Cocos với 3 back buffer. Staging cũng vậy: Godot xoay vòng các khối staging tải lên mỗi khung một lần (dòng 8337), theo cùng nhịp.</p>
+          <p>Cái giá của hàng đợi ngắn hơn là CPU có ít chỗ hơn để chạy trước GPU, đó là lý do thiết lập này có thể tăng lên 3. Vậy cả hai engine làm cùng một phép đánh đổi, độ trễ đổi lấy bộ nhớ giữ cho GPU; Godot đưa nó ra thành một thiết lập dự án, còn Cocos lấy nó từ số ảnh của swapchain.</p>
+        </div>
+      </div>
+
+      <h2 id="gd-compare"><span class="sec-num">2.E.6</span><span data-lang="en" class="lang-active ja-fallback">Side by side</span><span data-lang="vi">Đặt cạnh nhau</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <figure class="table-wrap"><table class="data-table">
+          <thead><tr><th>Question</th><th>Cocos 3.8.8</th><th>Godot 4.8-rc</th></tr></thead>
+          <tbody>
+            <tr><td>Heap accounting</td><td>none</td><td>16-byte prepad; every byte counted in debug builds</td></tr>
+            <tr><td>Object pools</td><td><code>memop::Pool</code>, one object at a time</td><td><code>PagedAllocator</code>, 4,096 per page, paged free stack</td></tr>
+            <tr><td>Naming a resource</td><td>a pointer (<code>IntrusivePtr</code>, wrapper)</td><td>a 64-bit RID with a validator</td></tr>
+            <tr><td>Reference count</td><td>plain <code>unsigned int</code></td><td>atomic <code>SafeRefCount</code></td></tr>
+            <tr><td>Readback memory</td><td>coherent, not asked to be cached</td><td>random access, so VMA prefers <code>HOST_CACHED</code></td></tr>
+            <tr><td>Small GPU buffers</td><td>one VMA allocation each</td><td>shared VMA pool up to 4 KB</td></tr>
+            <tr><td>Memoryless MSAA</td><td>used by the builtin pipeline</td><td>supported by the driver, not yet used (TODO)</td></tr>
+            <tr><td>Frames before a GPU free</td><td>3 (back buffers)</td><td>2 by default, setting allows 3</td></tr>
+          </tbody>
+        </table></figure>
+        <p>If I could take one idea from Godot into Cocos, it would be the handle. A validated index lets script hold a name for a native object without holding the object, so a destroyed texture is really gone and a stale name fails cleanly instead of keeping 16 MB alive or reading freed memory. The second would be cheap: declaring how the CPU touches each host-visible buffer, as Listing 2.E.4 does in a dozen lines, and requiring coherent memory for the rings.</p>
+      </div>
+      <div data-lang="vi">
+        <figure class="table-wrap"><table class="data-table">
+          <thead><tr><th>Câu hỏi</th><th>Cocos 3.8.8</th><th>Godot 4.8-rc</th></tr></thead>
+          <tbody>
+            <tr><td>Đếm heap</td><td>không có</td><td>prepad 16 byte; mọi byte được đếm ở bản debug</td></tr>
+            <tr><td>Pool đối tượng</td><td><code>memop::Pool</code>, từng đối tượng một</td><td><code>PagedAllocator</code>, 4.096 mỗi trang, stack tự do chia trang</td></tr>
+            <tr><td>Đặt tên tài nguyên</td><td>một con trỏ (<code>IntrusivePtr</code>, đối tượng bọc)</td><td>một RID 64-bit có validator</td></tr>
+            <tr><td>Bộ đếm tham chiếu</td><td><code>unsigned int</code> thường</td><td><code>SafeRefCount</code> atomic</td></tr>
+            <tr><td>Bộ nhớ đọc về</td><td>coherent, không xin được cache</td><td>truy cập ngẫu nhiên, nên VMA ưu tiên <code>HOST_CACHED</code></td></tr>
+            <tr><td>Buffer GPU nhỏ</td><td>mỗi cái một lần cấp phát VMA</td><td>pool VMA dùng chung tới 4 KB</td></tr>
+            <tr><td>MSAA memoryless</td><td>pipeline builtin có dùng</td><td>driver hỗ trợ, chưa dùng (TODO)</td></tr>
+            <tr><td>Số khung trước khi giải phóng GPU</td><td>3 (back buffer)</td><td>mặc định 2, thiết lập cho phép 3</td></tr>
+          </tbody>
+        </table></figure>
+        <p>Nếu được mang một ý tưởng từ Godot sang Cocos, tôi sẽ chọn handle. Một chỉ số có kiểm chứng cho phép script giữ tên của một đối tượng native mà không giữ chính đối tượng, nên một texture đã hủy thì thực sự mất, và một cái tên cũ thất bại gọn gàng thay vì giữ 16 MB còn sống hay đọc vùng nhớ đã giải phóng. Ý tưởng thứ hai thì rẻ: khai báo CPU chạm vào mỗi buffer nhìn thấy từ host ra sao, như Listing 2.E.4 làm trong chục dòng, và đòi bộ nhớ coherent cho các vòng.</p>
+      </div>

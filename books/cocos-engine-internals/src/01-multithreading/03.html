@@ -1,0 +1,1034 @@
+
+      <h2 id="data-travels"><span class="sec-num">1.4</span><span data-lang="en" class="lang-active">Data travels with its messages</span><span data-lang="ja" >データはメッセージとともに旅をする</span><span data-lang="vi">Dữ liệu đi theo thông điệp</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>If I had to pick the single hardest rule in this whole design, I would pick this one: <strong>everything a message points to must stay alive until that message has been executed</strong>. It sounds obvious, but look how much it constrains. When the game calls <code>buffer-&gt;update(data, size)</code>, the <code>data</code> pointer usually points into an array that JavaScript will overwrite in the very next frame, sometimes in the very next call. The agent cannot just stash that pointer in the message. It has to copy. The question is: copy it where?</p>
+      </div><div data-lang="ja" >
+        <p>この設計全体でいちばん難しい規則を一つ選べと言われたら、私はこれを選ぶ。<strong>メッセージが指すものはすべて、そのメッセージが実行されるまで生きていなければならない</strong>。当たり前に聞こえるが、それがどれほど多くのことを縛るかを見てほしい。ゲームが <code>buffer-&gt;update(data, size)</code> を呼ぶとき、<code>data</code> ポインタはたいてい、JavaScript がすぐ次のフレームで、ときにはすぐ次の呼び出しで上書きする配列を指している。エージェントはそのポインタをメッセージにしまっておくだけでは済まない。コピーしなければならないのだ。問題は、どこにコピーするか、である。</p>
+</div>
+      <div data-lang="vi">
+        <p>Nếu phải chọn một quy tắc khó nhất trong cả thiết kế này, tôi sẽ chọn quy tắc sau: <strong>mọi thứ mà một thông điệp trỏ tới phải còn sống cho đến khi thông điệp đó được thực thi</strong>. Nghe thì hiển nhiên, nhưng hãy xem nó ràng buộc nhiều thế nào. Khi game gọi <code>buffer-&gt;update(data, size)</code>, con trỏ <code>data</code> thường trỏ vào một mảng mà JavaScript sẽ ghi đè ngay ở khung sau, có khi ngay ở lời gọi kế tiếp. Agent không thể cứ thế cất con trỏ đó vào thông điệp. Nó phải sao chép. Câu hỏi là: chép vào đâu?</p>
+      </div>
+
+      <h3 id="three-homes"><span class="sec-num">1.4.1</span><span data-lang="en" class="lang-active">Three homes for the data</span><span data-lang="ja" >データの三つの住まい</span><span data-lang="vi">Ba chỗ ở cho dữ liệu</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Step (a) of Listing 1.7 called <code>getActorBuffer</code>. It answers that question with three branches, and I think it is the most rewarding piece of code to read in the whole <code>gfx-agent</code> folder.</p>
+        <div class="fn-card">
+          <p class="fn-sig">static void BufferAgent::getActorBuffer(const BufferAgent *buffer, MessageQueue *mq, uint32_t size, uint8_t **pActorBuffer, bool *pNeedFreeing)</p>
+          <p class="fn-ctx"><b>Thread:</b> main · <b>Called by:</b> <code>BufferAgent::update</code> (Listing 1.7) and <code>CommandBufferAgent::updateBuffer</code>, just before they build their message. It only <em>chooses</em> the memory; the caller does the <code>memcpy</code>.</p>
+          <dl>
+            <dt>buffer</dt><dd>The agent being updated. Read for its <code>_stagingBuffer</code> and its <code>_size</code>.</dd>
+            <dt>mq</dt><dd>The queue the message will go into, used in the small-data branch.</dd>
+            <dt>size</dt><dd>Bytes in this update (same as in Listing 1.7).</dd>
+            <dt>pActorBuffer</dt><dd>Out: where the caller should copy the bytes, and the address the message will carry.</dd>
+            <dt>pNeedFreeing</dt><dd>Out: set to <code>true</code> only when the memory came from <code>malloc</code>. The message then calls <code>free</code> on the device thread after the upload.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>リスト 1.7 のステップ (a) は <code>getActorBuffer</code> を呼んでいた。この関数は三つの分岐でその問いに答える。<code>gfx-agent</code> フォルダ全体の中で、読んで最も得るところの多いコードだと私は思う。</p>
+        <div class="fn-card">
+          <p class="fn-sig">static void BufferAgent::getActorBuffer(const BufferAgent *buffer, MessageQueue *mq, uint32_t size, uint8_t **pActorBuffer, bool *pNeedFreeing)</p>
+          <p class="fn-ctx"><b>スレッド:</b> メイン · <b>呼び出し元:</b> <code>BufferAgent::update</code>(リスト 1.7)と <code>CommandBufferAgent::updateBuffer</code>。どちらもメッセージを作る直前に呼ぶ。この関数はメモリを<em>選ぶ</em>だけで、<code>memcpy</code> は呼び出し側が行う。</p>
+          <dl>
+            <dt>buffer</dt><dd>更新されるエージェント。<code>_stagingBuffer</code> と <code>_size</code> を読むために使う。</dd>
+            <dt>mq</dt><dd>メッセージが入るキュー。小さなデータの分岐で使う。</dd>
+            <dt>size</dt><dd>今回の更新のバイト数(リスト 1.7 と同じ)。</dd>
+            <dt>pActorBuffer</dt><dd>出力:呼び出し側がバイト列をコピーすべき場所。メッセージが運ぶアドレスでもある。</dd>
+            <dt>pNeedFreeing</dt><dd>出力:メモリが <code>malloc</code> から来たときだけ <code>true</code> になる。その場合、メッセージはアップロード後にデバイススレッドで <code>free</code> を呼ぶ。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Bước (a) của Listing 1.7 gọi <code>getActorBuffer</code>. Hàm này trả lời câu hỏi trên bằng ba nhánh, và tôi nghĩ đây là đoạn mã đáng đọc nhất trong cả thư mục <code>gfx-agent</code>.</p>
+        <div class="fn-card">
+          <p class="fn-sig">static void BufferAgent::getActorBuffer(const BufferAgent *buffer, MessageQueue *mq, uint32_t size, uint8_t **pActorBuffer, bool *pNeedFreeing)</p>
+          <p class="fn-ctx"><b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>BufferAgent::update</code> (Listing 1.7) và <code>CommandBufferAgent::updateBuffer</code>, ngay trước khi chúng dựng thông điệp. Hàm chỉ <em>chọn</em> vùng nhớ; người gọi tự làm <code>memcpy</code>.</p>
+          <dl>
+            <dt>buffer</dt><dd>Agent đang được cập nhật. Hàm đọc <code>_stagingBuffer</code> và <code>_size</code> của nó.</dd>
+            <dt>mq</dt><dd>Hàng đợi mà thông điệp sẽ vào, dùng ở nhánh dữ liệu nhỏ.</dd>
+            <dt>size</dt><dd>Số byte của lần cập nhật này (giống ở Listing 1.7).</dd>
+            <dt>pActorBuffer</dt><dd>Đầu ra: nơi người gọi chép các byte vào, cũng là địa chỉ mà thông điệp sẽ mang theo.</dd>
+            <dt>pNeedFreeing</dt><dd>Đầu ra: chỉ được đặt <code>true</code> khi vùng nhớ đến từ <code>malloc</code>. Khi đó thông điệp sẽ gọi <code>free</code> trên luồng thiết bị sau khi upload xong.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below
+// renderer/gfx-agent/BufferAgent.h
+static constexpr uint32_t STAGING_BUFFER_THRESHOLD =
+    MessageQueue::MEMORY_CHUNK_SIZE / 2;     // 65536 / 2 = 32 KB
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer;  // null, or 2 × _size
+// inherited from gfx::Buffer (renderer/gfx-base/GFXBuffer.h)
+uint32_t    _size  = 0U;                    // bytes, set by initialize
+BufferFlags _flags = BufferFlagBit::NONE;   // ENABLE_STAGING_WRITE?
+MemoryUsage _memUsage = MemoryUsageBit::NONE; // DEVICE / HOST
+// renderer/gfx-agent/DeviceAgent.h
+static constexpr uint32_t MAX_FRAME_INDEX = 2; // see §1.5.1
+uint32_t getCurrentIndex() const;           // 0, 1, 0, 1 ...</code></pre>
+<pre><code>// When is there a staging buffer? Decided once, in doInit:
+if (hasFlag(info.flags, BufferFlagBit::ENABLE_STAGING_WRITE) ||
+    (size &gt; STAGING_BUFFER_THRESHOLD &amp;&amp;
+     hasFlag(_memUsage, MemoryUsageBit::HOST))) {
+    _stagingBuffer = std::make_unique&lt;uint8_t[]&gt;(
+        size * DeviceAgent::MAX_FRAME_INDEX);
+}
+
+void BufferAgent::getActorBuffer(const BufferAgent *buffer,
+                                 MessageQueue *mq, uint32_t size,
+                                 uint8_t **pActorBuffer,
+                                 bool *pNeedFreeing) {
+    if (buffer-&gt;_stagingBuffer) {
+        // big buffer, frequent updates
+        uint32_t frameIndex =
+            DeviceAgent::getInstance()-&gt;getCurrentIndex();
+        *pActorBuffer = buffer-&gt;_stagingBuffer.get() +
+                        frameIndex * buffer-&gt;_size;
+    } else if (size &gt; STAGING_BUFFER_THRESHOLD) {
+        // big buffer, rare updates
+        *pActorBuffer = reinterpret_cast&lt;uint8_t *&gt;(malloc(size));
+        *pNeedFreeing = true;         // the device thread will free()
+    } else {
+        // small update: inside the queue chunk
+        *pActorBuffer = mq-&gt;allocate&lt;uint8_t&gt;(size);
+    }
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言
+// renderer/gfx-agent/BufferAgent.h
+static constexpr uint32_t STAGING_BUFFER_THRESHOLD =
+    MessageQueue::MEMORY_CHUNK_SIZE / 2;     // 65536 / 2 = 32 KB
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer;  // null か 2 × _size
+// gfx::Buffer から継承(renderer/gfx-base/GFXBuffer.h)
+uint32_t    _size  = 0U;                    // バイト数(initialize)
+BufferFlags _flags = BufferFlagBit::NONE;   // ENABLE_STAGING_WRITE?
+MemoryUsage _memUsage = MemoryUsageBit::NONE; // DEVICE / HOST
+// renderer/gfx-agent/DeviceAgent.h
+static constexpr uint32_t MAX_FRAME_INDEX = 2; // §1.5.1 参照
+uint32_t getCurrentIndex() const;           // 0, 1, 0, 1 ...</code></pre>
+<pre><code>// ステージングバッファはいつ作られるか? doInit で一度だけ決まる:
+if (hasFlag(info.flags, BufferFlagBit::ENABLE_STAGING_WRITE) ||
+    (size &gt; STAGING_BUFFER_THRESHOLD &amp;&amp;
+     hasFlag(_memUsage, MemoryUsageBit::HOST))) {
+    _stagingBuffer = std::make_unique&lt;uint8_t[]&gt;(
+        size * DeviceAgent::MAX_FRAME_INDEX);
+}
+
+void BufferAgent::getActorBuffer(const BufferAgent *buffer,
+                                 MessageQueue *mq, uint32_t size,
+                                 uint8_t **pActorBuffer,
+                                 bool *pNeedFreeing) {
+    if (buffer-&gt;_stagingBuffer) {
+        // 大きなバッファ、頻繁な更新
+        uint32_t frameIndex =
+            DeviceAgent::getInstance()-&gt;getCurrentIndex();
+        *pActorBuffer = buffer-&gt;_stagingBuffer.get() +
+                        frameIndex * buffer-&gt;_size;
+    } else if (size &gt; STAGING_BUFFER_THRESHOLD) {
+        // 大きなバッファ、まれな更新
+        *pActorBuffer = reinterpret_cast&lt;uint8_t *&gt;(malloc(size));
+        *pNeedFreeing = true;         // デバイススレッドが free()
+    } else {
+        // 小さな更新: キューのチャンク内
+        *pActorBuffer = mq-&gt;allocate&lt;uint8_t&gt;(size);
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới
+// renderer/gfx-agent/BufferAgent.h
+static constexpr uint32_t STAGING_BUFFER_THRESHOLD =
+    MessageQueue::MEMORY_CHUNK_SIZE / 2;     // 65536 / 2 = 32 KB
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer;  // null, hoặc 2 × _size
+// kế thừa từ gfx::Buffer (renderer/gfx-base/GFXBuffer.h)
+uint32_t    _size  = 0U;                    // byte, do initialize gán
+BufferFlags _flags = BufferFlagBit::NONE;   // ENABLE_STAGING_WRITE?
+MemoryUsage _memUsage = MemoryUsageBit::NONE; // DEVICE / HOST
+// renderer/gfx-agent/DeviceAgent.h
+static constexpr uint32_t MAX_FRAME_INDEX = 2; // xem §1.5.1
+uint32_t getCurrentIndex() const;           // 0, 1, 0, 1 ...</code></pre>
+<pre><code>// Khi nào có staging buffer? Quyết định một lần, trong doInit:
+if (hasFlag(info.flags, BufferFlagBit::ENABLE_STAGING_WRITE) ||
+    (size &gt; STAGING_BUFFER_THRESHOLD &amp;&amp;
+     hasFlag(_memUsage, MemoryUsageBit::HOST))) {
+    _stagingBuffer = std::make_unique&lt;uint8_t[]&gt;(
+        size * DeviceAgent::MAX_FRAME_INDEX);
+}
+
+void BufferAgent::getActorBuffer(const BufferAgent *buffer,
+                                 MessageQueue *mq, uint32_t size,
+                                 uint8_t **pActorBuffer,
+                                 bool *pNeedFreeing) {
+    if (buffer-&gt;_stagingBuffer) {
+        // buffer lớn, cập nhật thường xuyên
+        uint32_t frameIndex =
+            DeviceAgent::getInstance()-&gt;getCurrentIndex();
+        *pActorBuffer = buffer-&gt;_stagingBuffer.get() +
+                        frameIndex * buffer-&gt;_size;
+    } else if (size &gt; STAGING_BUFFER_THRESHOLD) {
+        // buffer lớn, hiếm khi cập nhật
+        *pActorBuffer = reinterpret_cast&lt;uint8_t *&gt;(malloc(size));
+        *pNeedFreeing = true;         // luồng thiết bị sẽ free()
+    } else {
+        // cập nhật nhỏ: nằm ngay trong khối của hàng đợi
+        *pActorBuffer = mq-&gt;allocate&lt;uint8_t&gt;(size);
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.11: Three roads for the data, depending on size and how often it changes</span><span data-lang="ja" >リスト 1.11:サイズと変更頻度に応じた、データの三つの道</span><span data-lang="vi">Listing 1.11: Ba con đường cho dữ liệu, tùy kích thước và tần suất thay đổi</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 256" role="img" aria-label="Decision flow of getActorBuffer">
+          <defs>
+            <marker id="ah-1-7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="16" y="16" width="200" height="44" rx="8"/>
+          <rect class="box" x="248" y="14" width="196" height="48" rx="24"/>
+          <rect class="box" x="248" y="104" width="196" height="48" rx="24"/>
+          <rect class="c-wrk" x="478" y="14" width="188" height="48" rx="8"/>
+          <rect class="c-warn" x="478" y="104" width="188" height="48" rx="8"/>
+          <rect class="c-data" x="248" y="194" width="196" height="48" rx="8"/>
+          <path class="ln" d="M218,38 H244" marker-end="url(#ah-1-7)"/>
+          <path class="ln" d="M446,38 H474" marker-end="url(#ah-1-7)"/>
+          <path class="ln" d="M346,64 V100" marker-end="url(#ah-1-7)"/>
+          <path class="ln" d="M446,128 H474" marker-end="url(#ah-1-7)"/>
+          <path class="ln" d="M346,154 V190" marker-end="url(#ah-1-7)"/>
+          <text class="t-mono t-s" x="116" y="43" text-anchor="middle">update(data, size)</text>
+          <text class="t-mono" x="346" y="133" text-anchor="middle">size &gt; 32 KB ?</text>
+          <text class="t-mono t-s" x="572" y="34" text-anchor="middle">_stagingBuffer</text>
+          <text class="t-mono t-s" x="572" y="124" text-anchor="middle">malloc(size)</text>
+          <text class="t-mono t-s" x="346" y="214" text-anchor="middle">mq-&gt;allocate(size)</text>
+          <g data-lang="en" class="lang-active">
+            <text x="346" y="43" text-anchor="middle">staging buffer exists?</text>
+            <text class="t-s t-muted" x="460" y="30" text-anchor="middle">yes</text>
+            <text class="t-s t-muted" x="354" y="86">no</text>
+            <text class="t-s t-muted" x="460" y="120" text-anchor="middle">yes</text>
+            <text class="t-s t-muted" x="354" y="176">no</text>
+            <text class="t-s" x="572" y="52" text-anchor="middle">half [getCurrentIndex()]</text>
+            <text class="t-s" x="572" y="142" text-anchor="middle">device thread free()s it</text>
+            <text class="t-s" x="346" y="232" text-anchor="middle">recycled with its chunk</text>
+            <text class="t-s t-muted" x="16" y="96">A staging buffer is made in doInit</text>
+            <text class="t-s t-muted" x="16" y="112">when the buffer has the flag</text>
+            <text class="t-s t-muted" x="16" y="128">ENABLE_STAGING_WRITE, or is</text>
+            <text class="t-s t-muted" x="16" y="144">larger than 32 KB in HOST memory.</text>
+          </g><g data-lang="ja" >
+            <text x="346" y="43" text-anchor="middle">ステージングバッファあり?</text>
+            <text class="t-s t-muted" x="460" y="30" text-anchor="middle">はい</text>
+            <text class="t-s t-muted" x="354" y="86">いいえ</text>
+            <text class="t-s t-muted" x="460" y="120" text-anchor="middle">はい</text>
+            <text class="t-s t-muted" x="354" y="176">いいえ</text>
+            <text class="t-s" x="572" y="52" text-anchor="middle">半分 [getCurrentIndex()]</text>
+            <text class="t-s" x="572" y="142" text-anchor="middle">デバイススレッドが free()</text>
+            <text class="t-s" x="346" y="232" text-anchor="middle">チャンクごと再利用</text>
+            <text class="t-s t-muted" x="16" y="96">ステージングバッファは doInit で</text>
+            <text class="t-s t-muted" x="16" y="112">作られる。条件はフラグ</text>
+            <text class="t-s t-muted" x="16" y="128">ENABLE_STAGING_WRITE があるか、</text>
+            <text class="t-s t-muted" x="16" y="144">HOST メモリで 32 KB 超のとき。</text>
+</g>
+          <g data-lang="vi">
+            <text x="346" y="43" text-anchor="middle">đã có staging buffer?</text>
+            <text class="t-s t-muted" x="460" y="30" text-anchor="middle">có</text>
+            <text class="t-s t-muted" x="354" y="86">không</text>
+            <text class="t-s t-muted" x="460" y="120" text-anchor="middle">có</text>
+            <text class="t-s t-muted" x="354" y="176">không</text>
+            <text class="t-s" x="572" y="52" text-anchor="middle">nửa [getCurrentIndex()]</text>
+            <text class="t-s" x="572" y="142" text-anchor="middle">luồng thiết bị free() nó</text>
+            <text class="t-s" x="346" y="232" text-anchor="middle">tái dùng cùng khối nhớ</text>
+            <text class="t-s t-muted" x="16" y="96">Staging buffer được tạo trong doInit</text>
+            <text class="t-s t-muted" x="16" y="112">khi buffer có cờ</text>
+            <text class="t-s t-muted" x="16" y="128">ENABLE_STAGING_WRITE, hoặc lớn</text>
+            <text class="t-s t-muted" x="16" y="144">hơn 32 KB và nằm ở bộ nhớ HOST.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.7: Choosing a home for the bytes that travel with a message</span><span data-lang="ja" >図 1.7:メッセージとともに旅するバイト列の住まいを選ぶ</span><span data-lang="vi">Hình 1.7: Chọn chỗ ở cho các byte đi cùng một thông điệp</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: four buffers, four outcomes</p>
+          <ol>
+            <li><strong>A 256-byte per-object uniform buffer</strong>, updated every frame. No staging buffer (no flag, too small). 256 ≤ 32 768, so the bytes go into the queue chunk, 256 bytes right in front of the <code>BufferUpdate</code> message. Cost: one <code>memcpy</code>, no allocation.</li>
+            <li><strong>A 2 MB dynamic vertex buffer created with <code>ENABLE_STAGING_WRITE</code></strong>, rewritten every frame. <code>doInit</code> allocated 2 MB × 2 = 4 MB once. In a frame where <code>getCurrentIndex()</code> is 0 the copy goes to bytes 0 … 2 097 151 of the staging buffer; in the next frame (index 1) it goes to offset 1 × 2 097 152 = 2 MB. Cost: double memory, no allocation per frame.</li>
+            <li><strong>A 512 KB index buffer in DEVICE memory</strong>, uploaded once at load time. No staging buffer (no flag, not HOST). 524 288 &gt; 32 768, so <code>malloc(524288)</code>; the message frees it on the device thread after the upload. Cost: one malloc/free pair, which is fine for something that happens once.</li>
+            <li><strong>A 40 KB buffer in HOST memory, no flag.</strong> 40 960 &gt; 32 768 and it is HOST, so <code>doInit</code> already gave it an 80 KB staging buffer: it takes branch 1 like case 2.</li>
+          </ol>
+        </div>
+        <p>The 32 KB threshold is not an arbitrary number. A block of data larger than half a chunk can easily fail to fit in what is left of the current chunk, forcing the queue to abandon the tail and switch chunks. And a block larger than a whole chunk cannot be held at all; <code>allocateImpl</code> has an assertion to stop that from happening.</p>
+      </div><div data-lang="ja" >
+        <div class="worked">
+          <p class="worked-title">具体例:四つのバッファ、四つの結末</p>
+          <ol>
+            <li><strong>オブジェクトごとの 256 バイトの uniform バッファ</strong>。毎フレーム更新される。ステージングバッファはない(フラグなし、小さすぎる)。256 ≤ 32 768 なので、バイト列はキューのチャンクに入り、<code>BufferUpdate</code> メッセージのすぐ前に 256 バイトが置かれる。コスト:<code>memcpy</code> 一回、確保なし。</li>
+            <li><strong><code>ENABLE_STAGING_WRITE</code> 付きで作られた 2 MB の動的頂点バッファ</strong>。毎フレーム書き直される。<code>doInit</code> が 2 MB × 2 = 4 MB を一度だけ確保した。<code>getCurrentIndex()</code> が 0 のフレームではコピーはステージングバッファのバイト 0 … 2 097 151 に入り、次のフレーム(インデックス 1)ではオフセット 1 × 2 097 152 = 2 MB に入る。コスト:メモリは倍、フレームごとの確保はなし。</li>
+            <li><strong>DEVICE メモリの 512 KB のインデックスバッファ</strong>。ロード時に一度だけアップロードされる。ステージングバッファはない(フラグなし、HOST でもない)。524 288 &gt; 32 768 なので <code>malloc(524288)</code>。メッセージがアップロード後にデバイススレッドで解放する。コスト:malloc/free が一組。一度きりのことなら問題ない。</li>
+            <li><strong>HOST メモリの 40 KB のバッファ、フラグなし。</strong>40 960 &gt; 32 768 で HOST なので、<code>doInit</code> がすでに 80 KB のステージングバッファを与えている。ケース 2 と同じく分岐 1 を通る。</li>
+          </ol>
+        </div>
+        <p>32 KB という閾値は適当な数字ではない。チャンクの半分より大きなデータブロックは、現在のチャンクの残りに収まらないことが多く、キューは末尾を捨ててチャンクを切り替えざるを得なくなる。そしてチャンク丸ごとより大きなブロックはそもそも入れられない。<code>allocateImpl</code> にはそれを防ぐアサーションがある。</p>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: bốn buffer, bốn kết cục</p>
+          <ol>
+            <li><strong>Một uniform buffer 256 byte cho từng vật thể</strong>, cập nhật mỗi khung. Không có staging buffer (không có cờ, quá nhỏ). 256 ≤ 32 768, nên các byte vào khối của hàng đợi, 256 byte nằm ngay trước thông điệp <code>BufferUpdate</code>. Chi phí: một <code>memcpy</code>, không cấp phát.</li>
+            <li><strong>Một vertex buffer động 2 MB được tạo với cờ <code>ENABLE_STAGING_WRITE</code></strong>, ghi lại mỗi khung. <code>doInit</code> đã cấp phát 2 MB × 2 = 4 MB một lần. Ở khung mà <code>getCurrentIndex()</code> bằng 0, bản sao vào byte 0 … 2 097 151 của staging buffer; ở khung kế tiếp (chỉ số 1) nó vào offset 1 × 2 097 152 = 2 MB. Chi phí: gấp đôi bộ nhớ, không cấp phát mỗi khung.</li>
+            <li><strong>Một index buffer 512 KB ở bộ nhớ DEVICE</strong>, upload một lần lúc tải. Không có staging buffer (không cờ, không phải HOST). 524 288 &gt; 32 768, nên <code>malloc(524288)</code>; thông điệp sẽ free nó trên luồng thiết bị sau khi upload. Chi phí: một cặp malloc/free, hoàn toàn ổn cho việc chỉ xảy ra một lần.</li>
+            <li><strong>Một buffer 40 KB ở bộ nhớ HOST, không có cờ.</strong> 40 960 &gt; 32 768 và là HOST, nên <code>doInit</code> đã cấp cho nó một staging buffer 80 KB: nó đi nhánh 1 giống trường hợp 2.</li>
+          </ol>
+        </div>
+        <p>Ngưỡng 32 KB không phải con số tùy tiện. Một khối dữ liệu lớn hơn nửa khối nhớ rất dễ không vừa phần còn lại của khối hiện tại, buộc hàng đợi bỏ phần đuôi và chuyển khối. Còn một khối lớn hơn cả một khối nhớ thì không thể chứa nổi; <code>allocateImpl</code> có một assertion để chặn trường hợp đó.</p>
+      </div>
+
+      <h3 id="two-halves"><span class="sec-num">1.4.2</span><span data-lang="en" class="lang-active">Two halves for two frames</span><span data-lang="ja" >二つのフレームに二つの半分</span><span data-lang="vi">Hai nửa cho hai khung</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The first branch is the most interesting one. The staging buffer is twice the size of the real buffer, and the main thread picks which half to write into from <code>getCurrentIndex()</code>, an index that alternates 0, 1, 0, 1… every frame. While the main thread writes frame N+1’s data into one half, the device thread may still be reading frame N’s data from the other (Figure 1.8). The two threads never touch the same byte, so no lock is needed.</p>
+      </div><div data-lang="ja" >
+        <p>最も興味深いのは最初の分岐だ。ステージングバッファは本物のバッファの 2 倍の大きさがあり、メインスレッドはどちらの半分に書くかを <code>getCurrentIndex()</code> で選ぶ。このインデックスは毎フレーム 0, 1, 0, 1… と交互に変わる。メインスレッドがフレーム N+1 のデータを一方の半分に書いているあいだ、デバイススレッドはもう一方の半分からフレーム N のデータをまだ読んでいるかもしれない(図 1.8)。二つのスレッドが同じバイトに触れることは決してないので、ロックはいらない。</p>
+</div>
+      <div data-lang="vi">
+        <p>Nhánh đầu tiên là nhánh thú vị nhất. Staging buffer lớn gấp đôi buffer thật, và luồng chính chọn nửa nào để ghi dựa vào <code>getCurrentIndex()</code>, một chỉ số luân phiên 0, 1, 0, 1… qua mỗi khung. Trong khi luồng chính ghi dữ liệu của khung N+1 vào một nửa, luồng thiết bị có thể vẫn đang đọc dữ liệu của khung N từ nửa kia (Hình 1.8). Hai luồng không bao giờ chạm vào cùng một byte, nên không cần khóa.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 206" role="img" aria-label="Staging buffer halves alternate between frames">
+          <rect class="lane" x="0" y="44" width="680" height="54" rx="6"/>
+          <rect class="lane" x="0" y="112" width="680" height="54" rx="6"/>
+          <!-- frame N: main writes 0, device reads 1 -->
+          <rect class="c-main" x="150" y="56" width="70" height="30"/><rect class="c-free" x="220" y="56" width="70" height="30"/>
+          <rect class="c-free" x="150" y="124" width="70" height="30"/><rect class="c-dev" x="220" y="124" width="70" height="30"/>
+          <!-- frame N+1 -->
+          <rect class="c-free" x="330" y="56" width="70" height="30"/><rect class="c-main" x="400" y="56" width="70" height="30"/>
+          <rect class="c-dev" x="330" y="124" width="70" height="30"/><rect class="c-free" x="400" y="124" width="70" height="30"/>
+          <!-- frame N+2 -->
+          <rect class="c-main" x="510" y="56" width="70" height="30"/><rect class="c-free" x="580" y="56" width="70" height="30"/>
+          <rect class="c-free" x="510" y="124" width="70" height="30"/><rect class="c-dev" x="580" y="124" width="70" height="30"/>
+          <text class="t-mono" x="185" y="76" text-anchor="middle">0</text><text class="t-mono t-muted" x="255" y="76" text-anchor="middle">1</text>
+          <text class="t-mono t-muted" x="185" y="144" text-anchor="middle">0</text><text class="t-mono" x="255" y="144" text-anchor="middle">1</text>
+          <text class="t-mono t-muted" x="365" y="76" text-anchor="middle">0</text><text class="t-mono" x="435" y="76" text-anchor="middle">1</text>
+          <text class="t-mono" x="365" y="144" text-anchor="middle">0</text><text class="t-mono t-muted" x="435" y="144" text-anchor="middle">1</text>
+          <text class="t-mono" x="545" y="76" text-anchor="middle">0</text><text class="t-mono t-muted" x="615" y="76" text-anchor="middle">1</text>
+          <text class="t-mono t-muted" x="545" y="144" text-anchor="middle">0</text><text class="t-mono" x="615" y="144" text-anchor="middle">1</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b" x="220" y="30" text-anchor="middle">recording frame N</text>
+            <text class="t-b" x="400" y="30" text-anchor="middle">frame N+1</text>
+            <text class="t-b" x="580" y="30" text-anchor="middle">frame N+2</text>
+            <text class="t-s t-b" x="12" y="68">main thread</text>
+            <text class="t-s t-muted" x="12" y="84">writes half</text>
+            <text class="t-s t-b" x="12" y="136">device thread</text>
+            <text class="t-s t-muted" x="12" y="152">reads half</text>
+            <text class="t-s t-muted" x="12" y="190">Half = getCurrentIndex() = frame number mod 2. Safe only while the main thread is at most one frame ahead.</text>
+          </g><g data-lang="ja" >
+            <text class="t-b" x="220" y="30" text-anchor="middle">フレーム N を記録中</text>
+            <text class="t-b" x="400" y="30" text-anchor="middle">フレーム N+1</text>
+            <text class="t-b" x="580" y="30" text-anchor="middle">フレーム N+2</text>
+            <text class="t-s t-b" x="12" y="68">メイン</text>
+            <text class="t-s t-muted" x="12" y="84">書く半分</text>
+            <text class="t-s t-b" x="12" y="136">デバイス</text>
+            <text class="t-s t-muted" x="12" y="152">読む半分</text>
+            <text class="t-s t-muted" x="12" y="190">半分 = getCurrentIndex() = フレーム番号 mod 2。メインスレッドの先行が 1 フレーム以内のときだけ安全。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b" x="220" y="30" text-anchor="middle">đang ghi khung N</text>
+            <text class="t-b" x="400" y="30" text-anchor="middle">khung N+1</text>
+            <text class="t-b" x="580" y="30" text-anchor="middle">khung N+2</text>
+            <text class="t-s t-b" x="12" y="68">luồng chính</text>
+            <text class="t-s t-muted" x="12" y="84">ghi vào nửa</text>
+            <text class="t-s t-b" x="12" y="136">luồng thiết bị</text>
+            <text class="t-s t-muted" x="12" y="152">đọc từ nửa</text>
+            <text class="t-s t-muted" x="12" y="190">Nửa = getCurrentIndex() = số khung mod 2. Chỉ an toàn khi luồng chính chạy trước nhiều nhất một khung.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.8: The two halves of a staging buffer take turns. The device thread always reads the half written one frame earlier.</span><span data-lang="ja" >図 1.8:ステージングバッファの二つの半分が交代で使われる。デバイススレッドは常に 1 フレーム前に書かれた半分を読む。</span><span data-lang="vi">Hình 1.8: Hai nửa của staging buffer thay phiên nhau. Luồng thiết bị luôn đọc nửa đã được ghi ở khung trước.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>But this safety only holds if the main thread <em>never gets more than one frame ahead</em>. If it got two frames ahead, it would come back around to half 0 while the device thread was still reading half 0 from two frames earlier, and overwrite it. Keep that assumption in mind; §1.5 shows who guards it.</p>
+      </div><div data-lang="ja" >
+        <p>ただし、この安全性が成り立つのは、メインスレッドが<em>決して 1 フレームより先に進まない</em>場合に限られる。2 フレーム先行すると、デバイススレッドが 2 フレーム前の半分 0 をまだ読んでいるのに、メインスレッドが一周して半分 0 に戻ってきて上書きしてしまう。この前提を覚えておいてほしい。誰がそれを守っているのかは §1.5 で示す。</p>
+</div>
+      <div data-lang="vi">
+        <p>Nhưng sự an toàn này chỉ đúng nếu luồng chính <em>không bao giờ chạy trước quá một khung</em>. Nếu nó chạy trước hai khung, nó sẽ vòng lại nửa 0 trong khi luồng thiết bị vẫn đang đọc nửa 0 của hai khung trước, và ghi đè lên đó. Hãy ghi nhớ giả định này; §1.5 cho thấy ai canh giữ nó.</p>
+      </div>
+
+      <h3 id="destruction"><span class="sec-num">1.4.3</span><span data-lang="en" class="lang-active">Destruction is a message too</span><span data-lang="ja" >破棄もまたメッセージである</span><span data-lang="vi">Hủy cũng là một thông điệp</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The rule “stay alive until executed” applies to the actors themselves as well. When the game destroys a buffer, the device thread may still have a few unexecuted messages pointing at that buffer’s actor. So the agent’s destructor does not delete the actor. It sends a message that deletes the actor:</p>
+      </div><div data-lang="ja" >
+        <p>「実行されるまで生きている」という規則は、アクター自身にも当てはまる。ゲームがバッファを破棄したとき、デバイススレッドにはまだそのバッファのアクターを指す未実行のメッセージがいくつか残っているかもしれない。だからエージェントのデストラクタはアクターを delete しない。アクターを delete するメッセージを送るのだ:</p>
+</div>
+      <div data-lang="vi">
+        <p>Quy tắc “sống cho đến khi được thực thi” cũng áp dụng cho chính các actor. Khi game hủy một buffer, luồng thiết bị có thể vẫn còn vài thông điệp chưa chạy trỏ tới actor của buffer đó. Vì vậy hàm hủy của agent không xóa actor. Nó gửi một thông điệp để xóa actor:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below
+Buffer *_actor;                               // from Agent&lt;Buffer&gt;
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer;   // owns 2 × _size bytes</code></pre>
+<pre><code>BufferAgent::~BufferAgent() {
+    ENQUEUE_MESSAGE_2(
+        DeviceAgent::getInstance()-&gt;getMessageQueue(), BufferDestruct,
+        actor, _actor,
+        // the staging buffer goes along too
+        stagingBuffer, std::move(_stagingBuffer),
+        {
+            CC_SAFE_DELETE(actor);
+        });
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言
+Buffer *_actor;                               // Agent&lt;Buffer&gt; から
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer;   // 2 × _size バイトを所有</code></pre>
+<pre><code>BufferAgent::~BufferAgent() {
+    ENQUEUE_MESSAGE_2(
+        DeviceAgent::getInstance()-&gt;getMessageQueue(), BufferDestruct,
+        actor, _actor,
+        // ステージングバッファも一緒に送る
+        stagingBuffer, std::move(_stagingBuffer),
+        {
+            CC_SAFE_DELETE(actor);
+        });
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới
+Buffer *_actor;                               // từ Agent&lt;Buffer&gt;
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer;   // sở hữu 2 × _size byte</code></pre>
+<pre><code>BufferAgent::~BufferAgent() {
+    ENQUEUE_MESSAGE_2(
+        DeviceAgent::getInstance()-&gt;getMessageQueue(), BufferDestruct,
+        actor, _actor,
+        // staging buffer cũng đi theo
+        stagingBuffer, std::move(_stagingBuffer),
+        {
+            CC_SAFE_DELETE(actor);
+        });
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.12: The agent dies now; the actor dies later, when its turn comes</span><span data-lang="ja" >リスト 1.12:エージェントは今死に、アクターは順番が来たときに後で死ぬ</span><span data-lang="vi">Listing 1.12: Agent chết ngay; actor chết sau, khi đến lượt</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Because the queue preserves order, the delete message always runs <em>after</em> every message that used the buffer. Notice also how <code>_stagingBuffer</code>, a <code>std::unique_ptr</code>, is <code>std::move</code>d into the message: ownership of those bytes passes to the message, and they are released when the message’s destructor runs on the device thread, after any <code>BufferUpdate</code> still pointing into them. Without the move, the bytes would be freed right now, with the agent, while queued updates still point at them. The order of the queue becomes the order in which data lives and dies. You get safe cross-thread lifetime management without an atomic reference count on every command. (What <code>std::move</code> actually does is explained in Appendix 1.D.1.)</p>
+      </div><div data-lang="ja" >
+        <p>キューは順序を保つので、delete メッセージは常に、そのバッファを使ったすべてのメッセージの<em>後に</em>実行される。<code>std::unique_ptr</code> である <code>_stagingBuffer</code> がメッセージへ <code>std::move</code> されていることにも注目してほしい。そのバイト列の所有権はメッセージに移り、メッセージのデストラクタがデバイススレッドで実行されたときに解放される。それは、まだそこを指している <code>BufferUpdate</code> がすべて終わった後である。move しなければ、バイト列はキューに積まれた更新がまだそこを指しているのに、今ここでエージェントと一緒に解放されてしまう。キューの順序が、そのままデータの生と死の順序になるのだ。コマンドごとにアトミックな参照カウントを持たなくても、スレッドをまたいだ安全な寿命管理が手に入る。(<code>std::move</code> が実際に何をするのかは付録 1.D.1 で説明する。)</p>
+</div>
+      <div data-lang="vi">
+        <p>Vì hàng đợi giữ nguyên thứ tự, thông điệp xóa luôn chạy <em>sau</em> mọi thông điệp đã dùng buffer. Hãy để ý cả cách <code>_stagingBuffer</code>, một <code>std::unique_ptr</code>, được <code>std::move</code> vào thông điệp: quyền sở hữu các byte đó chuyển sang thông điệp, và chúng được giải phóng khi hàm hủy của thông điệp chạy trên luồng thiết bị, sau mọi <code>BufferUpdate</code> còn trỏ vào chúng. Không có move, các byte sẽ bị giải phóng ngay bây giờ, cùng với agent, trong khi những lần cập nhật đang xếp hàng vẫn trỏ vào đó. Thứ tự của hàng đợi trở thành thứ tự sống chết của dữ liệu. Bạn có được cơ chế quản lý vòng đời an toàn giữa các luồng mà không cần một bộ đếm tham chiếu atomic trên mỗi lệnh. (<code>std::move</code> thực chất làm gì được giải thích ở Phụ lục 1.D.1.)</p>
+      </div>
+
+      <h2 id="frame-pacing"><span class="sec-num">1.5</span><span data-lang="en" class="lang-active">Frame pacing</span><span data-lang="ja" >フレームペーシング</span><span data-lang="vi">Nhịp khung hình</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Imagine what would happen if nothing held the main thread back. Game logic is usually lighter than the driver’s workload. The main thread would finish recording frame 1, then frame 2, frame 3… while the device thread was still struggling with frame 1. The queue would grow without bound, the latency between the player pressing a button and seeing the result would keep growing, and, as we have just seen, staging buffers would be overwritten while the device thread was still reading them.</p>
+      </div><div data-lang="ja" >
+        <p>メインスレッドを引き止めるものが何もなかったらどうなるか想像してみよう。ゲームロジックはたいていドライバの仕事量より軽い。メインスレッドはフレーム 1 の記録を終え、フレーム 2、フレーム 3… と進み、そのあいだデバイススレッドはまだフレーム 1 に苦戦している。キューは際限なく膨らみ、プレイヤーがボタンを押してから結果が見えるまでの遅延は伸び続け、そしていま見たように、デバイススレッドがまだ読んでいるステージングバッファが上書きされてしまう。</p>
+</div>
+      <div data-lang="vi">
+        <p>Hãy tưởng tượng điều gì xảy ra nếu không có gì kìm luồng chính lại. Logic game thường nhẹ hơn khối việc của driver. Luồng chính sẽ ghi xong khung 1, rồi khung 2, khung 3… trong khi luồng thiết bị vẫn đang vật lộn với khung 1. Hàng đợi sẽ phình ra vô hạn, độ trễ từ lúc người chơi bấm nút đến lúc thấy kết quả sẽ ngày càng dài, và như ta vừa thấy, staging buffer sẽ bị ghi đè trong khi luồng thiết bị vẫn đang đọc chúng.</p>
+      </div>
+
+      <h3 id="one-semaphore"><span class="sec-num">1.5.1</span><span data-lang="en" class="lang-active">One semaphore, one constant</span><span data-lang="ja" >セマフォ一つ、定数一つ</span><span data-lang="vi">Một semaphore, một hằng số</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Cocos solves all of this with one semaphore and one constant, both in <code>DeviceAgent</code>:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::present() override</p>
+          <p class="fn-ctx"><b>Thread:</b> main · <b>Called by:</b> the engine’s frame loop, once per frame, after the render pipeline has recorded everything and flushed its command buffers. No parameters: everything it needs is member state. When it returns, the main thread may start recording the next frame.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p>Cocos はこれをすべて、セマフォ一つと定数一つで解決する。どちらも <code>DeviceAgent</code> の中にある:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::present() override</p>
+          <p class="fn-ctx"><b>スレッド:</b> メイン · <b>呼び出し元:</b> エンジンのフレームループ。レンダーパイプラインがすべてを記録し、コマンドバッファをフラッシュした後に、フレームごとに一回。パラメータはない。必要なものはすべてメンバの状態にある。戻ったら、メインスレッドは次のフレームの記録を始めてよい。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Cocos giải quyết tất cả bằng một semaphore và một hằng số, cả hai đều nằm trong <code>DeviceAgent</code>:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::present() override</p>
+          <p class="fn-ctx"><b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> vòng lặp khung hình của engine, mỗi khung một lần, sau khi render pipeline đã ghi xong mọi thứ và xả các command buffer. Không có tham số: mọi thứ nó cần đều là trạng thái thành viên. Khi hàm trả về, luồng chính được phép bắt đầu ghi khung kế tiếp.</p>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (renderer/gfx-agent/DeviceAgent.h)
+static constexpr uint32_t MAX_CPU_FRAME_AHEAD = 1;
+static constexpr uint32_t MAX_FRAME_INDEX = MAX_CPU_FRAME_AHEAD + 1;
+Semaphore     _frameBoundarySemaphore{MAX_CPU_FRAME_AHEAD}; // = 1
+uint32_t      _currentIndex = 0U;     // staging half, see §1.4.2
+MessageQueue *_mainMessageQueue{nullptr};
+IXRInterface *_xr{nullptr};           // XR builds pace differently</code></pre>
+<pre><code>void DeviceAgent::present() {
+    // (XR branch omitted)
+    ENQUEUE_MESSAGE_2(
+        _mainMessageQueue, DevicePresent,
+        actor, _actor,
+        frameBoundarySemaphore, &amp;_frameBoundarySemaphore,
+        {
+            actor-&gt;present();
+            frameBoundarySemaphore-&gt;signal(); // device: "frame done"
+        });
+
+    MessageQueue::freeChunksInFreeQueue(_mainMessageQueue); // §1.3.2
+    _mainMessageQueue-&gt;finishWriting();      // end of frame + kick()
+    _currentIndex = (_currentIndex + 1) % MAX_FRAME_INDEX;
+    _frameBoundarySemaphore.wait();  // main: wait if 1 frame ahead
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(renderer/gfx-agent/DeviceAgent.h)
+static constexpr uint32_t MAX_CPU_FRAME_AHEAD = 1;
+static constexpr uint32_t MAX_FRAME_INDEX = MAX_CPU_FRAME_AHEAD + 1;
+Semaphore     _frameBoundarySemaphore{MAX_CPU_FRAME_AHEAD}; // = 1
+uint32_t      _currentIndex = 0U;     // ステージングの半分。§1.4.2
+MessageQueue *_mainMessageQueue{nullptr};
+IXRInterface *_xr{nullptr};           // XR ビルドは別のペーシング</code></pre>
+<pre><code>void DeviceAgent::present() {
+    // (XR の分岐は省略)
+    ENQUEUE_MESSAGE_2(
+        _mainMessageQueue, DevicePresent,
+        actor, _actor,
+        frameBoundarySemaphore, &amp;_frameBoundarySemaphore,
+        {
+            actor-&gt;present();
+            frameBoundarySemaphore-&gt;signal(); // デバイス:「完了」
+        });
+
+    MessageQueue::freeChunksInFreeQueue(_mainMessageQueue); // §1.3.2
+    _mainMessageQueue-&gt;finishWriting();      // フレーム終了 + kick()
+    _currentIndex = (_currentIndex + 1) % MAX_FRAME_INDEX;
+    _frameBoundarySemaphore.wait();  // メイン: 1 フレーム先なら待つ
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (renderer/gfx-agent/DeviceAgent.h)
+static constexpr uint32_t MAX_CPU_FRAME_AHEAD = 1;
+static constexpr uint32_t MAX_FRAME_INDEX = MAX_CPU_FRAME_AHEAD + 1;
+Semaphore     _frameBoundarySemaphore{MAX_CPU_FRAME_AHEAD}; // = 1
+uint32_t      _currentIndex = 0U;     // nửa staging, xem §1.4.2
+MessageQueue *_mainMessageQueue{nullptr};
+IXRInterface *_xr{nullptr};           // bản XR có nhịp riêng</code></pre>
+<pre><code>void DeviceAgent::present() {
+    // (bỏ qua nhánh XR)
+    ENQUEUE_MESSAGE_2(
+        _mainMessageQueue, DevicePresent,
+        actor, _actor,
+        frameBoundarySemaphore, &amp;_frameBoundarySemaphore,
+        {
+            actor-&gt;present();
+            frameBoundarySemaphore-&gt;signal(); // thiết bị: "xong khung"
+        });
+
+    MessageQueue::freeChunksInFreeQueue(_mainMessageQueue); // §1.3.2
+    _mainMessageQueue-&gt;finishWriting();      // hết khung + kick()
+    _currentIndex = (_currentIndex + 1) % MAX_FRAME_INDEX;
+    _frameBoundarySemaphore.wait();  // chính: chờ nếu đã trước 1 khung
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.13: The whole pacing mechanism fits inside one <code>present()</code> function</span><span data-lang="ja" >リスト 1.13:ペーシングの仕組み全体が一つの <code>present()</code> 関数に収まる</span><span data-lang="vi">Listing 1.13: Toàn bộ cơ chế giữ nhịp nằm gọn trong một hàm <code>present()</code></span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: the first three frames</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Moment</th><th>Semaphore</th><th><code>_currentIndex</code></th><th>What the main thread does</th></tr></thead>
+              <tbody>
+                <tr><td>Start-up</td><td>1</td><td>0</td><td>Records frame 1 into staging half 0</td></tr>
+                <tr><td><code>present()</code> of frame 1</td><td>1 → 0</td><td>0 → 1</td><td><code>wait()</code> finds 1, takes it, carries straight on to frame 2 (half 1). The device thread starts frame 1.</td></tr>
+                <tr><td><code>present()</code> of frame 2</td><td>0</td><td>1 → 0</td><td><code>wait()</code> finds 0 and <strong>blocks</strong></td></tr>
+                <tr><td>Device thread finishes frame 1</td><td>0 → 1 → 0</td><td>0</td><td><code>signal()</code> makes it 1; the waiting main thread takes it at once and starts frame 3 in half 0. Half 0 is free again: frame 1, its last reader, has been presented.</td></tr>
+              </tbody>
+            </table>
+          </figure>
+        </div>
+      </div><div data-lang="ja" >
+        <div class="worked">
+          <p class="worked-title">具体例:最初の三フレーム</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>時点</th><th>セマフォ</th><th><code>_currentIndex</code></th><th>メインスレッドがすること</th></tr></thead>
+              <tbody>
+                <tr><td>起動時</td><td>1</td><td>0</td><td>フレーム 1 をステージングの半分 0 に記録する</td></tr>
+                <tr><td>フレーム 1 の <code>present()</code></td><td>1 → 0</td><td>0 → 1</td><td><code>wait()</code> は 1 を見つけてそれを取り、そのままフレーム 2(半分 1)へ進む。デバイススレッドがフレーム 1 を始める。</td></tr>
+                <tr><td>フレーム 2 の <code>present()</code></td><td>0</td><td>1 → 0</td><td><code>wait()</code> は 0 を見つけて<strong>ブロックする</strong></td></tr>
+                <tr><td>デバイススレッドがフレーム 1 を終える</td><td>0 → 1 → 0</td><td>0</td><td><code>signal()</code> で 1 になり、待っていたメインスレッドがすぐにそれを取って、半分 0 でフレーム 3 を始める。半分 0 は再び空いている。最後にそこを読んだフレーム 1 は present 済みだからだ。</td></tr>
+              </tbody>
+            </table>
+          </figure>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ba khung đầu tiên</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Thời điểm</th><th>Semaphore</th><th><code>_currentIndex</code></th><th>Luồng chính làm gì</th></tr></thead>
+              <tbody>
+                <tr><td>Khởi động</td><td>1</td><td>0</td><td>Ghi khung 1 vào nửa staging 0</td></tr>
+                <tr><td><code>present()</code> của khung 1</td><td>1 → 0</td><td>0 → 1</td><td><code>wait()</code> thấy 1, lấy luôn, đi thẳng sang khung 2 (nửa 1). Luồng thiết bị bắt đầu khung 1.</td></tr>
+                <tr><td><code>present()</code> của khung 2</td><td>0</td><td>1 → 0</td><td><code>wait()</code> thấy 0 và <strong>bị chặn</strong></td></tr>
+                <tr><td>Luồng thiết bị xong khung 1</td><td>0 → 1 → 0</td><td>0</td><td><code>signal()</code> đưa lên 1; luồng chính đang chờ lấy ngay và bắt đầu khung 3 ở nửa 0. Nửa 0 lại rảnh: khung 1, người đọc cuối cùng của nó, đã được present.</td></tr>
+              </tbody>
+            </table>
+          </figure>
+        </div>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 252" role="img" aria-label="Frame pacing timeline">
+          <defs>
+            <marker id="ah-1-9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-acc"/></marker>
+          </defs>
+          <path class="ln" d="M70,22 H664" marker-end="url(#ah-1-9)"/>
+          <rect class="c-main" x="70" y="40" width="110" height="30" rx="4"/>
+          <rect class="c-main" x="180" y="40" width="110" height="30" rx="4"/>
+          <rect class="c-off" x="290" y="40" width="50" height="30" rx="4"/>
+          <rect class="c-main" x="340" y="40" width="110" height="30" rx="4"/>
+          <rect class="c-off" x="450" y="40" width="50" height="30" rx="4"/>
+          <rect class="c-main" x="500" y="40" width="110" height="30" rx="4"/>
+          <rect class="c-off" x="610" y="40" width="50" height="30" rx="4"/>
+          <rect class="c-dev" x="180" y="104" width="160" height="30" rx="4"/>
+          <rect class="c-dev" x="340" y="104" width="160" height="30" rx="4"/>
+          <rect class="c-dev" x="500" y="104" width="160" height="30" rx="4"/>
+          <path class="ln-acc" d="M340,104 V74" marker-end="url(#ah-1-9)"/>
+          <path class="ln-acc" d="M500,104 V74" marker-end="url(#ah-1-9)"/>
+          <path class="ln-acc" d="M660,104 V74" marker-end="url(#ah-1-9)"/>
+          <text class="t-b t-acc t-s" x="346" y="94">S</text>
+          <text class="t-b t-acc t-s" x="506" y="94">S</text>
+          <text class="t-b t-acc t-s" x="646" y="94">S</text>
+          <path class="ln-acc" d="M70,164 H180 V190 H338 V164 H342 V190 H498 V164 H502 V190 H658 V164 H662 V190 H668"/>
+          <text class="t-mono t-s t-muted" x="62" y="168" text-anchor="end">1</text>
+          <text class="t-mono t-s t-muted" x="62" y="194" text-anchor="end">0</text>
+          <circle class="c-main" cx="180" cy="55" r="9"/><text class="t-s t-b" x="180" y="59" text-anchor="middle">1</text>
+          <circle class="c-main" cx="290" cy="55" r="9"/><text class="t-s t-b" x="290" y="59" text-anchor="middle">2</text>
+          <circle class="c-main" cx="450" cy="55" r="9"/><text class="t-s t-b" x="450" y="59" text-anchor="middle">3</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s t-muted" x="70" y="16">time</text>
+            <text class="t-s t-b" x="10" y="59">main</text>
+            <text class="t-s t-b" x="10" y="123">device</text>
+            <text class="t-s t-b" x="10" y="150">semaphore</text>
+            <text class="t-s" x="125" y="59" text-anchor="middle">record F1</text>
+            <text class="t-s" x="235" y="59" text-anchor="middle">record F2</text>
+            <text class="t-s t-muted" x="315" y="59" text-anchor="middle">wait</text>
+            <text class="t-s" x="395" y="59" text-anchor="middle">record F3</text>
+            <text class="t-s t-muted" x="475" y="59" text-anchor="middle">wait</text>
+            <text class="t-s" x="555" y="59" text-anchor="middle">record F4</text>
+            <text class="t-s" x="260" y="123" text-anchor="middle">execute F1</text>
+            <text class="t-s" x="420" y="123" text-anchor="middle">execute F2</text>
+            <text class="t-s" x="580" y="123" text-anchor="middle">execute F3</text>
+            <text class="t-s" x="10" y="218">① wait() finds 1: takes it (1 → 0) and carries on. ② wait() finds 0: blocks.</text>
+            <text class="t-s" x="10" y="236">S: the device thread presented a frame and called signal(); the waiting main thread takes it at once. ③ = ②.</text>
+          </g><g data-lang="ja" >
+            <text class="t-s t-muted" x="70" y="16">時間</text>
+            <text class="t-s t-b" x="10" y="59">メイン</text>
+            <text class="t-s t-b" x="10" y="123">デバイス</text>
+            <text class="t-s t-b" x="10" y="150">セマフォ</text>
+            <text class="t-s" x="125" y="59" text-anchor="middle">F1 を記録</text>
+            <text class="t-s" x="235" y="59" text-anchor="middle">F2 を記録</text>
+            <text class="t-s t-muted" x="315" y="59" text-anchor="middle">待つ</text>
+            <text class="t-s" x="395" y="59" text-anchor="middle">F3 を記録</text>
+            <text class="t-s t-muted" x="475" y="59" text-anchor="middle">待つ</text>
+            <text class="t-s" x="555" y="59" text-anchor="middle">F4 を記録</text>
+            <text class="t-s" x="260" y="123" text-anchor="middle">F1 を実行</text>
+            <text class="t-s" x="420" y="123" text-anchor="middle">F2 を実行</text>
+            <text class="t-s" x="580" y="123" text-anchor="middle">F3 を実行</text>
+            <text class="t-s" x="10" y="218">① wait() が 1 を見つける:取って (1 → 0) 進む。② wait() が 0 を見つける:ブロック。</text>
+            <text class="t-s" x="10" y="236">S:デバイスがフレームを present して signal()。待っていたメインがすぐ取る。③ = ②。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s t-muted" x="70" y="16">thời gian</text>
+            <text class="t-s t-b" x="10" y="59">chính</text>
+            <text class="t-s t-b" x="10" y="123">thiết bị</text>
+            <text class="t-s t-b" x="10" y="150">semaphore</text>
+            <text class="t-s" x="125" y="59" text-anchor="middle">ghi K1</text>
+            <text class="t-s" x="235" y="59" text-anchor="middle">ghi K2</text>
+            <text class="t-s t-muted" x="315" y="59" text-anchor="middle">chờ</text>
+            <text class="t-s" x="395" y="59" text-anchor="middle">ghi K3</text>
+            <text class="t-s t-muted" x="475" y="59" text-anchor="middle">chờ</text>
+            <text class="t-s" x="555" y="59" text-anchor="middle">ghi K4</text>
+            <text class="t-s" x="260" y="123" text-anchor="middle">thực thi K1</text>
+            <text class="t-s" x="420" y="123" text-anchor="middle">thực thi K2</text>
+            <text class="t-s" x="580" y="123" text-anchor="middle">thực thi K3</text>
+            <text class="t-s" x="10" y="218">① wait() thấy 1: lấy luôn (1 → 0) và đi tiếp. ② wait() thấy 0: bị chặn.</text>
+            <text class="t-s" x="10" y="236">S: luồng thiết bị present xong một khung và gọi signal(); luồng chính đang chờ lấy ngay. ③ giống ②.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.9: The main thread is never more than one frame ahead of the device thread</span><span data-lang="ja" >図 1.9:メインスレッドがデバイススレッドより 1 フレーム以上先行することはない</span><span data-lang="vi">Hình 1.9: Luồng chính không bao giờ chạy trước luồng thiết bị quá một khung</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>A single <code>wait()</code> line keeps three promises. The queue never holds much more than two frames’ worth of messages. Input latency is capped at one extra frame. And a staging buffer with two halves is enough, because by the time the main thread comes back to a half, the frame that last read it is guaranteed to have been presented. The 2 in <code>MAX_FRAME_INDEX</code> and the 1 in <code>MAX_CPU_FRAME_AHEAD</code> are not two separate decisions; one follows from the other.</p>
+      </div><div data-lang="ja" >
+        <p>たった一行の <code>wait()</code> が三つの約束を守っている。キューが 2 フレーム分を大きく超えるメッセージを抱えることはない。入力遅延は余分な 1 フレームまでに抑えられる。そして二つの半分を持つステージングバッファで足りる。メインスレッドがある半分に戻ってくる頃には、最後にそこを読んだフレームが present 済みであることが保証されているからだ。<code>MAX_FRAME_INDEX</code> の 2 と <code>MAX_CPU_FRAME_AHEAD</code> の 1 は別々の決定ではない。一方から他方が導かれるのである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Chỉ một dòng <code>wait()</code> giữ được ba lời hứa. Hàng đợi không bao giờ chứa nhiều hơn khoảng hai khung thông điệp. Độ trễ đầu vào bị giới hạn ở thêm tối đa một khung. Và staging buffer với hai nửa là đủ, vì đến lúc luồng chính quay lại một nửa, khung cuối cùng đọc nửa đó chắc chắn đã được present. Con số 2 trong <code>MAX_FRAME_INDEX</code> và con số 1 trong <code>MAX_CPU_FRAME_AHEAD</code> không phải hai quyết định riêng rẽ; cái này suy ra từ cái kia.</p>
+      </div>
+
+      <h3 id="why-one-frame"><span class="sec-num">1.5.2</span><span data-lang="en" class="lang-active">Why one frame, not two or three?</span><span data-lang="ja" >なぜ 2 や 3 ではなく 1 フレームなのか?</span><span data-lang="vi">Vì sao một khung, mà không phải hai hay ba?</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Each extra frame of lead gives the two threads more slack to absorb frames that run out of step, but costs one more copy of every staging buffer and one more frame of latency. With <code>MAX_CPU_FRAME_AHEAD = 2</code>, the 2 MB buffer of the worked example in §1.4.1 would need 6 MB, and a tap would show on screen up to two frames later. For an engine aimed at phones, where memory is expensive and games are often touch-driven and need snappy response, 1 is a sensible choice. On a PC engine with a powerful GPU you might weigh it differently; what matters is that you understand you are trading latency and memory for smoothness.</p>
+      </div><div data-lang="ja" >
+        <p>先行するフレームを一つ増やすごとに、二つのスレッドには足並みの乱れたフレームを吸収する余裕が増えるが、そのかわりすべてのステージングバッファのコピーが一つ増え、遅延も 1 フレーム増える。<code>MAX_CPU_FRAME_AHEAD = 2</code> なら、§1.4.1 の具体例の 2 MB のバッファには 6 MB が必要になり、タップが画面に現れるのは最大 2 フレーム後になる。メモリが高価で、ゲームの多くがタッチ操作で機敏な反応を必要とするスマートフォン向けのエンジンにとって、1 は理にかなった選択である。強力な GPU を持つ PC 向けのエンジンなら、別の判断もありうる。大事なのは、自分が遅延とメモリを滑らかさと引き換えにしているのだと理解していることだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Mỗi khung chạy trước thêm cho hai luồng nhiều “độ dôi” hơn để hấp thụ những khung lệch nhịp, nhưng tốn thêm một bản sao của mọi staging buffer và thêm một khung độ trễ. Với <code>MAX_CPU_FRAME_AHEAD = 2</code>, buffer 2 MB trong ví dụ ở §1.4.1 sẽ cần 6 MB, và một lần chạm sẽ hiện lên màn hình trễ tới hai khung. Với một engine nhắm tới điện thoại, nơi bộ nhớ đắt đỏ và game thường điều khiển bằng cảm ứng, cần phản hồi nhanh, chọn 1 là hợp lý. Với một engine cho PC có GPU mạnh, bạn có thể cân nhắc khác; điều quan trọng là bạn hiểu mình đang đổi độ trễ và bộ nhớ lấy độ mượt.</p>
+      </div>
+
+      <h3 id="frame-boundary"><span class="sec-num">1.5.3</span><span data-lang="en" class="lang-active">The frame boundary lives inside the stream</span><span data-lang="ja" >フレームの境界はストリームの中にある</span><span data-lang="vi">Ranh giới khung nằm ngay trong dòng thông điệp</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>And what about <code>finishWriting()</code>? It sends one last message that sets the reader’s <code>flushingFinished</code> flag, then calls <code>kick()</code>. Here are the three functions that turn that flag into a frame loop on the device thread:</p>
+      </div><div data-lang="ja" >
+        <p>では <code>finishWriting()</code> はどうか。読み手の <code>flushingFinished</code> フラグを立てる最後のメッセージを一つ送り、それから <code>kick()</code> を呼ぶ。そのフラグをデバイススレッド上のフレームループに変える三つの関数がこれである:</p>
+</div>
+      <div data-lang="vi">
+        <p>Còn <code>finishWriting()</code> thì sao? Nó gửi một thông điệp cuối cùng để bật cờ <code>flushingFinished</code> của người đọc, rồi gọi <code>kick()</code>. Đây là ba hàm biến cái cờ ấy thành một vòng lặp khung trên luồng thiết bị:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void MessageQueue::finishWriting() noexcept {       // main thread
+    if (!_immediateMode) {
+        bool *const flushingFinished = &amp;_reader.flushingFinished;
+        ENQUEUE_MESSAGE_1(this, finishWriting,
+                          flushingFinished, flushingFinished,
+                          { *flushingFinished = true; });
+        kick();
+    }
+}
+
+void MessageQueue::flushMessages() noexcept {       // device thread
+    while (!_reader.flushingFinished) {
+        executeMessages();                  // Listing 1.10
+    }
+    _reader.flushingFinished = false;       // ready for next frame
+}
+
+void MessageQueue::consumerThreadLoop() noexcept {  // device thread
+    while (!_reader.terminateConsumerThread) {
+        // iOS/macOS: drain Objective-C objects every frame
+        AutoReleasePool autoReleasePool;
+        flushMessages();                    // exactly one frame
+    }
+    _workerAttached = false;
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>void MessageQueue::finishWriting() noexcept {       // メインスレッド
+    if (!_immediateMode) {
+        bool *const flushingFinished = &amp;_reader.flushingFinished;
+        ENQUEUE_MESSAGE_1(this, finishWriting,
+                          flushingFinished, flushingFinished,
+                          { *flushingFinished = true; });
+        kick();
+    }
+}
+
+void MessageQueue::flushMessages() noexcept {       // デバイススレッド
+    while (!_reader.flushingFinished) {
+        executeMessages();                  // リスト 1.10
+    }
+    _reader.flushingFinished = false;       // 次のフレームに備える
+}
+
+void MessageQueue::consumerThreadLoop() noexcept {  // デバイススレッド
+    while (!_reader.terminateConsumerThread) {
+        // iOS/macOS: 毎フレーム Objective-C オブジェクトを掃除
+        AutoReleasePool autoReleasePool;
+        flushMessages();                    // ちょうど 1 フレーム
+    }
+    _workerAttached = false;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void MessageQueue::finishWriting() noexcept {       // luồng chính
+    if (!_immediateMode) {
+        bool *const flushingFinished = &amp;_reader.flushingFinished;
+        ENQUEUE_MESSAGE_1(this, finishWriting,
+                          flushingFinished, flushingFinished,
+                          { *flushingFinished = true; });
+        kick();
+    }
+}
+
+void MessageQueue::flushMessages() noexcept {       // luồng thiết bị
+    while (!_reader.flushingFinished) {
+        executeMessages();                  // Listing 1.10
+    }
+    _reader.flushingFinished = false;       // sẵn sàng cho khung sau
+}
+
+void MessageQueue::consumerThreadLoop() noexcept {  // luồng thiết bị
+    while (!_reader.terminateConsumerThread) {
+        // iOS/macOS: dọn đối tượng Objective-C mỗi khung
+        AutoReleasePool autoReleasePool;
+        flushMessages();                    // đúng một khung
+    }
+    _workerAttached = false;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.14: Each iteration of the device thread’s loop is exactly one frame</span><span data-lang="ja" >リスト 1.14:デバイススレッドのループの 1 回は、ちょうど 1 フレームである</span><span data-lang="vi">Listing 1.14: Mỗi vòng lặp của luồng thiết bị đúng bằng một khung</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>One frame on the main thread becomes exactly one loop iteration on the device thread. The frame boundary is encoded right in the stream of messages, not with a separate synchronisation mechanism. Notice that the message writes to <code>_reader.flushingFinished</code> through a pointer, but it does so <em>on the device thread</em>, when it is executed, so the flag is only ever touched by the reader. That is also why <code>AutoReleasePool</code> can sit where it does: with Metal, the temporary Objective-C objects created during a frame are cleaned up precisely at the frame boundary.</p>
+      </div><div data-lang="ja" >
+        <p>メインスレッドの 1 フレームは、デバイススレッドのループのちょうど 1 回になる。フレームの境界は、別の同期機構ではなく、メッセージのストリームそのものに埋め込まれている。メッセージはポインタを通じて <code>_reader.flushingFinished</code> に書き込むが、それは実行されるとき、つまり<em>デバイススレッド上で</em>行われるので、このフラグに触れるのは読み手だけである。<code>AutoReleasePool</code> があの位置に置けるのもそのためだ。Metal では、1 フレームの間に作られた一時的な Objective-C オブジェクトが、ちょうどフレームの境界で片付けられる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một khung trên luồng chính trở thành đúng một vòng lặp trên luồng thiết bị. Ranh giới khung được mã hóa ngay trong dòng thông điệp, chứ không bằng một cơ chế đồng bộ riêng. Hãy để ý rằng thông điệp ghi vào <code>_reader.flushingFinished</code> qua một con trỏ, nhưng nó làm việc đó <em>trên luồng thiết bị</em>, lúc được thực thi, nên cờ này chỉ do người đọc chạm vào. Đó cũng là lý do <code>AutoReleasePool</code> có thể nằm ở đúng chỗ đó: với Metal, các đối tượng Objective-C tạm thời sinh ra trong một khung được dọn sạch đúng tại ranh giới khung.</p>
+      </div>
+
+      <h2 id="sync-points"><span class="sec-num">1.6</span><span data-lang="en" class="lang-active">Expensive synchronisation points</span><span data-lang="ja" >高くつく同期ポイント</span><span data-lang="vi">Những điểm đồng bộ đắt giá</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>A two-thread system is only fast when the two threads do not have to wait for each other. Every place where the main thread must stop until the device thread has finished something is a place where the parallelism vanishes.</p>
+      </div><div data-lang="ja" >
+        <p>二つのスレッドからなるシステムが速いのは、二つのスレッドが互いを待たなくてよいときだけである。デバイススレッドが何かを終えるまでメインスレッドが止まらなければならない場所は、どこであれ並列性が消える場所なのだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một hệ thống hai luồng chỉ nhanh khi hai luồng không phải chờ nhau. Mọi chỗ mà luồng chính buộc phải dừng lại cho đến khi luồng thiết bị làm xong một việc gì đó đều là một chỗ mà song song biến mất.</p>
+      </div>
+
+      <h3 id="kick-and-wait"><span class="sec-num">1.6.1</span><span data-lang="en" class="lang-active">kickAndWait: “call me when you get here”</span><span data-lang="ja" >kickAndWait:「ここまで来たら呼んで」</span><span data-lang="vi">kickAndWait: “tới đây thì gọi tôi”</span></h3>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">void MessageQueue::kickAndWait() noexcept</p>
+          <p class="fn-ctx"><b>Thread:</b> writer (main) · <b>Called by:</b> the few operations that need a result <em>now</em> (§1.6.2). No parameters. <b>Returns</b> only after the device thread has executed every message queued before the call.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <div class="fn-card">
+          <p class="fn-sig">void MessageQueue::kickAndWait() noexcept</p>
+          <p class="fn-ctx"><b>スレッド:</b> 書き手(メイン) · <b>呼び出し元:</b> 結果が<em>今すぐ</em>必要な少数の操作(§1.6.2)。パラメータはない。呼び出し前にキューに積まれたすべてのメッセージをデバイススレッドが実行し終えてから、ようやく<b>戻る</b>。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">void MessageQueue::kickAndWait() noexcept</p>
+          <p class="fn-ctx"><b>Luồng:</b> người ghi (luồng chính) · <b>Được gọi bởi:</b> vài thao tác cần kết quả <em>ngay</em> (§1.6.2). Không tham số. <b>Chỉ trả về</b> sau khi luồng thiết bị đã thực thi mọi thông điệp được xếp trước lời gọi.</p>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void MessageQueue::kickAndWait() noexcept {
+    EventSem event;                   // on the main thread's stack
+    EventSem *const pEvent = &amp;event;
+    ENQUEUE_MESSAGE_1(this, WaitUntilFinish,
+                      pEvent, pEvent,
+                      { pEvent-&gt;signal(); });
+    kick();
+    event.wait();   // main thread stands still until device gets here
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>void MessageQueue::kickAndWait() noexcept {
+    EventSem event;                   // メインスレッドのスタック上
+    EventSem *const pEvent = &amp;event;
+    ENQUEUE_MESSAGE_1(this, WaitUntilFinish,
+                      pEvent, pEvent,
+                      { pEvent-&gt;signal(); });
+    kick();
+    event.wait();   // デバイスがここに来るまでメインは止まる
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void MessageQueue::kickAndWait() noexcept {
+    EventSem event;                   // trên stack của luồng chính
+    EventSem *const pEvent = &amp;event;
+    ENQUEUE_MESSAGE_1(this, WaitUntilFinish,
+                      pEvent, pEvent,
+                      { pEvent-&gt;signal(); });
+    kick();
+    event.wait();   // luồng chính đứng yên đến khi thiết bị tới đây
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.15: Send a “call me when you get here” message, then sit and wait</span><span data-lang="ja" >リスト 1.15:「ここまで来たら呼んで」というメッセージを送り、座って待つ</span><span data-lang="vi">Listing 1.15: Gửi thông điệp “tới đây thì gọi tôi”, rồi ngồi chờ</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 226" role="img" aria-label="kickAndWait sequence">
+          <defs>
+            <marker id="ah-1-10" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+            <marker id="ahd-1-10" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-dev"/></marker>
+          </defs>
+          <rect class="c-main" x="40" y="6" width="160" height="30" rx="6"/>
+          <rect class="c-dev" x="340" y="6" width="160" height="30" rx="6"/>
+          <path class="ln dash" d="M120,36 V222"/>
+          <path class="ln dash" d="M420,36 V222"/>
+          <rect class="c-main" x="112" y="44" width="16" height="42"/>
+          <rect class="c-off" x="112" y="86" width="16" height="96"/>
+          <rect class="c-main" x="112" y="182" width="16" height="32"/>
+          <rect class="c-dev" x="412" y="86" width="16" height="96"/>
+          <path class="ln-main" d="M128,86 H408" marker-end="url(#ah-1-10)"/>
+          <path class="ln-dev dash" d="M412,182 H132" marker-end="url(#ahd-1-10)"/>
+          <text class="t-mono t-s" x="300" y="80" text-anchor="middle">kick()</text>
+          <text class="t-mono t-s" x="268" y="176" text-anchor="middle">pEvent-&gt;signal()</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="120" y="25" text-anchor="middle">Main thread</text>
+            <text class="t-b t-s" x="420" y="25" text-anchor="middle">Device thread</text>
+            <text class="t-s" x="136" y="60">enqueue WaitUntilFinish(&amp;event)</text>
+            <text class="t-s t-muted" x="136" y="118">event.wait(): blocked.</text>
+            <text class="t-s t-muted" x="136" y="136">No parallelism here.</text>
+            <text class="t-s" x="136" y="204">returns: result is ready</text>
+            <text class="t-s" x="436" y="104">runs everything queued</text>
+            <text class="t-s" x="436" y="122">before it (up to most of a frame),</text>
+            <text class="t-s" x="436" y="140">then the copy itself</text>
+            <text class="t-s" x="436" y="166">WaitUntilFinish</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="120" y="25" text-anchor="middle">メインスレッド</text>
+            <text class="t-b t-s" x="420" y="25" text-anchor="middle">デバイススレッド</text>
+            <text class="t-s" x="136" y="60">WaitUntilFinish(&amp;event) を積む</text>
+            <text class="t-s t-muted" x="136" y="118">event.wait(): ブロック中。</text>
+            <text class="t-s t-muted" x="136" y="136">ここに並列性はない。</text>
+            <text class="t-s" x="136" y="204">戻る:結果が揃っている</text>
+            <text class="t-s" x="436" y="104">その前に積まれたものを</text>
+            <text class="t-s" x="436" y="122">すべて実行(最大ほぼ 1 フレーム)、</text>
+            <text class="t-s" x="436" y="140">続いてコピーそのもの</text>
+            <text class="t-s" x="436" y="166">WaitUntilFinish</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="120" y="25" text-anchor="middle">Luồng chính</text>
+            <text class="t-b t-s" x="420" y="25" text-anchor="middle">Luồng thiết bị</text>
+            <text class="t-s" x="136" y="60">xếp WaitUntilFinish(&amp;event)</text>
+            <text class="t-s t-muted" x="136" y="118">event.wait(): bị chặn.</text>
+            <text class="t-s t-muted" x="136" y="136">Không còn song song.</text>
+            <text class="t-s" x="136" y="204">trả về: kết quả đã sẵn sàng</text>
+            <text class="t-s" x="436" y="104">chạy mọi thứ xếp trước nó</text>
+            <text class="t-s" x="436" y="122">(có thể gần cả một khung),</text>
+            <text class="t-s" x="436" y="140">rồi đến chính bản sao</text>
+            <text class="t-s" x="436" y="166">WaitUntilFinish</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.10: During a <code>kickAndWait</code>, two threads behave like one</span><span data-lang="ja" >図 1.10:<code>kickAndWait</code> のあいだ、二つのスレッドは一つのように振る舞う</span><span data-lang="vi">Hình 1.10: Trong lúc <code>kickAndWait</code>, hai luồng hoạt động như một</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Note that <code>event</code> is a variable on the main thread’s stack, and the message holds a pointer to it. This is only safe because the main thread does not leave the function until the message has run. It is a deliberate exception to the rule “data must outlive its message”: here, the waiting itself is what guarantees the lifetime.</p>
+      </div><div data-lang="ja" >
+        <p><code>event</code> はメインスレッドのスタック上の変数であり、メッセージはそれへのポインタを持っていることに注意してほしい。これが安全なのは、メッセージが実行されるまでメインスレッドが関数から出ないからにすぎない。「データはメッセージより長生きしなければならない」という規則の意図的な例外である。ここでは、待つこと自体が寿命を保証しているのだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Để ý rằng <code>event</code> là một biến trên stack của luồng chính, và thông điệp giữ một con trỏ tới nó. Điều này chỉ an toàn vì luồng chính không rời khỏi hàm cho đến khi thông điệp chạy xong. Đây là một ngoại lệ có chủ đích của quy tắc “dữ liệu phải sống lâu hơn thông điệp”: ở đây, chính việc chờ đã đảm bảo vòng đời.</p>
+      </div>
+
+      <h3 id="who-waits"><span class="sec-num">1.6.2</span><span data-lang="en" class="lang-active">Who has to wait</span><span data-lang="ja" >誰が待たなければならないか</span><span data-lang="vi">Ai phải chờ</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Look up who calls <code>kickAndWait()</code>, and you get the list of the most expensive operations in the gfx layer:</p>
+        <ul>
+          <li><strong>Reading back from the GPU.</strong> <code>DeviceAgent::copyTextureToBuffers(src, buffers, regions, count)</code> queues the copy and then calls <code>kickAndWait()</code> straight away, because its caller expects the bytes to be in <code>buffers</code> the moment the function returns. The main thread waits for everything still pending in the queue, possibly most of a frame, plus the copy itself.</li>
+          <li><strong>Destroying a command buffer.</strong> <code>CommandBufferAgent::destroyMessageQueue()</code> calls <code>kickAndWait()</code> on the device queue before deleting the command buffer’s own queue, because the device thread may still be reading from it (§1.7).</li>
+        </ul>
+      </div><div data-lang="ja" >
+        <p><code>kickAndWait()</code> を呼んでいる箇所を調べると、gfx 層で最も高くつく操作の一覧が得られる:</p>
+        <ul>
+          <li><strong>GPU からの読み戻し。</strong><code>DeviceAgent::copyTextureToBuffers(src, buffers, regions, count)</code> はコピーをキューに積み、すぐに <code>kickAndWait()</code> を呼ぶ。呼び出し側は、関数が戻った瞬間にバイト列が <code>buffers</code> に入っていることを期待しているからだ。メインスレッドは、キューにまだ残っているすべて(ほぼ 1 フレーム分のこともある)とコピーそのものを待つことになる。</li>
+          <li><strong>コマンドバッファの破棄。</strong><code>CommandBufferAgent::destroyMessageQueue()</code> は、コマンドバッファ専用のキューを削除する前にデバイスキューに対して <code>kickAndWait()</code> を呼ぶ。デバイススレッドがまだそこから読んでいるかもしれないからだ(§1.7)。</li>
+        </ul>
+</div>
+      <div data-lang="vi">
+        <p>Hãy tìm xem ai gọi <code>kickAndWait()</code>, và bạn sẽ có danh sách những thao tác đắt nhất của tầng gfx:</p>
+        <ul>
+          <li><strong>Đọc ngược từ GPU.</strong> <code>DeviceAgent::copyTextureToBuffers(src, buffers, regions, count)</code> xếp lệnh sao chép rồi gọi <code>kickAndWait()</code> ngay, vì người gọi nó trông đợi các byte đã nằm trong <code>buffers</code> ngay khi hàm trả về. Luồng chính phải chờ mọi thứ còn tồn đọng trong hàng đợi, có thể gần cả một khung, cộng với chính bản sao.</li>
+          <li><strong>Hủy command buffer.</strong> <code>CommandBufferAgent::destroyMessageQueue()</code> gọi <code>kickAndWait()</code> trên hàng đợi của thiết bị trước khi xóa hàng đợi riêng của command buffer, vì luồng thiết bị có thể vẫn đang đọc từ đó (§1.7).</li>
+        </ul>
+      </div>
+
+      <h3 id="not-waiting"><span class="sec-num">1.6.3</span><span data-lang="en" class="lang-active">The art of not waiting</span><span data-lang="ja" >待たない技術</span><span data-lang="vi">Nghệ thuật không chờ</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>And here is a fine example of how to <em>avoid</em> waiting. Occlusion query results are read like this:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::getQueryPoolResults(QueryPool *queryPool) override</p>
+          <p class="fn-ctx"><b>Thread:</b> main · <b>Called by:</b> the render pipeline once per frame, when occlusion culling is on, to learn which objects were visible last time.</p>
+          <dl>
+            <dt>queryPool</dt><dd>The <em>agent</em> of the query pool. After the call, its <code>_results</code> map holds “query id → number of samples that passed”.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>そして、待つことを<em>避ける</em>方法の見事な例がこれである。オクルージョンクエリの結果はこのように読まれる:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::getQueryPoolResults(QueryPool *queryPool) override</p>
+          <p class="fn-ctx"><b>スレッド:</b> メイン · <b>呼び出し元:</b> オクルージョンカリングが有効なとき、前回どのオブジェクトが見えていたかを知るために、レンダーパイプラインがフレームごとに一回。</p>
+          <dl>
+            <dt>queryPool</dt><dd>クエリプールの<em>エージェント</em>。呼び出し後、その <code>_results</code> マップには「クエリ id → 通過したサンプル数」が入っている。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Và đây là một ví dụ hay về cách <em>tránh</em> phải chờ. Kết quả truy vấn occlusion được đọc như sau:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::getQueryPoolResults(QueryPool *queryPool) override</p>
+          <p class="fn-ctx"><b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> render pipeline mỗi khung một lần, khi bật occlusion culling, để biết lần trước vật thể nào nhìn thấy được.</p>
+          <dl>
+            <dt>queryPool</dt><dd><em>Agent</em> của query pool. Sau lời gọi, map <code>_results</code> của nó chứa “id truy vấn → số mẫu vượt qua kiểm tra”.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (renderer/gfx-base/GFXQueryPool.h)
+class QueryPool : public GFXObject {
+    std::mutex _mutex;                                 // per pool
+    ccstd::unordered_map&lt;uint32_t, uint64_t&gt; _results; // id → count
+};</code></pre>
+<pre><code>void DeviceAgent::getQueryPoolResults(QueryPool *queryPool) {
+    QueryPool *actorQueryPool =
+        static_cast&lt;QueryPoolAgent *&gt;(queryPool)-&gt;getActor();
+    ENQUEUE_MESSAGE_2(_mainMessageQueue, DeviceGetQueryPoolResults,
+                      actor, getActor(),
+                      queryPool, actorQueryPool,
+                      { actor-&gt;getQueryPoolResults(queryPool); });
+
+    // NO waiting: copy whatever the device thread wrote last time
+    auto *actorPool = static_cast&lt;QueryPoolAgent *&gt;(actorQueryPool);
+    auto *agentPool = static_cast&lt;QueryPoolAgent *&gt;(queryPool);
+    std::lock_guard&lt;std::mutex&gt; lock(actorPool-&gt;_mutex);
+    agentPool-&gt;_results = actorPool-&gt;_results;
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(renderer/gfx-base/GFXQueryPool.h)
+class QueryPool : public GFXObject {
+    std::mutex _mutex;                                 // プールごと
+    ccstd::unordered_map&lt;uint32_t, uint64_t&gt; _results; // id → 数
+};</code></pre>
+<pre><code>void DeviceAgent::getQueryPoolResults(QueryPool *queryPool) {
+    QueryPool *actorQueryPool =
+        static_cast&lt;QueryPoolAgent *&gt;(queryPool)-&gt;getActor();
+    ENQUEUE_MESSAGE_2(_mainMessageQueue, DeviceGetQueryPoolResults,
+                      actor, getActor(),
+                      queryPool, actorQueryPool,
+                      { actor-&gt;getQueryPoolResults(queryPool); });
+
+    // 待たない: デバイススレッドが前回書いたものをコピーする
+    auto *actorPool = static_cast&lt;QueryPoolAgent *&gt;(actorQueryPool);
+    auto *agentPool = static_cast&lt;QueryPoolAgent *&gt;(queryPool);
+    std::lock_guard&lt;std::mutex&gt; lock(actorPool-&gt;_mutex);
+    agentPool-&gt;_results = actorPool-&gt;_results;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (renderer/gfx-base/GFXQueryPool.h)
+class QueryPool : public GFXObject {
+    std::mutex _mutex;                          // mỗi pool một cái
+    ccstd::unordered_map&lt;uint32_t, uint64_t&gt; _results; // id → số mẫu
+};</code></pre>
+<pre><code>void DeviceAgent::getQueryPoolResults(QueryPool *queryPool) {
+    QueryPool *actorQueryPool =
+        static_cast&lt;QueryPoolAgent *&gt;(queryPool)-&gt;getActor();
+    ENQUEUE_MESSAGE_2(_mainMessageQueue, DeviceGetQueryPoolResults,
+                      actor, getActor(),
+                      queryPool, actorQueryPool,
+                      { actor-&gt;getQueryPoolResults(queryPool); });
+
+    // KHÔNG chờ: chép thứ mà luồng thiết bị đã ghi lần trước
+    auto *actorPool = static_cast&lt;QueryPoolAgent *&gt;(actorQueryPool);
+    auto *agentPool = static_cast&lt;QueryPoolAgent *&gt;(queryPool);
+    std::lock_guard&lt;std::mutex&gt; lock(actorPool-&gt;_mutex);
+    agentPool-&gt;_results = actorPool-&gt;_results;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.16: Accept data that is one frame old rather than stand and wait</span><span data-lang="ja" >リスト 1.16:立ち止まって待つより、1 フレーム古いデータを受け入れる</span><span data-lang="vi">Listing 1.16: Chấp nhận dữ liệu cũ một khung để khỏi đứng chờ</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Instead of waiting for fresh results, the main thread takes whatever the device thread wrote last time, under a small per-pool mutex, the same one the Vulkan and Metal backends take when they write the results. The data is one frame stale, but for occlusion culling that is nearly harmless: an object that has just become hidden gets drawn for one extra frame. This is a general lesson. When you find yourself wanting to synchronise two threads to fetch a number, ask first: do I really need <em>this frame’s</em> number, or is last frame’s good enough?</p>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>If you call <code>readPixels</code> or read back the contents of a render texture from script every frame, you are forcing the main thread to wait for the device thread every frame, which means you have switched multithreading off without knowing it. Read back sparingly, or accept data that is a few frames late.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p>新しい結果を待つかわりに、メインスレッドはデバイススレッドが前回書いたものを、プールごとの小さなミューテックスのもとで受け取る。これは Vulkan や Metal のバックエンドが結果を書き込むときに取るのと同じミューテックスである。データは 1 フレーム古いが、オクルージョンカリングにとってはほぼ無害だ。隠れたばかりのオブジェクトが 1 フレーム余計に描かれるだけである。これは一般的な教訓でもある。ある数値を取ってくるために二つのスレッドを同期させたくなったら、まず自問してほしい。本当に<em>このフレームの</em>数値が必要なのか、それとも前のフレームのもので十分なのか。</p>
+        <div class="callout">
+          <p class="callout-title">ゲームプログラマーへの助言</p>
+          <p>スクリプトから毎フレーム <code>readPixels</code> を呼んだり、レンダーテクスチャの内容を読み戻したりしているなら、それは毎フレーム、メインスレッドにデバイススレッドを待たせているということであり、知らないうちにマルチスレッドを切っているのと同じことだ。読み戻しは控えめにするか、数フレーム遅れたデータを受け入れよう。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Thay vì chờ kết quả mới, luồng chính lấy thứ mà luồng thiết bị đã ghi lần trước, dưới một mutex nhỏ của từng pool, cũng chính là mutex mà backend Vulkan và Metal khóa khi ghi kết quả. Dữ liệu cũ đi một khung, nhưng với occlusion culling thì điều đó gần như vô hại: một vật thể vừa bị che khuất vẫn được vẽ thêm một khung nữa. Đây là một bài học tổng quát. Khi bạn thấy mình muốn đồng bộ hai luồng để lấy một con số, hãy hỏi trước: mình có thật sự cần con số của <em>khung này</em> không, hay con số của khung trước cũng đủ tốt?</p>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Nếu bạn gọi <code>readPixels</code> hay đọc ngược nội dung một render texture từ script mỗi khung, bạn đang buộc luồng chính chờ luồng thiết bị mỗi khung, tức là đang tắt đa luồng mà không biết. Hãy đọc ngược thưa thớt, hoặc chấp nhận dữ liệu chậm một vài khung.</p>
+        </div>
+      </div>

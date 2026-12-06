@@ -1,0 +1,987 @@
+
+      <div data-lang="en" class="lang-active">
+        <p>The device thread and the job system are built for one job each. Everything else that runs off the main thread in Cocos, such as decoding images, talking to HTTP servers or loading sound files, goes to a <em>thread pool</em>: a fixed or growing set of workers that take tasks from a shared queue. Cocos has three thread pools, written at different times by different people, and comparing them is a short course in what can go right and wrong with this pattern. All three have the same four parts: a queue, a set of workers, a way to wake a sleeping worker, and a way to shut down. The differences are in the details of each part.</p>
+      </div><div data-lang="ja" >
+        <p>デバイススレッドとジョブシステムは、それぞれ一つの仕事のために作られている。Cocos でメインスレッドの外で動くそれ以外のすべて、たとえば画像のデコード、HTTP サーバとの通信、サウンドファイルの読み込みは、<em>スレッドプール</em>(thread pool)に送られる。共有のキューからタスクを取る、固定または増減するワーカーの集まりである。Cocos には三つのスレッドプールがあり、別々の時期に別々の人が書いた。それらを比べることは、このパターンで何がうまくいき何がまずくなりうるかを学ぶ短い講座になる。三つとも同じ四つの部品を持つ。キュー、ワーカーの集まり、眠っているワーカーを起こす方法、そして終了する方法だ。違いはそれぞれの部品の細部にある。</p>
+</div>
+      <div data-lang="vi">
+        <p>Luồng thiết bị và job system mỗi thứ được dựng cho đúng một việc. Mọi thứ khác chạy ngoài luồng chính trong Cocos, như giải mã ảnh, nói chuyện với máy chủ HTTP hay tải tệp âm thanh, đều đi vào một <em>thread pool</em>: một nhóm worker cố định hoặc có thể nở ra, cùng lấy tác vụ từ một hàng đợi chung. Cocos có ba thread pool, được viết ở những thời điểm khác nhau bởi những người khác nhau, và so sánh chúng là một khóa học ngắn về những gì có thể đúng và sai với khuôn mẫu này. Cả ba đều có bốn phần giống nhau: một hàng đợi, một nhóm worker, một cách đánh thức worker đang ngủ, và một cách để tắt. Khác biệt nằm ở chi tiết của từng phần.</p>
+      </div>
+
+      <h2 id="c-map"><span class="sec-num">1.C.1</span><span data-lang="en" class="lang-active">Three pools and who uses them</span><span data-lang="ja" >三つのプールとその利用者</span><span data-lang="vi">Ba pool và ai dùng chúng</span></h2>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 278" role="img" aria-label="The three thread pools and their users">
+          <defs>
+            <marker id="ah-c-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-wrk" x="10" y="20" width="200" height="62" rx="6"/>
+          <rect class="c-off" x="10" y="122" width="200" height="62" rx="6"/>
+          <rect class="c-wrk" x="10" y="206" width="200" height="62" rx="6"/>
+          <rect class="c-main" x="300" y="8" width="370" height="24" rx="4"/>
+          <rect class="c-main" x="300" y="38" width="370" height="24" rx="4"/>
+          <rect class="c-main" x="300" y="68" width="370" height="24" rx="4"/>
+          <rect class="c-main" x="300" y="98" width="370" height="24" rx="4"/>
+          <rect class="c-main" x="300" y="224" width="370" height="24" rx="4"/>
+          <path class="ln" d="M212,40 H250 V20 H296" marker-end="url(#ah-c-1)"/>
+          <path class="ln" d="M250,40 V50 H296" marker-end="url(#ah-c-1)"/>
+          <path class="ln" d="M250,50 V80 H296" marker-end="url(#ah-c-1)"/>
+          <path class="ln" d="M250,80 V110 H296" marker-end="url(#ah-c-1)"/>
+          <path class="ln" d="M212,236 H296" marker-end="url(#ah-c-1)"/>
+          <text class="t-mono t-b t-s" x="22" y="42">LegacyThreadPool</text>
+          <text class="t-mono t-s t-muted" x="22" y="60">base/ThreadPool.h</text>
+          <text class="t-mono t-b t-s" x="22" y="144">cc::ThreadPool</text>
+          <text class="t-mono t-s t-muted" x="22" y="162">base/threading/ThreadPool.h</text>
+          <text class="t-mono t-b t-s" x="22" y="228">AudioEngineThreadPool</text>
+          <text class="t-mono t-s t-muted" x="22" y="246">audio/AudioEngine.cpp</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="22" y="76">fixed, single or growing</text>
+            <text class="t-s" x="22" y="178">no users at all</text>
+            <text class="t-s" x="22" y="262">4 threads, fixed</text>
+            <text class="t-s" x="310" y="24">jsb gIOThreadPool: fixed 5, image decoding (§1.8.2)</text>
+            <text class="t-s" x="310" y="54">HttpClient (3 platform variants): fixed 4</text>
+            <text class="t-s" x="310" y="84">XRInterface (Android): single thread</text>
+            <text class="t-s" x="310" y="114">Android AudioPlayerProvider: growing, 1 to 8</text>
+            <text class="t-s" x="310" y="240">Apple and OpenAL audio backends: file decoding</text>
+            <text class="t-s t-muted" x="300" y="160">lock-free queue, returns futures;</text>
+            <text class="t-s t-muted" x="300" y="176">instructive precisely because it is broken (§1.C.4)</text>
+          </g><g data-lang="ja" >
+            <text class="t-s" x="22" y="76">固定、単一、または増加</text>
+            <text class="t-s" x="22" y="178">利用者ゼロ</text>
+            <text class="t-s" x="22" y="262">4 スレッド、固定</text>
+            <text class="t-s" x="310" y="24">jsb gIOThreadPool:固定 5、画像デコード(§1.8.2)</text>
+            <text class="t-s" x="310" y="54">HttpClient(3 つのプラットフォーム版):固定 4</text>
+            <text class="t-s" x="310" y="84">XRInterface(Android):単一スレッド</text>
+            <text class="t-s" x="310" y="114">Android AudioPlayerProvider:増加、1 〜 8</text>
+            <text class="t-s" x="310" y="240">Apple と OpenAL の音声バックエンド:ファイルのデコード</text>
+            <text class="t-s t-muted" x="300" y="160">ロックフリーのキュー、future を返す。</text>
+            <text class="t-s t-muted" x="300" y="176">壊れているからこそ教訓的(§1.C.4)</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="22" y="76">cố định, đơn luồng hoặc nở ra</text>
+            <text class="t-s" x="22" y="178">không ai dùng</text>
+            <text class="t-s" x="22" y="262">4 luồng, cố định</text>
+            <text class="t-s" x="310" y="24">jsb gIOThreadPool: cố định 5, giải mã ảnh (§1.8.2)</text>
+            <text class="t-s" x="310" y="54">HttpClient (3 biến thể theo nền tảng): cố định 4</text>
+            <text class="t-s" x="310" y="84">XRInterface (Android): một luồng</text>
+            <text class="t-s" x="310" y="114">AudioPlayerProvider Android: nở ra, từ 1 đến 8</text>
+            <text class="t-s" x="310" y="240">Backend âm thanh Apple và OpenAL: giải mã tệp</text>
+            <text class="t-s t-muted" x="300" y="160">hàng đợi không khóa, trả về future;</text>
+            <text class="t-s t-muted" x="300" y="176">đáng học chính vì nó bị hỏng (§1.C.4)</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.C.1: Three pools and their users. The newest pool is the one nobody uses.</span><span data-lang="ja" >図 1.C.1:三つのプールとその利用者。いちばん新しいプールが、誰も使っていないプールである。</span><span data-lang="vi">Hình 1.C.1: Ba pool và người dùng của chúng. Pool mới nhất lại là cái không ai dùng.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>All of these tasks are mostly waiting: for a disk, for the network, for a codec’s input. That matters. A pool for blocking work can have more threads than cores, because most of them are asleep at any moment. A pool for pure computation, like the job system, should not. Keep this distinction in mind when reading the sizes above.</p>
+      </div><div data-lang="ja" >
+        <p>これらのタスクはどれも、ほとんど待っている。ディスクを、ネットワークを、コーデックの入力を。これが重要だ。ブロックする仕事のためのプールは、コア数より多くのスレッドを持ってよい。どの瞬間にもその大半は眠っているからだ。ジョブシステムのような純粋な計算のためのプールでは、そうすべきではない。上のサイズを読むときは、この区別を心に留めておいてほしい。</p>
+</div>
+      <div data-lang="vi">
+        <p>Tất cả những tác vụ này phần lớn thời gian là chờ: chờ ổ đĩa, chờ mạng, chờ dữ liệu vào của codec. Điều đó quan trọng. Một pool cho việc chặn có thể có nhiều luồng hơn số lõi, vì phần lớn chúng đang ngủ ở bất kỳ thời điểm nào. Một pool cho việc tính toán thuần, như job system, thì không nên. Hãy giữ phân biệt này trong đầu khi đọc các kích thước ở trên.</p>
+      </div>
+
+      <h2 id="c-legacy"><span class="sec-num">1.C.2</span><span data-lang="en" class="lang-active">LegacyThreadPool: the workhorse</span><span data-lang="ja" >LegacyThreadPool:働き者</span><span data-lang="vi">LegacyThreadPool: con ngựa thồ</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The oldest pool, inherited from cocos2d-x, is still the one that does the work. You never construct it directly; three factories choose its shape:</p>
+        <div class="fn-card">
+          <p class="fn-sig">static LegacyThreadPool *newFixedThreadPool(int threadNum)</p>
+          <p class="fn-ctx">Starts <code>threadNum</code> threads immediately and never changes. <code>newSingleThreadPool()</code> is the same with 1, which gives a serial background queue: tasks run one at a time, in order.</p>
+          <p class="fn-sig" style="margin-top:.6rem">static LegacyThreadPool *newCachedThreadPool(int minThreadNum, int maxThreadNum, int shrinkInterval, int shrinkStep, int stretchStep)</p>
+          <p class="fn-ctx">A pool that grows when busy and shrinks when idle. <code>getDefaultThreadPool()</code> returns one with (4, 20, 5, 2, 2), but no engine code calls it.</p>
+          <dl>
+            <dt>minThreadNum</dt><dd>Threads started at creation; the pool never shrinks below this.</dd>
+            <dt>maxThreadNum</dt><dd>Upper limit. All bookkeeping arrays are sized to this up front.</dd>
+            <dt>shrinkInterval</dt><dd>Seconds that must pass between two shrinks.</dd>
+            <dt>shrinkStep</dt><dd>At most this many idle threads are stopped per shrink.</dd>
+            <dt>stretchStep</dt><dd>Threads started at once when a task arrives and nobody is idle.</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">void pushTask(const std::function&lt;void(int)&gt; &amp;runnable, TaskType type = TaskType::DEFAULT)</p>
+          <p class="fn-ctx">Covered in §1.8.2. Must be called from the main thread, because it is also where the pool resizes itself.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p>cocos2d-x から受け継いだ最も古いプールが、今も実際の仕事をしている。直接構築することはなく、三つのファクトリが形を選ぶ:</p>
+        <div class="fn-card">
+          <p class="fn-sig">static LegacyThreadPool *newFixedThreadPool(int threadNum)</p>
+          <p class="fn-ctx"><code>threadNum</code> 本のスレッドをすぐに開始し、以後変わらない。<code>newSingleThreadPool()</code> はそれを 1 で行うもので、直列のバックグラウンドキューになる。タスクは一つずつ、順番に実行される。</p>
+          <p class="fn-sig" style="margin-top:.6rem">static LegacyThreadPool *newCachedThreadPool(int minThreadNum, int maxThreadNum, int shrinkInterval, int shrinkStep, int stretchStep)</p>
+          <p class="fn-ctx">忙しいと増え、暇だと縮むプール。<code>getDefaultThreadPool()</code> は (4, 20, 5, 2, 2) のものを返すが、エンジンのコードはそれを呼ばない。</p>
+          <dl>
+            <dt>minThreadNum</dt><dd>生成時に開始するスレッド数。プールはこれより小さくは縮まない。</dd>
+            <dt>maxThreadNum</dt><dd>上限。管理用の配列はすべて最初からこのサイズで確保される。</dd>
+            <dt>shrinkInterval</dt><dd>二回の縮小の間に経過しなければならない秒数。</dd>
+            <dt>shrinkStep</dt><dd>一回の縮小で止めるアイドルスレッドの最大数。</dd>
+            <dt>stretchStep</dt><dd>タスクが届いたのに誰もアイドルでないとき、一度に開始するスレッド数。</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">void pushTask(const std::function&lt;void(int)&gt; &amp;runnable, TaskType type = TaskType::DEFAULT)</p>
+          <p class="fn-ctx">§1.8.2 で扱った。メインスレッドから呼ばなければならない。プールが自分のサイズを変える場所でもあるからだ。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Pool lâu đời nhất, thừa hưởng từ cocos2d-x, vẫn là pool gánh việc. Bạn không bao giờ dựng nó trực tiếp; ba hàm factory chọn hình dạng cho nó:</p>
+        <div class="fn-card">
+          <p class="fn-sig">static LegacyThreadPool *newFixedThreadPool(int threadNum)</p>
+          <p class="fn-ctx">Khởi động <code>threadNum</code> luồng ngay lập tức và không bao giờ thay đổi. <code>newSingleThreadPool()</code> giống vậy với 1, tạo ra một hàng đợi nền tuần tự: các tác vụ chạy lần lượt, đúng thứ tự.</p>
+          <p class="fn-sig" style="margin-top:.6rem">static LegacyThreadPool *newCachedThreadPool(int minThreadNum, int maxThreadNum, int shrinkInterval, int shrinkStep, int stretchStep)</p>
+          <p class="fn-ctx">Một pool nở ra khi bận và co lại khi rảnh. <code>getDefaultThreadPool()</code> trả về một pool với (4, 20, 5, 2, 2), nhưng không đoạn mã nào của engine gọi nó.</p>
+          <dl>
+            <dt>minThreadNum</dt><dd>Số luồng khởi động khi tạo; pool không bao giờ co dưới mức này.</dd>
+            <dt>maxThreadNum</dt><dd>Giới hạn trên. Mọi mảng sổ sách đều được cấp phát theo kích thước này ngay từ đầu.</dd>
+            <dt>shrinkInterval</dt><dd>Số giây tối thiểu giữa hai lần co.</dd>
+            <dt>shrinkStep</dt><dd>Mỗi lần co dừng tối đa chừng này luồng rảnh.</dd>
+            <dt>stretchStep</dt><dd>Số luồng khởi động thêm một lúc khi có tác vụ tới mà không ai rảnh.</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">void pushTask(const std::function&lt;void(int)&gt; &amp;runnable, TaskType type = TaskType::DEFAULT)</p>
+          <p class="fn-ctx">Đã nói ở §1.8.2. Phải được gọi từ luồng chính, vì đây cũng là nơi pool tự thay đổi kích thước.</p>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (base/ThreadPool.h), trimmed
+struct Task {
+    TaskType type;
+    std::function&lt;void(int)&gt; *callback;   // heap-allocated
+};
+ThreadSafeQueue&lt;Task&gt; _taskQueue;     // std::queue + its own mutex
+std::atomic&lt;bool&gt; _isDone{false};     // pool shutting down
+std::mutex _mutex;                    // guards sleeping, not queue
+std::condition_variable _cv;
+int _idleThreadNum{0};                // guarded by the next mutex
+std::mutex _idleThreadNumMutex;
+// one entry per possible thread, sized maxThreadNum
+ccstd::vector&lt;std::shared_ptr&lt;std::atomic&lt;bool&gt;&gt;&gt; _abortFlags;
+ccstd::vector&lt;std::shared_ptr&lt;std::atomic&lt;bool&gt;&gt;&gt; _idleFlags;</code></pre>
+<pre><code>void LegacyThreadPool::setThread(int tid) {
+    std::shared_ptr&lt;std::atomic&lt;bool&gt;&gt; abortPtr(_abortFlags[tid]);
+    auto f = [this, tid, abortPtr]() {
+        std::atomic&lt;bool&gt; &amp;abort = *abortPtr;
+        Task task;
+        bool isPop = _taskQueue.pop(task);
+        while (true) {
+            while (isPop) {                  // drain the queue
+                std::unique_ptr&lt;std::function&lt;void(int)&gt;&gt; func(
+                    task.callback);          // freed even on throw
+                (*task.callback)(tid);
+                if (abort) return;           // asked to stop
+                isPop = _taskQueue.pop(task);
+            }
+            std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+            /* ++_idleThreadNum (under its own mutex) */
+            *_idleFlags[tid] = true;
+            _cv.wait(lock, [this, &amp;task, &amp;isPop, &amp;abort]() {
+                isPop = _taskQueue.pop(task);   // pop INSIDE the check
+                return isPop || _isDone || abort;
+            });
+            *_idleFlags[tid] = false;
+            /* --_idleThreadNum */
+            if (!isPop) return;              // woken to exit
+        }
+    };
+    _threads[tid].reset(ccnew std::thread(f));
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(base/ThreadPool.h)、抜粋
+struct Task {
+    TaskType type;
+    std::function&lt;void(int)&gt; *callback;   // ヒープに確保
+};
+ThreadSafeQueue&lt;Task&gt; _taskQueue;     // std::queue + 専用ミューテックス
+std::atomic&lt;bool&gt; _isDone{false};     // プール終了中
+std::mutex _mutex;                    // 眠りを守る。キューではない
+std::condition_variable _cv;
+int _idleThreadNum{0};                // 次のミューテックスが守る
+std::mutex _idleThreadNumMutex;
+// 可能なスレッドごとに一つ、maxThreadNum の大きさ
+ccstd::vector&lt;std::shared_ptr&lt;std::atomic&lt;bool&gt;&gt;&gt; _abortFlags;
+ccstd::vector&lt;std::shared_ptr&lt;std::atomic&lt;bool&gt;&gt;&gt; _idleFlags;</code></pre>
+<pre><code>void LegacyThreadPool::setThread(int tid) {
+    std::shared_ptr&lt;std::atomic&lt;bool&gt;&gt; abortPtr(_abortFlags[tid]);
+    auto f = [this, tid, abortPtr]() {
+        std::atomic&lt;bool&gt; &amp;abort = *abortPtr;
+        Task task;
+        bool isPop = _taskQueue.pop(task);
+        while (true) {
+            while (isPop) {                  // キューを空にする
+                std::unique_ptr&lt;std::function&lt;void(int)&gt;&gt; func(
+                    task.callback);          // 例外時も解放
+                (*task.callback)(tid);
+                if (abort) return;           // 停止を求められた
+                isPop = _taskQueue.pop(task);
+            }
+            std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+            /* ++_idleThreadNum (専用ミューテックスの下で) */
+            *_idleFlags[tid] = true;
+            _cv.wait(lock, [this, &amp;task, &amp;isPop, &amp;abort]() {
+                isPop = _taskQueue.pop(task);   // 判定の「中で」pop
+                return isPop || _isDone || abort;
+            });
+            *_idleFlags[tid] = false;
+            /* --_idleThreadNum */
+            if (!isPop) return;              // 終了のために起こされた
+        }
+    };
+    _threads[tid].reset(ccnew std::thread(f));
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (base/ThreadPool.h), rút gọn
+struct Task {
+    TaskType type;
+    std::function&lt;void(int)&gt; *callback;   // cấp phát trên heap
+};
+ThreadSafeQueue&lt;Task&gt; _taskQueue;     // std::queue + mutex riêng
+std::atomic&lt;bool&gt; _isDone{false};     // pool đang tắt
+std::mutex _mutex;                    // canh việc ngủ, không canh queue
+std::condition_variable _cv;
+int _idleThreadNum{0};                // được mutex kế tiếp canh
+std::mutex _idleThreadNumMutex;
+// mỗi luồng có thể có một phần tử, kích thước maxThreadNum
+ccstd::vector&lt;std::shared_ptr&lt;std::atomic&lt;bool&gt;&gt;&gt; _abortFlags;
+ccstd::vector&lt;std::shared_ptr&lt;std::atomic&lt;bool&gt;&gt;&gt; _idleFlags;</code></pre>
+<pre><code>void LegacyThreadPool::setThread(int tid) {
+    std::shared_ptr&lt;std::atomic&lt;bool&gt;&gt; abortPtr(_abortFlags[tid]);
+    auto f = [this, tid, abortPtr]() {
+        std::atomic&lt;bool&gt; &amp;abort = *abortPtr;
+        Task task;
+        bool isPop = _taskQueue.pop(task);
+        while (true) {
+            while (isPop) {                  // xả hàng đợi
+                std::unique_ptr&lt;std::function&lt;void(int)&gt;&gt; func(
+                    task.callback);          // xóa kể cả khi throw
+                (*task.callback)(tid);
+                if (abort) return;           // được yêu cầu dừng
+                isPop = _taskQueue.pop(task);
+            }
+            std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+            /* ++_idleThreadNum (dưới mutex riêng của nó) */
+            *_idleFlags[tid] = true;
+            _cv.wait(lock, [this, &amp;task, &amp;isPop, &amp;abort]() {
+                isPop = _taskQueue.pop(task);   // pop TRONG phép kiểm
+                return isPop || _isDone || abort;
+            });
+            *_idleFlags[tid] = false;
+            /* --_idleThreadNum */
+            if (!isPop) return;              // được đánh thức để thoát
+        }
+    };
+    _threads[tid].reset(ccnew std::thread(f));
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.C.1: The worker loop (idle counting abbreviated)</span><span data-lang="ja" >リスト 1.C.1:ワーカーのループ(アイドル数の管理は省略)</span><span data-lang="vi">Listing 1.C.1: Vòng lặp của worker (phần đếm luồng rảnh được viết tắt)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>If the loop looks familiar, it may be because it closely follows CTPL, a small open-source thread pool from the C++11 era; even several comments match. Its structure is sound. The essential detail is that the predicate passed to <code>_cv.wait</code> <em>pops</em> the task itself, while holding <code>_mutex</code>. On the other side, <code>pushTask</code> pushes into the queue and then locks <code>_mutex</code> to call <code>notify_one()</code>. A worker holds <code>_mutex</code> from the moment it checks the queue until it is actually asleep, so the pusher cannot slip its notification into that gap. This is the same lost-wakeup defence as <code>kick()</code> in §1.3.3, and Appendix 1.D.5 takes it apart in detail.</p>
+        <p>The state of each worker is easiest to see as a diagram. Note the two separate exits: <code>abort</code> is checked after every task, so a thread being retired leaves even if work remains; <code>_isDone</code> is only seen while sleeping, so at shutdown each worker first drains whatever it can.</p>
+      </div><div data-lang="ja" >
+        <p>このループに見覚えがあるとしたら、C++11 時代の小さなオープンソースのスレッドプール CTPL をよく踏襲しているからかもしれない。いくつかのコメントまで一致している。構造は健全だ。肝心な細部は、<code>_cv.wait</code> に渡す述語が <code>_mutex</code> を持ったまま、タスクを自分で <em>pop</em> することである。反対側では、<code>pushTask</code> がキューに push してから <code>_mutex</code> をロックして <code>notify_one()</code> を呼ぶ。ワーカーはキューを確認した瞬間から実際に眠るまで <code>_mutex</code> を持っているので、push する側はその隙間に通知を滑り込ませることができない。これは §1.3.3 の <code>kick()</code> と同じ起床取りこぼし対策であり、付録 1.D.5 で詳しく分解する。</p>
+        <p>各ワーカーの状態は図にするといちばんわかりやすい。出口が二つ別々にあることに注意してほしい。<code>abort</code> はタスクのたびに確認されるので、引退させられるスレッドは仕事が残っていても出ていく。<code>_isDone</code> は眠っているあいだにしか見えないので、終了時には各ワーカーはまずできるだけキューを空にする。</p>
+</div>
+      <div data-lang="vi">
+        <p>Nếu vòng lặp này trông quen, có thể là vì nó bám sát CTPL, một thread pool mã nguồn mở nhỏ từ thời C++11; thậm chí vài dòng chú thích cũng trùng. Cấu trúc của nó vững vàng. Chi tiết cốt lõi là predicate truyền cho <code>_cv.wait</code> tự <em>pop</em> tác vụ, trong khi đang giữ <code>_mutex</code>. Ở phía bên kia, <code>pushTask</code> đẩy vào hàng đợi rồi khóa <code>_mutex</code> để gọi <code>notify_one()</code>. Một worker giữ <code>_mutex</code> từ lúc nó kiểm tra hàng đợi cho tới khi thật sự đã ngủ, nên người đẩy không thể chen thông báo của mình vào khe hở đó. Đây chính là cách phòng chống mất tín hiệu đánh thức giống <code>kick()</code> ở §1.3.3, và Phụ lục 1.D.5 sẽ mổ xẻ nó chi tiết.</p>
+        <p>Trạng thái của mỗi worker dễ thấy nhất qua sơ đồ. Để ý hai lối thoát riêng biệt: <code>abort</code> được kiểm tra sau mỗi tác vụ, nên một luồng đang bị cho nghỉ sẽ rời đi dù vẫn còn việc; còn <code>_isDone</code> chỉ được thấy khi đang ngủ, nên lúc tắt, mỗi worker sẽ xả hết những gì nó lấy được trước.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 226" role="img" aria-label="LegacyThreadPool worker state machine">
+          <defs>
+            <marker id="ah-c-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+            <marker id="ah-c-2w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+          </defs>
+          <circle cx="30" cy="70" r="8" class="c-main"/>
+          <rect class="c-wrk" x="90" y="44" width="180" height="52" rx="26"/>
+          <rect class="c-main" x="390" y="44" width="180" height="52" rx="26"/>
+          <circle cx="620" cy="180" r="12" class="c-warn"/>
+          <circle cx="620" cy="180" r="6" class="c-warn"/>
+          <path class="ln" d="M40,70 H86" marker-end="url(#ah-c-2)"/>
+          <path class="ln" d="M272,62 H386" marker-end="url(#ah-c-2)"/>
+          <path class="ln" d="M386,82 H272" marker-end="url(#ah-c-2)"/>
+          <path class="ln" d="M150,42 C150,8 210,8 210,42" marker-end="url(#ah-c-2)"/>
+          <path class="ln-warn" d="M180,98 V180 H604" marker-end="url(#ah-c-2w)"/>
+          <path class="ln-warn" d="M480,98 V150 Q480,164 494,164 H604 Q612,164 612,168" marker-end="url(#ah-c-2w)"/>
+          <text class="t-mono t-s" x="180" y="75" text-anchor="middle">run task</text>
+          <text class="t-mono t-s" x="480" y="75" text-anchor="middle">_cv.wait(…)</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="180" y="14" text-anchor="middle">pop succeeded: next task</text>
+            <text class="t-s" x="329" y="56" text-anchor="middle">queue empty: idle = true</text>
+            <text class="t-s" x="329" y="98" text-anchor="middle">predicate popped a task</text>
+            <text class="t-s t-warn" x="190" y="140">after a task, abort is set:</text>
+            <text class="t-s t-warn" x="190" y="156">leave even if the queue is not empty</text>
+            <text class="t-s t-warn" x="490" y="128">woken by _isDone or abort,</text>
+            <text class="t-s t-warn" x="490" y="144">nothing popped</text>
+            <text class="t-s t-muted" x="10" y="212">One thread per state machine. Shutdown (_isDone) can only reach a sleeping worker, so workers finish what they hold first.</text>
+          </g><g data-lang="ja" >
+            <text class="t-s" x="180" y="14" text-anchor="middle">pop 成功:次のタスク</text>
+            <text class="t-s" x="329" y="56" text-anchor="middle">キューが空:idle = true</text>
+            <text class="t-s" x="329" y="98" text-anchor="middle">述語がタスクを pop した</text>
+            <text class="t-s t-warn" x="190" y="140">タスクの後、abort が立っている:</text>
+            <text class="t-s t-warn" x="190" y="156">キューが空でなくても出る</text>
+            <text class="t-s t-warn" x="490" y="128">_isDone か abort で起床、</text>
+            <text class="t-s t-warn" x="490" y="144">何も pop していない</text>
+            <text class="t-s t-muted" x="10" y="212">スレッド一本に状態機械一つ。終了(_isDone)は眠っているワーカーにしか届かないので、ワーカーは手持ちを先に終える。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="180" y="14" text-anchor="middle">pop được: tác vụ kế tiếp</text>
+            <text class="t-s" x="329" y="56" text-anchor="middle">hàng đợi rỗng: idle = true</text>
+            <text class="t-s" x="329" y="98" text-anchor="middle">predicate pop được tác vụ</text>
+            <text class="t-s t-warn" x="190" y="140">sau một tác vụ, abort đã bật:</text>
+            <text class="t-s t-warn" x="190" y="156">rời đi dù hàng đợi chưa rỗng</text>
+            <text class="t-s t-warn" x="490" y="128">bị đánh thức bởi _isDone hoặc</text>
+            <text class="t-s t-warn" x="490" y="144">abort, không pop được gì</text>
+            <text class="t-s t-muted" x="10" y="212">Mỗi luồng một máy trạng thái. Lệnh tắt (_isDone) chỉ chạm được worker đang ngủ, nên worker làm xong việc đang cầm trước.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.C.2: The life of one LegacyThreadPool worker. Red arrows end the thread.</span><span data-lang="ja" >図 1.C.2:LegacyThreadPool のワーカー一本の一生。赤い矢印はスレッドを終わらせる。</span><span data-lang="vi">Hình 1.C.2: Cuộc đời của một worker trong LegacyThreadPool. Mũi tên đỏ kết thúc luồng.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Two costs are worth noticing. Each task makes at least two heap allocations: <code>pushTask</code> wraps the caller’s <code>std::function</code> in a lambda and stores that in a <em>new</em> heap-allocated <code>std::function</code>, whose pointer goes into the queue. And the idle count lives in a plain <code>int</code> with its own mutex, next to a vector of atomic idle flags that hold almost the same information. Neither matters at a few image loads per second; both would matter in a job system.</p>
+      </div><div data-lang="ja" >
+        <p>二つのコストに気づいておく価値がある。タスク一つにつき、少なくとも二回のヒープ確保が行われる。<code>pushTask</code> は呼び出し側の <code>std::function</code> をラムダで包み、それを<em>新たに</em>ヒープに確保した <code>std::function</code> に保存し、そのポインタがキューに入る。そしてアイドル数は専用のミューテックスを持つただの <code>int</code> に置かれ、その隣にはほぼ同じ情報を持つアトミックなアイドルフラグの vector がある。毎秒数回の画像ロードではどちらも問題にならないが、ジョブシステムならどちらも問題になる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Có hai chi phí đáng để ý. Mỗi tác vụ tốn ít nhất hai lần cấp phát heap: <code>pushTask</code> bọc <code>std::function</code> của người gọi trong một lambda rồi lưu lambda đó vào một <code>std::function</code> <em>mới</em> cấp phát trên heap, và con trỏ của nó đi vào hàng đợi. Còn số luồng rảnh nằm trong một <code>int</code> thường với mutex riêng, đặt cạnh một vector các cờ rảnh atomic chứa gần như cùng thông tin. Không cái nào đáng kể với vài lần tải ảnh mỗi giây; cả hai đều đáng kể nếu đây là job system.</p>
+      </div>
+
+      <h2 id="c-resize"><span class="sec-num">1.C.3</span><span data-lang="en" class="lang-active">Growing and shrinking, only on demand</span><span data-lang="ja" >増やすのも縮めるのも、要求があったときだけ</span><span data-lang="vi">Nở ra và co lại, chỉ khi có yêu cầu</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>A cached pool decides its size in exactly one place, at the top of <code>pushTask</code>:</p>
+      </div><div data-lang="ja" >
+        <p>キャッシュ型のプールは、自分のサイズをちょうど一か所、<code>pushTask</code> の冒頭で決める:</p>
+</div>
+      <div data-lang="vi">
+        <p>Một pool kiểu cached quyết định kích thước của mình ở đúng một chỗ, ngay đầu <code>pushTask</code>:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void LegacyThreadPool::pushTask(
+        const std::function&lt;void(int)&gt; &amp;runnable, TaskType type) {
+    if (!_isFixedSize) {
+        int idleNum = /* _idleThreadNum, read under its mutex */;
+        if (idleNum &gt; _minThreadNum) {           // too many idle?
+            if (_taskQueue.empty()) {
+                float seconds = /* now - _lastShrinkTime */;
+                if (seconds &gt; _shrinkInterval) {
+                    tryShrinkPool();             // joins threads HERE
+                    _lastShrinkTime = now;
+                }
+            }
+        } else if (idleNum == 0) {               // nobody free?
+            stretchPool(_stretchStep);           // start more
+        }
+    }
+    auto callback = ccnew std::function&lt;void(int)&gt;(
+        [runnable](int tid) { runnable(tid); });
+    _taskQueue.push({type, callback});
+    {
+        std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+        _cv.notify_one();
+    }
+}
+
+bool LegacyThreadPool::tryShrinkPool() {
+    int maxThreadNumToJoin =
+        std::min(_initedThreadNum - _minThreadNum, _shrinkStep);
+    /* set abort on up to maxThreadNumToJoin idle threads,
+       notify_all, then join each of them */
+    return _initedThreadNum &lt;= _minThreadNum;
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>void LegacyThreadPool::pushTask(
+        const std::function&lt;void(int)&gt; &amp;runnable, TaskType type) {
+    if (!_isFixedSize) {
+        int idleNum = /* _idleThreadNum、ミューテックス下で読む */;
+        if (idleNum &gt; _minThreadNum) {           // アイドル過多?
+            if (_taskQueue.empty()) {
+                float seconds = /* now - _lastShrinkTime */;
+                if (seconds &gt; _shrinkInterval) {
+                    tryShrinkPool();             // ここで join する
+                    _lastShrinkTime = now;
+                }
+            }
+        } else if (idleNum == 0) {               // 誰も空いていない?
+            stretchPool(_stretchStep);           // さらに開始
+        }
+    }
+    auto callback = ccnew std::function&lt;void(int)&gt;(
+        [runnable](int tid) { runnable(tid); });
+    _taskQueue.push({type, callback});
+    {
+        std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+        _cv.notify_one();
+    }
+}
+
+bool LegacyThreadPool::tryShrinkPool() {
+    int maxThreadNumToJoin =
+        std::min(_initedThreadNum - _minThreadNum, _shrinkStep);
+    /* 最大 maxThreadNumToJoin 本のアイドルスレッドに abort を立て、
+       notify_all し、それぞれを join する */
+    return _initedThreadNum &lt;= _minThreadNum;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void LegacyThreadPool::pushTask(
+        const std::function&lt;void(int)&gt; &amp;runnable, TaskType type) {
+    if (!_isFixedSize) {
+        int idleNum = /* _idleThreadNum, đọc dưới mutex của nó */;
+        if (idleNum &gt; _minThreadNum) {           // rảnh quá nhiều?
+            if (_taskQueue.empty()) {
+                float seconds = /* now - _lastShrinkTime */;
+                if (seconds &gt; _shrinkInterval) {
+                    tryShrinkPool();             // join luồng NGAY ĐÂY
+                    _lastShrinkTime = now;
+                }
+            }
+        } else if (idleNum == 0) {               // không ai rảnh?
+            stretchPool(_stretchStep);           // khởi động thêm
+        }
+    }
+    auto callback = ccnew std::function&lt;void(int)&gt;(
+        [runnable](int tid) { runnable(tid); });
+    _taskQueue.push({type, callback});
+    {
+        std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+        _cv.notify_one();
+    }
+}
+
+bool LegacyThreadPool::tryShrinkPool() {
+    int maxThreadNumToJoin =
+        std::min(_initedThreadNum - _minThreadNum, _shrinkStep);
+    /* bật abort cho tối đa maxThreadNumToJoin luồng rảnh,
+       notify_all, rồi join từng luồng */
+    return _initedThreadNum &lt;= _minThreadNum;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.C.2: The resize policy lives inside pushTask (logging and timing removed)</span><span data-lang="ja" >リスト 1.C.2:サイズ変更の方針は pushTask の中にある(ログと計時は削除)</span><span data-lang="vi">Listing 1.C.2: Chính sách đổi kích thước nằm trong pushTask (bỏ phần log và đo thời gian)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: the Android audio pool, (1, 8, 5, 2, 2)</p>
+          <p><code>AudioPlayerProvider</code> creates <code>newCachedThreadPool(1, 8, 5, 2, 2)</code>: start with 1 thread, never more than 8, shrink at most every 5 s, stop 2 at a time, start 2 at a time. A level loads and asks for several sounds:</p>
+          <ol>
+            <li><strong>t = 0 s.</strong> Pool created; thread 0 starts and goes idle. Threads alive: 1.</li>
+            <li><strong>t = 0.1 s, task A.</strong> idle = 1. Is 1 &gt; min (1)? No. Is it 0? No. No resize. Thread 0 takes A.</li>
+            <li><strong>t = 0.2 s, task B.</strong> Thread 0 is still busy: idle = 0, so <code>stretchPool(2)</code> starts threads 1 and 2. Alive: 3. Thread 1 takes B.</li>
+            <li><strong>t = 0.3 s, tasks C and D.</strong> For C, idle = 1 (thread 2): no resize, thread 2 takes it. For D, idle = 0: two more threads, 3 and 4. Alive: 5.</li>
+            <li><strong>t = 1 s.</strong> All tasks done. Five threads idle, and the pool does nothing about it, because it only reconsiders its size inside <code>pushTask</code>.</li>
+            <li><strong>t = 30 s, task E</strong> (the next sound). idle = 5 &gt; 1, the queue is empty, and 30 s have passed since the last shrink (the creation time counts as one). <code>tryShrinkPool()</code>: min(5 − 1, 2) = 2 threads get <code>abort</code>, are woken and joined, <em>on the calling thread, before E is even queued</em>. Alive: 3.</li>
+            <li><strong>t = 31 s, task F.</strong> idle = 3 &gt; 1, but only 1 s since the last shrink: nothing. </li>
+            <li><strong>t = 40 s, task G.</strong> idle = 3, 10 s since the last shrink: stop 2 more. Alive: 1, the minimum.</li>
+          </ol>
+          <p>So the pool grows instantly and shrinks lazily, and both happen in the caller. Growing is cheap: creating a thread takes tens of microseconds. Shrinking means waiting for two threads to wake up and exit, also short, but it is a <code>join</code> on whatever thread called <code>pushTask</code>.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <div class="worked">
+          <p class="worked-title">具体例:Android の音声プール (1, 8, 5, 2, 2)</p>
+          <p><code>AudioPlayerProvider</code> は <code>newCachedThreadPool(1, 8, 5, 2, 2)</code> を作る。1 スレッドで始まり、8 を超えず、縮小は最短でも 5 秒おき、止めるのも始めるのも 2 本ずつ。レベルがロードされ、いくつかのサウンドを要求する:</p>
+          <ol>
+            <li><strong>t = 0 s。</strong>プールが作られ、スレッド 0 が開始してアイドルになる。生存スレッド:1。</li>
+            <li><strong>t = 0.1 s、タスク A。</strong>idle = 1。1 &gt; min (1) か? いいえ。0 か? いいえ。サイズ変更なし。スレッド 0 が A を取る。</li>
+            <li><strong>t = 0.2 s、タスク B。</strong>スレッド 0 はまだ忙しい:idle = 0 なので、<code>stretchPool(2)</code> がスレッド 1 と 2 を開始する。生存:3。スレッド 1 が B を取る。</li>
+            <li><strong>t = 0.3 s、タスク C と D。</strong>C では idle = 1(スレッド 2):サイズ変更なし、スレッド 2 が取る。D では idle = 0:さらに 2 本、スレッド 3 と 4。生存:5。</li>
+            <li><strong>t = 1 s。</strong>すべてのタスクが完了。5 本のスレッドがアイドルだが、プールは何もしない。サイズを見直すのは <code>pushTask</code> の中だけだからだ。</li>
+            <li><strong>t = 30 s、タスク E</strong>(次のサウンド)。idle = 5 &gt; 1、キューは空、前回の縮小から 30 秒経過(生成時刻を一回目と数える)。<code>tryShrinkPool()</code>:min(5 − 1, 2) = 2 本のスレッドに <code>abort</code> が立ち、起こされて join される。<em>呼び出したスレッドの上で、E がキューに入る前に</em>。生存:3。</li>
+            <li><strong>t = 31 s、タスク F。</strong>idle = 3 &gt; 1 だが、前回の縮小から 1 秒しか経っていない:何もしない。</li>
+            <li><strong>t = 40 s、タスク G。</strong>idle = 3、前回の縮小から 10 秒:さらに 2 本止める。生存:1、最小値。</li>
+          </ol>
+          <p>つまりプールは即座に増え、のんびり縮み、どちらも呼び出し側で起こる。増やすのは安い。スレッドの生成には数十マイクロ秒しかかからない。縮めるには二本のスレッドが起きて終了するのを待つ必要がある。これも短いが、<code>pushTask</code> を呼んだスレッドがどれであれ、そのスレッド上での <code>join</code> になる。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: pool âm thanh Android, (1, 8, 5, 2, 2)</p>
+          <p><code>AudioPlayerProvider</code> tạo <code>newCachedThreadPool(1, 8, 5, 2, 2)</code>: bắt đầu với 1 luồng, không bao giờ quá 8, co tối đa mỗi 5 giây một lần, mỗi lần dừng 2, mỗi lần mở thêm 2. Một màn chơi được tải và xin vài âm thanh:</p>
+          <ol>
+            <li><strong>t = 0 s.</strong> Tạo pool; luồng 0 khởi động rồi rảnh. Số luồng sống: 1.</li>
+            <li><strong>t = 0,1 s, tác vụ A.</strong> idle = 1. 1 &gt; min (1)? Không. Bằng 0? Không. Không đổi kích thước. Luồng 0 nhận A.</li>
+            <li><strong>t = 0,2 s, tác vụ B.</strong> Luồng 0 vẫn bận: idle = 0, nên <code>stretchPool(2)</code> khởi động luồng 1 và 2. Sống: 3. Luồng 1 nhận B.</li>
+            <li><strong>t = 0,3 s, tác vụ C và D.</strong> Với C, idle = 1 (luồng 2): không đổi, luồng 2 nhận. Với D, idle = 0: thêm hai luồng nữa, 3 và 4. Sống: 5.</li>
+            <li><strong>t = 1 s.</strong> Mọi tác vụ xong. Năm luồng rảnh, và pool không làm gì cả, vì nó chỉ xem xét lại kích thước bên trong <code>pushTask</code>.</li>
+            <li><strong>t = 30 s, tác vụ E</strong> (âm thanh kế tiếp). idle = 5 &gt; 1, hàng đợi rỗng, và đã 30 giây kể từ lần co trước (thời điểm tạo được tính là một lần). <code>tryShrinkPool()</code>: min(5 − 1, 2) = 2 luồng bị bật <code>abort</code>, bị đánh thức và join, <em>trên luồng gọi, trước cả khi E được xếp hàng</em>. Sống: 3.</li>
+            <li><strong>t = 31 s, tác vụ F.</strong> idle = 3 &gt; 1, nhưng mới 1 giây kể từ lần co trước: không làm gì.</li>
+            <li><strong>t = 40 s, tác vụ G.</strong> idle = 3, đã 10 giây: dừng thêm 2. Sống: 1, mức tối thiểu.</li>
+          </ol>
+          <p>Vậy là pool nở ra tức thì và co lại một cách lười biếng, và cả hai đều xảy ra trên luồng gọi. Nở ra thì rẻ: tạo một luồng mất vài chục micro giây. Co lại nghĩa là chờ hai luồng thức dậy và thoát, cũng ngắn, nhưng đó là một lần <code>join</code> trên bất kỳ luồng nào đã gọi <code>pushTask</code>.</p>
+        </div>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 214" role="img" aria-label="Thread count of a cached pool over time">
+          <path class="ln" d="M60,170 H670"/>
+          <path class="ln" d="M60,170 V20"/>
+          <g class="t-mono t-s t-muted">
+            <text x="52" y="174" text-anchor="end">0</text><text x="52" y="146" text-anchor="end">1</text><text x="52" y="90" text-anchor="end">3</text><text x="52" y="34" text-anchor="end">5</text>
+          </g>
+          <path class="ln-main" d="M60,142 H110 V86 H140 V30 H420 V86 H560 V142 H670" style="stroke-width:2.5"/>
+          <g class="t-mono t-s">
+            <text x="80" y="190" text-anchor="middle">A</text><text x="110" y="190" text-anchor="middle">B</text><text x="140" y="190" text-anchor="middle">C,D</text>
+            <text x="420" y="190" text-anchor="middle">E</text><text x="470" y="190" text-anchor="middle">F</text><text x="560" y="190" text-anchor="middle">G</text>
+          </g>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s t-b" x="66" y="14">threads alive</text>
+            <text class="t-s" x="220" y="24">5 threads, all idle from t = 1 s to t = 30 s</text>
+            <text class="t-s t-muted" x="220" y="50">no push, no shrink</text>
+            <text class="t-s" x="428" y="80">shrink by 2</text>
+            <text class="t-s t-muted" x="476" y="116">F: too soon</text>
+            <text class="t-s" x="566" y="136">shrink by 2</text>
+            <text class="t-s t-muted" x="60" y="206">A … G: pushTask calls (time axis not to scale)</text>
+          </g><g data-lang="ja" >
+            <text class="t-s t-b" x="66" y="14">生存スレッド数</text>
+            <text class="t-s" x="220" y="24">5 本、t = 1 s から t = 30 s まで全部アイドル</text>
+            <text class="t-s t-muted" x="220" y="50">push なし、縮小なし</text>
+            <text class="t-s" x="428" y="80">2 本縮小</text>
+            <text class="t-s t-muted" x="476" y="116">F:早すぎる</text>
+            <text class="t-s" x="566" y="136">2 本縮小</text>
+            <text class="t-s t-muted" x="60" y="206">A … G:pushTask の呼び出し(時間軸は縮尺どおりではない)</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s t-b" x="66" y="14">số luồng sống</text>
+            <text class="t-s" x="220" y="24">5 luồng, rảnh hết từ t = 1 s tới t = 30 s</text>
+            <text class="t-s t-muted" x="220" y="50">không push thì không co</text>
+            <text class="t-s" x="428" y="80">co 2</text>
+            <text class="t-s t-muted" x="476" y="116">F: quá sớm</text>
+            <text class="t-s" x="566" y="136">co 2</text>
+            <text class="t-s t-muted" x="60" y="206">A … G: các lần gọi pushTask (trục thời gian không đúng tỉ lệ)</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.C.3: The worked example as a chart. Growth follows pushes immediately; shrinkage waits for a push and for the interval.</span><span data-lang="ja" >図 1.C.3:具体例をグラフにしたもの。増加は push の直後に起こり、縮小は push と間隔の両方を待つ。</span><span data-lang="vi">Hình 1.C.3: Ví dụ cụ thể vẽ thành biểu đồ. Việc nở ra bám sát các lần push ngay lập tức; việc co lại phải chờ một lần push và chờ đủ khoảng thời gian.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>One more function deserves a mention: <code>stopTasksByType(type)</code> pops the entire queue, deletes the tasks of that type, and pushes the rest back. It is how networking code can cancel pending requests. It cancels only what has not started; a task already running finishes. That is the only kind of cancellation a thread pool can offer safely, and it is worth stating in the interface of any pool you write.</p>
+      </div><div data-lang="ja" >
+        <p>もう一つ触れておくべき関数がある。<code>stopTasksByType(type)</code> はキュー全体を pop し、その種類のタスクを削除して、残りを push し直す。ネットワークのコードが保留中のリクエストを取り消すのはこの方法である。取り消せるのは始まっていないものだけで、すでに実行中のタスクは最後まで走る。スレッドプールが安全に提供できる取り消しはこの種類だけであり、自分で書くどんなプールでも、インターフェースに明記しておく価値がある。</p>
+</div>
+      <div data-lang="vi">
+        <p>Còn một hàm đáng nhắc: <code>stopTasksByType(type)</code> pop toàn bộ hàng đợi, xóa các tác vụ thuộc loại đó, rồi đẩy phần còn lại vào lại. Đây là cách mã mạng có thể hủy các yêu cầu đang chờ. Nó chỉ hủy những gì chưa bắt đầu; tác vụ đang chạy vẫn chạy cho xong. Đó là kiểu hủy duy nhất mà một thread pool có thể cung cấp một cách an toàn, và nó đáng được ghi rõ trong giao diện của bất kỳ pool nào bạn viết.</p>
+      </div>
+
+      <h2 id="c-modern"><span class="sec-num">1.C.4</span><span data-lang="en" class="lang-active">cc::ThreadPool: modern, unused, and broken</span><span data-lang="ja" >cc::ThreadPool:モダンで、使われておらず、壊れている</span><span data-lang="vi">cc::ThreadPool: hiện đại, không ai dùng, và bị hỏng</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Next to the message queue in <code>base/threading/</code> sits a newer pool written in the same style: a lock-free <code>moodycamel::ConcurrentQueue</code>, the engine’s own <code>ConditionVariable</code> wrapper, and results returned as <code>std::future</code>s. Nothing in the engine creates one. It is worth reading anyway, because it shows how two small mistakes can hide in fifty clean-looking lines.</p>
+      </div><div data-lang="ja" >
+        <p><code>base/threading/</code> のメッセージキューの隣に、同じスタイルで書かれた新しいプールがある。ロックフリーの <code>moodycamel::ConcurrentQueue</code>、エンジン独自の <code>ConditionVariable</code> ラッパー、そして <code>std::future</code> で返される結果。エンジンの中でこれを作るものは何もない。それでも読む価値がある。きれいに見える五十行の中に、二つの小さな誤りがどう隠れうるかを示しているからだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Nằm cạnh hàng đợi thông điệp trong <code>base/threading/</code> là một pool mới hơn, viết cùng phong cách: một <code>moodycamel::ConcurrentQueue</code> không khóa, lớp bọc <code>ConditionVariable</code> của chính engine, và kết quả trả về dưới dạng <code>std::future</code>. Không chỗ nào trong engine tạo ra nó. Dù vậy vẫn đáng đọc, vì nó cho thấy hai lỗi nhỏ có thể ẩn trong năm mươi dòng trông rất sạch sẽ như thế nào.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (base/threading/ThreadPool.h)
+using Task = std::function&lt;void()&gt;;
+moodycamel::ConcurrentQueue&lt;Task&gt; _tasks{};
+ccstd::list&lt;std::thread&gt; _workers{};
+ConditionVariable _event{};        // mutex + condition_variable;
+                                   // signal()/signalAll() lock it
+std::atomic&lt;bool&gt; _running{false};
+static uint8_t const CPU_CORE_COUNT;   // note: 8 bits
+static uint8_t const MAX_THREAD_COUNT;</code></pre>
+<pre><code>uint8_t const ThreadPool::CPU_CORE_COUNT =
+    std::thread::hardware_concurrency();
+uint8_t const ThreadPool::MAX_THREAD_COUNT = CPU_CORE_COUNT - 1;
+
+template &lt;typename Function, typename... Args&gt;
+auto ThreadPool::dispatchTask(Function &amp;&amp;func, Args &amp;&amp;...args)
+        -&gt; std::future&lt;decltype(func(std::forward&lt;Args&gt;(args)...))&gt; {
+    using ReturnType = decltype(func(std::forward&lt;Args&gt;(args)...));
+    auto task = std::make_shared&lt;std::packaged_task&lt;ReturnType()&gt;&gt;(
+        std::bind(std::forward&lt;Function&gt;(func),
+                  std::forward&lt;Args&gt;(args)...));
+    _tasks.enqueue([task]() { (*task)(); });
+    _event.signal();
+    return task-&gt;get_future();
+}
+
+void ThreadPool::stop() {
+    if (!_running) return;
+    _running = false;
+    _event.signalAll();
+    for (auto &amp;worker : _workers)
+        if (worker.joinable()) worker.join();
+    _workers.clear();
+}
+
+// the body of every worker thread, created in start()
+while (_running) {
+    Task task = nullptr;
+    if (_tasks.try_dequeue(task)) {
+        task();
+    } else {
+        // Double Check
+        _event.wait([this]() { return _tasks.size_approx() != 0; });
+    }
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(base/threading/ThreadPool.h)
+using Task = std::function&lt;void()&gt;;
+moodycamel::ConcurrentQueue&lt;Task&gt; _tasks{};
+ccstd::list&lt;std::thread&gt; _workers{};
+ConditionVariable _event{};        // mutex + condition_variable。
+                                   // signal()/signalAll() がロックする
+std::atomic&lt;bool&gt; _running{false};
+static uint8_t const CPU_CORE_COUNT;   // 注意: 8 ビット
+static uint8_t const MAX_THREAD_COUNT;</code></pre>
+<pre><code>uint8_t const ThreadPool::CPU_CORE_COUNT =
+    std::thread::hardware_concurrency();
+uint8_t const ThreadPool::MAX_THREAD_COUNT = CPU_CORE_COUNT - 1;
+
+template &lt;typename Function, typename... Args&gt;
+auto ThreadPool::dispatchTask(Function &amp;&amp;func, Args &amp;&amp;...args)
+        -&gt; std::future&lt;decltype(func(std::forward&lt;Args&gt;(args)...))&gt; {
+    using ReturnType = decltype(func(std::forward&lt;Args&gt;(args)...));
+    auto task = std::make_shared&lt;std::packaged_task&lt;ReturnType()&gt;&gt;(
+        std::bind(std::forward&lt;Function&gt;(func),
+                  std::forward&lt;Args&gt;(args)...));
+    _tasks.enqueue([task]() { (*task)(); });
+    _event.signal();
+    return task-&gt;get_future();
+}
+
+void ThreadPool::stop() {
+    if (!_running) return;
+    _running = false;
+    _event.signalAll();
+    for (auto &amp;worker : _workers)
+        if (worker.joinable()) worker.join();
+    _workers.clear();
+}
+
+// start() で作られる各ワーカースレッドの本体
+while (_running) {
+    Task task = nullptr;
+    if (_tasks.try_dequeue(task)) {
+        task();
+    } else {
+        // Double Check
+        _event.wait([this]() { return _tasks.size_approx() != 0; });
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (base/threading/ThreadPool.h)
+using Task = std::function&lt;void()&gt;;
+moodycamel::ConcurrentQueue&lt;Task&gt; _tasks{};
+ccstd::list&lt;std::thread&gt; _workers{};
+ConditionVariable _event{};        // mutex + condition_variable;
+                                   // signal()/signalAll() có khóa
+std::atomic&lt;bool&gt; _running{false};
+static uint8_t const CPU_CORE_COUNT;   // chú ý: 8 bit
+static uint8_t const MAX_THREAD_COUNT;</code></pre>
+<pre><code>uint8_t const ThreadPool::CPU_CORE_COUNT =
+    std::thread::hardware_concurrency();
+uint8_t const ThreadPool::MAX_THREAD_COUNT = CPU_CORE_COUNT - 1;
+
+template &lt;typename Function, typename... Args&gt;
+auto ThreadPool::dispatchTask(Function &amp;&amp;func, Args &amp;&amp;...args)
+        -&gt; std::future&lt;decltype(func(std::forward&lt;Args&gt;(args)...))&gt; {
+    using ReturnType = decltype(func(std::forward&lt;Args&gt;(args)...));
+    auto task = std::make_shared&lt;std::packaged_task&lt;ReturnType()&gt;&gt;(
+        std::bind(std::forward&lt;Function&gt;(func),
+                  std::forward&lt;Args&gt;(args)...));
+    _tasks.enqueue([task]() { (*task)(); });
+    _event.signal();
+    return task-&gt;get_future();
+}
+
+void ThreadPool::stop() {
+    if (!_running) return;
+    _running = false;
+    _event.signalAll();
+    for (auto &amp;worker : _workers)
+        if (worker.joinable()) worker.join();
+    _workers.clear();
+}
+
+// thân của mọi luồng worker, được tạo trong start()
+while (_running) {
+    Task task = nullptr;
+    if (_tasks.try_dequeue(task)) {
+        task();
+    } else {
+        // Double Check
+        _event.wait([this]() { return _tasks.size_approx() != 0; });
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.C.3: The unused modern pool (asserts removed)</span><span data-lang="ja" >リスト 1.C.3:使われていないモダンなプール(アサートは削除)</span><span data-lang="vi">Listing 1.C.3: Pool hiện đại không ai dùng (bỏ các assert)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p><code>dispatchTask</code> is the nice part. <code>std::bind</code> glues the function and its arguments into one callable with no parameters. <code>std::packaged_task</code> wraps it so that calling it stores the return value (or the exception) in a shared state. <code>get_future()</code> hands the caller the other end of that state. The <code>shared_ptr</code> is there because a <code>packaged_task</code> cannot be copied, while <code>std::function</code> requires a copyable callable. So <code>auto f = pool.dispatchTask(decode, file);</code> later lets you <code>f.get()</code> the result, which <code>LegacyThreadPool</code> cannot do at all.</p>
+        <div class="callout">
+          <p class="callout-title">Crack in the wall: <code>stop()</code> never returns</p>
+          <p>Follow one idle worker through <code>stop()</code>:</p>
+          <ol>
+            <li>The worker found the queue empty and is asleep inside <code>_event.wait(pred)</code>.</li>
+            <li><code>stop()</code> sets <code>_running = false</code> and calls <code>signalAll()</code>. The worker wakes up.</li>
+            <li>Before returning, <code>wait</code> re-checks the predicate: <code>_tasks.size_approx() != 0</code>. The queue is still empty, so the predicate is false, and the worker <strong>goes back to sleep</strong>. It never gets to the <code>while (_running)</code> test.</li>
+            <li><code>stop()</code> calls <code>join()</code> on that worker and waits forever.</li>
+          </ol>
+          <p>The predicate must also accept the shutdown condition: <code>return !_running || _tasks.size_approx() != 0;</code>. Is that enough? <code>stop()</code> writes <code>_running</code> <em>without</em> holding the condition variable’s mutex, which is usually a warning sign. Here it is safe only because <code>signalAll()</code> takes the mutex: a worker holds it from checking the predicate until it is asleep, so either it sees <code>_running == false</code>, or it is already asleep when the notification arrives. Appendix 1.D.5 explains this rule.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Worked example: <code>uint8_t</code> worker counts</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>hardware_concurrency()</code></th><th><code>CPU_CORE_COUNT</code> (uint8_t)</th><th><code>MAX_THREAD_COUNT</code></th><th>Effect</th></tr></thead>
+              <tbody>
+                <tr><td>8</td><td>8</td><td>7</td><td>As intended.</td></tr>
+                <tr><td>1</td><td>1</td><td><strong>0</strong></td><td><code>start()</code> creates no workers. Every task waits forever, and so does anyone calling <code>future.get()</code>.</td></tr>
+                <tr><td>0 (unknown)</td><td>0</td><td><strong>255</strong></td><td>0 − 1 wraps around to 255 in 8 bits.</td></tr>
+                <tr><td>256 (large server)</td><td><strong>0</strong></td><td><strong>255</strong></td><td>256 does not fit in 8 bits and becomes 0 before the subtraction.</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>The same family of mistake as the job system’s <code>max(2u, hw − 2u)</code> (§1.B.3), made worse by a type that is too small. Nobody has hit it because nobody uses this pool. Code without callers is also code without tests.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p><code>dispatchTask</code> はよくできた部分である。<code>std::bind</code> は関数とその引数を、パラメータを持たない一つの呼び出し可能オブジェクトに貼り合わせる。<code>std::packaged_task</code> はそれを包み、呼び出すと戻り値(または例外)を共有状態に保存するようにする。<code>get_future()</code> はその状態のもう一方の端を呼び出し側に渡す。<code>shared_ptr</code> があるのは、<code>packaged_task</code> はコピーできないのに、<code>std::function</code> はコピー可能な呼び出し可能オブジェクトを要求するからだ。こうして <code>auto f = pool.dispatchTask(decode, file);</code> と書けば、後で <code>f.get()</code> で結果を受け取れる。<code>LegacyThreadPool</code> にはまったくできないことである。</p>
+        <div class="callout">
+          <p class="callout-title">壁のひび:<code>stop()</code> が戻らない</p>
+          <p>アイドルのワーカー一本を <code>stop()</code> に沿って追いかけてみよう:</p>
+          <ol>
+            <li>ワーカーはキューが空だと知り、<code>_event.wait(pred)</code> の中で眠っている。</li>
+            <li><code>stop()</code> が <code>_running = false</code> を設定し、<code>signalAll()</code> を呼ぶ。ワーカーが目を覚ます。</li>
+            <li>戻る前に、<code>wait</code> は述語 <code>_tasks.size_approx() != 0</code> を再確認する。キューはまだ空なので述語は false で、ワーカーは<strong>再び眠りにつく</strong>。<code>while (_running)</code> の判定にたどり着くことはない。</li>
+            <li><code>stop()</code> はそのワーカーに <code>join()</code> を呼び、永遠に待つ。</li>
+          </ol>
+          <p>述語は終了条件も受け入れなければならない:<code>return !_running || _tasks.size_approx() != 0;</code>。それで十分か? <code>stop()</code> は条件変数のミューテックスを持た<em>ずに</em> <code>_running</code> を書いており、これは普通は警告のサインである。ここで安全なのは、<code>signalAll()</code> がミューテックスを取るからにすぎない。ワーカーは述語を確認してから眠るまでミューテックスを持っているので、<code>_running == false</code> を見るか、通知が届いたときにはすでに眠っているかのどちらかになる。この規則は付録 1.D.5 で説明する。</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">具体例:<code>uint8_t</code> のワーカー数</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>hardware_concurrency()</code></th><th><code>CPU_CORE_COUNT</code>(uint8_t)</th><th><code>MAX_THREAD_COUNT</code></th><th>影響</th></tr></thead>
+              <tbody>
+                <tr><td>8</td><td>8</td><td>7</td><td>意図どおり。</td></tr>
+                <tr><td>1</td><td>1</td><td><strong>0</strong></td><td><code>start()</code> はワーカーを一本も作らない。すべてのタスクが永遠に待ち、<code>future.get()</code> を呼ぶ者も同じく待つ。</td></tr>
+                <tr><td>0(不明)</td><td>0</td><td><strong>255</strong></td><td>0 − 1 は 8 ビットで 255 に一周する。</td></tr>
+                <tr><td>256(大型サーバ)</td><td><strong>0</strong></td><td><strong>255</strong></td><td>256 は 8 ビットに収まらず、減算の前に 0 になる。</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>ジョブシステムの <code>max(2u, hw − 2u)</code>(§1.B.3)と同じ系統の誤りで、小さすぎる型がそれを悪化させている。誰もこれに当たっていないのは、誰もこのプールを使っていないからだ。呼び出し元のないコードは、テストのないコードでもある。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p><code>dispatchTask</code> là phần đẹp. <code>std::bind</code> dán hàm và các đối số của nó thành một callable không tham số. <code>std::packaged_task</code> bọc nó lại để khi được gọi, nó cất giá trị trả về (hoặc ngoại lệ) vào một trạng thái dùng chung. <code>get_future()</code> trao cho người gọi đầu kia của trạng thái đó. <code>shared_ptr</code> có mặt vì <code>packaged_task</code> không sao chép được, trong khi <code>std::function</code> đòi callable phải sao chép được. Vậy là <code>auto f = pool.dispatchTask(decode, file);</code> cho phép bạn sau đó <code>f.get()</code> lấy kết quả, điều mà <code>LegacyThreadPool</code> hoàn toàn không làm được.</p>
+        <div class="callout">
+          <p class="callout-title">Vết nứt trên tường: <code>stop()</code> không bao giờ trả về</p>
+          <p>Hãy theo một worker đang rảnh đi qua <code>stop()</code>:</p>
+          <ol>
+            <li>Worker thấy hàng đợi rỗng và đang ngủ trong <code>_event.wait(pred)</code>.</li>
+            <li><code>stop()</code> đặt <code>_running = false</code> và gọi <code>signalAll()</code>. Worker thức dậy.</li>
+            <li>Trước khi trả về, <code>wait</code> kiểm tra lại predicate: <code>_tasks.size_approx() != 0</code>. Hàng đợi vẫn rỗng, nên predicate sai, và worker <strong>ngủ tiếp</strong>. Nó không bao giờ tới được phép kiểm <code>while (_running)</code>.</li>
+            <li><code>stop()</code> gọi <code>join()</code> trên worker đó và chờ mãi mãi.</li>
+          </ol>
+          <p>Predicate phải chấp nhận cả điều kiện tắt: <code>return !_running || _tasks.size_approx() != 0;</code>. Như vậy đã đủ chưa? <code>stop()</code> ghi <code>_running</code> <em>mà không</em> giữ mutex của condition variable, thường là một dấu hiệu đáng ngờ. Ở đây nó an toàn chỉ vì <code>signalAll()</code> có lấy mutex: worker giữ mutex từ lúc kiểm predicate tới khi đã ngủ, nên hoặc nó thấy <code>_running == false</code>, hoặc nó đã ngủ khi thông báo tới. Phụ lục 1.D.5 giải thích quy tắc này.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: số worker kiểu <code>uint8_t</code></p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>hardware_concurrency()</code></th><th><code>CPU_CORE_COUNT</code> (uint8_t)</th><th><code>MAX_THREAD_COUNT</code></th><th>Hệ quả</th></tr></thead>
+              <tbody>
+                <tr><td>8</td><td>8</td><td>7</td><td>Đúng như dự định.</td></tr>
+                <tr><td>1</td><td>1</td><td><strong>0</strong></td><td><code>start()</code> không tạo worker nào. Mọi tác vụ chờ mãi, và ai gọi <code>future.get()</code> cũng vậy.</td></tr>
+                <tr><td>0 (không rõ)</td><td>0</td><td><strong>255</strong></td><td>0 − 1 quay vòng thành 255 trong 8 bit.</td></tr>
+                <tr><td>256 (máy chủ lớn)</td><td><strong>0</strong></td><td><strong>255</strong></td><td>256 không vừa 8 bit và thành 0 trước phép trừ.</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>Cùng họ lỗi với <code>max(2u, hw − 2u)</code> của job system (§1.B.3), tệ hơn vì kiểu dữ liệu quá nhỏ. Chưa ai gặp phải vì chưa ai dùng pool này. Mã không có nơi gọi cũng là mã không có kiểm thử.</p>
+        </div>
+      </div>
+
+      <h2 id="c-audio"><span class="sec-num">1.C.5</span><span data-lang="en" class="lang-active">AudioEngineThreadPool: the textbook version</span><span data-lang="ja" >AudioEngineThreadPool:教科書どおりの版</span><span data-lang="vi">AudioEngineThreadPool: phiên bản sách giáo khoa</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The third pool is private to <code>AudioEngine</code> and created lazily with four threads. The Apple and OpenAL-soft backends use it to read and decode sound files into an <code>AudioCache</code>. It is the version you would write on a whiteboard, and that is a compliment:</p>
+      </div><div data-lang="ja" >
+        <p>三つ目のプールは <code>AudioEngine</code> 専用で、四本のスレッドで遅延生成される。Apple と OpenAL-soft のバックエンドが、サウンドファイルを読んでデコードし <code>AudioCache</code> に入れるのに使う。ホワイトボードに書くとしたらこうなる、という版であり、これは褒め言葉である:</p>
+</div>
+      <div data-lang="vi">
+        <p>Pool thứ ba là riêng của <code>AudioEngine</code>, được tạo lười với bốn luồng. Backend Apple và OpenAL-soft dùng nó để đọc và giải mã tệp âm thanh vào một <code>AudioCache</code>. Đây là phiên bản bạn sẽ viết trên bảng trắng, và đó là một lời khen:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void addTask(const std::function&lt;void()&gt; &amp;task) {
+    std::unique_lock&lt;std::mutex&gt; lk(_queueMutex);
+    _taskQueue.emplace(task);
+    _taskCondition.notify_one();
+}
+
+~AudioEngineThreadPool() {
+    {
+        std::unique_lock&lt;std::mutex&gt; lk(_queueMutex);
+        _stop = true;
+        _taskCondition.notify_all();
+    }
+    for (auto &amp;&amp;worker : _workers) worker.join();
+}
+
+void threadFunc() {
+    while (true) {
+        std::function&lt;void()&gt; task = nullptr;
+        {
+            std::unique_lock&lt;std::mutex&gt; lk(_queueMutex);
+            if (_stop) break;               // pending tasks dropped
+            if (!_taskQueue.empty()) {
+                task = std::move(_taskQueue.front());
+                _taskQueue.pop();
+            } else {
+                _taskCondition.wait(lk);
+                continue;                   // re-check everything
+            }
+        }
+        task();                             // run without the lock
+    }
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>void addTask(const std::function&lt;void()&gt; &amp;task) {
+    std::unique_lock&lt;std::mutex&gt; lk(_queueMutex);
+    _taskQueue.emplace(task);
+    _taskCondition.notify_one();
+}
+
+~AudioEngineThreadPool() {
+    {
+        std::unique_lock&lt;std::mutex&gt; lk(_queueMutex);
+        _stop = true;
+        _taskCondition.notify_all();
+    }
+    for (auto &amp;&amp;worker : _workers) worker.join();
+}
+
+void threadFunc() {
+    while (true) {
+        std::function&lt;void()&gt; task = nullptr;
+        {
+            std::unique_lock&lt;std::mutex&gt; lk(_queueMutex);
+            if (_stop) break;               // 保留中のタスクは捨てる
+            if (!_taskQueue.empty()) {
+                task = std::move(_taskQueue.front());
+                _taskQueue.pop();
+            } else {
+                _taskCondition.wait(lk);
+                continue;                   // すべてを再確認
+            }
+        }
+        task();                             // ロックなしで実行
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void addTask(const std::function&lt;void()&gt; &amp;task) {
+    std::unique_lock&lt;std::mutex&gt; lk(_queueMutex);
+    _taskQueue.emplace(task);
+    _taskCondition.notify_one();
+}
+
+~AudioEngineThreadPool() {
+    {
+        std::unique_lock&lt;std::mutex&gt; lk(_queueMutex);
+        _stop = true;
+        _taskCondition.notify_all();
+    }
+    for (auto &amp;&amp;worker : _workers) worker.join();
+}
+
+void threadFunc() {
+    while (true) {
+        std::function&lt;void()&gt; task = nullptr;
+        {
+            std::unique_lock&lt;std::mutex&gt; lk(_queueMutex);
+            if (_stop) break;               // bỏ các tác vụ đang chờ
+            if (!_taskQueue.empty()) {
+                task = std::move(_taskQueue.front());
+                _taskQueue.pop();
+            } else {
+                _taskCondition.wait(lk);
+                continue;                   // kiểm tra lại mọi thứ
+            }
+        }
+        task();                             // chạy khi không giữ khóa
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.C.4: One mutex guards both the queue and the stop flag</span><span data-lang="ja" >リスト 1.C.4:一つのミューテックスがキューと停止フラグの両方を守る</span><span data-lang="vi">Listing 1.C.4: Một mutex canh cả hàng đợi lẫn cờ dừng</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Everything that the other two pools get wrong or complicated is simple here. There is one mutex, and it guards everything a worker looks at: the queue <em>and</em> the stop flag, which is a plain <code>bool</code> because the mutex already orders all access to it. The wait has no predicate; instead the loop uses <code>continue</code> to go back and re-check both conditions, which handles spurious wakeups for free. The task runs after the lock is released, so a slow decode never blocks <code>addTask</code>. And the shutdown policy is explicit, even if you might choose differently: tasks still in the queue are dropped, not run. For sound decoding that is the right call. Nobody wants a file decoded for an engine that is shutting down.</p>
+        <p>The tasks themselves add one more good idea. Each captures <code>isCacheDestroyed</code>, a shared pointer to a flag that the main thread sets when the cache is destroyed. If the cache dies while the task is still queued, the task sees the flag and does nothing, instead of writing into freed memory. It is a lightweight version of the problem §1.4.3 solved with destroy-by-message.</p>
+      </div><div data-lang="ja" >
+        <p>他の二つのプールが間違えたり複雑にしたりしていることが、ここではすべて単純である。ミューテックスは一つで、ワーカーが見るものすべてを守っている。キュー<em>と</em>停止フラグだ。停止フラグがただの <code>bool</code> なのは、ミューテックスがすでにそれへのすべてのアクセスを順序付けているからである。wait に述語はない。代わりにループが <code>continue</code> で戻って両方の条件を再確認するので、見せかけの起床(spurious wakeup)も無料で扱える。タスクはロックを放してから実行されるので、遅いデコードが <code>addTask</code> をブロックすることはない。そして終了時の方針は、別の選択もありうるにせよ、明示的である。キューに残っているタスクは実行されずに捨てられる。サウンドのデコードにとってはそれが正しい判断だ。終了しようとしているエンジンのためにファイルをデコードしてほしい者はいない。</p>
+        <p>タスク自身にも、もう一つ良い考えがある。各タスクは <code>isCacheDestroyed</code> をキャプチャする。キャッシュが破棄されたときにメインスレッドが立てるフラグへの共有ポインタである。タスクがまだキューにあるうちにキャッシュが死ねば、タスクはそのフラグを見て何もしない。解放済みのメモリに書き込んだりはしない。§1.4.3 がメッセージによる破棄で解決した問題の、軽量版である。</p>
+</div>
+      <div data-lang="vi">
+        <p>Mọi thứ hai pool kia làm sai hoặc làm phức tạp thì ở đây đều đơn giản. Có một mutex, và nó canh mọi thứ worker nhìn vào: hàng đợi <em>và</em> cờ dừng, một <code>bool</code> thường vì mutex đã sắp xếp thứ tự mọi truy cập tới nó. Lời gọi wait không có predicate; thay vào đó vòng lặp dùng <code>continue</code> để quay lại kiểm tra lại cả hai điều kiện, nên xử lý được đánh thức giả mà không tốn gì. Tác vụ chạy sau khi đã nhả khóa, nên một lần giải mã chậm không bao giờ chặn <code>addTask</code>. Và chính sách tắt được nêu rõ, dù bạn có thể chọn khác: tác vụ còn trong hàng đợi bị bỏ, không chạy. Với giải mã âm thanh, đó là quyết định đúng. Chẳng ai muốn một tệp được giải mã cho một engine đang tắt.</p>
+        <p>Bản thân các tác vụ còn góp thêm một ý hay. Mỗi tác vụ bắt <code>isCacheDestroyed</code>, một con trỏ chung tới một cờ mà luồng chính bật khi cache bị hủy. Nếu cache chết trong lúc tác vụ còn đang xếp hàng, tác vụ thấy cờ và không làm gì, thay vì ghi vào vùng nhớ đã giải phóng. Đó là phiên bản nhẹ của bài toán mà §1.4.3 giải bằng cách hủy qua thông điệp.</p>
+      </div>
+
+      <h2 id="c-choose"><span class="sec-num">1.C.6</span><span data-lang="en" class="lang-active">Side by side, and how to choose</span><span data-lang="ja" >並べて比べ、選び方を考える</span><span data-lang="vi">Đặt cạnh nhau, và cách lựa chọn</span></h2>
+      <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th></th><th><code>LegacyThreadPool</code></th><th><code>cc::ThreadPool</code></th><th><code>AudioEngineThreadPool</code></th></tr></thead>
+            <tbody>
+              <tr><td>Queue</td><td><code>std::queue</code> + mutex, of heap <code>std::function*</code></td><td>lock-free moodycamel, of <code>std::function</code></td><td><code>std::queue</code> of <code>std::function</code>, same mutex as the wait</td></tr>
+              <tr><td>Size</td><td>fixed, or grows and shrinks on <code>pushTask</code></td><td>cores − 1, in 8 bits</td><td>4</td></tr>
+              <tr><td>Waking</td><td>pop inside the predicate, notify under lock</td><td>predicate on <code>size_approx()</code></td><td>plain wait in a <code>continue</code> loop</td></tr>
+              <tr><td>Results</td><td>none (post back with §1.8.1)</td><td><code>std::future</code></td><td>none</td></tr>
+              <tr><td>Cancel</td><td>by task type, queued tasks only</td><td>no</td><td>no</td></tr>
+              <tr><td>Shutdown</td><td>workers drain, then join</td><td><strong>hangs</strong> (§1.C.4)</td><td>queued tasks dropped</td></tr>
+              <tr><td>Users</td><td>IO, HTTP, XR, Android audio</td><td>none</td><td>2 audio backends</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>If you need a pool in your own engine, start from the audio version and add only what you can name a caller for. A few rules distilled from all three:</p>
+        <ul>
+          <li><strong>Separate blocking work from computing work.</strong> IO pools may oversubscribe the CPU; compute pools should not. Mixing them lets a slow disk starve your physics.</li>
+          <li><strong>Count your threads across the whole engine.</strong> On an 8-core phone with every Cocos option on: main, device, 6 job workers, 5 IO, 4 HTTP, 4 audio, plus the platform’s own. Most sleep, but each costs a stack and scheduler attention.</li>
+          <li><strong>Put the shutdown condition in the wait predicate</strong>, and test shutdown with an idle pool. That one test would have caught §1.C.4.</li>
+          <li><strong>Decide what shutdown means</strong>: drain, drop, or cancel by tag. Write it in the header.</li>
+          <li><strong>Never touch engine state from a task.</strong> Do the lookup before, post the result back after (§1.8.2), and guard against the target dying in between with a liveness flag.</li>
+        </ul>
+      </div><div data-lang="ja" >
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th></th><th><code>LegacyThreadPool</code></th><th><code>cc::ThreadPool</code></th><th><code>AudioEngineThreadPool</code></th></tr></thead>
+            <tbody>
+              <tr><td>キュー</td><td><code>std::queue</code> + ミューテックス。中身はヒープ上の <code>std::function*</code></td><td>ロックフリーの moodycamel。中身は <code>std::function</code></td><td><code>std::function</code> の <code>std::queue</code>。wait と同じミューテックス</td></tr>
+              <tr><td>サイズ</td><td>固定、または <code>pushTask</code> で増減</td><td>コア数 − 1、8 ビット</td><td>4</td></tr>
+              <tr><td>起床</td><td>述語の中で pop、ロック下で notify</td><td><code>size_approx()</code> の述語</td><td><code>continue</code> ループ内のただの wait</td></tr>
+              <tr><td>結果</td><td>なし(§1.8.1 で送り返す)</td><td><code>std::future</code></td><td>なし</td></tr>
+              <tr><td>取り消し</td><td>タスクの種類ごと、キュー内のもののみ</td><td>なし</td><td>なし</td></tr>
+              <tr><td>終了</td><td>ワーカーが空にしてから join</td><td><strong>ハング</strong>(§1.C.4)</td><td>キュー内のタスクは捨てる</td></tr>
+              <tr><td>利用者</td><td>IO、HTTP、XR、Android の音声</td><td>なし</td><td>音声バックエンド 2 つ</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>自分のエンジンでプールが必要なら、音声版から始めて、呼び出し元を名指しできるものだけを足していこう。三つすべてから抽出した規則をいくつか挙げる:</p>
+        <ul>
+          <li><strong>ブロックする仕事と計算する仕事を分けよ。</strong>IO のプールは CPU を過剰に割り当ててよいが、計算のプールはそうすべきでない。混ぜると、遅いディスクが物理演算を飢えさせる。</li>
+          <li><strong>エンジン全体でスレッドを数えよ。</strong>Cocos のオプションをすべて有効にした 8 コアのスマートフォンでは、メイン、デバイス、ジョブワーカー 6、IO 5、HTTP 4、音声 4、それにプラットフォーム自身のもの。大半は眠っているが、それぞれがスタックとスケジューラの注意を消費する。</li>
+          <li><strong>終了条件を wait の述語に入れよ。</strong>そしてアイドル状態のプールで終了をテストせよ。その一つのテストで §1.C.4 は捕まえられた。</li>
+          <li><strong>終了が何を意味するかを決めよ。</strong>空にするか、捨てるか、タグで取り消すか。ヘッダに書いておくこと。</li>
+          <li><strong>タスクからエンジンの状態に触れるな。</strong>検索は前に済ませ、結果は後で送り返し(§1.8.2)、その間に対象が死ぬことには生存フラグで備えよ。</li>
+        </ul>
+</div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th></th><th><code>LegacyThreadPool</code></th><th><code>cc::ThreadPool</code></th><th><code>AudioEngineThreadPool</code></th></tr></thead>
+            <tbody>
+              <tr><td>Hàng đợi</td><td><code>std::queue</code> + mutex, chứa <code>std::function*</code> trên heap</td><td>moodycamel không khóa, chứa <code>std::function</code></td><td><code>std::queue</code> chứa <code>std::function</code>, chung mutex với wait</td></tr>
+              <tr><td>Kích thước</td><td>cố định, hoặc nở và co trong <code>pushTask</code></td><td>số lõi − 1, trong 8 bit</td><td>4</td></tr>
+              <tr><td>Đánh thức</td><td>pop trong predicate, notify khi giữ khóa</td><td>predicate dựa trên <code>size_approx()</code></td><td>wait thường trong vòng <code>continue</code></td></tr>
+              <tr><td>Kết quả</td><td>không (gửi về bằng §1.8.1)</td><td><code>std::future</code></td><td>không</td></tr>
+              <tr><td>Hủy</td><td>theo loại tác vụ, chỉ tác vụ đang chờ</td><td>không</td><td>không</td></tr>
+              <tr><td>Tắt</td><td>worker xả hết, rồi join</td><td><strong>treo</strong> (§1.C.4)</td><td>bỏ tác vụ đang chờ</td></tr>
+              <tr><td>Người dùng</td><td>IO, HTTP, XR, audio Android</td><td>không có</td><td>2 backend âm thanh</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Nếu bạn cần một pool trong engine của mình, hãy bắt đầu từ phiên bản của audio và chỉ thêm những gì bạn chỉ ra được nơi gọi. Vài quy tắc chắt lọc từ cả ba:</p>
+        <ul>
+          <li><strong>Tách việc chặn khỏi việc tính toán.</strong> Pool IO có thể dùng quá số lõi; pool tính toán thì không nên. Trộn chúng lại sẽ để một ổ đĩa chậm bỏ đói phần vật lý của bạn.</li>
+          <li><strong>Đếm luồng trên toàn engine.</strong> Trên một điện thoại 8 lõi với mọi tùy chọn của Cocos bật: luồng chính, luồng thiết bị, 6 worker job, 5 IO, 4 HTTP, 4 audio, cộng các luồng của chính nền tảng. Phần lớn đang ngủ, nhưng mỗi cái đều tốn một stack và sự chú ý của bộ lập lịch.</li>
+          <li><strong>Đặt điều kiện tắt vào predicate của wait</strong>, và kiểm thử việc tắt với một pool đang rảnh. Chỉ một bài kiểm thử đó là đủ bắt được §1.C.4.</li>
+          <li><strong>Quyết định tắt nghĩa là gì</strong>: xả hết, bỏ, hay hủy theo nhãn. Ghi điều đó vào header.</li>
+          <li><strong>Đừng bao giờ chạm vào trạng thái engine từ một tác vụ.</strong> Tra cứu trước, gửi kết quả về sau (§1.8.2), và phòng trường hợp đích chết ở giữa bằng một cờ báo còn sống.</li>
+        </ul>
+      </div>

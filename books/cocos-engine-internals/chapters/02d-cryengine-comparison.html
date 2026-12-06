@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.D CRYENGINE: Memory on a Console Budget — Inside Cocos Engine</title>
+<meta name="description" content="How a console-era engine owns its memory: a bucket allocator that finds a block’s size from its address, reserve-then-commit virtual memory, a defragmenting texture pool on Xbox One moved by a DMA engine, 32 MB of ESRAM for the G-buffer, and what Cocos could borrow.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<link rel="stylesheet" href="../book.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html"><span data-lang="en" class="lang-active">Inside Cocos Engine</span><span data-lang="ja">Cocos Engine の内側</span><span data-lang="vi">Bên Trong Cocos Engine</span></a>
+    <a class="toc-chapter-label" href="#top">2.D · <span data-lang="en" class="lang-active">CRYENGINE: Memory on a Console Budget</span><span data-lang="ja">CRYENGINE:コンソールの予算で考えるメモリ</span><span data-lang="vi">CRYENGINE: Bộ Nhớ Theo Ngân Sách Máy Console</span></a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+        <li><a href="#cr-door"><span class="toc-num">2.D.1</span><span data-lang="en" class="lang-active ja-fallback">Every allocation through one door</span><span data-lang="vi">Mọi lần cấp phát qua một cửa</span></a></li>
+        <li><a href="#cr-buckets"><span class="toc-num">2.D.2</span><span data-lang="en" class="lang-active ja-fallback">Buckets of sixteen bytes</span><span data-lang="vi">Các bucket mười sáu byte</span></a></li>
+        <li><a href="#cr-texture-pool"><span class="toc-num">2.D.3</span><span data-lang="en" class="lang-active ja-fallback">A texture pool in banks, behind handles</span><span data-lang="vi">Một pool texture chia bank, đằng sau các handle</span></a></li>
+        <li><a href="#cr-esram"><span class="toc-num">2.D.4</span><span data-lang="en" class="lang-active ja-fallback">32 MB of ESRAM, managed by hand</span><span data-lang="vi">32 MB ESRAM, quản lý bằng tay</span></a></li>
+        <li><a href="#cr-orbis"><span class="toc-num">2.D.5</span><span data-lang="en" class="lang-active ja-fallback">PlayStation 4, and what is missing</span><span data-lang="vi">PlayStation 4, và những gì còn thiếu</span></a></li>
+        <li><a href="#cr-compare"><span class="toc-num">2.D.6</span><span data-lang="en" class="lang-active ja-fallback">Side by side</span><span data-lang="vi">Đặt cạnh nhau</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none"><span data-lang="en" class="lang-active">Chapter 2 · Appendix D</span><span data-lang="ja">第2章 · 付録 D</span><span data-lang="vi">Chương 2 · Phụ lục D</span></a></p>
+      <h1><span class="sec-num">2.D</span><span data-lang="en" class="lang-active">CRYENGINE: Memory on a Console Budget</span><span data-lang="ja">CRYENGINE:コンソールの予算で考えるメモリ</span><span data-lang="vi">CRYENGINE: Bộ Nhớ Theo Ngân Sách Máy Console</span></h1>
+
+<div data-lang="en" class="lang-active ja-fallback">
+        <p>Cocos has no console backend, so this book cannot show you how it would fit a game into a console’s memory. CRYENGINE can. Its public source (version 5.7.1) still contains the allocator that every allocation in the engine goes through, the Xbox One texture pool with its defragmenter, and the manager for the Xbox One’s 32 MB of on-chip ESRAM. The PlayStation 4 parts are thinner: several headers they include are not in the public tree. This appendix reads what is there and compares it with the Cocos design of Chapter 2. CRYENGINE is published under the CRYENGINE Limited License Agreement: it is source-available, not open source. The excerpts below are shortened for commentary, re-indented and partly re-wrapped; paths are relative to <code>Code/CryEngine/</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Cocos không có backend console, nên cuốn sách này không thể cho bạn thấy nó sẽ nhét một game vào bộ nhớ console ra sao. CRYENGINE thì có thể. Mã nguồn công khai của nó (phiên bản 5.7.1) vẫn chứa bộ cấp phát mà mọi lần cấp phát trong engine đều đi qua, pool texture của Xbox One cùng bộ chống phân mảnh, và bộ quản lý cho 32 MB ESRAM trên chip của Xbox One. Phần PlayStation 4 mỏng hơn: vài header mà chúng include không có trong cây mã công khai. Phụ lục này đọc những gì có ở đó và so sánh với thiết kế Cocos của Chương 2. CRYENGINE được phát hành theo CRYENGINE Limited License Agreement: mã nguồn xem được (source-available), không phải mã nguồn mở. Các trích đoạn dưới đây được rút gọn để bình luận, thụt lề lại và có chỗ xuống dòng lại; đường dẫn tính từ <code>Code/CryEngine/</code>.</p>
+      </div>
+
+      <h2 id="cr-door"><span class="sec-num">2.D.1</span><span data-lang="en" class="lang-active ja-fallback">Every allocation through one door</span><span data-lang="vi">Mọi lần cấp phát qua một cửa</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>In Cocos, <code>ccnew</code> is <code>new (std::nothrow)</code> and <code>CC_MALLOC</code> is <code>malloc</code>: the engine takes whatever the platform’s C runtime gives it. CRYENGINE replaces <code>operator new</code>, <code>new[]</code> and their <code>nothrow</code> forms in every module (<code>CryCommon/CryMemory/CryMemoryManager_impl.h:368</code>) with calls to <code>CryModuleMalloc</code>, which ends in <code>CryMalloc</code>. One function sees every byte the engine allocates, so one function can count them, log them, and decide where they go.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void *CryMalloc(size_t size, size_t &amp;allocated, size_t alignment)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CrySystem/CryMemoryManager.cpp:149</code> · <b>Thread:</b> any; the bucket allocator takes a lock (<code>SyncPolicyLocked</code>) · <b>Called by:</b> <code>CryModuleMalloc</code> and its aligned variants, which the replaced global <code>operator new</code> calls.</p>
+          <dl>
+            <dt>size</dt><dd>Bytes wanted. Zero returns <code>nullptr</code>; 256 MB or more is logged with a call stack.</dd>
+            <dt>allocated</dt><dd>Out: the bytes actually reserved, which is the whole bucket for small sizes. The statistics count this, not <code>size</code>.</dd>
+            <dt>alignment</dt><dd>Zero for the default 16 bytes. Larger values send big blocks to the C runtime with the alignment emulated.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Trong Cocos, <code>ccnew</code> là <code>new (std::nothrow)</code> và <code>CC_MALLOC</code> là <code>malloc</code>: engine nhận bất cứ thứ gì thư viện C của nền tảng đưa cho. CRYENGINE thay <code>operator new</code>, <code>new[]</code> và các dạng <code>nothrow</code> của chúng trong mọi module (<code>CryCommon/CryMemory/CryMemoryManager_impl.h:368</code>) bằng lời gọi tới <code>CryModuleMalloc</code>, thứ kết thúc ở <code>CryMalloc</code>. Một hàm thấy mọi byte engine cấp phát, nên một hàm có thể đếm chúng, ghi log chúng, và quyết định chúng đi đâu.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void *CryMalloc(size_t size, size_t &amp;allocated, size_t alignment)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CrySystem/CryMemoryManager.cpp:149</code> · <b>Luồng:</b> bất kỳ; bucket allocator lấy một khóa (<code>SyncPolicyLocked</code>) · <b>Được gọi bởi:</b> <code>CryModuleMalloc</code> và các biến thể có căn lề của nó, thứ mà <code>operator new</code> toàn cục đã bị thay gọi tới.</p>
+          <dl>
+            <dt>size</dt><dd>Số byte cần. Bằng 0 thì trả về <code>nullptr</code>; từ 256 MB trở lên thì được ghi log kèm call stack.</dd>
+            <dt>allocated</dt><dd>Đầu ra: số byte thực sự được giữ, với kích thước nhỏ là cả bucket. Thống kê đếm con số này, không phải <code>size</code>.</dd>
+            <dt>alignment</dt><dd>Bằng 0 cho mặc định 16 byte. Giá trị lớn hơn gửi các khối lớn sang thư viện C, với căn lề được mô phỏng.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// CrySystem/CryMemoryManager.cpp:149 (statistics and replay cut)
+uint8 *p = nullptr;
+size_t sizePlus = size;
+const bool useBucket = !alignment ||
+    g_buckets.CanGuaranteeAlignment(sizePlus, alignment);
+if (useBucket) {
+    p = alignment
+        ? (uint8 *)g_buckets.allocate(sizePlus, alignment)
+        : (uint8 *)g_buckets.alloc(sizePlus);
+    if (p) {
+        sizePlus = g_buckets.getSize(p);   // whole bucket
+    }
+}
+if (p == nullptr) {                  // too big, or the buckets are full
+    if (alignment) {
+        alignment = max(alignment, (size_t)16);
+        sizePlus += alignment;       // emulate alignment
+        p = (uint8 *)CrySystemCrtMalloc(sizePlus);
+        if (p != nullptr) {
+            uint32 offset =
+                (uint32)(alignment - ((UINT_PTR)p &amp; (alignment - 1)));
+            p += offset;
+            reinterpret_cast&lt;uint32 *&gt;(p)[-1] = offset;  // for CryFree
+        }
+    } else {
+        p = (uint8 *)CrySystemCrtMalloc(sizePlus);
+    }
+}
+CryInterlockedAdd(&amp;g_TotalAllocatedMemory, int64(sizePlus));
+allocated = sizePlus;</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// CrySystem/CryMemoryManager.cpp:149 (đã cắt thống kê và replay)
+uint8 *p = nullptr;
+size_t sizePlus = size;
+const bool useBucket = !alignment ||
+    g_buckets.CanGuaranteeAlignment(sizePlus, alignment);
+if (useBucket) {
+    p = alignment
+        ? (uint8 *)g_buckets.allocate(sizePlus, alignment)
+        : (uint8 *)g_buckets.alloc(sizePlus);
+    if (p) {
+        sizePlus = g_buckets.getSize(p);  // cả bucket
+    }
+}
+if (p == nullptr) {                  // quá lớn, hoặc bucket đã đầy
+    if (alignment) {
+        alignment = max(alignment, (size_t)16);
+        sizePlus += alignment;       // mô phỏng căn lề
+        p = (uint8 *)CrySystemCrtMalloc(sizePlus);
+        if (p != nullptr) {
+            uint32 offset =
+                (uint32)(alignment - ((UINT_PTR)p &amp; (alignment - 1)));
+            p += offset;
+            reinterpret_cast&lt;uint32 *&gt;(p)[-1] = offset;  // cho CryFree
+        }
+    } else {
+        p = (uint8 *)CrySystemCrtMalloc(sizePlus);
+    }
+}
+CryInterlockedAdd(&amp;g_TotalAllocatedMemory, int64(sizePlus));
+allocated = sizePlus;</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.D.1: Small blocks go to buckets, everything else to the C runtime, and every byte is counted on the way (g_GlobPageBucketAllocator shortened to g_buckets)</span><span data-lang="vi">Listing 2.D.1: Khối nhỏ vào bucket, mọi thứ khác vào thư viện C, và mọi byte đều được đếm trên đường đi (g_GlobPageBucketAllocator rút gọn thành g_buckets)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: a 100 KB block aligned to 64 bytes</p>
+          <p>The bucket allocator only serves sizes up to 512 bytes, so <code>CanGuaranteeAlignment</code> fails and the request goes to the C runtime. <code>sizePlus</code> = 102,400 + 64 = 102,464 bytes. Suppose <code>CrySystemCrtMalloc</code> returns <code>0x…1010</code>, which is 16-byte aligned. Then <code>p &amp; 63</code> = 16, <code>offset</code> = 64 − 16 = 48, and the caller receives <code>0x…1040</code>, a multiple of 64. The 4 bytes just below it hold 48, so <code>CryFree</code> can step back to the real start.</p>
+          <p>Edge case: if the C runtime happens to return an address that is already a multiple of 64, <code>offset</code> is 64, not 0. The function always moves forward by at least one step, which is what guarantees room for the stored offset; the 64 extra bytes reserved up front cover that case.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một khối 100 KB căn lề 64 byte</p>
+          <p>Bucket allocator chỉ phục vụ kích thước tới 512 byte, nên <code>CanGuaranteeAlignment</code> thất bại và yêu cầu đi sang thư viện C. <code>sizePlus</code> = 102.400 + 64 = 102.464 byte. Giả sử <code>CrySystemCrtMalloc</code> trả về <code>0x…1010</code>, căn lề 16 byte. Khi đó <code>p &amp; 63</code> = 16, <code>offset</code> = 64 − 16 = 48, và nơi gọi nhận <code>0x…1040</code>, một bội của 64. 4 byte ngay bên dưới giữ số 48, để <code>CryFree</code> có thể lùi lại điểm bắt đầu thật.</p>
+          <p>Trường hợp biên: nếu thư viện C tình cờ trả về một địa chỉ vốn đã là bội của 64, <code>offset</code> là 64, không phải 0. Hàm luôn tiến lên ít nhất một bước, đó là điều bảo đảm có chỗ cho offset được lưu; 64 byte thêm vào từ đầu đã tính cho trường hợp này.</p>
+        </div>
+      </div>
+
+      <h2 id="cr-buckets"><span class="sec-num">2.D.2</span><span data-lang="en" class="lang-active ja-fallback">Buckets of sixteen bytes</span><span data-lang="vi">Các bucket mười sáu byte</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Most allocations in a game engine are small: strings, list nodes, components, little arrays. CRYENGINE gives them a dedicated allocator. <code>USE_GLOBAL_BUCKET_ALLOCATOR</code> is defined unconditionally (<code>CryCommon/CryCore/Project/ProjectDefines.h:116</code>), and its default traits are worth reading in full.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Phần lớn các lần cấp phát trong một game engine là nhỏ: chuỗi, nút danh sách, component, mảng nhỏ. CRYENGINE cho chúng một bộ cấp phát riêng. <code>USE_GLOBAL_BUCKET_ALLOCATOR</code> được định nghĩa vô điều kiện (<code>CryCommon/CryCore/Project/ProjectDefines.h:116</code>), và các trait mặc định của nó đáng đọc trọn vẹn.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (CryCommon/CryMemory/BucketAllocator.h:80)
+template &lt;typename TraitsT = /* DefaultTraits */&gt;
+class BucketAllocator /* : policies */ {
+    static const UINT_PTR PageAlignMask  = ~(PageLength - 1);
+    static const UINT_PTR PageOffsetMask = PageLength - 1;
+    union Page { PageHeader hdr; /* 64 small blocks */ };
+    // one free list per (bucket, generation): 32 x 4
+    FreeListHeader m_freeLists[NumBuckets * NumGenerations];
+};</code></pre>
+<pre><code>// CryCommon/CryMemory/BucketAllocator.h:73
+#if CRY_PLATFORM_WINDOWS
+    #define BUCKET_ALLOCATOR_DEFAULT_SIZE (256 * 1024 * 1024)
+#else
+    #define BUCKET_ALLOCATOR_DEFAULT_SIZE (128 * 1024 * 1024)
+#endif
+
+// CryCommon/CryMemory/BucketAllocatorPolicy.h:112
+MaxSize            = 512,
+NumBuckets         = 512 / CRY_MEMORY_ALLOCATION_ALIGNMENT,  // 32
+PageLength         = 64 * 1024,
+SmallBlockLength   = 1024,
+SmallBlocksPerPage = 64,
+NumGenerations     = 4,
+
+static uint8 GetBucketForSize(size_t sz) {
+    const int alignment = CRY_MEMORY_ALLOCATION_ALIGNMENT;  // 16
+    size_t alignedSize = (sz + (alignment - 1)) &amp; ~(alignment - 1);
+    return static_cast&lt;uint8&gt;(alignedSize / alignment - 1);
+}
+
+// BucketAllocator.h:192, inside deallocate(): no header, no search
+UINT_PTR uptr = reinterpret_cast&lt;UINT_PTR&gt;(ptr);
+Page *page = reinterpret_cast&lt;Page *&gt;(uptr &amp; PageAlignMask);
+size_t index = (uptr &amp; PageOffsetMask) / SmallBlockLength;
+uint8 bucket = page-&gt;hdr.GetBucketId(index);
+uint8 stability = page-&gt;hdr.GetStability(index);
+size_t generation = TraitsT::GetGenerationForStability(stability);
+// ...
+this-&gt;PushOnto(m_freeLists[bucket * NumGenerations + generation],
+               reinterpret_cast&lt;AllocHeader *&gt;(ptr));</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (CryCommon/CryMemory/BucketAllocator.h:80)
+template &lt;typename TraitsT = /* DefaultTraits */&gt;
+class BucketAllocator /* : policies */ {
+    static const UINT_PTR PageAlignMask  = ~(PageLength - 1);
+    static const UINT_PTR PageOffsetMask = PageLength - 1;
+    union Page { PageHeader hdr; /* 64 khối nhỏ */ };
+    // mỗi (bucket, thế hệ) một free list: 32 x 4
+    FreeListHeader m_freeLists[NumBuckets * NumGenerations];
+};</code></pre>
+<pre><code>// CryCommon/CryMemory/BucketAllocator.h:73
+#if CRY_PLATFORM_WINDOWS
+    #define BUCKET_ALLOCATOR_DEFAULT_SIZE (256 * 1024 * 1024)
+#else
+    #define BUCKET_ALLOCATOR_DEFAULT_SIZE (128 * 1024 * 1024)
+#endif
+
+// CryCommon/CryMemory/BucketAllocatorPolicy.h:112
+MaxSize            = 512,
+NumBuckets         = 512 / CRY_MEMORY_ALLOCATION_ALIGNMENT,  // 32
+PageLength         = 64 * 1024,
+SmallBlockLength   = 1024,
+SmallBlocksPerPage = 64,
+NumGenerations     = 4,
+
+static uint8 GetBucketForSize(size_t sz) {
+    const int alignment = CRY_MEMORY_ALLOCATION_ALIGNMENT;  // 16
+    size_t alignedSize = (sz + (alignment - 1)) &amp; ~(alignment - 1);
+    return static_cast&lt;uint8&gt;(alignedSize / alignment - 1);
+}
+
+// BucketAllocator.h:192, trong deallocate(): không header, không tìm
+UINT_PTR uptr = reinterpret_cast&lt;UINT_PTR&gt;(ptr);
+Page *page = reinterpret_cast&lt;Page *&gt;(uptr &amp; PageAlignMask);
+size_t index = (uptr &amp; PageOffsetMask) / SmallBlockLength;
+uint8 bucket = page-&gt;hdr.GetBucketId(index);
+uint8 stability = page-&gt;hdr.GetStability(index);
+size_t generation = TraitsT::GetGenerationForStability(stability);
+// ...
+this-&gt;PushOnto(m_freeLists[bucket * NumGenerations + generation],
+               reinterpret_cast&lt;AllocHeader *&gt;(ptr));</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.D.2: Thirty-two size classes, and a free that finds everything it needs from the address alone</span><span data-lang="vi">Listing 2.D.2: Ba mươi hai lớp kích thước, và một hàm free tìm ra mọi thứ nó cần chỉ từ địa chỉ</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 240" role="img" aria-label="How the bucket allocator decodes a pointer into page, small block and bucket">
+          <defs>
+            <marker id="ah-2d-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="44" width="400" height="40" rx="4"/>
+          <rect class="c-data" x="420" y="44" width="160" height="40" rx="4"/>
+          <rect class="c-wrk" x="580" y="44" width="80" height="40" rx="4"/>
+          <text class="t-mono t-s" x="220" y="69" text-anchor="middle">0x2_0013 (page number)</text>
+          <text class="t-mono t-s" x="500" y="69" text-anchor="middle">101001 (41)</text>
+          <text class="t-mono t-s" x="620" y="69" text-anchor="middle">1110110000</text>
+          <rect class="lane" x="20" y="132" width="640" height="56" rx="6"/>
+          <rect class="c-main" x="28" y="140" width="44" height="40" rx="3"/>
+          <rect class="c-data" x="368" y="140" width="40" height="40" rx="3"/>
+          <path class="ln" d="M220,86 V120 H50 V136" marker-end="url(#ah-2d-1)"/>
+          <path class="ln" d="M500,86 V120 H388 V136" marker-end="url(#ah-2d-1)"/>
+          <text class="t-mono t-s" x="50" y="165" text-anchor="middle">hdr</text>
+          <text class="t-mono t-s" x="388" y="165" text-anchor="middle">41</text>
+          <text class="t-mono t-s" x="220" y="165" text-anchor="middle">…</text>
+          <text class="t-mono t-s" x="530" y="165" text-anchor="middle">… 63</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="20" y="30">ptr = 0x2_0013_A7B0</text>
+            <text class="t-muted t-s" x="220" y="104" text-anchor="middle">ptr &amp; ~0xFFFF: the 64 KB page</text>
+            <text class="t-muted t-s" x="520" y="104" text-anchor="middle">(ptr &amp; 0xFFFF) / 1024</text>
+            <text class="t-muted t-s" x="20" y="208">page header: bucket id and stability of each of the 64 small blocks</text>
+            <text class="t-muted t-s" x="20" y="226">small block 41 holds only 48-byte cells (bucket 2), so the size is known too</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="20" y="30">ptr = 0x2_0013_A7B0</text>
+            <text class="t-muted t-s" x="220" y="104" text-anchor="middle">ptr &amp; ~0xFFFF: trang 64 KB</text>
+            <text class="t-muted t-s" x="520" y="104" text-anchor="middle">(ptr &amp; 0xFFFF) / 1024</text>
+            <text class="t-muted t-s" x="20" y="208">header của trang: id bucket và độ ổn định của từng khối nhỏ trong 64 khối</text>
+            <text class="t-muted t-s" x="20" y="226">khối nhỏ 41 chỉ chứa ô 48 byte (bucket 2), nên kích thước cũng đã biết</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.D.1: Freeing without a header. The top 48 bits name the page, the next 6 bits the 1 KB small block, and the page header says which bucket that small block serves</span><span data-lang="vi">Hình 2.D.1: Giải phóng mà không cần header. 48 bit cao chỉ ra trang, 6 bit tiếp theo chỉ ra khối nhỏ 1 KB, và header của trang cho biết khối nhỏ đó phục vụ bucket nào</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: allocating and freeing 40 bytes</p>
+          <ul>
+            <li><strong>Allocate</strong>: <code>GetBucketForSize(40)</code> rounds to 48, and 48 / 16 − 1 = <strong>bucket 2</strong>. The request costs 48 bytes, 8 of them padding (17%). The worst case is 17 bytes, which costs 32.</li>
+            <li><strong>Free</strong> <code>0x2_0013_A7B0</code>: the page is <code>0x2_0013_0000</code>; the offset inside it is <code>0xA7B0</code> = 42,928; 42,928 / 1,024 = <strong>small block 41</strong>. The page header says block 41 serves bucket 2, so the allocator knows the size, 48 bytes, without any per-allocation header, and pushes the cell onto the free list of bucket 2 for that block’s generation.</li>
+            <li><strong>Address space</strong>: on Windows the allocator reserves 256 MB, 4,096 pages of 64 KB, at startup, and commits a page only when a bucket first needs it (<code>BucketAllocatorImpl.h:1045</code>). Reserved but uncommitted pages cost address space, not memory.</li>
+          </ul>
+          <p>Compare Cocos: a 40-byte <code>ccnew</code> goes to the platform <code>malloc</code>, which typically keeps an 8- or 16-byte header in front of the block and decides its size class by its own rules. CRYENGINE pays 8 bytes of rounding; it pays no header at all.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: cấp phát và giải phóng 40 byte</p>
+          <ul>
+            <li><strong>Cấp phát</strong>: <code>GetBucketForSize(40)</code> làm tròn lên 48, và 48 / 16 − 1 = <strong>bucket 2</strong>. Yêu cầu tốn 48 byte, trong đó 8 byte là đệm (17%). Trường hợp tệ nhất là 17 byte, tốn 32.</li>
+            <li><strong>Giải phóng</strong> <code>0x2_0013_A7B0</code>: trang là <code>0x2_0013_0000</code>; offset bên trong là <code>0xA7B0</code> = 42.928; 42.928 / 1.024 = <strong>khối nhỏ 41</strong>. Header của trang nói khối 41 phục vụ bucket 2, nên bộ cấp phát biết kích thước, 48 byte, mà không cần header cho từng lần cấp phát, rồi đẩy ô vào danh sách tự do của bucket 2 ứng với thế hệ (generation) của khối đó.</li>
+            <li><strong>Không gian địa chỉ</strong>: trên Windows, bộ cấp phát giữ chỗ 256 MB, tức 4.096 trang 64 KB, lúc khởi động, và chỉ commit một trang khi một bucket lần đầu cần tới (<code>BucketAllocatorImpl.h:1045</code>). Trang đã giữ chỗ mà chưa commit tốn không gian địa chỉ, không tốn bộ nhớ.</li>
+          </ul>
+          <p>So với Cocos: một lần <code>ccnew</code> 40 byte đi tới <code>malloc</code> của nền tảng, thứ thường giữ một header 8 hoặc 16 byte trước khối và quyết định lớp kích thước theo luật riêng. CRYENGINE trả 8 byte làm tròn; nó không trả header nào cả.</p>
+        </div>
+      </div>
+
+      <h2 id="cr-texture-pool"><span class="sec-num">2.D.3</span><span data-lang="en" class="lang-active ja-fallback">A texture pool in banks, behind handles</span><span data-lang="vi">Một pool texture chia bank, đằng sau các handle</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>On Xbox One (code name Durango), CRYENGINE does not let D3D allocate streamed textures one by one. It allocates large banks of graphics memory itself and places textures into them with placement resources, so it can count, limit and even move them. A streamed texture is identified by an <code>SGPUMemHdl</code>: either a pointer to a fixed allocation, marked by bit 0, or a handle into a defragmenting allocator, shifted left by one.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trên Xbox One (tên mã Durango), CRYENGINE không để D3D cấp phát từng texture streaming một. Nó tự cấp phát những bank bộ nhớ đồ họa lớn và đặt texture vào đó bằng placement resource, để có thể đếm, giới hạn và thậm chí di chuyển chúng. Một texture streaming được nhận diện bằng một <code>SGPUMemHdl</code>: hoặc một con trỏ tới một khối cố định, đánh dấu bằng bit 0, hoặc một handle vào một bộ cấp phát có chống phân mảnh, dịch trái một bit.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (.../DeviceObjects_D3D11_Durango.h:75)
+class CDurangoGPUMemoryManager : public IDefragAllocatorPolicy {
+    bool Init(size_t size, size_t bankSize, size_t reserveSize,
+              uint32 xgMemType, bool allowAdditionalBanks);
+    char *GetPhysicalAddress(UINT_PTR offs);
+    struct Bank { void *pBase; ID3D11Buffer *pBuffer; };
+    UINT_PTR          m_bankShift;    // log2(bank size)
+    size_t            m_maximumAllocationSize;
+    std::vector&lt;Bank&gt; m_banks;
+};</code></pre>
+<pre><code>// RenderDll/XRenderD3D9/DeviceManager/D3D11/DeviceObjects_D3D11.cpp:137
+UINT poolMemModel =
+#if defined(TEXTURES_IN_CACHED_MEM)
+    D3D11_GRAPHICS_MEMORY_ACCESS_CPU_CACHE_NONCOHERENT_GPU_READONLY
+#else
+    D3D11_GRAPHICS_MEMORY_ACCESS_CPU_WRITECOMBINE_NONCOHERENT
+#endif
+    ;
+m_texturePool.Init(
+    CRenderer::GetTexturesStreamPoolSize() * 1024ull * 1024ull, // max
+    256 * 1024ull * 1024ull,                                    // bank
+    512 * 1024ull * 1024ull,                                 // reserve
+    poolMemModel, true);
+
+// .../DeviceObjects_D3D11_Durango.cpp:234, Init (cut)
+m_maximumAllocationSize = maximumSize =
+    std::max(maximumSize, reserveSize);
+m_bankShift = IntegerLog2_RoundUp(bankSize);
+const size_t maxBackingBanks = (maximumSize + bankSize - 1) / bankSize;
+const size_t numReserveBanks = (reserveSize + bankSize - 1) / bankSize;
+// ... one D3DAllocateGraphicsMemory(bank, 64 KB alignment) per bank
+
+// .../DeviceObjects_D3D11_Durango.cpp:1004: offset -&gt; CPU address
+UINT_PTR bankRelMask = (1ull &lt;&lt; m_bankShift) - 1;
+UINT_PTR bank = offs &gt;&gt; m_bankShift;
+return (char *)m_banks[bank].pBase + (offs &amp; bankRelMask);</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (.../DeviceObjects_D3D11_Durango.h:75)
+class CDurangoGPUMemoryManager : public IDefragAllocatorPolicy {
+    bool Init(size_t size, size_t bankSize, size_t reserveSize,
+              uint32 xgMemType, bool allowAdditionalBanks);
+    char *GetPhysicalAddress(UINT_PTR offs);
+    struct Bank { void *pBase; ID3D11Buffer *pBuffer; };
+    UINT_PTR          m_bankShift;    // log2(kích thước bank)
+    size_t            m_maximumAllocationSize;
+    std::vector&lt;Bank&gt; m_banks;
+};</code></pre>
+<pre><code>// RenderDll/XRenderD3D9/DeviceManager/D3D11/DeviceObjects_D3D11.cpp:137
+UINT poolMemModel =
+#if defined(TEXTURES_IN_CACHED_MEM)
+    D3D11_GRAPHICS_MEMORY_ACCESS_CPU_CACHE_NONCOHERENT_GPU_READONLY
+#else
+    D3D11_GRAPHICS_MEMORY_ACCESS_CPU_WRITECOMBINE_NONCOHERENT
+#endif
+    ;
+m_texturePool.Init(
+    CRenderer::GetTexturesStreamPoolSize() * 1024ull * 1024ull, // max
+    256 * 1024ull * 1024ull,                                    // bank
+    512 * 1024ull * 1024ull,                                 // giữ sẵn
+    poolMemModel, true);
+
+// .../DeviceObjects_D3D11_Durango.cpp:234, Init (đã cắt)
+m_maximumAllocationSize = maximumSize =
+    std::max(maximumSize, reserveSize);
+m_bankShift = IntegerLog2_RoundUp(bankSize);
+const size_t maxBackingBanks = (maximumSize + bankSize - 1) / bankSize;
+const size_t numReserveBanks = (reserveSize + bankSize - 1) / bankSize;
+// ... mỗi bank một lần D3DAllocateGraphicsMemory(bank, căn lề 64 KB)
+
+// .../DeviceObjects_D3D11_Durango.cpp:1004: offset -&gt; địa chỉ CPU
+UINT_PTR bankRelMask = (1ull &lt;&lt; m_bankShift) - 1;
+UINT_PTR bank = offs &gt;&gt; m_bankShift;
+return (char *)m_banks[bank].pBase + (offs &amp; bankRelMask);</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.D.3: The texture pool is a single offset space cut into power-of-two banks, which may live anywhere in memory</span><span data-lang="vi">Listing 2.D.3: Pool texture là một không gian offset duy nhất được cắt thành các bank kích thước lũy thừa của 2, mà mỗi bank có thể nằm bất cứ đâu trong bộ nhớ</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: the default pool</p>
+          <p><code>r_TexturesStreamPoolSize</code> defaults to 1024 MB (<code>RenderDll/Common/RendererCVars.cpp:2079</code>), so <code>Init(1024 MB, 256 MB, 512 MB)</code>:</p>
+          <ul>
+            <li><code>maximumSize</code> = max(1024, 512) = 1024 MB; <code>m_bankShift</code> = log2(256 MB) = 28.</li>
+            <li><code>maxBackingBanks</code> = 1024 / 256 = 4; <code>numReserveBanks</code> = 512 / 256 = 2. Two banks, 512 MB, are allocated at startup; two more may be added on demand, since 4 ≠ 2.</li>
+            <li>Offset <code>0x1234_5678</code> lives in bank <code>0x1234_5678 &gt;&gt; 28</code> = 1, at <code>0x0234_5678</code> (37,000,824 bytes) inside it.</li>
+          </ul>
+          <p>Because textures are found through a handle and an offset, not a raw D3D resource, the defragmenter may move a texture to another offset and recreate its placement resource there (<code>Relocate_Int</code>, line 975), and nothing that holds the handle notices. Defragmentation is off by default: <code>r_texturesstreampooldefragmentation</code> is 0, with 1 for CPU copies and 2 for copies on the SDMA engine, at most 8 moves and 512 KB per update.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: pool mặc định</p>
+          <p><code>r_TexturesStreamPoolSize</code> mặc định là 1024 MB (<code>RenderDll/Common/RendererCVars.cpp:2079</code>), nên <code>Init(1024 MB, 256 MB, 512 MB)</code>:</p>
+          <ul>
+            <li><code>maximumSize</code> = max(1024, 512) = 1024 MB; <code>m_bankShift</code> = log2(256 MB) = 28.</li>
+            <li><code>maxBackingBanks</code> = 1024 / 256 = 4; <code>numReserveBanks</code> = 512 / 256 = 2. Hai bank, 512 MB, được cấp phát lúc khởi động; có thể thêm hai bank nữa khi cần, vì 4 ≠ 2.</li>
+            <li>Offset <code>0x1234_5678</code> nằm trong bank <code>0x1234_5678 &gt;&gt; 28</code> = 1, ở vị trí <code>0x0234_5678</code> (37.000.824 byte) bên trong.</li>
+          </ul>
+          <p>Vì texture được tìm qua một handle và một offset, chứ không phải một D3D resource thô, bộ chống phân mảnh có thể dời một texture sang offset khác và tạo lại placement resource của nó ở đó (<code>Relocate_Int</code>, dòng 975), và không thứ gì đang giữ handle nhận ra. Chống phân mảnh mặc định tắt: <code>r_texturesstreampooldefragmentation</code> là 0, với 1 cho chép bằng CPU và 2 cho chép trên engine SDMA, tối đa 8 lần dời và 512 KB mỗi lần cập nhật.</p>
+        </div>
+      </div>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="callout">
+          <p class="callout-title">A small crack</p>
+          <p>Mode 1 moves textures with <code>memcpy</code> between the CPU addresses of two banks (<code>ScheduleCopies</code>, line 1011). The pool is mapped write-combined unless <code>TEXTURES_IN_CACHED_MEM</code> is defined, and nothing in the public tree defines it. So the CPU path reads from write-combined memory, which bypasses the cache: the slowest kind of read Appendix 2.C described. The code knows it, in its own words: “NOTE: if the source in in WC memory this would be bad and the GPU-side copy should be used”. Mode 2 uses the DMA engine and is the one to choose; mode 1 is a trap that looks like the safe option.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ</p>
+          <p>Chế độ 1 dời texture bằng <code>memcpy</code> giữa địa chỉ CPU của hai bank (<code>ScheduleCopies</code>, dòng 1011). Pool được map kiểu write-combined trừ khi <code>TEXTURES_IN_CACHED_MEM</code> được định nghĩa, và không chỗ nào trong cây mã công khai định nghĩa nó. Vậy nhánh CPU đọc từ bộ nhớ write-combined, thứ bỏ qua cache: kiểu đọc chậm nhất mà Phụ lục 2.C đã mô tả. Mã biết điều đó, bằng chính lời của nó: “NOTE: if the source in in WC memory this would be bad and the GPU-side copy should be used”. Chế độ 2 dùng engine DMA và là chế độ nên chọn; chế độ 1 là một cái bẫy trông như lựa chọn an toàn.</p>
+        </div>
+      </div>
+
+      <h2 id="cr-esram"><span class="sec-num">2.D.4</span><span data-lang="en" class="lang-active ja-fallback">32 MB of ESRAM, managed by hand</span><span data-lang="vi">32 MB ESRAM, quản lý bằng tay</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The Xbox One’s main memory is DDR3, slower than the GDDR5 of its competitor, and the console makes up for it with 32 MB of fast on-chip memory, ESRAM. Unlike the tile memory of a phone, which the driver manages, ESRAM is a scratchpad that the engine must fill and empty itself. CRYENGINE divides it into 512 blocks of 64 KB (<code>DeviceObjects_D3D11_Durango.h:299</code>) and gives each render target a residency it can acquire and forfeit around the passes that need it.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Bộ nhớ chính của Xbox One là DDR3, chậm hơn GDDR5 của đối thủ, và chiếc console bù lại bằng 32 MB bộ nhớ nhanh trên chip, ESRAM. Khác với bộ nhớ ô của điện thoại, thứ do driver quản lý, ESRAM là một vùng nháp (scratchpad) mà engine phải tự nạp vào và tự xả ra. CRYENGINE chia nó thành 512 khối 64 KB (<code>DeviceObjects_D3D11_Durango.h:299</code>) và cho mỗi render target một quyền cư trú (residency) mà nó có thể giành lấy và trả lại quanh những pass cần tới.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (.../DeviceObjects_D3D11_Durango.h:267)
+struct SESRAMAllocation {
+    uint32 m_esramPtr;    // start of the allocation in ESRAM
+    uint32 m_esramSize;   // usable bytes, may be less than asked
+    uint16 m_beginBlock;
+    uint16 m_endBlock;    // one past the end
+};
+class SESRAMFreeSpace { uint16 m_beginBlock, m_endBlock; };
+class CDurangoESRAMManager {
+    static const uint32 ESRAM_SIZE  = 32 * 1024 * 1024;
+    static const uint32 BLOCK_SIZE  = 64 * 1024;
+    static const uint32 BLOCK_COUNT = ESRAM_SIZE / BLOCK_SIZE; // 512
+    std::vector&lt;SESRAMFreeSpace&gt; m_freeSpaces;
+    void Allocate(uint32 numBytes, uint32 alignment,
+                  SESRAMAllocation &amp;alloc);
+};</code></pre>
+<pre><code>// .../DeviceObjects_D3D11_Durango.cpp:1097, ESRAM Allocate
+// search the free spaces from the back for one that fits
+auto freeSpaceIter = std::find_if(m_freeSpaces.rbegin(),
+                                  m_freeSpaces.rend(), /* fits */);
+if (freeSpaceIter == m_freeSpaces.rend()) {
+    // Cannot find a big enough free space. Allocate the biggest
+    // possible
+    freeSpaceIter = std::max_element(m_freeSpaces.rbegin(),
+                                     m_freeSpaces.rend(), /* size */);
+}
+// ...
+alloc.m_endBlock = std::min(freeSpace.m_endBlock,
+    (uint16)(Align(alignedPtr + numBytes, BLOCK_SIZE) / BLOCK_SIZE));
+alloc.m_esramSize = alloc.m_endBlock * BLOCK_SIZE - alignedPtr;
+
+// .../DeviceResources_D3D11_Durango.inl:42: the first m_esramSize bytes
+// of the resource are remapped to ESRAM, the rest stay in DRAM
+DuplicateCommittedResource(m_pNativeResource, &amp;m_pNativeResourceESRAM,
+    m_ESRAMAllocation.m_esramPtr, m_ESRAMAllocation.m_esramSize);
+
+// RenderDll/XRenderD3D9/GraphicsPipeline/SceneGBuffer.cpp:538
+m_pTexSceneNormalsMap-&gt;AcquireESRAMResidency(Uninit);
+m_pTexSceneDiffuse-&gt;AcquireESRAMResidency(Uninit);
+m_pTexSceneSpecular-&gt;AcquireESRAMResidency(Uninit);
+// ... opaque G-buffer pass ...
+m_pTexSceneDiffuse-&gt;ForfeitESRAMResidency(Transfer);
+m_pTexSceneSpecular-&gt;ForfeitESRAMResidency(Transfer);
+m_pTexLinearDepth-&gt;AcquireESRAMResidency(Uninit);</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (.../DeviceObjects_D3D11_Durango.h:267)
+struct SESRAMAllocation {
+    uint32 m_esramPtr;    // đầu vùng cấp phát trong ESRAM
+    uint32 m_esramSize;   // số byte dùng được, có thể ít hơn
+    uint16 m_beginBlock;
+    uint16 m_endBlock;    // qua phần tử cuối một ô
+};
+class SESRAMFreeSpace { uint16 m_beginBlock, m_endBlock; };
+class CDurangoESRAMManager {
+    static const uint32 ESRAM_SIZE  = 32 * 1024 * 1024;
+    static const uint32 BLOCK_SIZE  = 64 * 1024;
+    static const uint32 BLOCK_COUNT = ESRAM_SIZE / BLOCK_SIZE; // 512
+    std::vector&lt;SESRAMFreeSpace&gt; m_freeSpaces;
+    void Allocate(uint32 numBytes, uint32 alignment,
+                  SESRAMAllocation &amp;alloc);
+};</code></pre>
+<pre><code>// .../DeviceObjects_D3D11_Durango.cpp:1097, ESRAM Allocate
+// tìm từ cuối danh sách khoảng trống một chỗ vừa
+auto freeSpaceIter = std::find_if(m_freeSpaces.rbegin(),
+                                  m_freeSpaces.rend(), /* vừa */);
+if (freeSpaceIter == m_freeSpaces.rend()) {
+    // Cannot find a big enough free space. Allocate the biggest
+    // possible
+    freeSpaceIter = std::max_element(m_freeSpaces.rbegin(),
+                                     m_freeSpaces.rend(), /* cỡ */);
+}
+// ...
+alloc.m_endBlock = std::min(freeSpace.m_endBlock,
+    (uint16)(Align(alignedPtr + numBytes, BLOCK_SIZE) / BLOCK_SIZE));
+alloc.m_esramSize = alloc.m_endBlock * BLOCK_SIZE - alignedPtr;
+
+// .../DeviceResources_D3D11_Durango.inl:42: m_esramSize byte đầu của
+// resource được map lại sang ESRAM, phần còn lại ở DRAM
+DuplicateCommittedResource(m_pNativeResource, &amp;m_pNativeResourceESRAM,
+    m_ESRAMAllocation.m_esramPtr, m_ESRAMAllocation.m_esramSize);
+
+// RenderDll/XRenderD3D9/GraphicsPipeline/SceneGBuffer.cpp:538
+m_pTexSceneNormalsMap-&gt;AcquireESRAMResidency(Uninit);
+m_pTexSceneDiffuse-&gt;AcquireESRAMResidency(Uninit);
+m_pTexSceneSpecular-&gt;AcquireESRAMResidency(Uninit);
+// ... pass G-buffer opaque ...
+m_pTexSceneDiffuse-&gt;ForfeitESRAMResidency(Transfer);
+m_pTexSceneSpecular-&gt;ForfeitESRAMResidency(Transfer);
+m_pTexLinearDepth-&gt;AcquireESRAMResidency(Uninit);</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.D.4: ESRAM is allocated per pass, and a target that does not fit gets as much of itself into ESRAM as there is room for (eResCoherence_ prefixes shortened)</span><span data-lang="vi">Listing 2.D.4: ESRAM được cấp theo pass, và một target không vừa sẽ được đưa vào ESRAM nhiều nhất có thể (rút gọn tiền tố eResCoherence_)</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 200" role="img" aria-label="ESRAM block map during and after the G-buffer pass">
+          <rect class="c-free" x="40" y="50" width="512" height="36" rx="3"/>
+          <rect class="c-wrk" x="40" y="50" width="127" height="36" rx="3"/>
+          <rect class="c-wrk" x="167" y="50" width="127" height="36" rx="3"/>
+          <rect class="c-wrk" x="294" y="50" width="127" height="36" rx="3"/>
+          <rect class="c-free" x="40" y="130" width="512" height="36" rx="3"/>
+          <rect class="c-wrk" x="40" y="130" width="127" height="36" rx="3"/>
+          <rect class="c-off" x="167" y="130" width="254" height="36" rx="3"/>
+          <text class="t-mono t-s" x="103" y="73" text-anchor="middle">normals</text>
+          <text class="t-mono t-s" x="230" y="73" text-anchor="middle">diffuse</text>
+          <text class="t-mono t-s" x="357" y="73" text-anchor="middle">specular</text>
+          <text class="t-mono t-s" x="486" y="73" text-anchor="middle">131 free</text>
+          <text class="t-mono t-s" x="103" y="153" text-anchor="middle">normals</text>
+          <text class="t-mono t-s" x="40" y="186" text-anchor="middle">0</text>
+          <text class="t-mono t-s" x="552" y="186" text-anchor="middle">512</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="40" y="38">opaque G-buffer pass (blocks of 64 KB)</text>
+            <text class="t-s" x="40" y="118">after it: diffuse and specular copied back to DRAM</text>
+            <text class="t-muted t-s" x="294" y="153" text-anchor="middle">freed, then reused</text>
+            <text class="t-muted t-s" x="486" y="153" text-anchor="middle">linear depth …</text>
+            <text class="t-muted t-s" x="566" y="73">127 blocks</text>
+            <text class="t-muted t-s" x="566" y="91">per target</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="40" y="38">pass G-buffer opaque (khối 64 KB)</text>
+            <text class="t-s" x="40" y="118">sau đó: diffuse và specular được chép về DRAM</text>
+            <text class="t-muted t-s" x="294" y="153" text-anchor="middle">đã trả, rồi dùng lại</text>
+            <text class="t-muted t-s" x="486" y="153" text-anchor="middle">linear depth …</text>
+            <text class="t-muted t-s" x="566" y="73">127 khối</text>
+            <text class="t-muted t-s" x="566" y="91">mỗi target</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.D.2: The ESRAM block map at 1920×1080, assuming each RGBA8 target needs no padding beyond whole 64 KB blocks. The engine’s real sizes come from XGComputeTexture2DLayout and include tiling padding</span><span data-lang="vi">Hình 2.D.2: Bản đồ khối ESRAM ở 1920×1080, giả sử mỗi target RGBA8 không cần đệm ngoài việc làm tròn lên khối 64 KB. Kích thước thật của engine lấy từ XGComputeTexture2DLayout và có cả phần đệm do tiling</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: does a 1080p G-buffer fit?</p>
+          <p>One 1920×1080 RGBA8 target is 8,294,400 bytes; rounded up to 64 KB blocks, 8,294,400 / 65,536 = 126.6, so 127 blocks (8,323,072 bytes). Three of them, normals, diffuse and specular, take 381 of the 512 blocks, leaving 131 blocks, 8.2 MB. That is enough for a fourth target of the same size, but not for a 4-byte depth buffer and a fourth target together.</p>
+          <p>When a request does not fit, <code>Allocate</code> does not fail: it takes the largest free space and returns a smaller <code>m_esramSize</code>. <code>DuplicateCommittedResource</code> then maps only that many bytes of the texture to ESRAM, and the rest stays in DRAM. A target that is 60% resident is still faster than one that is 0% resident, which is why the allocator prefers a partial answer to none.</p>
+          <p>Edge case: with <code>r_UseESRAM</code> set to 0 (it defaults to 1), <code>AcquireESRAMResidency</code> returns <code>false</code> at once, and every pass runs from DRAM.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: G-buffer 1080p có vừa không?</p>
+          <p>Một target RGBA8 1920×1080 là 8.294.400 byte; làm tròn lên khối 64 KB, 8.294.400 / 65.536 = 126,6, tức 127 khối (8.323.072 byte). Ba target, normals, diffuse và specular, chiếm 381 trong 512 khối, còn lại 131 khối, 8,2 MB. Như vậy đủ cho một target thứ tư cùng cỡ, nhưng không đủ cho cả một buffer độ sâu 4 byte lẫn một target thứ tư.</p>
+          <p>Khi một yêu cầu không vừa, <code>Allocate</code> không thất bại: nó lấy khoảng trống lớn nhất và trả về một <code>m_esramSize</code> nhỏ hơn. Khi đó <code>DuplicateCommittedResource</code> chỉ map từng ấy byte của texture sang ESRAM, phần còn lại ở DRAM. Một target cư trú 60% vẫn nhanh hơn một target cư trú 0%, đó là lý do bộ cấp phát thích một câu trả lời một phần hơn là không có gì.</p>
+          <p>Trường hợp biên: khi <code>r_UseESRAM</code> đặt là 0 (mặc định là 1), <code>AcquireESRAMResidency</code> trả về <code>false</code> ngay lập tức, và mọi pass chạy từ DRAM.</p>
+        </div>
+      </div>
+
+      <h2 id="cr-orbis"><span class="sec-num">2.D.5</span><span data-lang="en" class="lang-active ja-fallback">PlayStation 4, and what is missing</span><span data-lang="vi">PlayStation 4, và những gì còn thiếu</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>On PlayStation 4 (code name Orbis), CRYENGINE does not trust the platform C runtime either. With <code>CRT_IS_DLMALLOC</code> defined for Orbis (<code>CrySystem/CryMemoryManager.cpp:482</code>), the large allocations that miss the buckets go to a <code>dlmalloc</code> space whose memory is reserved and mapped by CRYENGINE’s own <code>VirtualAllocator</code>, starting at 256 MB. The virtual-memory layer for Sony’s platform is in the tree (<code>CryCommon/CryMemory/VirtualMemory_impl_sce.h</code>), but <code>CryMemoryManager_sce.h</code>, which <code>CryMemoryManager.cpp:20</code> includes for the dangling-pointer detector, is not, and neither are the platform SDK headers the Durango files need. The console paths can be read; they cannot be built from the public source.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trên PlayStation 4 (tên mã Orbis), CRYENGINE cũng không tin thư viện C của nền tảng. Với <code>CRT_IS_DLMALLOC</code> được định nghĩa cho Orbis (<code>CrySystem/CryMemoryManager.cpp:482</code>), các lần cấp phát lớn không vào được bucket sẽ đi tới một không gian <code>dlmalloc</code> có bộ nhớ do chính <code>VirtualAllocator</code> của CRYENGINE giữ chỗ và map, khởi đầu ở 256 MB. Tầng bộ nhớ ảo cho nền tảng của Sony có trong cây mã (<code>CryCommon/CryMemory/VirtualMemory_impl_sce.h</code>), nhưng <code>CryMemoryManager_sce.h</code>, thứ mà <code>CryMemoryManager.cpp:20</code> include cho bộ dò con trỏ treo, thì không có, và các header SDK nền tảng mà các tệp Durango cần cũng vậy. Các nhánh console đọc được; nhưng không build được từ mã nguồn công khai.</p>
+      </div>
+
+      <h2 id="cr-compare"><span class="sec-num">2.D.6</span><span data-lang="en" class="lang-active ja-fallback">Side by side</span><span data-lang="vi">Đặt cạnh nhau</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <figure class="table-wrap"><table class="data-table">
+          <thead><tr><th>Question</th><th>Cocos 3.8.8</th><th>CRYENGINE 5.7.1</th></tr></thead>
+          <tbody>
+            <tr><td>Who allocates small blocks?</td><td>platform <code>malloc</code></td><td>bucket allocator, 32 classes of 16 bytes, no header</td></tr>
+            <tr><td>Is every allocation counted?</td><td>GPU bytes only (<code>MemoryStatus</code>)</td><td>yes, in <code>CryMalloc</code>, per thread and in total</td></tr>
+            <tr><td>Texture memory</td><td>one VMA allocation per texture</td><td>banks of 256 MB, a hard pool limit, movable textures</td></tr>
+            <tr><td>Fast on-chip memory</td><td>memoryless attachments, chosen by the driver</td><td>ESRAM residency acquired and forfeited per pass</td></tr>
+            <tr><td>When memory runs out</td><td>an event reaches script, nobody listens</td><td>the texture pool has a hard size; bucket exhaustion asserts in non-release builds</td></tr>
+          </tbody>
+        </table></figure>
+        <p>The lesson for an engine like Cocos is not to copy the Xbox code, which is tied to hardware that no longer ships. It is the idea behind it: on a machine with a fixed budget, an engine should own its large pools, address its resources through handles so that it can move them, and count every byte through one door. Two of those ideas would help Cocos on phones today: a texture budget with a hard limit, and a single place where allocations can be counted.</p>
+      </div>
+      <div data-lang="vi">
+        <figure class="table-wrap"><table class="data-table">
+          <thead><tr><th>Câu hỏi</th><th>Cocos 3.8.8</th><th>CRYENGINE 5.7.1</th></tr></thead>
+          <tbody>
+            <tr><td>Ai cấp phát khối nhỏ?</td><td><code>malloc</code> của nền tảng</td><td>bucket allocator, 32 lớp cách nhau 16 byte, không header</td></tr>
+            <tr><td>Mọi lần cấp phát có được đếm không?</td><td>chỉ byte GPU (<code>MemoryStatus</code>)</td><td>có, trong <code>CryMalloc</code>, theo từng luồng và tổng</td></tr>
+            <tr><td>Bộ nhớ texture</td><td>mỗi texture một lần cấp phát VMA</td><td>các bank 256 MB, giới hạn pool cứng, texture di chuyển được</td></tr>
+            <tr><td>Bộ nhớ nhanh trên chip</td><td>attachment memoryless, do driver chọn</td><td>quyền cư trú ESRAM giành lấy và trả lại theo pass</td></tr>
+            <tr><td>Khi hết bộ nhớ</td><td>một sự kiện tới script, không ai nghe</td><td>pool texture có kích thước cứng; bucket cạn thì assert ở bản không phải release</td></tr>
+          </tbody>
+        </table></figure>
+        <p>Bài học cho một engine như Cocos không phải là chép mã Xbox, thứ gắn với phần cứng không còn được bán. Mà là ý tưởng đằng sau: trên một cỗ máy có ngân sách cố định, engine nên sở hữu các pool lớn của mình, truy cập tài nguyên qua handle để có thể di chuyển chúng, và đếm mọi byte qua một cửa. Hai trong số những ý tưởng ấy sẽ giúp Cocos trên điện thoại ngay hôm nay: một ngân sách texture có giới hạn cứng, và một chỗ duy nhất nơi các lần cấp phát có thể được đếm.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="02c-hardware.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span data-lang="en" class="lang-active">2.C · The Hardware Under the Allocator</span><span data-lang="ja">2.C · アロケーターの下にあるハードウェア</span><span data-lang="vi">2.C · Phần Cứng Bên Dưới Bộ Cấp Phát</span>
+        </a>
+        <a href="02e-godot-comparison.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span data-lang="en" class="lang-active">2.E · Godot: Headers, Pages and Handles</span><span data-lang="ja">2.E · Godot:ヘッダー、ページ、ハンドル</span><span data-lang="vi">2.E · Godot: Phần Đầu, Trang Và Handle</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Original writing based on reading the open-source Cocos Engine (v3.8.8, MIT licence). Code excerpts are shortened for teaching; refer to the engine source for the exact wording.</p>
+    <p data-lang="ja">オープンソースの Cocos Engine(v3.8.8、MIT ライセンス)のソースを読んで書き下ろした文章です。コードの抜粋は説明のために短縮しています。正確な内容はエンジンのソースを参照してください。</p>
+    <p data-lang="vi">Nội dung viết mới, dựa trên việc đọc mã nguồn mở của Cocos Engine (v3.8.8, giấy phép MIT). Các đoạn mã trích dẫn đã được rút gọn để giảng giải; hãy đối chiếu với mã nguồn engine để có nội dung chính xác.</p>
+    <p>
+      <a href="https://github.com/cocos/cocos-engine" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Cocos Engine on GitHub</span><span data-lang="ja">GitHub の Cocos Engine</span><span data-lang="vi">Cocos Engine trên GitHub</span></a>
+      &nbsp;·&nbsp;
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

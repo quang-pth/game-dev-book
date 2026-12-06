@@ -1,0 +1,713 @@
+
+      <div data-lang="en" class="lang-active">
+        <p>Chapter 1 and the other appendices lean on a handful of C++ tools and rules without stopping to explain them: <code>std::move</code>, forwarding references, unsigned wraparound, atomics and memory order, condition variables, semaphores, cache-line alignment, placement new, <code>std::thread</code>, and the definition of a data race. This appendix collects them in one place. Each section explains one tool, shows where Cocos uses it, and points to the trap that comes with it. If you already know a topic, skim the “In Cocos” part and move on.</p>
+      </div><div data-lang="ja" >
+        <p>第 1 章と他の付録は、いくつかの C++ の道具や規則に、立ち止まって説明することなく頼っている。<code>std::move</code>、転送参照、符号なしのラップアラウンド、アトミックとメモリオーダー、条件変数、セマフォ、キャッシュラインへの整列、placement new、<code>std::thread</code>、そしてデータ競合の定義である。この付録はそれらを一か所に集める。各節は道具を一つ説明し、Cocos のどこでそれが使われているかを示し、それに付きものの罠を指摘する。知っている話題なら「Cocos では」の部分に目を通して先へ進んでほしい。</p>
+</div>
+      <div data-lang="vi">
+        <p>Chương 1 và các phụ lục khác dựa vào một nhóm công cụ và quy tắc C++ mà không dừng lại giải thích: <code>std::move</code>, forwarding reference, tràn vòng số không dấu, atomic và memory order, condition variable, semaphore, căn theo dòng cache, placement new, <code>std::thread</code>, và định nghĩa của data race. Phụ lục này gom chúng về một chỗ. Mỗi mục giải thích một công cụ, chỉ ra nơi Cocos dùng nó, và chỉ ra cái bẫy đi kèm. Nếu bạn đã biết một chủ đề, hãy lướt phần “Trong Cocos” rồi đi tiếp.</p>
+      </div>
+
+      <h2 id="d-move"><span class="sec-num">1.D.1</span><span data-lang="en" class="lang-active">std::move moves nothing</span><span data-lang="ja" >std::move は何も動かさない</span><span data-lang="vi">std::move không di chuyển gì cả</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Despite its name, <code>std::move</code> is a cast. Here is essentially the whole standard-library implementation:</p>
+<pre><code>template &lt;class T&gt;
+constexpr std::remove_reference_t&lt;T&gt; &amp;&amp;move(T &amp;&amp;t) noexcept {
+    return static_cast&lt;std::remove_reference_t&lt;T&gt; &amp;&amp;&gt;(t);
+}</code></pre>
+        <p>It turns an expression that has a name (an <em>lvalue</em>) into one that is allowed to be stolen from (an <em>xvalue</em>, a kind of <em>rvalue</em>). That changes which overload the compiler picks: the move constructor <code>T(T &amp;&amp;)</code> instead of the copy constructor <code>T(const T &amp;)</code>. The actual moving, if any, happens in that constructor.</p>
+<pre><code>std::unique_ptr&lt;uint8_t[]&gt; a(new uint8_t[64]);
+auto b = std::move(a);    // unique_ptr's move constructor runs here
+                          // a is now null, b owns the 64 bytes
+const std::string s = "hello";
+std::string t = std::move(s);  // s is const: the COPY constructor
+                               // is chosen, silently
+DrawInfo d2 = std::move(d1);   // trivially copyable: a plain copy</code></pre>
+        <p>Three consequences follow. Moving a <code>const</code> object copies it, without a warning. Moving a pointer or a plain struct copies it, which is harmless, so generic code such as the message macros can <code>std::move</code> everything and get a real move only where one exists. And after a move, the source is in a “valid but unspecified” state for most standard types; <code>std::unique_ptr</code> is one of the few that guarantees it is null.</p>
+        <p>The rule that trips everyone at least once: <strong>a named rvalue reference is an lvalue</strong>. Inside <code>void f(std::function&lt;void()&gt; &amp;&amp;cmd)</code>, the expression <code>cmd</code> has a name, so passing it on copies it. You must write <code>std::move(cmd)</code> again at every hand-off.</p>
+        <p><strong>In Cocos.</strong> <code>std::move(_stagingBuffer)</code> hands a buffer’s ownership to its destroy message (Figure 1.A.3), and leaves the agent’s member null so that the agent’s own destructor does not free it a second time. <code>CommandBufferAgent::customCommand</code> forgets the second <code>std::move</code> and pays for one copy of a <code>std::function</code> (§1.A.3).</p>
+      </div><div data-lang="ja" >
+        <p>その名前にもかかわらず、<code>std::move</code> はキャストである。標準ライブラリの実装は本質的にこれで全部だ:</p>
+<pre><code>template &lt;class T&gt;
+constexpr std::remove_reference_t&lt;T&gt; &amp;&amp;move(T &amp;&amp;t) noexcept {
+    return static_cast&lt;std::remove_reference_t&lt;T&gt; &amp;&amp;&gt;(t);
+}</code></pre>
+        <p>これは、名前を持つ式(<em>左辺値</em>、lvalue)を、中身を奪ってよい式(<em>xvalue</em>、<em>右辺値</em>(rvalue)の一種)に変える。それによってコンパイラが選ぶオーバーロードが変わる。コピーコンストラクタ <code>T(const T &amp;)</code> ではなく、ムーブコンストラクタ <code>T(T &amp;&amp;)</code> が選ばれるのだ。実際の移動があるとすれば、それはそのコンストラクタの中で起こる。</p>
+<pre><code>std::unique_ptr&lt;uint8_t[]&gt; a(new uint8_t[64]);
+auto b = std::move(a);    // ここで unique_ptr のムーブ構築が走る
+                          // a は null になり、b が 64 バイトを所有
+const std::string s = "hello";
+std::string t = std::move(s);  // s は const: 「コピー」構築が
+                               // 黙って選ばれる
+DrawInfo d2 = std::move(d1);   // トリビアルにコピー可能: ただのコピー</code></pre>
+        <p>ここから三つの帰結が出てくる。<code>const</code> オブジェクトをムーブすると、警告なしにコピーされる。ポインタや単純な構造体をムーブするとコピーされるが、これは無害なので、メッセージマクロのような汎用コードはすべてを <code>std::move</code> しておけば、本当のムーブが存在するところでだけそれが得られる。そしてムーブの後、ほとんどの標準型では元のオブジェクトは「有効だが未規定」の状態になる。null であることを保証しているのは <code>std::unique_ptr</code> など少数の型だけだ。</p>
+        <p>誰もが一度はつまずく規則:<strong>名前の付いた右辺値参照は左辺値である</strong>。<code>void f(std::function&lt;void()&gt; &amp;&amp;cmd)</code> の中では、式 <code>cmd</code> には名前があるので、それを先に渡すとコピーされる。受け渡しのたびに <code>std::move(cmd)</code> と書き直さなければならない。</p>
+        <p><strong>Cocos では。</strong><code>std::move(_stagingBuffer)</code> はバッファの所有権を破棄メッセージに渡し(図 1.A.3)、エージェントのメンバを null にしておくので、エージェント自身のデストラクタがそれを二度解放することはない。<code>CommandBufferAgent::customCommand</code> は二度目の <code>std::move</code> を忘れており、<code>std::function</code> のコピー一回分を払っている(§1.A.3)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Dù tên là vậy, <code>std::move</code> là một phép ép kiểu. Đây gần như là toàn bộ cài đặt của thư viện chuẩn:</p>
+<pre><code>template &lt;class T&gt;
+constexpr std::remove_reference_t&lt;T&gt; &amp;&amp;move(T &amp;&amp;t) noexcept {
+    return static_cast&lt;std::remove_reference_t&lt;T&gt; &amp;&amp;&gt;(t);
+}</code></pre>
+        <p>Nó biến một biểu thức có tên (một <em>lvalue</em>) thành một biểu thức được phép bị lấy trộm (một <em>xvalue</em>, một loại <em>rvalue</em>). Điều đó thay đổi overload mà trình biên dịch chọn: move constructor <code>T(T &amp;&amp;)</code> thay vì copy constructor <code>T(const T &amp;)</code>. Việc di chuyển thật sự, nếu có, xảy ra trong constructor đó.</p>
+<pre><code>std::unique_ptr&lt;uint8_t[]&gt; a(new uint8_t[64]);
+auto b = std::move(a);    // move constructor của unique_ptr chạy ở đây
+                          // a giờ là null, b sở hữu 64 byte
+const std::string s = "hello";
+std::string t = std::move(s);  // s là const: copy constructor
+                               // được chọn, lặng lẽ
+DrawInfo d2 = std::move(d1);   // sao chép tầm thường: chép thường</code></pre>
+        <p>Có ba hệ quả. Di chuyển một đối tượng <code>const</code> là sao chép nó, không có cảnh báo. Di chuyển một con trỏ hay một struct thuần là sao chép, vô hại, nên mã tổng quát như các macro thông điệp có thể <code>std::move</code> mọi thứ và chỉ thật sự di chuyển ở chỗ có thể. Và sau khi bị di chuyển, nguồn ở trạng thái “hợp lệ nhưng không xác định” với phần lớn kiểu chuẩn; <code>std::unique_ptr</code> là một trong số ít kiểu đảm bảo nó là null.</p>
+        <p>Quy tắc khiến ai cũng vấp ít nhất một lần: <strong>một tham chiếu rvalue có tên là một lvalue</strong>. Bên trong <code>void f(std::function&lt;void()&gt; &amp;&amp;cmd)</code>, biểu thức <code>cmd</code> có tên, nên truyền nó đi là sao chép nó. Bạn phải viết lại <code>std::move(cmd)</code> ở mỗi lần trao tay.</p>
+        <p><strong>Trong Cocos.</strong> <code>std::move(_stagingBuffer)</code> trao quyền sở hữu một buffer cho thông điệp hủy của nó (Hình 1.A.3), và để lại thành viên của agent là null, nhờ đó destructor của chính agent không giải phóng nó lần thứ hai. <code>CommandBufferAgent::customCommand</code> quên mất lần <code>std::move</code> thứ hai và trả giá bằng một lần sao chép <code>std::function</code> (§1.A.3).</p>
+      </div>
+
+      <h2 id="d-forward"><span class="sec-num">1.D.2</span><span data-lang="en" class="lang-active">Forwarding references and decay</span><span data-lang="ja" >転送参照と decay</span><span data-lang="vi">Forwarding reference và decay</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>In a template, <code>T &amp;&amp;</code> with a deduced <code>T</code> is not an rvalue reference but a <em>forwarding reference</em>: it binds to anything. If you pass an lvalue of type <code>X</code>, <code>T</code> becomes <code>X &amp;</code>; if you pass a temporary, <code>T</code> becomes <code>X</code>. <code>std::forward&lt;T&gt;(x)</code> then restores the original category: it moves temporaries and leaves lvalues alone.</p>
+<pre><code>template &lt;typename Function&gt;
+void store(Function &amp;&amp;func) {
+    // copies lvalues, moves temporaries: always safe to keep
+    auto owned = [f = std::forward&lt;Function&gt;(func)] { f(); };
+    // keeps a REFERENCE to whatever the caller passed
+    auto risky = [&amp;func] { func(); };
+}</code></pre>
+        <p>A forwarding reference says nothing about lifetime. If the function only <em>uses</em> <code>func</code> before returning, a reference is fine. If it <em>keeps</em> it, it must make its own copy, or move from a temporary, as <code>owned</code> does.</p>
+        <p><code>std::decay_t&lt;T&gt;</code> computes the type a value would have if passed by value: references and top-level <code>const</code> removed, arrays turned into pointers, functions into function pointers. It is the right type for “a member that stores a copy of this argument”.</p>
+        <p><strong>In Cocos.</strong> The dummy job backend stores <code>callable = std::forward&lt;Function&gt;(func)</code>, Taskflow copies <code>func</code>, and the TBB backend captures <code>&amp;func</code>, which is the <code>risky</code> line above and a real bug (§1.B.4). The message macros use <code>std::decay</code> to pick member types (worked example in §1.A.3).</p>
+      </div><div data-lang="ja" >
+        <p>テンプレートの中で、推論される <code>T</code> を伴う <code>T &amp;&amp;</code> は右辺値参照ではなく、<em>転送参照</em>(forwarding reference)である。何にでも束縛される。型 <code>X</code> の左辺値を渡せば <code>T</code> は <code>X &amp;</code> になり、一時オブジェクトを渡せば <code>T</code> は <code>X</code> になる。そして <code>std::forward&lt;T&gt;(x)</code> が元の値カテゴリを復元する。一時オブジェクトはムーブし、左辺値はそのままにする。</p>
+<pre><code>template &lt;typename Function&gt;
+void store(Function &amp;&amp;func) {
+    // 左辺値はコピー、一時オブジェクトはムーブ: 保持しても常に安全
+    auto owned = [f = std::forward&lt;Function&gt;(func)] { f(); };
+    // 呼び出し側が渡したものへの「参照」を保持する
+    auto risky = [&amp;func] { func(); };
+}</code></pre>
+        <p>転送参照は寿命について何も語らない。関数が戻る前に <code>func</code> を<em>使う</em>だけなら、参照で問題ない。それを<em>保持する</em>なら、<code>owned</code> のように自分用のコピーを作るか、一時オブジェクトからムーブしなければならない。</p>
+        <p><code>std::decay_t&lt;T&gt;</code> は、値渡しされたときに値が持つであろう型を計算する。参照とトップレベルの <code>const</code> を取り除き、配列をポインタに、関数を関数ポインタに変える。「この引数のコピーを保存するメンバ」にふさわしい型である。</p>
+        <p><strong>Cocos では。</strong>ダミーのジョブバックエンドは <code>callable = std::forward&lt;Function&gt;(func)</code> を保存し、Taskflow は <code>func</code> をコピーし、TBB バックエンドは <code>&amp;func</code> をキャプチャする。これが上の <code>risky</code> の行であり、本物のバグである(§1.B.4)。メッセージマクロはメンバの型を選ぶのに <code>std::decay</code> を使う(§1.A.3 の具体例)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Trong một template, <code>T &amp;&amp;</code> với <code>T</code> được suy luận không phải tham chiếu rvalue mà là một <em>forwarding reference</em>: nó gắn được vào mọi thứ. Nếu bạn truyền một lvalue kiểu <code>X</code>, <code>T</code> thành <code>X &amp;</code>; nếu bạn truyền một giá trị tạm, <code>T</code> thành <code>X</code>. Sau đó <code>std::forward&lt;T&gt;(x)</code> khôi phục loại ban đầu: nó di chuyển giá trị tạm và để yên lvalue.</p>
+<pre><code>template &lt;typename Function&gt;
+void store(Function &amp;&amp;func) {
+    // chép lvalue, dời giá trị tạm: luôn an toàn để giữ lại
+    auto owned = [f = std::forward&lt;Function&gt;(func)] { f(); };
+    // giữ một THAM CHIẾU tới bất cứ thứ gì người gọi truyền vào
+    auto risky = [&amp;func] { func(); };
+}</code></pre>
+        <p>Một forwarding reference không nói gì về vòng đời. Nếu hàm chỉ <em>dùng</em> <code>func</code> trước khi trả về, tham chiếu là ổn. Nếu nó <em>giữ lại</em>, nó phải tự sao chép, hoặc dời từ giá trị tạm, như <code>owned</code> làm.</p>
+        <p><code>std::decay_t&lt;T&gt;</code> tính ra kiểu mà một giá trị sẽ có nếu được truyền theo giá trị: bỏ tham chiếu và <code>const</code> ngoài cùng, mảng thành con trỏ, hàm thành con trỏ hàm. Đó là kiểu đúng cho “một thành viên lưu bản sao của đối số này”.</p>
+        <p><strong>Trong Cocos.</strong> Backend job dummy lưu <code>callable = std::forward&lt;Function&gt;(func)</code>, Taskflow sao chép <code>func</code>, còn backend TBB bắt <code>&amp;func</code>, chính là dòng <code>risky</code> ở trên và là một lỗi thật (§1.B.4). Các macro thông điệp dùng <code>std::decay</code> để chọn kiểu thành viên (ví dụ cụ thể ở §1.A.3).</p>
+      </div>
+
+      <h2 id="d-unsigned"><span class="sec-num">1.D.3</span><span data-lang="en" class="lang-active">Unsigned arithmetic wraps around</span><span data-lang="ja" >符号なし算術は一周する</span><span data-lang="vi">Số học không dấu quay vòng</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Arithmetic on unsigned integers is defined modulo 2<sup>N</sup>, where N is the number of bits. Going past the maximum wraps to 0; going below 0 wraps to the maximum. Signed overflow, by contrast, is undefined behaviour. This one property is both a tool and a trap.</p>
+        <p><strong>The tool.</strong> The message queue’s <code>writtenMessageCount</code> is a <code>uint32_t</code> that only ever increases. The reader remembers the last value it saw and computes <code>written − snap</code>. Because subtraction is modulo 2³², the difference is right even after the counter wraps, as long as fewer than 2³² messages were published in between.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: counting across the wrap</p>
+          <p>With 8-bit counters, so the numbers stay small: the reader’s <code>snap</code> is 250. The writer publishes 10 messages: 251, …, 255, 0, 1, 2, 3, 4. Now <code>written</code> is 4. The reader computes 4 − 250 = −246, which modulo 256 is <strong>10</strong>, the right answer. With the real 32-bit counter and a heavy 10 000 messages per frame at 60 frames per second, the counter wraps about every two hours (2³² / 600 000 ≈ 7 158 s). So the wrap is not theoretical: long play sessions go through it, and nothing breaks.</p>
+        </div>
+        <p><strong>The trap.</strong> The same rule turns “small minus a bit more” into a huge number. <code>std::max(2u, hw − 2u)</code> with <code>hw = 1</code> gives four billion (§1.B.3). <code>uint8_t</code> worker counts wrap at 256 (§1.C.4). Comparisons between signed and unsigned convert the signed side: <code>-1 &gt; 0u</code> is true. The safe habits are to compare before subtracting, and to use a signed type for quantities that can meaningfully go below zero.</p>
+      </div><div data-lang="ja" >
+        <p>符号なし整数の算術は 2<sup>N</sup>(N はビット数)を法として定義されている。最大値を超えると 0 に一周し、0 を下回ると最大値に一周する。対照的に、符号付きのオーバーフローは未定義動作である。この一つの性質が、道具でもあり罠でもある。</p>
+        <p><strong>道具として。</strong>メッセージキューの <code>writtenMessageCount</code> は増える一方の <code>uint32_t</code> である。読み手は最後に見た値を覚えておき、<code>written − snap</code> を計算する。減算は 2³² を法とするので、その間に公開されたメッセージが 2³² 未満である限り、カウンタが一周した後でも差は正しい。</p>
+        <div class="worked">
+          <p class="worked-title">具体例:一周をまたいで数える</p>
+          <p>数を小さく保つため、8 ビットのカウンタで考える。読み手の <code>snap</code> は 250。書き手がメッセージを 10 個公開する:251, …, 255, 0, 1, 2, 3, 4。いま <code>written</code> は 4。読み手は 4 − 250 = −246 を計算し、これは 256 を法として <strong>10</strong>、正しい答えである。本物の 32 ビットカウンタで、1 フレーム 10 000 メッセージという重い負荷を毎秒 60 フレームで流すと、カウンタはおよそ 2 時間ごとに一周する(2³² / 600 000 ≈ 7 158 秒)。だから一周は理論上の話ではない。長いプレイセッションはそれを通過し、それでも何も壊れない。</p>
+        </div>
+        <p><strong>罠として。</strong>同じ規則が、「小さな数 − もう少し大きな数」を巨大な数に変える。<code>hw = 1</code> での <code>std::max(2u, hw − 2u)</code> は 40 億になる(§1.B.3)。<code>uint8_t</code> のワーカー数は 256 で一周する(§1.C.4)。符号付きと符号なしの比較では符号付きの側が変換される:<code>-1 &gt; 0u</code> は true である。安全な習慣は、減算の前に比較すること、そして意味のある値として 0 を下回りうる量には符号付きの型を使うことだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Phép toán trên số nguyên không dấu được định nghĩa theo modulo 2<sup>N</sup>, với N là số bit. Vượt quá giá trị lớn nhất thì quay về 0; xuống dưới 0 thì quay về giá trị lớn nhất. Ngược lại, tràn số có dấu là hành vi không xác định. Chỉ một tính chất này vừa là công cụ vừa là cái bẫy.</p>
+        <p><strong>Công cụ.</strong> <code>writtenMessageCount</code> của hàng đợi thông điệp là một <code>uint32_t</code> chỉ tăng. Người đọc nhớ giá trị cuối cùng nó thấy và tính <code>written − snap</code>. Vì phép trừ là modulo 2³², hiệu số vẫn đúng ngay cả sau khi bộ đếm quay vòng, miễn là ở giữa có ít hơn 2³² thông điệp được công bố.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: đếm qua điểm quay vòng</p>
+          <p>Dùng bộ đếm 8 bit cho số nhỏ: <code>snap</code> của người đọc là 250. Người ghi công bố 10 thông điệp: 251, …, 255, 0, 1, 2, 3, 4. Giờ <code>written</code> là 4. Người đọc tính 4 − 250 = −246, modulo 256 là <strong>10</strong>, đúng đáp án. Với bộ đếm 32 bit thật và mức nặng 10 000 thông điệp mỗi khung ở 60 khung mỗi giây, bộ đếm quay vòng khoảng hai giờ một lần (2³² / 600 000 ≈ 7 158 giây). Nên việc quay vòng không phải lý thuyết: những phiên chơi dài đều đi qua nó, và không có gì hỏng.</p>
+        </div>
+        <p><strong>Cái bẫy.</strong> Cũng quy tắc ấy biến “số nhỏ trừ đi nhiều hơn một chút” thành một số khổng lồ. <code>std::max(2u, hw − 2u)</code> với <code>hw = 1</code> cho ra bốn tỷ (§1.B.3). Số worker kiểu <code>uint8_t</code> quay vòng ở 256 (§1.C.4). Phép so sánh giữa số có dấu và không dấu sẽ chuyển phía có dấu: <code>-1 &gt; 0u</code> là đúng. Thói quen an toàn là so sánh trước khi trừ, và dùng kiểu có dấu cho những đại lượng có thể xuống dưới 0 một cách có nghĩa.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 220" role="img" aria-label="An 8-bit counter as a clock">
+          <defs>
+            <marker id="ah-d-1" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-acc"/></marker>
+          </defs>
+          <circle cx="150" cy="110" r="88" class="box"/>
+          <path class="ln-acc" d="M 115.6,29 A 88 88 0 0 1 177.2,26.3" style="stroke-width:4;fill:none" marker-end="url(#ah-d-1)"/>
+          <circle cx="115.6" cy="29" r="5" class="c-dev"/>
+          <circle cx="177.2" cy="26.3" r="5" class="c-main"/>
+          <text class="t-mono t-s" x="150" y="44" text-anchor="middle">0</text>
+          <text class="t-mono t-s" x="246" y="114" text-anchor="middle">64</text>
+          <text class="t-mono t-s" x="150" y="214" text-anchor="middle">128</text>
+          <text class="t-mono t-s" x="52" y="114" text-anchor="middle">192</text>
+          <text class="t-mono t-s" x="98" y="40" text-anchor="end">snap = 250</text>
+          <text class="t-mono t-s" x="196" y="36">written = 4</text>
+          <text class="t-mono t-b" x="150" y="106" text-anchor="middle">4 − 250</text>
+          <text class="t-mono t-b" x="150" y="126" text-anchor="middle">≡ 10 (mod 256)</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s t-b" x="320" y="50">Unsigned subtraction measures the arc</text>
+            <text class="t-s" x="320" y="72">The counter lives on a circle of 256 positions.</text>
+            <text class="t-s" x="320" y="92">“written − snap” is the clockwise distance from snap</text>
+            <text class="t-s" x="320" y="112">to written, whether or not the arc passes through 0.</text>
+            <text class="t-s" x="320" y="142">It goes wrong only if the writer laps the reader:</text>
+            <text class="t-s" x="320" y="162">256 or more messages (2³² with uint32_t) between</text>
+            <text class="t-s" x="320" y="182">two looks. The semaphore of §1.5 makes that impossible.</text>
+          </g><g data-lang="ja" >
+            <text class="t-s t-b" x="320" y="50">符号なしの減算は弧を測る</text>
+            <text class="t-s" x="320" y="72">カウンタは 256 の位置を持つ円の上にある。</text>
+            <text class="t-s" x="320" y="92">「written − snap」は snap から written までの</text>
+            <text class="t-s" x="320" y="112">時計回りの距離。弧が 0 を通るかどうかに関係ない。</text>
+            <text class="t-s" x="320" y="142">おかしくなるのは書き手が読み手を周回遅れにしたときだけ:</text>
+            <text class="t-s" x="320" y="162">二回の確認の間に 256 個以上(uint32_t なら 2³²)。</text>
+            <text class="t-s" x="320" y="182">§1.5 のセマフォがそれを不可能にしている。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s t-b" x="320" y="50">Phép trừ không dấu đo độ dài cung</text>
+            <text class="t-s" x="320" y="72">Bộ đếm sống trên một vòng tròn 256 vị trí.</text>
+            <text class="t-s" x="320" y="92">“written − snap” là khoảng cách theo chiều kim đồng hồ</text>
+            <text class="t-s" x="320" y="112">từ snap tới written, dù cung có đi qua 0 hay không.</text>
+            <text class="t-s" x="320" y="142">Nó chỉ sai khi người ghi vượt người đọc cả một vòng:</text>
+            <text class="t-s" x="320" y="162">256 thông điệp trở lên (2³² với uint32_t) giữa hai lần</text>
+            <text class="t-s" x="320" y="182">nhìn. Semaphore ở §1.5 khiến điều đó không thể xảy ra.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.D.1: Wraparound as a feature. An 8-bit version of the message queue’s counters.</span><span data-lang="ja" >図 1.D.1:機能としてのラップアラウンド。メッセージキューのカウンタの 8 ビット版。</span><span data-lang="vi">Hình 1.D.1: Quay vòng như một tính năng. Phiên bản 8 bit của các bộ đếm trong hàng đợi thông điệp.</span></figcaption>
+      </figure>
+
+      <h2 id="d-atomic"><span class="sec-num">1.D.4</span><span data-lang="en" class="lang-active">std::atomic and memory order</span><span data-lang="ja" >std::atomic とメモリオーダー</span><span data-lang="vi">std::atomic và memory order</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Two threads touching the same variable face two separate problems. The first is <em>tearing</em>: a write might be seen half-done. The second is <em>ordering</em>: both the compiler and the CPU reorder memory operations freely, as long as a single thread cannot tell. ARM processors, which run most phones, do this far more than x86. So “I wrote the message, then I bumped the counter” on one core does not mean another core sees them in that order.</p>
+        <p><code>std::atomic&lt;T&gt;</code> solves the first problem always, and the second as much as you ask it to, through a <code>std::memory_order</code> argument:</p>
+        <ul>
+          <li><code>relaxed</code>: indivisible, and nothing more. Fine for a statistics counter that nobody uses to make decisions.</li>
+          <li><code>release</code> (on a store) and <code>acquire</code> (on a load) work as a pair. If a thread’s acquire load reads the value that another thread’s release store wrote, then <em>everything</em> the writer did before the store is visible to the reader after the load.</li>
+          <li><code>acq_rel</code>: both, for read-modify-write operations such as <code>fetch_add</code>.</li>
+          <li><code>seq_cst</code>: the default. Acquire and release plus a single global order of all such operations, which is easier to reason about and slightly more expensive on some hardware.</li>
+        </ul>
+        <p><strong>In Cocos.</strong> The message queue uses exactly one release/acquire pair, and it carries the entire chapter. The messages themselves are written with ordinary, non-atomic stores. Then <code>pushMessages()</code> publishes them with <code>fetch_add(…, acq_rel)</code>, and <code>pullMessages()</code> reads the counter with <code>load(acquire)</code>. A reader that sees the new count is guaranteed to see every byte of every message counted. (The writer only needs the release half; the acquire half of <code>acq_rel</code> is harmless.)</p>
+      </div><div data-lang="ja" >
+        <p>同じ変数に触れる二つのスレッドは、別々の二つの問題に直面する。一つ目は<em>テアリング</em>(tearing)で、書き込みが半分だけ終わった状態で見えるかもしれない。二つ目は<em>順序</em>で、コンパイラも CPU も、単一のスレッドから区別がつかない限り、メモリ操作を自由に並べ替える。スマートフォンの大半で動いている ARM プロセッサは、x86 よりずっと多くこれを行う。だから一つのコアで「メッセージを書き、それからカウンタを進めた」としても、別のコアがその順序で見るとは限らない。</p>
+        <p><code>std::atomic&lt;T&gt;</code> は一つ目の問題を常に解決し、二つ目の問題を <code>std::memory_order</code> 引数で求めた分だけ解決する:</p>
+        <ul>
+          <li><code>relaxed</code>:不可分である、それだけ。誰も判断に使わない統計カウンタならこれで十分。</li>
+          <li><code>release</code>(ストアに付ける)と <code>acquire</code>(ロードに付ける)は対で働く。あるスレッドの acquire ロードが、別のスレッドの release ストアが書いた値を読んだなら、書き手がそのストアの前に行った<em>すべて</em>が、ロードの後の読み手から見える。</li>
+          <li><code>acq_rel</code>:両方。<code>fetch_add</code> のような読み取り・変更・書き込み操作のため。</li>
+          <li><code>seq_cst</code>:既定値。acquire と release に加えて、そうしたすべての操作の単一の全体順序がある。考えやすく、一部のハードウェアではわずかに高くつく。</li>
+        </ul>
+        <p><strong>Cocos では。</strong>メッセージキューは release/acquire の対をちょうど一つだけ使い、それが章全体を支えている。メッセージ自体は普通の非アトミックなストアで書かれる。それから <code>pushMessages()</code> が <code>fetch_add(…, acq_rel)</code> でそれらを公開し、<code>pullMessages()</code> が <code>load(acquire)</code> でカウンタを読む。新しいカウントを見た読み手は、数えられたすべてのメッセージのすべてのバイトを見ることが保証される。(書き手に必要なのは release の半分だけで、<code>acq_rel</code> の acquire の半分は無害である。)</p>
+</div>
+      <div data-lang="vi">
+        <p>Hai luồng cùng chạm vào một biến sẽ gặp hai vấn đề tách biệt. Thứ nhất là <em>đọc rách</em>: một lần ghi có thể bị nhìn thấy khi mới làm được một nửa. Thứ hai là <em>thứ tự</em>: cả trình biên dịch lẫn CPU đều tự do sắp xếp lại các thao tác bộ nhớ, miễn là một luồng đơn lẻ không nhận ra. Bộ xử lý ARM, thứ chạy phần lớn điện thoại, làm việc này nhiều hơn hẳn x86. Nên “tôi ghi thông điệp, rồi tôi tăng bộ đếm” trên một lõi không có nghĩa là lõi khác thấy chúng theo thứ tự đó.</p>
+        <p><code>std::atomic&lt;T&gt;</code> luôn giải quyết vấn đề thứ nhất, và giải quyết vấn đề thứ hai tới mức bạn yêu cầu, qua một đối số <code>std::memory_order</code>:</p>
+        <ul>
+          <li><code>relaxed</code>: không thể chia cắt, và không gì hơn. Ổn cho một bộ đếm thống kê mà không ai dùng để ra quyết định.</li>
+          <li><code>release</code> (trên lệnh ghi) và <code>acquire</code> (trên lệnh đọc) đi thành cặp. Nếu lệnh đọc acquire của một luồng đọc được giá trị mà lệnh ghi release của luồng khác đã ghi, thì <em>mọi thứ</em> người ghi làm trước lệnh ghi đó đều nhìn thấy được với người đọc sau lệnh đọc.</li>
+          <li><code>acq_rel</code>: cả hai, cho các thao tác đọc-sửa-ghi như <code>fetch_add</code>.</li>
+          <li><code>seq_cst</code>: mặc định. Acquire và release cộng thêm một thứ tự toàn cục duy nhất cho mọi thao tác như vậy, dễ suy luận hơn và đắt hơn một chút trên một số phần cứng.</li>
+        </ul>
+        <p><strong>Trong Cocos.</strong> Hàng đợi thông điệp dùng đúng một cặp release/acquire, và nó gánh cả chương. Bản thân các thông điệp được ghi bằng lệnh ghi thường, không atomic. Sau đó <code>pushMessages()</code> công bố chúng bằng <code>fetch_add(…, acq_rel)</code>, và <code>pullMessages()</code> đọc bộ đếm bằng <code>load(acquire)</code>. Người đọc nào thấy số đếm mới thì chắc chắn thấy mọi byte của mọi thông điệp đã được đếm. (Người ghi chỉ cần nửa release; nửa acquire của <code>acq_rel</code> vô hại.)</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 236" role="img" aria-label="Release and acquire on the message counter">
+          <defs>
+            <marker id="ah-d-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-acc"/></marker>
+            <marker id="ah-d-2b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <path class="ln" d="M150,30 V220" style="opacity:.3"/>
+          <path class="ln" d="M530,30 V220" style="opacity:.3"/>
+          <rect class="c-data" x="60" y="46" width="180" height="28" rx="4"/>
+          <rect class="c-data" x="60" y="80" width="180" height="28" rx="4"/>
+          <rect class="c-main" x="60" y="122" width="180" height="32" rx="4"/>
+          <rect class="c-dev" x="440" y="122" width="180" height="32" rx="4"/>
+          <rect class="c-data" x="440" y="168" width="180" height="28" rx="4"/>
+          <path class="ln-acc" d="M242,138 H436" marker-end="url(#ah-d-2)" style="stroke-width:2.5"/>
+          <path class="ln dash" d="M150,110 V118" marker-end="url(#ah-d-2b)"/>
+          <path class="ln dash" d="M530,156 V164" marker-end="url(#ah-d-2b)"/>
+          <text class="t-mono t-s" x="150" y="64" text-anchor="middle">new (p) DrawMsg{…}</text>
+          <text class="t-mono t-s" x="150" y="98" text-anchor="middle">msg-&gt;_next = …</text>
+          <text class="t-mono t-s" x="150" y="142" text-anchor="middle">fetch_add(n, acq_rel)</text>
+          <text class="t-mono t-s" x="530" y="142" text-anchor="middle">load(acquire) == new</text>
+          <text class="t-mono t-s" x="530" y="186" text-anchor="middle">msg-&gt;execute()</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="150" y="22" text-anchor="middle">main thread (writer)</text>
+            <text class="t-b t-s" x="530" y="22" text-anchor="middle">device thread (reader)</text>
+            <text class="t-s t-acc" x="340" y="130" text-anchor="middle">synchronises-with</text>
+            <text class="t-s t-muted" x="246" y="64">plain stores</text>
+            <text class="t-s" x="20" y="180">release: no earlier write</text>
+            <text class="t-s" x="20" y="196">may move below this line</text>
+            <text class="t-s" x="410" y="214">acquire: no later read may move above it,</text>
+            <text class="t-s" x="410" y="230">so the plain stores are visible here</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="150" y="22" text-anchor="middle">メインスレッド(書き手)</text>
+            <text class="t-b t-s" x="530" y="22" text-anchor="middle">デバイススレッド(読み手)</text>
+            <text class="t-s t-acc" x="340" y="130" text-anchor="middle">synchronises-with</text>
+            <text class="t-s t-muted" x="246" y="64">普通のストア</text>
+            <text class="t-s" x="20" y="180">release:それより前の書き込みは</text>
+            <text class="t-s" x="20" y="196">この線より下へ移動できない</text>
+            <text class="t-s" x="410" y="214">acquire:後の読み取りは上へ移動できない。</text>
+            <text class="t-s" x="410" y="230">だから普通のストアがここで見える</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="150" y="22" text-anchor="middle">luồng chính (người ghi)</text>
+            <text class="t-b t-s" x="530" y="22" text-anchor="middle">luồng thiết bị (người đọc)</text>
+            <text class="t-s t-acc" x="340" y="130" text-anchor="middle">đồng bộ với</text>
+            <text class="t-s t-muted" x="246" y="64">lệnh ghi thường</text>
+            <text class="t-s" x="20" y="180">release: không lệnh ghi nào trước</text>
+            <text class="t-s" x="20" y="196">được trôi xuống dưới dòng này</text>
+            <text class="t-s" x="380" y="214">acquire: không lệnh đọc nào sau được trôi lên,</text>
+            <text class="t-s" x="380" y="230">nên các lệnh ghi thường nhìn thấy được ở đây</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.D.2: One release/acquire pair publishes a whole batch of plain, non-atomic writes</span><span data-lang="ja" >図 1.D.2:一つの release/acquire の対が、普通の非アトミックな書き込みのバッチ全体を公開する</span><span data-lang="vi">Hình 1.D.2: Một cặp release/acquire công bố cả một mẻ lệnh ghi thường, không atomic</span></figcaption>
+      </figure>
+
+      <h2 id="d-condvar"><span class="sec-num">1.D.5</span><span data-lang="en" class="lang-active">Mutexes, condition variables and the lost wakeup</span><span data-lang="ja" >ミューテックス、条件変数、起床の取りこぼし</span><span data-lang="vi">Mutex, condition variable và tín hiệu đánh thức bị mất</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>A <code>std::mutex</code> lets one thread at a time into a region. You rarely lock it by hand: <code>std::lock_guard</code> locks in its constructor and unlocks in its destructor; <code>std::unique_lock</code> does the same but can also unlock early, be moved, and be handed to a condition variable, which needs to release the lock while it sleeps.</p>
+        <p>A <code>std::condition_variable</code> lets a thread sleep until another thread says “something changed”. It has two properties that cause nearly every bug people write with it:</p>
+        <ul>
+          <li><strong>It has no memory.</strong> A <code>notify</code> that arrives while nobody is waiting is simply lost.</li>
+          <li><strong>It may wake up for no reason</strong> (a <em>spurious wakeup</em>). A woken thread must check its condition again.</li>
+        </ul>
+        <p>From these follow two rules. Always wait in a loop, or with a predicate, which is the same loop written for you. And make sure a waiter cannot be caught <em>between</em> checking its condition and falling asleep while the notifier changes the condition and notifies. The waiter checks while holding the mutex, and <code>wait()</code> releases the mutex only once the thread is asleep. So it is enough for the notifier to take the same mutex at some point after changing the condition and before notifying.</p>
+        <p><strong>In Cocos.</strong> This is exactly the shape of <code>kick()</code> and <code>readMessage()</code>:</p>
+      </div><div data-lang="ja" >
+        <p><code>std::mutex</code> は一度に一つのスレッドだけを領域に入れる。手でロックすることはまれで、<code>std::lock_guard</code> はコンストラクタでロックしデストラクタでアンロックする。<code>std::unique_lock</code> も同じことをするが、早めにアンロックしたり、ムーブしたり、条件変数に渡したりもできる。条件変数は眠っているあいだロックを放す必要があるからだ。</p>
+        <p><code>std::condition_variable</code> は、別のスレッドが「何かが変わった」と言うまでスレッドを眠らせる。これには、人々がこれで書くほぼすべてのバグの原因となる二つの性質がある:</p>
+        <ul>
+          <li><strong>記憶を持たない。</strong>誰も待っていないときに届いた <code>notify</code> は単に失われる。</li>
+          <li><strong>理由もなく起きることがある</strong>(<em>見せかけの起床</em>、spurious wakeup)。起こされたスレッドは条件を再確認しなければならない。</li>
+        </ul>
+        <p>ここから二つの規則が出てくる。常にループの中で待つか、述語付きで待つこと(述語は同じループを代わりに書いてくれたものだ)。そして、待つ側が条件を確認してから眠りに落ちるまでの<em>間に</em>、通知する側が条件を変えて通知する、という事態が起こらないようにすること。待つ側はミューテックスを持ったまま確認し、<code>wait()</code> はスレッドが眠ってから初めてミューテックスを放す。だから通知する側は、条件を変えた後、通知する前のどこかで、同じミューテックスを取りさえすればよい。</p>
+        <p><strong>Cocos では。</strong>これがまさに <code>kick()</code> と <code>readMessage()</code> の形である:</p>
+</div>
+      <div data-lang="vi">
+        <p><code>std::mutex</code> chỉ cho một luồng vào một vùng tại một thời điểm. Bạn hiếm khi khóa nó bằng tay: <code>std::lock_guard</code> khóa trong constructor và mở khóa trong destructor; <code>std::unique_lock</code> cũng vậy nhưng còn có thể mở khóa sớm, được di chuyển, và được trao cho một condition variable, thứ cần nhả khóa trong khi ngủ.</p>
+        <p><code>std::condition_variable</code> cho một luồng ngủ cho tới khi luồng khác nói “có gì đó thay đổi”. Nó có hai tính chất gây ra gần như mọi lỗi người ta viết với nó:</p>
+        <ul>
+          <li><strong>Nó không có trí nhớ.</strong> Một lần <code>notify</code> tới khi không ai đang chờ thì đơn giản là bị mất.</li>
+          <li><strong>Nó có thể thức dậy vô cớ</strong> (một lần <em>đánh thức giả</em>). Luồng bị đánh thức phải kiểm tra lại điều kiện của mình.</li>
+        </ul>
+        <p>Từ đó sinh ra hai quy tắc. Luôn chờ trong một vòng lặp, hoặc với một predicate, tức là cùng vòng lặp đó được viết sẵn cho bạn. Và đảm bảo người chờ không thể bị bắt gặp <em>giữa</em> lúc kiểm tra điều kiện và lúc thiếp đi, trong khi người báo thay đổi điều kiện và gửi thông báo. Người chờ kiểm tra khi đang giữ mutex, và <code>wait()</code> chỉ nhả mutex khi luồng đã ngủ. Nên chỉ cần người báo lấy cùng mutex đó vào một lúc nào đó sau khi thay đổi điều kiện và trước khi gửi thông báo.</p>
+        <p><strong>Trong Cocos.</strong> Đây chính xác là hình dạng của <code>kick()</code> và <code>readMessage()</code>:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void MessageQueue::kick() noexcept {
+    pushMessages();                          // change the condition
+    std::lock_guard&lt;std::mutex&gt; lock(_mutex); // ...then take the lock
+    _condVar.notify_all();                   // ...then notify
+}
+
+Message *MessageQueue::readMessage() noexcept {
+    while (!hasNewMessage()) {               // loop: spurious wakeups
+        std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+        pullMessages();                      // check under the lock
+        if (!hasNewMessage()) {
+            _condVar.wait(lock);             // unlocks only once asleep
+            pullMessages();
+        }
+    }
+    /* ... take the next message ... */
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>void MessageQueue::kick() noexcept {
+    pushMessages();                          // 条件を変える
+    std::lock_guard&lt;std::mutex&gt; lock(_mutex); // ...ロックを取り
+    _condVar.notify_all();                   // ...通知する
+}
+
+Message *MessageQueue::readMessage() noexcept {
+    while (!hasNewMessage()) {               // ループ: 見せかけの起床
+        std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+        pullMessages();                      // ロック下で確認
+        if (!hasNewMessage()) {
+            _condVar.wait(lock);             // 眠ってからアンロック
+            pullMessages();
+        }
+    }
+    /* ... 次のメッセージを取る ... */
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void MessageQueue::kick() noexcept {
+    pushMessages();                          // đổi điều kiện
+    std::lock_guard&lt;std::mutex&gt; lock(_mutex); // ...rồi lấy khóa
+    _condVar.notify_all();                   // ...rồi thông báo
+}
+
+Message *MessageQueue::readMessage() noexcept {
+    while (!hasNewMessage()) {               // vòng lặp: đánh thức giả
+        std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+        pullMessages();                      // kiểm tra khi giữ khóa
+        if (!hasNewMessage()) {
+            _condVar.wait(lock);             // chỉ nhả khi đã ngủ
+            pullMessages();
+        }
+    }
+    /* ... lấy thông điệp kế tiếp ... */
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.D.1: Both rules, in eleven lines</span><span data-lang="ja" >リスト 1.D.1:二つの規則を十一行で</span><span data-lang="vi">Listing 1.D.1: Cả hai quy tắc, trong mười một dòng</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Why does <code>kick()</code> take a lock that protects nothing it touches? Figure 1.D.3 shows what happens without it. The cost of losing a wakeup here is not just latency. If the main thread is inside <code>kickAndWait()</code> when the device thread misses the kick, the device thread sleeps waiting for messages, the main thread sleeps waiting for the device thread, and the game freezes.</p>
+      </div><div data-lang="ja" >
+        <p>なぜ <code>kick()</code> は、自分が触れるものを何も守っていないロックを取るのか。図 1.D.3 に、それがない場合に何が起こるかを示す。ここで起床を取りこぼす代償は遅延だけではない。デバイススレッドが kick を取りこぼしたときにメインスレッドが <code>kickAndWait()</code> の中にいると、デバイススレッドはメッセージを待って眠り、メインスレッドはデバイススレッドを待って眠り、ゲームは固まってしまう。</p>
+</div>
+      <div data-lang="vi">
+        <p>Tại sao <code>kick()</code> lại lấy một cái khóa không bảo vệ thứ gì nó chạm vào? Hình 1.D.3 cho thấy điều xảy ra nếu không có nó. Cái giá của việc mất một tín hiệu đánh thức ở đây không chỉ là độ trễ. Nếu luồng chính đang ở trong <code>kickAndWait()</code> khi luồng thiết bị bỏ lỡ lần kick, luồng thiết bị ngủ chờ thông điệp, luồng chính ngủ chờ luồng thiết bị, và game đứng hình.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 262" role="img" aria-label="Lost wakeup with and without the lock">
+          <defs>
+            <marker id="ah-d-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+            <marker id="ah-d-3b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-wrk"/></marker>
+          </defs>
+          <rect class="box" x="4" y="24" width="330" height="232" rx="8"/>
+          <rect class="box" x="346" y="24" width="330" height="232" rx="8"/>
+          <path class="ln" d="M90,50 V246" style="opacity:.3"/><path class="ln" d="M250,50 V246" style="opacity:.3"/>
+          <path class="ln" d="M432,50 V246" style="opacity:.3"/><path class="ln" d="M592,50 V246" style="opacity:.3"/>
+          <rect class="c-dev" x="200" y="70" width="100" height="22" rx="3"/>
+          <rect class="c-main" x="40" y="104" width="100" height="22" rx="3"/>
+          <path class="ln-warn" d="M142,148 H246" marker-end="url(#ah-d-3)"/>
+          <rect class="c-warn" x="200" y="180" width="100" height="40" rx="3"/>
+          <rect class="c-dev" x="542" y="70" width="100" height="22" rx="3"/>
+          <rect class="c-main" x="382" y="104" width="100" height="22" rx="3"/>
+          <rect class="c-off" x="382" y="136" width="100" height="40" rx="3"/>
+          <rect class="c-dev" x="542" y="136" width="100" height="40" rx="3"/>
+          <path class="ln-wrk" d="M484,196 H588" marker-end="url(#ah-d-3b)"/>
+          <rect class="c-wrk" x="542" y="214" width="100" height="22" rx="3"/>
+          <text class="t-mono t-s" x="250" y="85" text-anchor="middle">pull: empty</text>
+          <text class="t-mono t-s" x="90" y="119" text-anchor="middle">fetch_add</text>
+          <text class="t-mono t-s" x="592" y="85" text-anchor="middle">pull: empty</text>
+          <text class="t-mono t-s" x="432" y="119" text-anchor="middle">fetch_add</text>
+          <text class="t-mono t-s" x="592" y="160" text-anchor="middle">wait()</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="14" y="16">✗ kick without the lock</text>
+            <text class="t-b t-s" x="356" y="16">✓ kick as written</text>
+            <text class="t-s t-muted" x="90" y="44" text-anchor="middle">main</text><text class="t-s t-muted" x="250" y="44" text-anchor="middle">device</text>
+            <text class="t-s t-muted" x="432" y="44" text-anchor="middle">main</text><text class="t-s t-muted" x="592" y="44" text-anchor="middle">device</text>
+            <text class="t-s t-warn" x="150" y="142">notify: nobody waits</text>
+            <text class="t-s" x="250" y="198" text-anchor="middle">wait(): asleep with</text>
+            <text class="t-s" x="250" y="212" text-anchor="middle">a message queued</text>
+            <text class="t-s" x="432" y="152" text-anchor="middle">lock(): blocked until</text>
+            <text class="t-s" x="432" y="166" text-anchor="middle">device is asleep</text>
+            <text class="t-s t-acc" x="490" y="190">notify</text>
+            <text class="t-s" x="592" y="229" text-anchor="middle">wakes, pulls</text>
+            <text class="t-s t-muted" x="14" y="250">device has checked, not yet slept</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="14" y="16">✗ ロックなしの kick</text>
+            <text class="t-b t-s" x="356" y="16">✓ 実際の kick</text>
+            <text class="t-s t-muted" x="90" y="44" text-anchor="middle">メイン</text><text class="t-s t-muted" x="250" y="44" text-anchor="middle">デバイス</text>
+            <text class="t-s t-muted" x="432" y="44" text-anchor="middle">メイン</text><text class="t-s t-muted" x="592" y="44" text-anchor="middle">デバイス</text>
+            <text class="t-s t-warn" x="150" y="142">notify:誰も待っていない</text>
+            <text class="t-s" x="250" y="198" text-anchor="middle">wait():メッセージが</text>
+            <text class="t-s" x="250" y="212" text-anchor="middle">あるのに眠る</text>
+            <text class="t-s" x="432" y="152" text-anchor="middle">lock():デバイスが</text>
+            <text class="t-s" x="432" y="166" text-anchor="middle">眠るまでブロック</text>
+            <text class="t-s t-acc" x="490" y="190">notify</text>
+            <text class="t-s" x="592" y="229" text-anchor="middle">起きて pull</text>
+            <text class="t-s t-muted" x="14" y="250">デバイスは確認済み、まだ眠っていない</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="14" y="16">✗ kick không có khóa</text>
+            <text class="t-b t-s" x="356" y="16">✓ kick như mã hiện tại</text>
+            <text class="t-s t-muted" x="90" y="44" text-anchor="middle">chính</text><text class="t-s t-muted" x="250" y="44" text-anchor="middle">thiết bị</text>
+            <text class="t-s t-muted" x="432" y="44" text-anchor="middle">chính</text><text class="t-s t-muted" x="592" y="44" text-anchor="middle">thiết bị</text>
+            <text class="t-s t-warn" x="146" y="142">notify: không ai chờ</text>
+            <text class="t-s" x="250" y="198" text-anchor="middle">wait(): ngủ dù có</text>
+            <text class="t-s" x="250" y="212" text-anchor="middle">thông điệp đang chờ</text>
+            <text class="t-s" x="432" y="152" text-anchor="middle">lock(): bị chặn tới khi</text>
+            <text class="t-s" x="432" y="166" text-anchor="middle">thiết bị đã ngủ</text>
+            <text class="t-s t-acc" x="490" y="190">notify</text>
+            <text class="t-s" x="592" y="229" text-anchor="middle">thức, pull</text>
+            <text class="t-s t-muted" x="14" y="250">thiết bị đã kiểm tra, chưa kịp ngủ</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.D.3: The same interleaving twice. Taking the mutex forces the notification to wait until the reader is really asleep.</span><span data-lang="ja" >図 1.D.3:同じインターリーブを二回。ミューテックスを取ることで、通知は読み手が本当に眠るまで待たされる。</span><span data-lang="vi">Hình 1.D.3: Cùng một kiểu xen kẽ, hai lần. Lấy mutex buộc thông báo phải chờ tới khi người đọc thật sự đã ngủ.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>The same pattern, or its absence, explains the other pools: <code>LegacyThreadPool</code> notifies under its mutex and pops inside the predicate (§1.C.2); <code>cc::ThreadPool</code>’s <code>ConditionVariable::signal()</code> also takes the lock, but its predicate forgets the shutdown condition (§1.C.4).</p>
+      </div><div data-lang="ja" >
+        <p>同じパターン、あるいはその欠如が、他のプールを説明する。<code>LegacyThreadPool</code> はミューテックスの下で通知し、述語の中で pop する(§1.C.2)。<code>cc::ThreadPool</code> の <code>ConditionVariable::signal()</code> もロックを取るが、その述語は終了条件を忘れている(§1.C.4)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Cùng khuôn mẫu đó, hay sự vắng mặt của nó, giải thích các pool khác: <code>LegacyThreadPool</code> thông báo khi giữ mutex và pop ngay trong predicate (§1.C.2); <code>ConditionVariable::signal()</code> của <code>cc::ThreadPool</code> cũng lấy khóa, nhưng predicate của nó quên điều kiện tắt (§1.C.4).</p>
+      </div>
+
+      <h2 id="d-sem"><span class="sec-num">1.D.6</span><span data-lang="en" class="lang-active">Semaphores and events</span><span data-lang="ja" >セマフォとイベント</span><span data-lang="vi">Semaphore và event</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>A counting semaphore is a counter that cannot go below zero. <code>signal()</code> adds one; <code>wait()</code> subtracts one, or sleeps until it can. Unlike a condition variable, a semaphore <em>remembers</em>: a signal sent while nobody waits is stored in the count. That makes it immune to lost wakeups and removes the need for a predicate, which is why it is the better tool whenever the thing you are waiting for can be counted.</p>
+        <p><strong>In Cocos.</strong> <code>cc::Semaphore</code> wraps <code>moodycamel::details::Semaphore</code>, a thin layer over the operating system’s own semaphore (a Win32 semaphore, a Mach semaphore on Apple platforms, a POSIX semaphore elsewhere). It has two uses. <code>_frameBoundarySemaphore</code> starts at <code>MAX_CPU_FRAME_AHEAD</code> and counts the frames the main thread may still start (§1.5.1). <code>EventSem</code> is a semaphore starting at 0, used as a one-shot “done” signal by <code>kickAndWait()</code> and <code>terminateConsumerThread()</code>: if the device thread signals before the main thread waits, the count simply holds the signal.</p>
+        <p>There is also <code>EventCV</code>, the same <code>Event</code> template wrapped around a condition variable instead. Nothing uses it, and that is fortunate: its <code>wait()</code> has no predicate, so a signal that arrived first would be lost, and the waiter would sleep forever. If you need these tools in standard C++, C++20 provides <code>std::counting_semaphore</code>, <code>std::binary_semaphore</code> and <code>std::latch</code>.</p>
+      </div><div data-lang="ja" >
+        <p>カウンティングセマフォは、0 を下回れないカウンタである。<code>signal()</code> は一つ足し、<code>wait()</code> は一つ引くか、引けるようになるまで眠る。条件変数と違い、セマフォは<em>覚えている</em>。誰も待っていないときに送られた合図はカウントに保存される。そのため起床の取りこぼしに強く、述語もいらない。待っているものが数えられるものなら、セマフォのほうが良い道具であるのはそのためだ。</p>
+        <p><strong>Cocos では。</strong><code>cc::Semaphore</code> は <code>moodycamel::details::Semaphore</code> を包んだもので、これはオペレーティングシステム自身のセマフォ(Win32 のセマフォ、Apple プラットフォームでは Mach セマフォ、それ以外では POSIX セマフォ)の上の薄い層である。用途は二つある。<code>_frameBoundarySemaphore</code> は <code>MAX_CPU_FRAME_AHEAD</code> から始まり、メインスレッドがまだ始めてよいフレーム数を数える(§1.5.1)。<code>EventSem</code> は 0 から始まるセマフォで、<code>kickAndWait()</code> と <code>terminateConsumerThread()</code> が一回限りの「完了」の合図として使う。メインスレッドが待つ前にデバイススレッドが合図しても、カウントがその合図を保持しておくだけだ。</p>
+        <p><code>EventCV</code> というのもあり、これは同じ <code>Event</code> テンプレートを条件変数で包んだものである。何も使っていないのは幸いだ。その <code>wait()</code> には述語がないので、先に届いた合図は失われ、待つ側は永遠に眠ってしまう。これらの道具が標準 C++ で必要なら、C++20 が <code>std::counting_semaphore</code>、<code>std::binary_semaphore</code>、<code>std::latch</code> を提供している。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một counting semaphore là một bộ đếm không thể xuống dưới 0. <code>signal()</code> cộng một; <code>wait()</code> trừ một, hoặc ngủ cho tới khi trừ được. Khác với condition variable, semaphore <em>nhớ</em>: một tín hiệu gửi đi khi không ai chờ sẽ được cất vào bộ đếm. Điều đó làm nó miễn nhiễm với việc mất tín hiệu đánh thức và bỏ được nhu cầu về predicate, vì vậy nó là công cụ tốt hơn bất cứ khi nào thứ bạn chờ có thể đếm được.</p>
+        <p><strong>Trong Cocos.</strong> <code>cc::Semaphore</code> bọc <code>moodycamel::details::Semaphore</code>, một lớp mỏng bên trên semaphore của chính hệ điều hành (semaphore Win32, semaphore Mach trên nền tảng Apple, semaphore POSIX ở những nơi khác). Nó có hai công dụng. <code>_frameBoundarySemaphore</code> bắt đầu từ <code>MAX_CPU_FRAME_AHEAD</code> và đếm số khung mà luồng chính còn được phép bắt đầu (§1.5.1). <code>EventSem</code> là một semaphore bắt đầu từ 0, được <code>kickAndWait()</code> và <code>terminateConsumerThread()</code> dùng như tín hiệu “xong” một lần: nếu luồng thiết bị báo hiệu trước khi luồng chính chờ, bộ đếm chỉ đơn giản là giữ lấy tín hiệu đó.</p>
+        <p>Còn có <code>EventCV</code>, cùng template <code>Event</code> nhưng bọc quanh một condition variable. Không ai dùng nó, và đó là điều may mắn: <code>wait()</code> của nó không có predicate, nên một tín hiệu tới trước sẽ bị mất, và người chờ sẽ ngủ mãi mãi. Nếu bạn cần những công cụ này trong C++ chuẩn, C++20 cung cấp <code>std::counting_semaphore</code>, <code>std::binary_semaphore</code> và <code>std::latch</code>.</p>
+      </div>
+
+      <h2 id="d-false-sharing"><span class="sec-num">1.D.7</span><span data-lang="en" class="lang-active">alignas(64) and false sharing</span><span data-lang="ja" >alignas(64) と偽共有</span><span data-lang="vi">alignas(64) và chia sẻ giả</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Caches do not move single bytes between cores; they move whole <em>cache lines</em>, 64 bytes on most CPUs. When one core writes to a line, every other core’s copy of that line is invalidated. If two threads write to <em>different</em> variables that happen to share a line, the line bounces between their cores on every write, although they never touch each other’s data. This is <em>false sharing</em>, and it can make a lock-free structure slower than a locked one.</p>
+        <p><strong>In Cocos.</strong> The message queue keeps everything the writer changes in <code>WriterContext</code> and everything the reader changes in <code>ReaderContext</code>, and declares both <code>ALIGNAS(64)</code>. Each then starts on its own line and is padded to a full line.</p>
+<pre class="decl"><code>struct ALIGNAS(64) WriterContext final {       // main thread writes
+    uint8_t *currentMemoryChunk{nullptr};      //  8 bytes
+    Message *lastMessage{nullptr};             //  8
+    uint32_t offset{0};                        //  4
+    uint32_t pendingMessageCount{0};           //  4
+    std::atomic&lt;uint32_t&gt; writtenMessageCount{0}; // 4: the shared one
+};                                             // 28 used, 64 total
+struct ALIGNAS(64) ReaderContext final {       // device thread writes
+    uint8_t *currentMemoryChunk{nullptr};
+    Message *lastMessage{nullptr};
+    uint32_t offset{0};
+    uint32_t writtenMessageCountSnap{0};
+    uint32_t newMessageCount{0};
+    bool terminateConsumerThread{false};
+    bool flushingFinished{false};
+};                                             // 30 used, 64 total</code></pre>
+        <p>Only <code>writtenMessageCount</code> is genuinely shared: written by the main thread at each <code>kick()</code>, read by the device thread when it runs out of messages. That line moves between the cores a few times per frame, which is fine. Every other write, once per message, stays in its own core’s cache.</p>
+        <p>The number 64 is a choice, not a law. C++17 offers <code>std::hardware_destructive_interference_size</code> as a portable hint, and Apple’s recent ARM cores use 128-byte lines, where two 64-byte-aligned contexts placed back to back could still share one.</p>
+      </div><div data-lang="ja" >
+        <p>キャッシュはコア間で一バイトずつ移動するのではなく、<em>キャッシュライン</em>(ほとんどの CPU で 64 バイト)を丸ごと移動する。あるコアがラインに書き込むと、他のすべてのコアにあるそのラインのコピーは無効化される。二つのスレッドが、たまたま同じラインに乗っている<em>別々の</em>変数に書き込むと、互いのデータに触れることは決してないのに、書き込みのたびにラインが二つのコアの間を行き来する。これが<em>偽共有</em>(false sharing)であり、ロックフリーの構造をロック付きのものより遅くしてしまうことさえある。</p>
+        <p><strong>Cocos では。</strong>メッセージキューは、書き手が変更するものすべてを <code>WriterContext</code> に、読み手が変更するものすべてを <code>ReaderContext</code> に置き、両方を <code>ALIGNAS(64)</code> と宣言している。そうするとそれぞれが専用のラインから始まり、ライン一本分までパディングされる。</p>
+<pre class="decl"><code>struct ALIGNAS(64) WriterContext final {       // メインスレッドが書く
+    uint8_t *currentMemoryChunk{nullptr};      //  8 バイト
+    Message *lastMessage{nullptr};             //  8
+    uint32_t offset{0};                        //  4
+    uint32_t pendingMessageCount{0};           //  4
+    std::atomic&lt;uint32_t&gt; writtenMessageCount{0}; // 4: 共有される唯一
+};                                             // 使用 28、合計 64
+struct ALIGNAS(64) ReaderContext final {       // デバイスが書く
+    uint8_t *currentMemoryChunk{nullptr};
+    Message *lastMessage{nullptr};
+    uint32_t offset{0};
+    uint32_t writtenMessageCountSnap{0};
+    uint32_t newMessageCount{0};
+    bool terminateConsumerThread{false};
+    bool flushingFinished{false};
+};                                             // 使用 30、合計 64</code></pre>
+        <p>本当に共有されているのは <code>writtenMessageCount</code> だけである。メインスレッドが <code>kick()</code> のたびに書き、デバイススレッドがメッセージを使い切ったときに読む。そのラインは 1 フレームに数回コア間を移動するが、それは問題ない。それ以外の、メッセージごとに一回の書き込みはすべて、自分のコアのキャッシュにとどまる。</p>
+        <p>64 という数は選択であって法則ではない。C++17 は移植可能なヒントとして <code>std::hardware_destructive_interference_size</code> を提供しており、Apple の最近の ARM コアは 128 バイトのラインを使う。そこでは 64 バイト境界に整列した二つのコンテキストを背中合わせに置いても、まだ一本のラインを共有しうる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Cache không chuyển từng byte giữa các lõi; nó chuyển cả <em>dòng cache</em>, 64 byte trên phần lớn CPU. Khi một lõi ghi vào một dòng, bản sao của dòng đó ở mọi lõi khác đều bị vô hiệu. Nếu hai luồng ghi vào những biến <em>khác nhau</em> tình cờ nằm chung một dòng, dòng đó sẽ nảy qua lại giữa hai lõi ở mỗi lần ghi, dù chúng chẳng hề chạm vào dữ liệu của nhau. Đây là <em>chia sẻ giả</em>, và nó có thể khiến một cấu trúc không khóa chậm hơn cả cấu trúc có khóa.</p>
+        <p><strong>Trong Cocos.</strong> Hàng đợi thông điệp giữ mọi thứ người ghi thay đổi trong <code>WriterContext</code> và mọi thứ người đọc thay đổi trong <code>ReaderContext</code>, và khai báo cả hai là <code>ALIGNAS(64)</code>. Mỗi cái khi đó bắt đầu ở một dòng riêng và được đệm cho đủ một dòng.</p>
+<pre class="decl"><code>struct ALIGNAS(64) WriterContext final {       // luồng chính ghi
+    uint8_t *currentMemoryChunk{nullptr};      //  8 byte
+    Message *lastMessage{nullptr};             //  8
+    uint32_t offset{0};                        //  4
+    uint32_t pendingMessageCount{0};           //  4
+    std::atomic&lt;uint32_t&gt; writtenMessageCount{0}; // 4: cái dùng chung
+};                                             // dùng 28, tổng 64
+struct ALIGNAS(64) ReaderContext final {       // luồng thiết bị ghi
+    uint8_t *currentMemoryChunk{nullptr};
+    Message *lastMessage{nullptr};
+    uint32_t offset{0};
+    uint32_t writtenMessageCountSnap{0};
+    uint32_t newMessageCount{0};
+    bool terminateConsumerThread{false};
+    bool flushingFinished{false};
+};                                             // dùng 30, tổng 64</code></pre>
+        <p>Chỉ <code>writtenMessageCount</code> là thật sự dùng chung: luồng chính ghi ở mỗi lần <code>kick()</code>, luồng thiết bị đọc khi hết thông điệp. Dòng đó di chuyển giữa các lõi vài lần mỗi khung, không sao cả. Mọi lần ghi khác, mỗi thông điệp một lần, đều nằm yên trong cache của lõi mình.</p>
+        <p>Con số 64 là một lựa chọn, không phải định luật. C++17 cung cấp <code>std::hardware_destructive_interference_size</code> như một gợi ý khả chuyển, và các lõi ARM gần đây của Apple dùng dòng 128 byte, khi đó hai ngữ cảnh căn 64 byte đặt sát nhau vẫn có thể chung một dòng.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 200" role="img" aria-label="False sharing versus separate cache lines">
+          <defs>
+            <marker id="ah-d-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+          </defs>
+          <rect class="box" x="10" y="40" width="300" height="34" rx="4"/>
+          <rect class="c-main" x="14" y="44" width="120" height="26" rx="3"/>
+          <rect class="c-dev" x="140" y="44" width="120" height="26" rx="3"/>
+          <path class="ln-warn" d="M74,84 C74,130 200,130 200,84" marker-end="url(#ah-d-4)" style="stroke-width:2"/>
+          <path class="ln-warn" d="M200,84 C200,150 74,150 74,84" marker-start="url(#ah-d-4)" style="stroke-width:2;opacity:.5"/>
+          <rect class="box" x="370" y="40" width="300" height="34" rx="4"/>
+          <rect class="c-main" x="374" y="44" width="120" height="26" rx="3"/>
+          <rect class="c-free" x="498" y="44" width="168" height="26" rx="3"/>
+          <rect class="box" x="370" y="84" width="300" height="34" rx="4"/>
+          <rect class="c-dev" x="374" y="88" width="120" height="26" rx="3"/>
+          <rect class="c-free" x="498" y="88" width="168" height="26" rx="3"/>
+          <text class="t-mono t-s" x="74" y="61" text-anchor="middle">writer fields</text>
+          <text class="t-mono t-s" x="200" y="61" text-anchor="middle">reader fields</text>
+          <text class="t-mono t-s" x="434" y="61" text-anchor="middle">WriterContext</text>
+          <text class="t-mono t-s" x="434" y="105" text-anchor="middle">ReaderContext</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="10" y="26">✗ one 64-byte line, two writers</text>
+            <text class="t-b t-s" x="370" y="26">✓ ALIGNAS(64): a line each</text>
+            <text class="t-s t-warn" x="137" y="170" text-anchor="middle">the line ping-pongs between cores</text>
+            <text class="t-s t-warn" x="137" y="186" text-anchor="middle">on every message, from either side</text>
+            <text class="t-s t-muted" x="582" y="61" text-anchor="middle">padding</text>
+            <text class="t-s t-muted" x="582" y="105" text-anchor="middle">padding</text>
+            <text class="t-s" x="370" y="150">Each core keeps its own line in its cache.</text>
+            <text class="t-s" x="370" y="168">Only writtenMessageCount crosses over,</text>
+            <text class="t-s" x="370" y="186">a few times per frame.</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="10" y="26">✗ 64 バイトのライン一本に書き手二人</text>
+            <text class="t-b t-s" x="370" y="26">✓ ALIGNAS(64):一人一本</text>
+            <text class="t-s t-warn" x="137" y="170" text-anchor="middle">ラインがコア間を行き来する</text>
+            <text class="t-s t-warn" x="137" y="186" text-anchor="middle">どちら側でもメッセージのたびに</text>
+            <text class="t-s t-muted" x="582" y="61" text-anchor="middle">パディング</text>
+            <text class="t-s t-muted" x="582" y="105" text-anchor="middle">パディング</text>
+            <text class="t-s" x="370" y="150">各コアは自分のラインをキャッシュに保つ。</text>
+            <text class="t-s" x="370" y="168">行き来するのは writtenMessageCount だけ、</text>
+            <text class="t-s" x="370" y="186">1 フレームに数回。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="10" y="26">✗ một dòng 64 byte, hai người ghi</text>
+            <text class="t-b t-s" x="370" y="26">✓ ALIGNAS(64): mỗi bên một dòng</text>
+            <text class="t-s t-warn" x="137" y="170" text-anchor="middle">dòng cache nảy qua lại giữa các lõi</text>
+            <text class="t-s t-warn" x="137" y="186" text-anchor="middle">ở mỗi thông điệp, từ cả hai phía</text>
+            <text class="t-s t-muted" x="582" y="61" text-anchor="middle">đệm</text>
+            <text class="t-s t-muted" x="582" y="105" text-anchor="middle">đệm</text>
+            <text class="t-s" x="370" y="150">Mỗi lõi giữ dòng của mình trong cache riêng.</text>
+            <text class="t-s" x="370" y="168">Chỉ writtenMessageCount đi qua lại,</text>
+            <text class="t-s" x="370" y="186">vài lần mỗi khung.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.D.4: Same fields, different layout. Padding costs about 70 bytes and saves a cache-line transfer per message.</span><span data-lang="ja" >図 1.D.4:同じフィールド、違うレイアウト。パディングは約 70 バイトかかり、メッセージごとのキャッシュライン転送を一回省く。</span><span data-lang="vi">Hình 1.D.4: Cùng các trường, khác bố cục. Phần đệm tốn khoảng 70 byte và tiết kiệm một lần chuyển dòng cache cho mỗi thông điệp.</span></figcaption>
+      </figure>
+
+      <h2 id="d-placement"><span class="sec-num">1.D.8</span><span data-lang="en" class="lang-active">Placement new and explicit destructor calls</span><span data-lang="ja" >placement new と明示的なデストラクタ呼び出し</span><span data-lang="vi">Placement new và gọi destructor tường minh</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>An ordinary <code>new T(args)</code> does two things: allocate memory, then construct an object in it. <em>Placement new</em>, <code>new (ptr) T(args)</code>, does only the second, in memory you already own. The mirror image is calling the destructor by name, <code>p-&gt;~T()</code>, which destroys the object but frees nothing.</p>
+<pre><code>alignas(T) unsigned char storage[sizeof(T)];  // raw bytes
+T *p = new (storage) T(args);   // lifetime of *p begins
+p-&gt;use();
+p-&gt;~T();                        // lifetime ends; bytes remain
+// never: delete p;  (that would free memory new never allocated)</code></pre>
+        <p>Three rules apply. The memory must be aligned for <code>T</code>. Every object you construct must be destroyed exactly once, by you, if its destructor does anything. And after destruction the bytes are just bytes again, free to be reused for a different type. C++17 and C++20 add <code>std::destroy_at</code> and <code>std::construct_at</code> as named spellings of the same operations.</p>
+        <p><strong>In Cocos.</strong> This is the life of every message (§1.3.2): <code>allocate()</code> returns 16-byte-aligned memory inside a chunk, <code>WRITE_MESSAGE</code> constructs with placement new, and <code>executeMessages()</code> calls <code>msg-&gt;~Message()</code> after <code>execute()</code>. The virtual destructor makes that one call destroy the right derived type. The chunk itself is recycled whole, much later, with no per-message <code>free</code>. That is where the queue’s speed comes from: allocation is bumping an offset, and deallocation is nothing at all.</p>
+      </div><div data-lang="ja" >
+        <p>普通の <code>new T(args)</code> は二つのことをする。メモリを確保し、そこにオブジェクトを構築する。<em>placement new</em>、つまり <code>new (ptr) T(args)</code> は、すでに所有しているメモリで後者だけを行う。その鏡像が、デストラクタを名前で呼ぶ <code>p-&gt;~T()</code> で、オブジェクトを破棄するが何も解放しない。</p>
+<pre><code>alignas(T) unsigned char storage[sizeof(T)];  // 生のバイト列
+T *p = new (storage) T(args);   // *p の寿命が始まる
+p-&gt;use();
+p-&gt;~T();                        // 寿命が終わる。バイトは残る
+// 禁止: delete p;  (new が確保していないメモリを解放してしまう)</code></pre>
+        <p>三つの規則がある。メモリは <code>T</code> に合わせて整列していなければならない。デストラクタが何かをするなら、構築したすべてのオブジェクトを自分の手でちょうど一度ずつ破棄しなければならない。そして破棄の後、バイトは再びただのバイトになり、別の型のために自由に再利用できる。C++17 と C++20 は、同じ操作に名前を付けたものとして <code>std::destroy_at</code> と <code>std::construct_at</code> を加えた。</p>
+        <p><strong>Cocos では。</strong>これがすべてのメッセージの一生である(§1.3.2)。<code>allocate()</code> がチャンク内の 16 バイト境界に整列したメモリを返し、<code>WRITE_MESSAGE</code> が placement new で構築し、<code>executeMessages()</code> が <code>execute()</code> の後に <code>msg-&gt;~Message()</code> を呼ぶ。仮想デストラクタのおかげで、その一回の呼び出しで正しい派生型が破棄される。チャンク自体はずっと後で丸ごと再利用され、メッセージごとの <code>free</code> はない。キューの速さはここから来ている。確保はオフセットを進めることであり、解放はまったく何もしないことなのだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một lệnh <code>new T(args)</code> thông thường làm hai việc: cấp phát bộ nhớ, rồi dựng một đối tượng trong đó. <em>Placement new</em>, <code>new (ptr) T(args)</code>, chỉ làm việc thứ hai, trên vùng nhớ bạn đã sở hữu sẵn. Hình ảnh đối xứng là gọi destructor theo tên, <code>p-&gt;~T()</code>, hủy đối tượng nhưng không giải phóng gì.</p>
+<pre><code>alignas(T) unsigned char storage[sizeof(T)];  // byte thô
+T *p = new (storage) T(args);   // vòng đời của *p bắt đầu
+p-&gt;use();
+p-&gt;~T();                        // vòng đời kết thúc; byte vẫn còn
+// đừng bao giờ: delete p;  (sẽ giải phóng thứ new chưa từng cấp)</code></pre>
+        <p>Có ba quy tắc. Vùng nhớ phải được căn chỉnh phù hợp với <code>T</code>. Mọi đối tượng bạn dựng phải được hủy đúng một lần, bởi chính bạn, nếu destructor của nó có làm gì đó. Và sau khi hủy, các byte lại chỉ là byte, có thể được dùng lại cho một kiểu khác. C++17 và C++20 bổ sung <code>std::destroy_at</code> và <code>std::construct_at</code> làm tên gọi chính thức cho cùng các thao tác này.</p>
+        <p><strong>Trong Cocos.</strong> Đây là cuộc đời của mọi thông điệp (§1.3.2): <code>allocate()</code> trả về vùng nhớ căn 16 byte bên trong một khối, <code>WRITE_MESSAGE</code> dựng bằng placement new, và <code>executeMessages()</code> gọi <code>msg-&gt;~Message()</code> sau <code>execute()</code>. Destructor ảo giúp một lời gọi đó hủy đúng kiểu dẫn xuất. Bản thân khối nhớ được tái chế nguyên khối, khá lâu sau, không có lần <code>free</code> nào cho từng thông điệp. Đó là nguồn gốc tốc độ của hàng đợi: cấp phát là tăng một offset, còn giải phóng thì chẳng là gì cả.</p>
+      </div>
+
+      <h2 id="d-thread"><span class="sec-num">1.D.9</span><span data-lang="en" class="lang-active">std::thread, join, and thread_local</span><span data-lang="ja" >std::thread、join、thread_local</span><span data-lang="vi">std::thread, join, và thread_local</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>A <code>std::thread</code> starts running the moment it is constructed. Before it is destroyed, you must either <code>join()</code> it (wait for it to finish) or <code>detach()</code> it (let it run on its own). Destroying a thread that is still joinable calls <code>std::terminate()</code> and ends the program. Detaching is rarely right in an engine, because a detached thread may still be running while the objects it uses are destroyed at shutdown. Every thread in Cocos’ threading code is joined: the device thread in <code>terminateConsumerThread()</code>, pool workers in the pools’ destructors. C++20’s <code>std::jthread</code> joins automatically in its destructor.</p>
+        <p><code>thread_local</code> gives each thread its own copy of a variable, created the first time that thread touches it. It is a way to keep per-thread scratch space without passing it around or locking it.</p>
+<pre><code>// renderer/frame-graph/DevicePass.cpp, DevicePass::passDependency
+thread_local gfx::BufferBarrierList bufferBarriers;
+thread_local gfx::TextureBarrierList textureBarriers;
+bufferBarriers.clear();   // keeps capacity: no allocation next time</code></pre>
+        <p>Here the vectors are reused on every call, so after the first few frames they never allocate again, and the code stays correct if passes are ever recorded on several threads. The price is that each thread holds on to its largest-ever vectors until it exits.</p>
+      </div><div data-lang="ja" >
+        <p><code>std::thread</code> は構築された瞬間に走り始める。破棄する前に、<code>join()</code>(終わるのを待つ)か <code>detach()</code>(勝手に走らせる)のどちらかをしなければならない。まだ joinable なスレッドを破棄すると <code>std::terminate()</code> が呼ばれ、プログラムが終了する。エンジンでは detach が正しいことはまれである。detach されたスレッドは、終了時に自分が使っているオブジェクトが破棄されている最中にもまだ走っているかもしれないからだ。Cocos のスレッド関連のコードでは、すべてのスレッドが join される。デバイススレッドは <code>terminateConsumerThread()</code> で、プールのワーカーはプールのデストラクタで。C++20 の <code>std::jthread</code> はデストラクタで自動的に join する。</p>
+        <p><code>thread_local</code> は、各スレッドに変数の専用コピーを与える。コピーはそのスレッドが初めて触れたときに作られる。持ち回したりロックしたりせずに、スレッドごとの作業領域を保つ方法である。</p>
+<pre><code>// renderer/frame-graph/DevicePass.cpp, DevicePass::passDependency
+thread_local gfx::BufferBarrierList bufferBarriers;
+thread_local gfx::TextureBarrierList textureBarriers;
+bufferBarriers.clear();   // 容量は残る: 次回は確保なし</code></pre>
+        <p>ここでは vector が呼び出しのたびに再利用されるので、最初の数フレームが過ぎればもう確保は起こらず、いつかパスが複数のスレッドで記録されるようになってもコードは正しいままである。代償は、各スレッドがそれまでで最大の vector を終了するまで抱え続けることだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một <code>std::thread</code> bắt đầu chạy ngay khi được dựng. Trước khi bị hủy, bạn phải hoặc <code>join()</code> nó (chờ nó xong) hoặc <code>detach()</code> nó (để nó tự chạy). Hủy một luồng vẫn còn joinable sẽ gọi <code>std::terminate()</code> và kết thúc chương trình. Detach hiếm khi đúng trong một engine, vì một luồng đã detach có thể vẫn đang chạy trong khi các đối tượng nó dùng bị hủy lúc tắt. Mọi luồng trong mã đa luồng của Cocos đều được join: luồng thiết bị trong <code>terminateConsumerThread()</code>, các worker trong destructor của pool. <code>std::jthread</code> của C++20 tự join trong destructor.</p>
+        <p><code>thread_local</code> cho mỗi luồng một bản sao riêng của một biến, được tạo vào lần đầu luồng đó chạm tới nó. Đây là một cách giữ vùng nháp riêng cho từng luồng mà không phải truyền đi khắp nơi hay khóa nó.</p>
+<pre><code>// renderer/frame-graph/DevicePass.cpp, DevicePass::passDependency
+thread_local gfx::BufferBarrierList bufferBarriers;
+thread_local gfx::TextureBarrierList textureBarriers;
+bufferBarriers.clear();   // giữ dung lượng: lần sau không cấp phát</code></pre>
+        <p>Ở đây các vector được dùng lại ở mỗi lần gọi, nên sau vài khung đầu chúng không bao giờ cấp phát nữa, và mã vẫn đúng nếu một ngày các pass được ghi trên nhiều luồng. Cái giá là mỗi luồng giữ lấy những vector lớn nhất từng có cho tới khi nó thoát.</p>
+      </div>
+
+      <h2 id="d-race"><span class="sec-num">1.D.10</span><span data-lang="en" class="lang-active">Data races are undefined behaviour</span><span data-lang="ja" >データ競合は未定義動作である</span><span data-lang="vi">Data race là hành vi không xác định</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The C++ definition is precise. A <em>data race</em> happens when two threads access the same memory location, at least one access is a write, at least one is not atomic, and neither happens before the other (Figure 1.D.2 shows how release/acquire creates “happens before”; a mutex creates it too). A program with a data race has undefined behaviour: not “might read an old value”, but no guarantees at all. The compiler is allowed to assume races do not exist, and optimises accordingly, for instance by keeping a value in a register instead of re-reading it.</p>
+        <p><strong>In Cocos.</strong> Recall the mailbox of §1.8.1:</p>
+<pre><code>// main thread, every frame, WITHOUT _performMutex:
+if (!_functionsToPerform.empty()) { /* lock, swap, run */ }
+// any thread, WITH _performMutex:
+_functionsToPerform.push_back(function);</code></pre>
+        <p><code>empty()</code> reads the vector’s begin and end pointers while <code>push_back</code> may be writing them. That is a data race. In practice it is benign on today’s compilers and CPUs: the call is opaque, the worst outcome is a stale “empty”, and the functions run one frame later. But “benign in practice” has two real costs. A thread sanitizer will report it every frame, burying real races in noise. And the code’s correctness now depends on the optimiser not getting cleverer. The repair costs one atomic:</p>
+<pre><code>std::atomic&lt;bool&gt; _hasFunctions{false};
+
+// performFunctionInCocosThread, any thread:
+std::lock_guard&lt;std::mutex&gt; lk(_performMutex);
+_functionsToPerform.push_back(function);
+_hasFunctions.store(true, std::memory_order_release);
+
+// runFunctionsToBePerformedInCocosThread, main thread:
+if (!_hasFunctions.load(std::memory_order_acquire)) return;
+std::unique_lock&lt;std::mutex&gt; lk(_performMutex);
+auto temp = std::move(_functionsToPerform);
+_functionsToPerform.clear();      // moved-from: make it explicit
+_hasFunctions.store(false, std::memory_order_relaxed);
+lk.unlock();
+// ... run temp; if functions are put back, set the flag again ...</code></pre>
+        <p>The flag is written only under the mutex and read without it, which is the textbook use of an atomic. Note the <code>clear()</code> after the move: a moved-from vector is valid but unspecified (§1.D.1). In practice it is empty, but saying so costs nothing. To find races like this one in your own code, build with <code>-fsanitize=thread</code> (Clang, GCC) and run a few frames.</p>
+      </div><div data-lang="ja" >
+        <p>C++ の定義は厳密である。<em>データ競合</em>(data race)は、二つのスレッドが同じメモリ位置にアクセスし、少なくとも一方が書き込みで、少なくとも一方がアトミックでなく、どちらも他方より先に起こる(happens before)関係にないときに発生する(release/acquire がどう「happens before」を作るかは図 1.D.2 に示した。ミューテックスもそれを作る)。データ競合のあるプログラムは未定義動作になる。「古い値を読むかもしれない」ではなく、何の保証もないのだ。コンパイラは競合が存在しないと仮定してよく、それに従って最適化する。例えば値を読み直さずにレジスタに置いたままにする。</p>
+        <p><strong>Cocos では。</strong>§1.8.1 の郵便受けを思い出してほしい:</p>
+<pre><code>// メインスレッド、毎フレーム、_performMutex なしで:
+if (!_functionsToPerform.empty()) { /* lock, swap, run */ }
+// 任意のスレッド、_performMutex ありで:
+_functionsToPerform.push_back(function);</code></pre>
+        <p><code>empty()</code> は vector の begin と end のポインタを読むが、そのとき <code>push_back</code> がそれを書いているかもしれない。これはデータ競合である。実際には今日のコンパイラと CPU では害がない。呼び出しは不透明で、最悪の結果は古い「空」であり、関数が 1 フレーム遅れて実行されるだけだ。しかし「実際には無害」には二つの現実的なコストがある。スレッドサニタイザが毎フレームこれを報告し、本物の競合がノイズに埋もれてしまう。そしてコードの正しさが、オプティマイザがこれ以上賢くならないことに依存するようになる。修正にかかるのはアトミック一つである:</p>
+<pre><code>std::atomic&lt;bool&gt; _hasFunctions{false};
+
+// performFunctionInCocosThread、任意のスレッド:
+std::lock_guard&lt;std::mutex&gt; lk(_performMutex);
+_functionsToPerform.push_back(function);
+_hasFunctions.store(true, std::memory_order_release);
+
+// runFunctionsToBePerformedInCocosThread、メインスレッド:
+if (!_hasFunctions.load(std::memory_order_acquire)) return;
+std::unique_lock&lt;std::mutex&gt; lk(_performMutex);
+auto temp = std::move(_functionsToPerform);
+_functionsToPerform.clear();      // ムーブ元: 明示しておく
+_hasFunctions.store(false, std::memory_order_relaxed);
+lk.unlock();
+// ... temp を実行。関数を戻したらフラグを再び立てる ...</code></pre>
+        <p>フラグはミューテックスの下でだけ書かれ、ミューテックスなしで読まれる。これがアトミックの教科書どおりの使い方である。ムーブの後の <code>clear()</code> に注意してほしい。ムーブ元の vector は有効だが未規定である(§1.D.1)。実際には空だが、そう明言するのにコストはかからない。自分のコードでこの種の競合を見つけるには、<code>-fsanitize=thread</code>(Clang、GCC)でビルドして数フレーム走らせればよい。</p>
+</div>
+      <div data-lang="vi">
+        <p>Định nghĩa của C++ rất chính xác. Một <em>data race</em> xảy ra khi hai luồng truy cập cùng một vị trí bộ nhớ, ít nhất một truy cập là ghi, ít nhất một truy cập không phải atomic, và không truy cập nào xảy ra trước truy cập kia (Hình 1.D.2 cho thấy release/acquire tạo ra quan hệ “xảy ra trước” thế nào; mutex cũng tạo ra quan hệ này). Một chương trình có data race mang hành vi không xác định: không phải “có thể đọc giá trị cũ”, mà là không có bất kỳ bảo đảm nào. Trình biên dịch được phép giả định race không tồn tại và tối ưu theo đó, ví dụ giữ một giá trị trong thanh ghi thay vì đọc lại.</p>
+        <p><strong>Trong Cocos.</strong> Nhớ lại hộp thư ở §1.8.1:</p>
+<pre><code>// luồng chính, mỗi khung, KHÔNG giữ _performMutex:
+if (!_functionsToPerform.empty()) { /* khóa, tráo, chạy */ }
+// luồng bất kỳ, CÓ giữ _performMutex:
+_functionsToPerform.push_back(function);</code></pre>
+        <p><code>empty()</code> đọc con trỏ begin và end của vector trong khi <code>push_back</code> có thể đang ghi chúng. Đó là một data race. Trên thực tế nó lành tính với trình biên dịch và CPU ngày nay: lời gọi là mờ đục, kết quả tệ nhất là một giá trị “rỗng” đã cũ, và các hàm chạy trễ một khung. Nhưng “lành tính trên thực tế” có hai cái giá thật. Bộ dò race (thread sanitizer) sẽ báo nó ở mỗi khung, chôn vùi các race thật trong nhiễu. Và tính đúng đắn của mã giờ phụ thuộc vào việc trình tối ưu không trở nên thông minh hơn. Cách sửa tốn một biến atomic:</p>
+<pre><code>std::atomic&lt;bool&gt; _hasFunctions{false};
+
+// performFunctionInCocosThread, luồng bất kỳ:
+std::lock_guard&lt;std::mutex&gt; lk(_performMutex);
+_functionsToPerform.push_back(function);
+_hasFunctions.store(true, std::memory_order_release);
+
+// runFunctionsToBePerformedInCocosThread, luồng chính:
+if (!_hasFunctions.load(std::memory_order_acquire)) return;
+std::unique_lock&lt;std::mutex&gt; lk(_performMutex);
+auto temp = std::move(_functionsToPerform);
+_functionsToPerform.clear();      // nguồn đã bị dời: nói rõ ra
+_hasFunctions.store(false, std::memory_order_relaxed);
+lk.unlock();
+// ... chạy temp; nếu đưa hàm trở lại thì bật cờ lần nữa ...</code></pre>
+        <p>Cờ chỉ được ghi khi giữ mutex và được đọc không cần mutex, đúng cách dùng atomic trong sách giáo khoa. Để ý lệnh <code>clear()</code> sau khi dời: một vector đã bị dời là hợp lệ nhưng không xác định (§1.D.1). Trên thực tế nó rỗng, nhưng nói rõ ra thì chẳng tốn gì. Để tìm những race như thế này trong mã của bạn, hãy build với <code>-fsanitize=thread</code> (Clang, GCC) và chạy vài khung.</p>
+      </div>

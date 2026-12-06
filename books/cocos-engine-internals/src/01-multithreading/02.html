@@ -1,0 +1,1062 @@
+
+      <h2 id="message-queue"><span class="sec-num">1.3</span><span data-lang="en" class="lang-active">The message queue</span><span data-lang="ja" >メッセージキュー</span><span data-lang="vi">Hàng đợi thông điệp</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Now for the hatch itself. Every ticket from the main thread to the device thread goes through one single class: <code>cc::MessageQueue</code>, in <code>base/threading/MessageQueue.h</code>. The comment above its declaration sums up the entire design:</p>
+        <blockquote><p>A single-producer single-consumer circular buffer queue. Both the messages and their submitting data should be allocated from here.</p></blockquote>
+        <p>Two sentences, two decisions. The first: there is exactly <em>one</em> writer and <em>one</em> reader. The second: not just the messages themselves, but also <em>the data that goes with them</em> is allocated inside the queue. We will look at why each decision matters in turn.</p>
+      </div><div data-lang="ja" >
+        <p>いよいよ受け渡し口そのものである。メインスレッドからデバイススレッドへのすべての伝票は、ただ一つのクラス <code>base/threading/MessageQueue.h</code> の <code>cc::MessageQueue</code> を通る。宣言の上にあるコメントが、設計全体を要約している:</p>
+        <blockquote><p>シングルプロデューサ・シングルコンシューマの循環バッファキュー。メッセージも、それに付随して送るデータも、ここから確保すること。</p></blockquote>
+        <p>二つの文、二つの決定。一つ目:書き手はちょうど<em>一人</em>、読み手もちょうど<em>一人</em>。二つ目:メッセージそのものだけでなく、<em>それに付随するデータ</em>もキューの中に確保する。それぞれの決定がなぜ重要なのかを順に見ていこう。</p>
+</div>
+      <div data-lang="vi">
+        <p>Giờ đến chính cái ô cửa. Mọi tờ phiếu từ luồng chính sang luồng thiết bị đều đi qua đúng một lớp: <code>cc::MessageQueue</code>, trong <code>base/threading/MessageQueue.h</code>. Dòng chú thích phía trên khai báo của nó tóm gọn toàn bộ thiết kế:</p>
+        <blockquote><p>A single-producer single-consumer circular buffer queue. Both the messages and their submitting data should be allocated from here.</p></blockquote>
+        <p>Hai câu, hai quyết định. Thứ nhất: có đúng <em>một</em> người ghi và <em>một</em> người đọc. Thứ hai: không chỉ bản thân thông điệp, mà cả <em>dữ liệu đi kèm</em> cũng được cấp phát ngay trong hàng đợi. Chúng ta sẽ lần lượt xem vì sao mỗi quyết định lại quan trọng.</p>
+      </div>
+
+      <h3 id="what-a-message-looks-like"><span class="sec-num">1.3.1</span><span data-lang="en" class="lang-active">What a message looks like</span><span data-lang="ja" >メッセージの姿</span><span data-lang="vi">Một thông điệp trông như thế nào</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>A message is an object with a virtual <code>execute()</code> function. To avoid writing hundreds of such classes by hand, Cocos uses a family of macros, <code>ENQUEUE_MESSAGE_0</code> through <code>ENQUEUE_MESSAGE_9</code> (the number is how many values the message carries). Here is how a draw call is recorded:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CommandBufferAgent::draw(const DrawInfo &amp;info) override</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-agent/CommandBufferAgent.cpp</code> · <b>Thread:</b> main · <b>Called by:</b> the render pipeline, once per draw call, between <code>beginRenderPass</code> and <code>endRenderPass</code>. A busy frame calls it thousands of times.</p>
+          <dl>
+            <dt>info</dt><dd>Which vertices to draw: <code>vertexCount</code>, <code>firstVertex</code>, <code>indexCount</code>, <code>firstIndex</code>, <code>vertexOffset</code>, <code>instanceCount</code>, <code>firstInstance</code>. Seven 32-bit integers, 28 bytes. It lives on the caller’s stack and is gone as soon as the call returns.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>メッセージとは、仮想関数 <code>execute()</code> を持つオブジェクトである。そうしたクラスを何百も手で書かずに済むよう、Cocos は <code>ENQUEUE_MESSAGE_0</code> から <code>ENQUEUE_MESSAGE_9</code> までのマクロ群を使う(数字はメッセージが運ぶ値の個数)。ドローコールはこのように記録される:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CommandBufferAgent::draw(const DrawInfo &amp;info) override</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>renderer/gfx-agent/CommandBufferAgent.cpp</code> · <b>スレッド:</b> メイン · <b>呼び出し元:</b> レンダーパイプライン。<code>beginRenderPass</code> と <code>endRenderPass</code> の間で、ドローコールごとに一回。忙しいフレームでは何千回も呼ばれる。</p>
+          <dl>
+            <dt>info</dt><dd>どの頂点を描くか:<code>vertexCount</code>、<code>firstVertex</code>、<code>indexCount</code>、<code>firstIndex</code>、<code>vertexOffset</code>、<code>instanceCount</code>、<code>firstInstance</code>。32 ビット整数 7 個、28 バイト。呼び出し側のスタックにあり、呼び出しが戻った瞬間に消える。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Một thông điệp là một đối tượng có hàm ảo <code>execute()</code>. Để khỏi phải viết tay hàng trăm lớp như vậy, Cocos dùng một họ macro, từ <code>ENQUEUE_MESSAGE_0</code> đến <code>ENQUEUE_MESSAGE_9</code> (con số là số giá trị mà thông điệp mang theo). Đây là cách một lệnh vẽ được ghi lại:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CommandBufferAgent::draw(const DrawInfo &amp;info) override</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-agent/CommandBufferAgent.cpp</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> render pipeline, mỗi lệnh vẽ một lần, giữa <code>beginRenderPass</code> và <code>endRenderPass</code>. Một khung hình bận rộn gọi nó hàng nghìn lần.</p>
+          <dl>
+            <dt>info</dt><dd>Vẽ những đỉnh nào: <code>vertexCount</code>, <code>firstVertex</code>, <code>indexCount</code>, <code>firstIndex</code>, <code>vertexOffset</code>, <code>instanceCount</code>, <code>firstInstance</code>. Bảy số nguyên 32-bit, 28 byte. Nó nằm trên stack của người gọi và biến mất ngay khi lời gọi trả về.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (renderer/gfx-agent/CommandBufferAgent.h)
+class CommandBufferAgent final : public Agent&lt;CommandBuffer&gt; {
+    // this command buffer's OWN queue, see §1.7.1
+    MessageQueue *_messageQueue = nullptr;
+    // getActor() comes from Agent&lt;CommandBuffer&gt; and returns _actor
+};</code></pre>
+<pre><code>void CommandBufferAgent::draw(const DrawInfo &amp;info) {
+    ENQUEUE_MESSAGE_2(
+        _messageQueue, CommandBufferDraw,   // queue, class name
+        actor, getActor(),                  // member 1: name, value
+        info, info,                         // member 2: name, value
+        {
+            actor-&gt;draw(info);              // runs on device thread
+        });
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(renderer/gfx-agent/CommandBufferAgent.h)
+class CommandBufferAgent final : public Agent&lt;CommandBuffer&gt; {
+    // このコマンドバッファ「専用」のキュー。§1.7.1 参照
+    MessageQueue *_messageQueue = nullptr;
+    // getActor() は Agent&lt;CommandBuffer&gt; 由来で _actor を返す
+};</code></pre>
+<pre><code>void CommandBufferAgent::draw(const DrawInfo &amp;info) {
+    ENQUEUE_MESSAGE_2(
+        _messageQueue, CommandBufferDraw,   // キュー, クラス名
+        actor, getActor(),                  // メンバ 1: 名前, 値
+        info, info,                         // メンバ 2: 名前, 値
+        {
+            actor-&gt;draw(info);              // デバイススレッドで実行
+        });
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (CommandBufferAgent.h)
+class CommandBufferAgent final : public Agent&lt;CommandBuffer&gt; {
+    // hàng đợi RIÊNG của command buffer này, xem §1.7.1
+    MessageQueue *_messageQueue = nullptr;
+    // getActor() đến từ Agent&lt;CommandBuffer&gt; và trả về _actor
+};</code></pre>
+<pre><code>void CommandBufferAgent::draw(const DrawInfo &amp;info) {
+    ENQUEUE_MESSAGE_2(
+        _messageQueue, CommandBufferDraw,   // hàng đợi, tên lớp
+        actor, getActor(),               // thành viên 1: tên, giá trị
+        info, info,                      // thành viên 2: tên, giá trị
+        {
+            actor-&gt;draw(info);              // chạy trên luồng thiết bị
+        });
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.4: Recording a draw call instead of performing it</span><span data-lang="ja" >リスト 1.4:ドローコールを実行する代わりに記録する</span><span data-lang="vi">Listing 1.4: Ghi lại một lệnh vẽ thay vì thực hiện nó</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>If you expand the macro by hand, you will see that it creates a local class right inside the function body. Appendix 1.A walks through the macro line by line; here is the gist:</p>
+      </div><div data-lang="ja" >
+        <p>マクロを手で展開してみると、関数本体のすぐ内側にローカルクラスを作っていることがわかる。付録 1.A でマクロを一行ずつ追うが、ここでは要点だけを示す:</p>
+</div>
+      <div data-lang="vi">
+        <p>Nếu bạn tự tay khai triển macro, bạn sẽ thấy nó tạo ra một lớp cục bộ ngay trong thân hàm. Phụ lục 1.A đi qua macro từng dòng một; còn đây là ý chính:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>{
+    // CommandBuffer*
+    using Type1 = std::decay&lt;decltype(getActor())&gt;::type;
+    // DrawInfo
+    using Type2 = std::decay&lt;decltype(info)&gt;::type;
+
+    class CommandBufferDraw final : public Message {
+    public:
+        CommandBufferDraw(Type1 inActor, Type2 inInfo)
+        : actor(std::move(inActor)), info(std::move(inInfo)) {}
+        void execute() override { actor-&gt;draw(info); }
+        const char *getName() const noexcept override {
+            return "CommandBufferDraw";
+        }
+    private:
+        Type1 actor;
+        Type2 info;      // a COPY of DrawInfo, not a reference
+    };
+
+    if (!_messageQueue-&gt;isImmediateMode()) {
+        void *mem = _messageQueue-&gt;allocate&lt;CommandBufferDraw&gt;(1);
+        new (mem) CommandBufferDraw(getActor(), info);
+    } else {
+        CommandBufferDraw msg(getActor(), info);
+        msg.execute();   // immediate mode: do it now, skip the queue
+    }
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>{
+    // CommandBuffer*
+    using Type1 = std::decay&lt;decltype(getActor())&gt;::type;
+    // DrawInfo
+    using Type2 = std::decay&lt;decltype(info)&gt;::type;
+
+    class CommandBufferDraw final : public Message {
+    public:
+        CommandBufferDraw(Type1 inActor, Type2 inInfo)
+        : actor(std::move(inActor)), info(std::move(inInfo)) {}
+        void execute() override { actor-&gt;draw(info); }
+        const char *getName() const noexcept override {
+            return "CommandBufferDraw";
+        }
+    private:
+        Type1 actor;
+        Type2 info;      // DrawInfo の「コピー」。参照ではない
+    };
+
+    if (!_messageQueue-&gt;isImmediateMode()) {
+        void *mem = _messageQueue-&gt;allocate&lt;CommandBufferDraw&gt;(1);
+        new (mem) CommandBufferDraw(getActor(), info);
+    } else {
+        CommandBufferDraw msg(getActor(), info);
+        msg.execute();   // 即時モード: キューを通さず今すぐ実行
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>{
+    // CommandBuffer*
+    using Type1 = std::decay&lt;decltype(getActor())&gt;::type;
+    // DrawInfo
+    using Type2 = std::decay&lt;decltype(info)&gt;::type;
+
+    class CommandBufferDraw final : public Message {
+    public:
+        CommandBufferDraw(Type1 inActor, Type2 inInfo)
+        : actor(std::move(inActor)), info(std::move(inInfo)) {}
+        void execute() override { actor-&gt;draw(info); }
+        const char *getName() const noexcept override {
+            return "CommandBufferDraw";
+        }
+    private:
+        Type1 actor;
+        Type2 info;      // BẢN SAO của DrawInfo, không phải tham chiếu
+    };
+
+    if (!_messageQueue-&gt;isImmediateMode()) {
+        void *mem = _messageQueue-&gt;allocate&lt;CommandBufferDraw&gt;(1);
+        new (mem) CommandBufferDraw(getActor(), info);
+    } else {
+        CommandBufferDraw msg(getActor(), info);
+        msg.execute();   // chế độ tức thời: làm ngay, bỏ qua hàng đợi
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.5: <code>ENQUEUE_MESSAGE_2</code> after expansion (shortened)</span><span data-lang="ja" >リスト 1.5:展開後の <code>ENQUEUE_MESSAGE_2</code>(短縮版)</span><span data-lang="vi">Listing 1.5: <code>ENQUEUE_MESSAGE_2</code> sau khi khai triển (rút gọn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Notice three things:</p>
+        <ul>
+          <li><strong>Every value is copied into the message.</strong> <code>DrawInfo</code> comes into the function as a <code>const&amp;</code> reference, but the message keeps a copy, because by the time the device thread runs <code>execute()</code>, the original <code>info</code> on the main thread’s stack is long gone.</li>
+          <li><strong>The message is built with placement new</strong> into memory handed out by the queue itself, not with an ordinary <code>new</code>. There is no heap allocation per message.</li>
+          <li><strong>There is an <code>isImmediateMode()</code> branch.</strong> When multithreading is switched off, the very same code runs on the spot. We will come back to it in §1.9.</li>
+        </ul>
+      </div><div data-lang="ja" >
+        <p>三つの点に注目してほしい:</p>
+        <ul>
+          <li><strong>すべての値がメッセージにコピーされる。</strong><code>DrawInfo</code> は <code>const&amp;</code> 参照として関数に入ってくるが、メッセージはそのコピーを持つ。デバイススレッドが <code>execute()</code> を実行する頃には、メインスレッドのスタック上の元の <code>info</code> はとうに消えているからだ。</li>
+          <li><strong>メッセージは placement new で構築される。</strong>普通の <code>new</code> ではなく、キュー自身が渡すメモリの上に作られる。メッセージごとのヒープ確保はない。</li>
+          <li><strong><code>isImmediateMode()</code> の分岐がある。</strong>マルチスレッドを切ると、まったく同じコードがその場で実行される。これは §1.9 で再び取り上げる。</li>
+        </ul>
+</div>
+      <div data-lang="vi">
+        <p>Hãy để ý ba điều:</p>
+        <ul>
+          <li><strong>Mọi giá trị đều được chép vào thông điệp.</strong> <code>DrawInfo</code> đi vào hàm dưới dạng tham chiếu <code>const&amp;</code>, nhưng thông điệp giữ một bản sao, vì đến lúc luồng thiết bị chạy <code>execute()</code> thì biến <code>info</code> gốc trên stack của luồng chính đã biến mất từ lâu.</li>
+          <li><strong>Thông điệp được dựng bằng placement new</strong> vào vùng nhớ do chính hàng đợi cấp, chứ không phải bằng <code>new</code> thông thường. Không có lần cấp phát heap nào cho mỗi thông điệp.</li>
+          <li><strong>Có một nhánh <code>isImmediateMode()</code>.</strong> Khi đa luồng bị tắt, cùng đoạn mã ấy chạy ngay tại chỗ. Chúng ta sẽ quay lại nó ở §1.9.</li>
+        </ul>
+      </div>
+
+      <h3 id="chunks"><span class="sec-num">1.3.2</span><span data-lang="en" class="lang-active">Memory: 64 KB chunks</span><span data-lang="ja" >メモリ:64 KB のチャンク</span><span data-lang="vi">Bộ nhớ: những khối 64 KB</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The queue does not allocate messages one at a time. It asks for big chunks of memory, each <code>MEMORY_CHUNK_SIZE = 4096 * 16</code> bytes (64 KB), and carves them up from front to back, like a linear allocator. Every allocation is rounded up to a multiple of 16 bytes. Inside a chunk, messages form a linked list through a <code>_next</code> pointer stored in every message. There are two <code>allocate</code> functions: one for messages, one for plain data.</p>
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;typename T&gt; T *MessageQueue::allocate(uint32_t count) noexcept</p>
+          <p class="fn-ctx"><b>Thread:</b> the writer only (the main thread for the device queue) · <b>Called by:</b> the <code>ENQUEUE_MESSAGE</code> macros when <code>T</code> is a message; agents such as <code>BufferAgent</code> when <code>T</code> is plain data. Two overloads are chosen at compile time with <code>std::enable_if_t&lt;std::is_base_of&lt;Message, T&gt;::value&gt;</code>.</p>
+          <dl>
+            <dt>T</dt><dd>A <code>Message</code> subclass, or any plain type such as <code>uint8_t</code> or <code>Color</code>.</dd>
+            <dt>count</dt><dd>How many <code>T</code>s. Ignored for messages (always one); for data the request is <code>sizeof(T) * count</code> bytes.</dd>
+            <dt>return</dt><dd>Raw, uninitialised memory inside the current chunk. The caller constructs the message in it, or copies data into it.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>キューはメッセージを一つずつ確保するわけではない。<code>MEMORY_CHUNK_SIZE = 4096 * 16</code> バイト(64 KB)の大きなメモリチャンク(chunk)を要求し、リニアアロケータのように前から後ろへ切り出していく。確保のたびにサイズは 16 バイトの倍数に切り上げられる。チャンクの中では、各メッセージが持つ <code>_next</code> ポインタを通じてメッセージ同士が連結リストを形作る。<code>allocate</code> 関数は二つある。一つはメッセージ用、もう一つは単なるデータ用だ。</p>
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;typename T&gt; T *MessageQueue::allocate(uint32_t count) noexcept</p>
+          <p class="fn-ctx"><b>スレッド:</b> 書き手のみ(デバイスキューならメインスレッド) · <b>呼び出し元:</b> <code>T</code> がメッセージなら <code>ENQUEUE_MESSAGE</code> マクロ、<code>T</code> が単なるデータなら <code>BufferAgent</code> などのエージェント。二つのオーバーロードは <code>std::enable_if_t&lt;std::is_base_of&lt;Message, T&gt;::value&gt;</code> によってコンパイル時に選ばれる。</p>
+          <dl>
+            <dt>T</dt><dd><code>Message</code> のサブクラス、または <code>uint8_t</code> や <code>Color</code> のような任意の単純な型。</dd>
+            <dt>count</dt><dd><code>T</code> の個数。メッセージでは無視される(常に一つ)。データでは <code>sizeof(T) * count</code> バイトを要求する。</dd>
+            <dt>return</dt><dd>現在のチャンク内の、未初期化の生メモリ。呼び出し側がそこにメッセージを構築するか、データをコピーする。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Hàng đợi không cấp phát từng thông điệp một. Nó xin những khối nhớ lớn, mỗi khối <code>MEMORY_CHUNK_SIZE = 4096 * 16</code> byte (64 KB), rồi cắt dần từ đầu đến cuối như một bộ cấp phát tuyến tính. Mỗi lần cấp phát được làm tròn lên bội số của 16 byte. Bên trong một khối, các thông điệp tạo thành một danh sách liên kết thông qua con trỏ <code>_next</code> mà thông điệp nào cũng có. Có hai hàm <code>allocate</code>: một cho thông điệp, một cho dữ liệu thường.</p>
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;typename T&gt; T *MessageQueue::allocate(uint32_t count) noexcept</p>
+          <p class="fn-ctx"><b>Luồng:</b> chỉ người ghi (luồng chính, với hàng đợi của thiết bị) · <b>Được gọi bởi:</b> các macro <code>ENQUEUE_MESSAGE</code> khi <code>T</code> là thông điệp; các agent như <code>BufferAgent</code> khi <code>T</code> là dữ liệu thường. Hai bản nạp chồng được chọn lúc biên dịch bằng <code>std::enable_if_t&lt;std::is_base_of&lt;Message, T&gt;::value&gt;</code>.</p>
+          <dl>
+            <dt>T</dt><dd>Một lớp con của <code>Message</code>, hoặc một kiểu thường bất kỳ như <code>uint8_t</code> hay <code>Color</code>.</dd>
+            <dt>count</dt><dd>Bao nhiêu phần tử <code>T</code>. Bị bỏ qua với thông điệp (luôn là một); với dữ liệu, kích thước xin là <code>sizeof(T) * count</code> byte.</dd>
+            <dt>trả về</dt><dd>Vùng nhớ thô, chưa khởi tạo, nằm trong khối hiện tại. Người gọi dựng thông điệp vào đó, hoặc chép dữ liệu vào đó.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (base/threading/MessageQueue.h)
+class Message {
+    Message *_next;  // set by allocate(), deliberately NOT initialised
+};
+struct ALIGNAS(64) WriterContext final {
+    uint8_t *currentMemoryChunk{nullptr}; // chunk being written
+    Message *lastMessage{nullptr};        // newest message
+    uint32_t offset{0};                   // next free byte in chunk
+    uint32_t pendingMessageCount{0};      // written, not published
+    std::atomic&lt;uint32_t&gt; writtenMessageCount{0}; // see §1.3.3
+};
+WriterContext _writer;                    // member of MessageQueue</code></pre>
+<pre><code>// (1) T is a Message
+template &lt;typename T&gt;
+T *MessageQueue::allocate(uint32_t /*count*/) noexcept {
+    uint32_t allocatedSize = 0;
+    T *const msg = reinterpret_cast&lt;T *&gt;(
+        allocateImpl(allocatedSize, sizeof(T)));
+    // the new message points at the next free byte
+    msg-&gt;_next = reinterpret_cast&lt;Message *&gt;(
+        _writer.currentMemoryChunk + _writer.offset);
+    ++_writer.pendingMessageCount;
+    _writer.lastMessage = msg;
+    return msg;
+}
+
+// (2) T is plain data
+template &lt;typename T&gt;
+T *MessageQueue::allocate(uint32_t count) noexcept {
+    uint32_t allocatedSize = 0;
+    uint8_t *const mem = allocateImpl(allocatedSize,
+                                      sizeof(T) * count);
+    // the PREVIOUS message must now skip over this block
+    _writer.lastMessage-&gt;_next = reinterpret_cast&lt;Message *&gt;(
+        _writer.currentMemoryChunk + _writer.offset);
+    return reinterpret_cast&lt;T *&gt;(mem);
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(base/threading/MessageQueue.h)
+class Message {
+    Message *_next;  // allocate() が設定。意図的に初期化しない
+};
+struct ALIGNAS(64) WriterContext final {
+    uint8_t *currentMemoryChunk{nullptr}; // 書き込み中のチャンク
+    Message *lastMessage{nullptr};        // 最新のメッセージ
+    uint32_t offset{0};                   // チャンク内の次の空き
+    uint32_t pendingMessageCount{0};      // 書いたが未公開
+    std::atomic&lt;uint32_t&gt; writtenMessageCount{0}; // §1.3.3
+};
+WriterContext _writer;                    // MessageQueue のメンバ</code></pre>
+<pre><code>// (1) T がメッセージの場合
+template &lt;typename T&gt;
+T *MessageQueue::allocate(uint32_t /*count*/) noexcept {
+    uint32_t allocatedSize = 0;
+    T *const msg = reinterpret_cast&lt;T *&gt;(
+        allocateImpl(allocatedSize, sizeof(T)));
+    // 新しいメッセージは次の空きバイトを指す
+    msg-&gt;_next = reinterpret_cast&lt;Message *&gt;(
+        _writer.currentMemoryChunk + _writer.offset);
+    ++_writer.pendingMessageCount;
+    _writer.lastMessage = msg;
+    return msg;
+}
+
+// (2) T が単なるデータの場合
+template &lt;typename T&gt;
+T *MessageQueue::allocate(uint32_t count) noexcept {
+    uint32_t allocatedSize = 0;
+    uint8_t *const mem = allocateImpl(allocatedSize,
+                                      sizeof(T) * count);
+    // 「直前」のメッセージがこのブロックを飛び越すようにする
+    _writer.lastMessage-&gt;_next = reinterpret_cast&lt;Message *&gt;(
+        _writer.currentMemoryChunk + _writer.offset);
+    return reinterpret_cast&lt;T *&gt;(mem);
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (base/threading/MessageQueue.h)
+class Message {
+    Message *_next;  // do allocate() gán, cố ý KHÔNG khởi tạo
+};
+struct ALIGNAS(64) WriterContext final {
+    uint8_t *currentMemoryChunk{nullptr}; // khối đang ghi
+    Message *lastMessage{nullptr};        // thông điệp mới nhất
+    uint32_t offset{0};                   // byte trống kế tiếp
+    uint32_t pendingMessageCount{0};      // đã ghi, chưa công bố
+    std::atomic&lt;uint32_t&gt; writtenMessageCount{0}; // xem §1.3.3
+};
+WriterContext _writer;                    // thành viên của MessageQueue</code></pre>
+<pre><code>// (1) T là một Message
+template &lt;typename T&gt;
+T *MessageQueue::allocate(uint32_t /*count*/) noexcept {
+    uint32_t allocatedSize = 0;
+    T *const msg = reinterpret_cast&lt;T *&gt;(
+        allocateImpl(allocatedSize, sizeof(T)));
+    // thông điệp mới trỏ tới byte trống kế tiếp
+    msg-&gt;_next = reinterpret_cast&lt;Message *&gt;(
+        _writer.currentMemoryChunk + _writer.offset);
+    ++_writer.pendingMessageCount;
+    _writer.lastMessage = msg;
+    return msg;
+}
+
+// (2) T là dữ liệu thường
+template &lt;typename T&gt;
+T *MessageQueue::allocate(uint32_t count) noexcept {
+    uint32_t allocatedSize = 0;
+    uint8_t *const mem = allocateImpl(allocatedSize,
+                                      sizeof(T) * count);
+    // thông điệp TRƯỚC ĐÓ giờ phải nhảy qua khối này
+    _writer.lastMessage-&gt;_next = reinterpret_cast&lt;Message *&gt;(
+        _writer.currentMemoryChunk + _writer.offset);
+    return reinterpret_cast&lt;T *&gt;(mem);
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.6: Two ways to allocate. <code>allocateImpl</code> (not shown) just rounds the size up to 16 and bumps <code>_writer.offset</code></span><span data-lang="ja" >リスト 1.6:二通りの確保。<code>allocateImpl</code>(省略)はサイズを 16 に切り上げて <code>_writer.offset</code> を進めるだけ</span><span data-lang="vi">Listing 1.6: Hai cách cấp phát. <code>allocateImpl</code> (không in ở đây) chỉ làm tròn kích thước lên 16 rồi tăng <code>_writer.offset</code></span></figcaption>
+      </figure>
+
+      <h4 id="data-before-message"><span class="sec-num">1.3.2.1</span><span data-lang="en" class="lang-active">Why does the data sit <em>before</em> its message?</span><span data-lang="ja" >なぜデータはメッセージの<em>前</em>にあるのか?</span><span data-lang="vi">Vì sao dữ liệu lại đứng <em>trước</em> thông điệp của nó?</span></h4>
+      <div data-lang="en" class="lang-active">
+        <p>Look at the second overload again: it never touches the data’s own message, only <code>_writer.lastMessage</code>, the message written <em>before</em> it. That only makes sense if the data is allocated first and its message second. And that is exactly the order in which every agent works, for a very simple reason: <strong>the message’s constructor needs the pointer to the data</strong>, so the data must exist before the message can be built. Here is the function that produced the “data of B, then Msg B” pattern:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void BufferAgent::update(const void *buffer, uint32_t size) override</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-agent/BufferAgent.cpp</code> · <b>Thread:</b> main · <b>Called by:</b> anything that refreshes a GPU buffer: per-frame uniforms, per-object constants, dynamic vertices. Often many times per frame.</p>
+          <dl>
+            <dt>buffer</dt><dd>Source bytes owned by the caller (often a JavaScript typed array). They may be overwritten right after the call returns.</dd>
+            <dt>size</dt><dd>Number of bytes to upload.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>二つ目のオーバーロードをもう一度見てほしい。データ自身のメッセージには一切触れず、触れるのは <code>_writer.lastMessage</code>、つまりデータの<em>前に</em>書かれたメッセージだけである。これが意味を持つのは、データが先に、そのメッセージが後に確保される場合に限られる。そして実際、すべてのエージェントはまさにその順序で動く。理由はとても単純で、<strong>メッセージのコンストラクタがデータへのポインタを必要とする</strong>からだ。メッセージを作る前にデータが存在していなければならない。「B のデータ、次に Msg B」という並びを生んだ関数がこれである:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void BufferAgent::update(const void *buffer, uint32_t size) override</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>renderer/gfx-agent/BufferAgent.cpp</code> · <b>スレッド:</b> メイン · <b>呼び出し元:</b> GPU バッファを更新するあらゆるもの。フレームごとの uniform、オブジェクトごとの定数、動的な頂点など。1 フレームに何度も呼ばれることが多い。</p>
+          <dl>
+            <dt>buffer</dt><dd>呼び出し側が所有する元のバイト列(JavaScript の型付き配列であることが多い)。呼び出しが戻った直後に上書きされるかもしれない。</dd>
+            <dt>size</dt><dd>アップロードするバイト数。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Hãy nhìn lại bản nạp chồng thứ hai: nó không hề chạm vào thông điệp của chính khối dữ liệu, mà chỉ chạm vào <code>_writer.lastMessage</code>, thông điệp được ghi <em>trước</em> nó. Điều đó chỉ có nghĩa khi dữ liệu được cấp phát trước, thông điệp sau. Và đó đúng là thứ tự mà mọi agent làm việc, vì một lý do rất đơn giản: <strong>hàm khởi tạo của thông điệp cần con trỏ tới dữ liệu</strong>, nên dữ liệu phải tồn tại trước thì mới dựng được thông điệp. Đây là hàm đã tạo ra mẫu “dữ liệu của B, rồi Msg B”:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void BufferAgent::update(const void *buffer, uint32_t size) override</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-agent/BufferAgent.cpp</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> mọi thứ làm mới một buffer GPU: uniform mỗi khung, hằng số mỗi vật thể, đỉnh động. Thường nhiều lần trong một khung.</p>
+          <dl>
+            <dt>buffer</dt><dd>Các byte nguồn thuộc sở hữu của người gọi (thường là một typed array của JavaScript). Chúng có thể bị ghi đè ngay sau khi lời gọi trả về.</dd>
+            <dt>size</dt><dd>Số byte cần upload.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void BufferAgent::update(const void *buffer, uint32_t size) {
+    uint8_t *actorBuffer{nullptr};
+    bool needFreeing{false};
+    auto *mq{DeviceAgent::getInstance()-&gt;getMessageQueue()};
+
+    // (a) FIRST: find a home for the bytes (often mq-&gt;allocate)
+    getActorBuffer(this, mq, size, &amp;actorBuffer, &amp;needFreeing);
+    memcpy(actorBuffer, buffer, size);
+
+    // (b) THEN: build the message, passing it the copy's address
+    ENQUEUE_MESSAGE_4(
+        mq, BufferUpdate,
+        actor, getActor(),
+        buffer, actorBuffer,          // the copy, not the caller's
+        size, size,
+        needFreeing, needFreeing,
+        {
+            actor-&gt;update(buffer, size);
+            if (needFreeing) free(buffer);
+        });
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>void BufferAgent::update(const void *buffer, uint32_t size) {
+    uint8_t *actorBuffer{nullptr};
+    bool needFreeing{false};
+    auto *mq{DeviceAgent::getInstance()-&gt;getMessageQueue()};
+
+    // (a) 先に: バイト列の置き場所を決める(多くは mq-&gt;allocate)
+    getActorBuffer(this, mq, size, &amp;actorBuffer, &amp;needFreeing);
+    memcpy(actorBuffer, buffer, size);
+
+    // (b) その後で: メッセージを作り、コピーのアドレスを渡す
+    ENQUEUE_MESSAGE_4(
+        mq, BufferUpdate,
+        actor, getActor(),
+        buffer, actorBuffer,          // 呼び出し側のではなくコピー
+        size, size,
+        needFreeing, needFreeing,
+        {
+            actor-&gt;update(buffer, size);
+            if (needFreeing) free(buffer);
+        });
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void BufferAgent::update(const void *buffer, uint32_t size) {
+    uint8_t *actorBuffer{nullptr};
+    bool needFreeing{false};
+    auto *mq{DeviceAgent::getInstance()-&gt;getMessageQueue()};
+
+    // (a) TRƯỚC: tìm chỗ ở cho các byte (thường là mq-&gt;allocate)
+    getActorBuffer(this, mq, size, &amp;actorBuffer, &amp;needFreeing);
+    memcpy(actorBuffer, buffer, size);
+
+    // (b) SAU: dựng thông điệp, đưa cho nó địa chỉ bản sao
+    ENQUEUE_MESSAGE_4(
+        mq, BufferUpdate,
+        actor, getActor(),
+        buffer, actorBuffer,          // bản sao, không phải của caller
+        size, size,
+        needFreeing, needFreeing,
+        {
+            actor-&gt;update(buffer, size);
+            if (needFreeing) free(buffer);
+        });
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.7: The data is allocated in step (a); the message that points to it in step (b)</span><span data-lang="ja" >リスト 1.7:データはステップ (a) で確保され、それを指すメッセージはステップ (b) で確保される</span><span data-lang="vi">Listing 1.7: Dữ liệu được cấp phát ở bước (a); thông điệp trỏ tới nó ở bước (b)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Figure 1.4 replays these steps byte by byte. Message A is whatever was recorded just before, say a draw call.</p>
+      </div><div data-lang="ja" >
+        <p>図 1.4 は、これらのステップを 1 バイト単位で再現したものである。メッセージ A は直前に記録された何か、例えばドローコールだとしよう。</p>
+</div>
+      <div data-lang="vi">
+        <p>Hình 1.4 diễn lại các bước ấy đến từng byte. Thông điệp A là bất cứ thứ gì được ghi ngay trước đó, ví dụ một lệnh vẽ.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 286" role="img" aria-label="How _next is patched when data is allocated between messages">
+          <defs>
+            <marker id="ah-1-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+            <marker id="aha-1-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-acc"/></marker>
+          </defs>
+          <!-- row 1 -->
+          <rect class="c-main" x="20" y="34" width="166" height="30"/>
+          <rect class="c-free" x="186" y="34" width="480" height="30"/>
+          <path class="ln-main" d="M150,64 V80 H186 V68" marker-end="url(#ah-1-4)"/>
+          <text class="t-mono t-s" x="24" y="45">0</text>
+          <text class="t-mono t-s" x="190" y="45">64</text>
+          <text class="t-mono" x="103" y="57" text-anchor="middle">Msg A</text>
+          <text class="t-mono t-s" x="196" y="92">A._next = 64</text>
+          <!-- row 2 -->
+          <rect class="c-main" x="20" y="126" width="166" height="30"/>
+          <rect class="c-data" x="186" y="126" width="292" height="30"/>
+          <rect class="c-free" x="478" y="126" width="188" height="30"/>
+          <path class="ln-acc" d="M150,156 V172 H478 V160" marker-end="url(#aha-1-4)"/>
+          <text class="t-mono t-s" x="24" y="137">0</text>
+          <text class="t-mono t-s" x="190" y="137">64</text>
+          <text class="t-mono t-s" x="482" y="137">176</text>
+          <text class="t-mono" x="103" y="149" text-anchor="middle">Msg A</text>
+          <text class="t-mono t-s t-acc" x="300" y="186" text-anchor="middle">A._next: 64 → 176</text>
+          <!-- row 3 -->
+          <rect class="c-main" x="20" y="218" width="166" height="30"/>
+          <rect class="c-data" x="186" y="218" width="292" height="30"/>
+          <rect class="c-main" x="478" y="218" width="124" height="30"/>
+          <rect class="c-free" x="602" y="218" width="64" height="30"/>
+          <path class="ln-main" d="M150,248 V264 H478 V252" marker-end="url(#ah-1-4)"/>
+          <path class="ln-main" d="M580,248 V264 H602 V252" marker-end="url(#ah-1-4)"/>
+          <text class="t-mono t-s" x="24" y="229">0</text>
+          <text class="t-mono t-s" x="190" y="229">64</text>
+          <text class="t-mono t-s" x="482" y="229">176</text>
+          <text class="t-mono t-s" x="606" y="229">224</text>
+          <text class="t-mono" x="103" y="241" text-anchor="middle">Msg A</text>
+          <text class="t-mono" x="540" y="241" text-anchor="middle">Msg B</text>
+          <text class="t-mono t-s" x="300" y="278" text-anchor="middle">A._next = 176</text>
+          <text class="t-mono t-s" x="666" y="278" text-anchor="end">B._next = 224</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="20" y="24">① allocate Msg A (64 B): A._next points at the next free byte</text>
+            <text class="t-muted" x="426" y="54" text-anchor="middle">free</text>
+            <text class="t-b t-s" x="20" y="116">② (a) getActorBuffer(): 100 B of data, rounded up to 112</text>
+            <text x="332" y="146" text-anchor="middle">data of B</text>
+            <text class="t-muted" x="572" y="146" text-anchor="middle">free</text>
+            <text class="t-b t-s" x="20" y="208">③ (b) ENQUEUE_MESSAGE_4: Msg B (48 B) holds a pointer to offset 64</text>
+            <text x="332" y="238" text-anchor="middle">data of B</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="20" y="24">① Msg A (64 B) を確保: A._next は次の空きバイトを指す</text>
+            <text class="t-muted" x="426" y="54" text-anchor="middle">空き</text>
+            <text class="t-b t-s" x="20" y="116">② (a) getActorBuffer(): データ 100 B を 112 に切り上げ</text>
+            <text x="332" y="146" text-anchor="middle">B のデータ</text>
+            <text class="t-muted" x="572" y="146" text-anchor="middle">空き</text>
+            <text class="t-b t-s" x="20" y="208">③ (b) ENQUEUE_MESSAGE_4: Msg B (48 B) はオフセット 64 を指す</text>
+            <text x="332" y="238" text-anchor="middle">B のデータ</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="24">① cấp phát Msg A (64 B): A._next trỏ tới byte trống kế tiếp</text>
+            <text class="t-muted" x="426" y="54" text-anchor="middle">trống</text>
+            <text class="t-b t-s" x="20" y="116">② (a) getActorBuffer(): 100 B dữ liệu, làm tròn lên 112</text>
+            <text x="332" y="146" text-anchor="middle">dữ liệu của B</text>
+            <text class="t-muted" x="572" y="146" text-anchor="middle">trống</text>
+            <text class="t-b t-s" x="20" y="208">③ (b) ENQUEUE_MESSAGE_4: Msg B (48 B) giữ con trỏ tới offset 64</text>
+            <text x="332" y="238" text-anchor="middle">dữ liệu của B</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.4: Data first, message second. The reader follows <code>_next</code> from A straight to B and never “reads” the data as a message.</span><span data-lang="ja" >図 1.4:データが先、メッセージが後。読み手は A の <code>_next</code> をたどって B へ直接飛び、データをメッセージとして「読む」ことはない。</span><span data-lang="vi">Hình 1.4: Dữ liệu trước, thông điệp sau. Người đọc đi theo <code>_next</code> từ A thẳng tới B và không bao giờ “đọc” dữ liệu như một thông điệp.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: where the bytes go</p>
+          <p>Message sizes come from their members. Every message starts with 16 bytes from <code>Message</code>: 8 for the virtual table pointer and 8 for <code>_next</code>. Then:</p>
+          <ul>
+            <li><strong>Msg A = <code>CommandBufferDraw</code></strong>: 16 + 8 (<code>actor</code> pointer) + 28 (<code>DrawInfo</code>) = 52, padded by the compiler to 56, rounded by the queue to <strong>64</strong>.</li>
+            <li><strong>Data of B</strong>: a 100-byte uniform block, rounded to <strong>112</strong>.</li>
+            <li><strong>Msg B = <code>BufferUpdate</code></strong>: 16 + 8 (<code>actor</code>) + 8 (<code>buffer</code> pointer) + 4 (<code>size</code>) + 1 (<code>needFreeing</code>) = 37, padded to 40, rounded to <strong>48</strong>.</li>
+          </ul>
+          <p>So A occupies bytes 0–63, the data 64–175 and B 176–223. A’s <code>_next</code> starts as 64 and is patched to 176 in step ②. When the device thread finishes A, it jumps to 176, runs B, and B’s <code>buffer</code> member points back to byte 64. With 64-byte draw messages, one 64 KB chunk holds about a thousand draw calls.</p>
+        </div>
+        <p>The result is a chunk where each message sits right next to the data it needs. Why go to such lengths? Think in terms of data. The device thread will read these messages exactly once, in order, from start to finish. That is the access pattern the CPU’s caches and prefetcher love most: sequential, contiguous, no jumping around. If each message and each array were a separate <code>new</code>, they would be scattered all over the heap, and the device thread would spend most of its time waiting on RAM.</p>
+        <p>There is one more benefit, less obvious: freeing is almost free. The device thread calls each message’s destructor after executing it, but there is no <code>delete</code> anywhere. Whole chunks are recycled, as Figure 1.5 shows.</p>
+      </div><div data-lang="ja" >
+        <div class="worked">
+          <p class="worked-title">具体例:バイトはどこへ行くのか</p>
+          <p>メッセージのサイズはメンバから決まる。どのメッセージも <code>Message</code> 由来の 16 バイトで始まる。仮想関数テーブルへのポインタに 8、<code>_next</code> に 8 だ。そのうえで:</p>
+          <ul>
+            <li><strong>Msg A = <code>CommandBufferDraw</code></strong>:16 + 8(<code>actor</code> ポインタ)+ 28(<code>DrawInfo</code>)= 52。コンパイラが 56 にパディングし、キューが <strong>64</strong> に切り上げる。</li>
+            <li><strong>B のデータ</strong>:100 バイトの uniform ブロック。<strong>112</strong> に切り上げ。</li>
+            <li><strong>Msg B = <code>BufferUpdate</code></strong>:16 + 8(<code>actor</code>)+ 8(<code>buffer</code> ポインタ)+ 4(<code>size</code>)+ 1(<code>needFreeing</code>)= 37。40 にパディングされ、<strong>48</strong> に切り上げ。</li>
+          </ul>
+          <p>したがって A はバイト 0–63、データは 64–175、B は 176–223 を占める。A の <code>_next</code> は最初 64 で、ステップ ② で 176 に書き換えられる。デバイススレッドは A を終えると 176 へ飛んで B を実行し、B の <code>buffer</code> メンバはバイト 64 を指し返している。ドローのメッセージが 64 バイトなら、64 KB のチャンク一つにおよそ千回分のドローコールが収まる。</p>
+        </div>
+        <p>結果として、各メッセージが自分の必要とするデータのすぐ隣に並んだチャンクができあがる。なぜここまでするのか。データの観点で考えてみよう。デバイススレッドはこれらのメッセージを、ちょうど一度だけ、順番に、最初から最後まで読む。これは CPU のキャッシュとプリフェッチャが最も好むアクセスパターンである。シーケンシャルで、連続していて、あちこちに飛ばない。もしメッセージや配列の一つひとつが別々の <code>new</code> だったら、それらはヒープ中に散らばり、デバイススレッドは時間の大半を RAM 待ちに費やすことになる。</p>
+        <p>もう一つ、あまり目立たない利点がある。解放がほとんどタダなのだ。デバイススレッドは各メッセージを実行したあとにデストラクタを呼ぶが、<code>delete</code> はどこにもない。図 1.5 に示すように、チャンクが丸ごと再利用される。</p>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: các byte đi đâu</p>
+          <p>Kích thước thông điệp suy ra từ các thành viên của nó. Thông điệp nào cũng mở đầu bằng 16 byte từ <code>Message</code>: 8 cho con trỏ bảng hàm ảo và 8 cho <code>_next</code>. Sau đó:</p>
+          <ul>
+            <li><strong>Msg A = <code>CommandBufferDraw</code></strong>: 16 + 8 (con trỏ <code>actor</code>) + 28 (<code>DrawInfo</code>) = 52, trình biên dịch đệm lên 56, hàng đợi làm tròn lên <strong>64</strong>.</li>
+            <li><strong>Dữ liệu của B</strong>: một khối uniform 100 byte, làm tròn lên <strong>112</strong>.</li>
+            <li><strong>Msg B = <code>BufferUpdate</code></strong>: 16 + 8 (<code>actor</code>) + 8 (con trỏ <code>buffer</code>) + 4 (<code>size</code>) + 1 (<code>needFreeing</code>) = 37, đệm lên 40, làm tròn lên <strong>48</strong>.</li>
+          </ul>
+          <p>Vậy A chiếm byte 0–63, dữ liệu chiếm 64–175 và B chiếm 176–223. <code>_next</code> của A lúc đầu là 64 và được vá thành 176 ở bước ②. Khi luồng thiết bị xong A, nó nhảy tới 176, chạy B, và thành viên <code>buffer</code> của B trỏ ngược về byte 64. Với thông điệp vẽ 64 byte, một khối 64 KB chứa được khoảng một nghìn lệnh vẽ.</p>
+        </div>
+        <p>Kết quả là một khối nhớ trong đó mỗi thông điệp nằm ngay cạnh dữ liệu mà nó cần. Vì sao phải cầu kỳ như vậy? Hãy nghĩ theo dữ liệu. Luồng thiết bị sẽ đọc các thông điệp này đúng một lần, theo thứ tự, từ đầu đến cuối. Đó là kiểu truy cập mà bộ nhớ đệm và bộ nạp trước (prefetcher) của CPU thích nhất: tuần tự, liền mạch, không nhảy lung tung. Nếu mỗi thông điệp và mỗi mảng là một lần <code>new</code> riêng, chúng sẽ nằm rải rác khắp heap, và luồng thiết bị sẽ mất phần lớn thời gian ngồi chờ RAM.</p>
+        <p>Còn một lợi ích nữa, kín đáo hơn: giải phóng gần như không tốn gì. Luồng thiết bị gọi hàm hủy của từng thông điệp sau khi thực thi, nhưng không có <code>delete</code> nào cả. Cả khối được tái sử dụng, như Hình 1.5 cho thấy.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 252" role="img" aria-label="Switching and recycling chunks">
+          <defs>
+            <marker id="ah-1-5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-free" x="20" y="36" width="50" height="32"/>
+          <rect class="c-main" x="70" y="36" width="190" height="32"/>
+          <rect class="c-warn" x="260" y="36" width="60" height="32"/>
+          <rect class="c-free" x="360" y="36" width="50" height="32"/>
+          <rect class="c-main" x="410" y="36" width="150" height="32"/>
+          <rect class="c-free" x="560" y="36" width="106" height="32"/>
+          <path class="ln" d="M290,36 V16 H385 V32" marker-end="url(#ah-1-5)"/>
+          <text class="t-mono t-s" x="337" y="12" text-anchor="middle">_next</text>
+          <text class="t-mono t-s" x="45" y="56" text-anchor="middle">head</text>
+          <text class="t-mono t-s" x="290" y="56" text-anchor="middle">Switch</text>
+          <text class="t-mono t-s" x="385" y="56" text-anchor="middle">head</text>
+          <rect class="c-data" x="20" y="146" width="196" height="54" rx="8"/>
+          <rect class="c-dev" x="244" y="146" width="196" height="54" rx="8"/>
+          <rect class="c-wrk" x="468" y="146" width="198" height="54" rx="8"/>
+          <path class="ln" d="M170,70 V108 H118 V142" marker-end="url(#ah-1-5)"/>
+          <path class="ln" d="M218,173 H240" marker-end="url(#ah-1-5)"/>
+          <path class="ln" d="M442,173 H464" marker-end="url(#ah-1-5)"/>
+          <path class="ln" d="M567,144 V104 H500 V72" marker-end="url(#ah-1-5)"/>
+          <text class="t-mono t-b t-s" x="118" y="167" text-anchor="middle">_chunkFreeQueue</text>
+          <text class="t-mono t-b t-s" x="342" y="167" text-anchor="middle">FreeChunksInFreeQueue</text>
+          <text class="t-mono t-b t-s" x="567" y="167" text-anchor="middle">_chunkPool</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="20" y="28">chunk N (old)</text>
+            <text class="t-b t-s" x="430" y="28">chunk N+1 (new)</text>
+            <text class="t-s" x="165" y="57" text-anchor="middle">messages…</text>
+            <text class="t-s" x="485" y="57" text-anchor="middle">messages…</text>
+            <text class="t-muted t-s" x="613" y="57" text-anchor="middle">free</text>
+            <text class="t-s" x="178" y="100">① ~MemoryChunkSwitchMessage → recycle()</text>
+            <text class="t-s" x="575" y="122">④ request()</text>
+            <text class="t-muted t-s" x="118" y="187" text-anchor="middle">② parked: not reusable yet</text>
+            <text class="t-muted t-s" x="342" y="187" text-anchor="middle">③ queued by present()</text>
+            <text class="t-muted t-s" x="567" y="187" text-anchor="middle">up to 64 chunks, reused</text>
+            <text class="t-muted t-s" x="20" y="226">① ② ③ run on the device thread; ④ runs on the main thread when it needs a new chunk.</text>
+            <text class="t-muted t-s" x="20" y="244">If the pool already holds 64 chunks, ③ frees the chunk instead; if the pool is empty, ④ mallocs 64 KB.</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="20" y="28">チャンク N(古い)</text>
+            <text class="t-b t-s" x="430" y="28">チャンク N+1(新しい)</text>
+            <text class="t-s" x="165" y="57" text-anchor="middle">メッセージ…</text>
+            <text class="t-s" x="485" y="57" text-anchor="middle">メッセージ…</text>
+            <text class="t-muted t-s" x="613" y="57" text-anchor="middle">空き</text>
+            <text class="t-s" x="178" y="100">① ~MemoryChunkSwitchMessage → recycle()</text>
+            <text class="t-s" x="575" y="122">④ request()</text>
+            <text class="t-muted t-s" x="118" y="187" text-anchor="middle">② 待機:まだ再利用不可</text>
+            <text class="t-muted t-s" x="342" y="187" text-anchor="middle">③ present() が投入</text>
+            <text class="t-muted t-s" x="567" y="187" text-anchor="middle">最大 64 チャンク、再利用</text>
+            <text class="t-muted t-s" x="20" y="226">①②③ はデバイススレッドで、④ は新しいチャンクが必要なときにメインスレッドで実行される。</text>
+            <text class="t-muted t-s" x="20" y="244">プールがすでに 64 個なら ③ はチャンクを解放し、プールが空なら ④ が 64 KB を malloc する。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="28">khối N (cũ)</text>
+            <text class="t-b t-s" x="430" y="28">khối N+1 (mới)</text>
+            <text class="t-s" x="165" y="57" text-anchor="middle">thông điệp…</text>
+            <text class="t-s" x="485" y="57" text-anchor="middle">thông điệp…</text>
+            <text class="t-muted t-s" x="613" y="57" text-anchor="middle">trống</text>
+            <text class="t-s" x="178" y="100">① ~MemoryChunkSwitchMessage → recycle()</text>
+            <text class="t-s" x="575" y="122">④ request()</text>
+            <text class="t-muted t-s" x="118" y="187" text-anchor="middle">② đỗ tạm: chưa dùng lại được</text>
+            <text class="t-muted t-s" x="342" y="187" text-anchor="middle">③ do present() xếp vào hàng</text>
+            <text class="t-muted t-s" x="567" y="187" text-anchor="middle">tối đa 64 khối, được tái dùng</text>
+            <text class="t-muted t-s" x="20" y="226">① ② ③ chạy trên luồng thiết bị; ④ chạy trên luồng chính khi nó cần khối mới.</text>
+            <text class="t-muted t-s" x="20" y="244">Nếu pool đã đủ 64 khối, ③ free() khối đó luôn; nếu pool rỗng, ④ malloc 64 KB mới.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.5: When a chunk is full, a switch message hands the reader over to a new chunk; the old chunk goes round a recycling loop</span><span data-lang="ja" >図 1.5:チャンクが満杯になると、切り替えメッセージが読み手を新しいチャンクへ引き渡し、古いチャンクは再利用のループを回る</span><span data-lang="vi">Hình 1.5: Khi một khối đầy, thông điệp chuyển khối dẫn người đọc sang khối mới; khối cũ đi qua một vòng tái sử dụng</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>When an allocation would not fit, <code>allocateImpl</code> requests a new chunk, writes a <code>MemoryChunkSwitchMessage</code> at the end of the old one with its <code>_next</code> pointing at the start of the new chunk, and puts a <code>DummyMessage</code> “head” at the top of the new chunk. When the device thread executes the switch message, it moves its own read pointer to the new chunk; when it then destroys the switch message, the destructor recycles the old chunk.</p>
+        <p>Why the detour through <code>_chunkFreeQueue</code> instead of going straight back into the pool? Because at that moment the device thread is still <em>inside</em> the destructor of an object that lives in the old chunk. If the chunk went straight into the pool, the main thread could pick it up and start writing into it while that destructor was still running. Parking it until the next frame’s <code>FreeChunksInFreeQueue</code> message, which runs on the device thread long after, closes that window.</p>
+      </div><div data-lang="ja" >
+        <p>確保が収まりきらないとき、<code>allocateImpl</code> は新しいチャンクを要求し、古いチャンクの末尾に <code>MemoryChunkSwitchMessage</code> を書いてその <code>_next</code> を新しいチャンクの先頭に向け、新しいチャンクの先頭には <code>DummyMessage</code> の「頭」を置く。デバイススレッドが切り替えメッセージを実行すると、自分の読み取りポインタを新しいチャンクに移す。続いてその切り替えメッセージを破棄すると、デストラクタが古いチャンクを再利用に回す。</p>
+        <p>なぜプールへ直接戻さず、<code>_chunkFreeQueue</code> を経由する回り道をするのか。その瞬間、デバイススレッドはまだ古いチャンクの中に住むオブジェクトのデストラクタの<em>内側</em>にいるからだ。チャンクがすぐにプールへ戻れば、そのデストラクタがまだ実行中なのに、メインスレッドがそれを拾って書き込みを始めかねない。ずっと後にデバイススレッドで実行される次フレームの <code>FreeChunksInFreeQueue</code> メッセージまで待機させることで、その隙間が閉じられる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Khi một lần cấp phát không còn vừa, <code>allocateImpl</code> xin một khối mới, viết một <code>MemoryChunkSwitchMessage</code> vào cuối khối cũ với <code>_next</code> trỏ tới đầu khối mới, rồi đặt một <code>DummyMessage</code> làm “đầu” cho khối mới. Khi luồng thiết bị thực thi thông điệp chuyển khối, nó dời con trỏ đọc của mình sang khối mới; khi nó hủy thông điệp chuyển khối, hàm hủy đem khối cũ đi tái sử dụng.</p>
+        <p>Vì sao phải đi vòng qua <code>_chunkFreeQueue</code> thay vì trả thẳng về pool? Vì vào đúng lúc đó, luồng thiết bị vẫn đang ở <em>bên trong</em> hàm hủy của một đối tượng nằm trong khối cũ. Nếu khối được trả thẳng về pool, luồng chính có thể lấy nó và bắt đầu ghi vào trong khi hàm hủy kia còn đang chạy. Đỗ tạm khối đó cho đến thông điệp <code>FreeChunksInFreeQueue</code> của khung sau, chạy trên luồng thiết bị một lúc lâu sau đó, là đóng lại khe hở này.</p>
+      </div>
+
+      <h3 id="publish-consume"><span class="sec-num">1.3.3</span><span data-lang="en" class="lang-active">Publishing and consuming: no locks on the hot path</span><span data-lang="ja" >公開と消費:ホットパスにロックはない</span><span data-lang="vi">Công bố và tiêu thụ: không khóa trên đường nóng</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Now for the part many people think of as the “real” multithreading technique: how do the writer and the reader know which messages are ready without treading on each other? Each side’s state lives in its own structure. You saw <code>WriterContext</code> in Listing 1.6; here is its twin:</p>
+      </div><div data-lang="ja" >
+        <p>ここからが、多くの人が「本物の」マルチスレッド技術だと考える部分である。書き手と読み手は、互いに踏みつけ合うことなく、どのメッセージが準備できているかをどうやって知るのか。それぞれの側の状態は自分専用の構造体に置かれている。<code>WriterContext</code> はリスト 1.6 で見た。これがその双子だ:</p>
+</div>
+      <div data-lang="vi">
+        <p>Giờ đến phần mà nhiều người coi là kỹ thuật đa luồng “thật sự”: làm sao người ghi và người đọc biết thông điệp nào đã sẵn sàng mà không giẫm chân lên nhau? Trạng thái của mỗi bên nằm trong một cấu trúc riêng. Bạn đã thấy <code>WriterContext</code> ở Listing 1.6; còn đây là người anh em sinh đôi của nó:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// base/threading/MessageQueue.h
+struct ALIGNAS(64) ReaderContext final {
+    uint8_t *currentMemoryChunk{nullptr}; // chunk being read
+    Message *lastMessage{nullptr};        // last message executed
+    uint32_t offset{0};
+    uint32_t writtenMessageCountSnap{0};  // writer's count, last look
+    uint32_t newMessageCount{0};          // ready but not yet run
+    bool terminateConsumerThread{false};
+    bool flushingFinished{false};         // "end of frame" seen
+};
+
+class ALIGNAS(64) MessageQueue final {
+    WriterContext _writer;                // 64-byte aligned
+    ReaderContext _reader;                // its own cache line(s)
+    std::mutex _mutex;                    // only for sleeping
+    std::condition_variable _condVar;
+    bool _immediateMode{true};
+    // ...
+    inline bool hasNewMessage() const noexcept {
+        return _reader.newMessageCount &gt; 0 &amp;&amp;
+               !_reader.flushingFinished;
+    }
+};</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// base/threading/MessageQueue.h
+struct ALIGNAS(64) ReaderContext final {
+    uint8_t *currentMemoryChunk{nullptr}; // 読み取り中のチャンク
+    Message *lastMessage{nullptr};        // 最後に実行したメッセージ
+    uint32_t offset{0};
+    uint32_t writtenMessageCountSnap{0};  // 前回見た書き手の数
+    uint32_t newMessageCount{0};          // 準備済みで未実行
+    bool terminateConsumerThread{false};
+    bool flushingFinished{false};         // 「フレーム終了」を検出
+};
+
+class ALIGNAS(64) MessageQueue final {
+    WriterContext _writer;                // 64 バイト境界に整列
+    ReaderContext _reader;                // 専用のキャッシュライン
+    std::mutex _mutex;                    // 眠るためだけ
+    std::condition_variable _condVar;
+    bool _immediateMode{true};
+    // ...
+    inline bool hasNewMessage() const noexcept {
+        return _reader.newMessageCount &gt; 0 &amp;&amp;
+               !_reader.flushingFinished;
+    }
+};</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// base/threading/MessageQueue.h
+struct ALIGNAS(64) ReaderContext final {
+    uint8_t *currentMemoryChunk{nullptr}; // khối đang đọc
+    Message *lastMessage{nullptr};        // thông điệp vừa chạy xong
+    uint32_t offset{0};
+    // số đếm của người ghi ở lần nhìn trước
+    uint32_t writtenMessageCountSnap{0};
+    uint32_t newMessageCount{0};          // sẵn sàng nhưng chưa chạy
+    bool terminateConsumerThread{false};
+    bool flushingFinished{false};         // đã gặp "hết khung"
+};
+
+class ALIGNAS(64) MessageQueue final {
+    WriterContext _writer;                // căn theo 64 byte
+    ReaderContext _reader;                // (các) dòng cache riêng
+    std::mutex _mutex;                    // chỉ để ngủ
+    std::condition_variable _condVar;
+    bool _immediateMode{true};
+    // ...
+    inline bool hasNewMessage() const noexcept {
+        return _reader.newMessageCount &gt; 0 &amp;&amp;
+               !_reader.flushingFinished;
+    }
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.8: Reader state, and how the queue lays both sides out</span><span data-lang="ja" >リスト 1.8:読み手の状態と、キューが両側をどう配置しているか</span><span data-lang="vi">Listing 1.8: Trạng thái người đọc, và cách hàng đợi bố trí hai bên</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Note the <code>ALIGNAS(64)</code>. A cache line on most of today’s CPUs is 64 bytes long. If the two structures sat right next to each other in memory, they could share a cache line, and every time the main thread bumped <code>_writer.offset</code>, that line would be invalidated in the device thread’s core, even though the device thread does not care in the least about the writer’s <code>offset</code>. This is called <em>false sharing</em>, and it can make a “lock-free” queue slower than one with a lock<sup class="footnote-ref"><a href="#fn1-en" id="fnref1-en">1</a></sup>. Aligning each side to its own cache line is the cheapest way to get rid of it (Appendix 1.D.7 draws the picture).</p>
+        <p>The writer works entirely on its own data. Every time it allocates a message, it just increments <code>pendingMessageCount</code>, a plain, non-atomic variable. The reader cannot see these messages yet. Only when the main thread calls <code>kick()</code> is the whole batch <em>published</em> at once.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void kick() · void pushMessages() · void pullMessages()   (all noexcept, no parameters)</p>
+          <p class="fn-ctx"><b><code>kick</code></b> runs on the writer thread. It is called by <code>finishWriting()</code> at the end of every frame, by <code>kickAndWait()</code>, and anywhere the writer wants the reader to start early. It calls <code>pushMessages()</code> and then wakes the reader. <b><code>pullMessages</code></b> runs on the reader thread, from <code>readMessage()</code> and from the chunk-switch message.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p><code>ALIGNAS(64)</code> に注目してほしい。今日のほとんどの CPU では、キャッシュラインは 64 バイトである。二つの構造体がメモリ上ですぐ隣に並んでいたら、同じキャッシュラインを共有しかねない。するとメインスレッドが <code>_writer.offset</code> を進めるたびに、デバイススレッドのコアにあるそのラインが無効化される。デバイススレッドは書き手の <code>offset</code> になど少しも関心がないのに、である。これは<em>偽共有</em>(false sharing)と呼ばれ、「ロックフリー」のキューをロック付きのキューより遅くしてしまうことさえある<sup class="footnote-ref"><a href="#fn1-ja" id="fnref1-ja">1</a></sup>。それぞれの側を専用のキャッシュラインに整列させるのが、これを取り除く最も安上がりな方法である(付録 1.D.7 に図がある)。</p>
+        <p>書き手は完全に自分のデータだけで仕事をする。メッセージを確保するたびに、ただの非アトミック変数である <code>pendingMessageCount</code> を増やすだけだ。読み手にはまだこれらのメッセージが見えない。メインスレッドが <code>kick()</code> を呼んだときに初めて、バッチ全体がまとめて<em>公開</em>される。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void kick() · void pushMessages() · void pullMessages()   (すべて noexcept、パラメータなし)</p>
+          <p class="fn-ctx"><b><code>kick</code></b> は書き手のスレッドで実行される。毎フレームの終わりに <code>finishWriting()</code> から、また <code>kickAndWait()</code> から、そして書き手が読み手に早めに始めてほしいあらゆる場所から呼ばれる。<code>pushMessages()</code> を呼んでから読み手を起こす。<b><code>pullMessages</code></b> は読み手のスレッドで、<code>readMessage()</code> とチャンク切り替えメッセージから実行される。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Hãy để ý <code>ALIGNAS(64)</code>. Một dòng cache trên hầu hết CPU ngày nay dài 64 byte. Nếu hai cấu trúc nằm sát nhau trong bộ nhớ, chúng có thể dùng chung một dòng cache, và mỗi lần luồng chính tăng <code>_writer.offset</code>, dòng cache đó sẽ bị vô hiệu hóa trong lõi của luồng thiết bị, dù luồng thiết bị chẳng hề quan tâm đến <code>offset</code> của người ghi. Hiện tượng này gọi là <em>chia sẻ giả</em> (false sharing), và nó có thể khiến một hàng đợi “không khóa” chạy chậm hơn cả một hàng đợi có khóa<sup class="footnote-ref"><a href="#fn1-vi" id="fnref1-vi">1</a></sup>. Căn mỗi bên vào dòng cache riêng là cách rẻ nhất để loại bỏ nó (Phụ lục 1.D.7 có hình minh họa).</p>
+        <p>Người ghi làm việc hoàn toàn trên dữ liệu của riêng mình. Mỗi lần cấp phát một thông điệp, nó chỉ tăng <code>pendingMessageCount</code>, một biến thường, không atomic. Người đọc chưa nhìn thấy những thông điệp này. Chỉ khi luồng chính gọi <code>kick()</code>, cả loạt mới được <em>công bố</em> cùng một lúc.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void kick() · void pushMessages() · void pullMessages()   (đều noexcept, không tham số)</p>
+          <p class="fn-ctx"><b><code>kick</code></b> chạy trên luồng ghi. Nó được gọi bởi <code>finishWriting()</code> ở cuối mỗi khung, bởi <code>kickAndWait()</code>, và ở bất cứ đâu người ghi muốn người đọc bắt đầu sớm. Nó gọi <code>pushMessages()</code> rồi đánh thức người đọc. <b><code>pullMessages</code></b> chạy trên luồng đọc, từ <code>readMessage()</code> và từ thông điệp chuyển khối.</p>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void MessageQueue::pushMessages() noexcept {         // writer side
+    _writer.writtenMessageCount.fetch_add(
+        _writer.pendingMessageCount, std::memory_order_acq_rel);
+    _writer.pendingMessageCount = 0;
+}
+
+void MessageQueue::kick() noexcept {                 // writer side
+    pushMessages();
+    std::lock_guard&lt;std::mutex&gt; lock(_mutex);   // see Appendix 1.D.5
+    _condVar.notify_all();
+}
+
+void MessageQueue::pullMessages() noexcept {         // reader side
+    uint32_t const written =
+        _writer.writtenMessageCount.load(std::memory_order_acquire);
+    _reader.newMessageCount +=
+        written - _reader.writtenMessageCountSnap;
+    _reader.writtenMessageCountSnap = written;
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>void MessageQueue::pushMessages() noexcept {         // 書き手側
+    _writer.writtenMessageCount.fetch_add(
+        _writer.pendingMessageCount, std::memory_order_acq_rel);
+    _writer.pendingMessageCount = 0;
+}
+
+void MessageQueue::kick() noexcept {                 // 書き手側
+    pushMessages();
+    std::lock_guard&lt;std::mutex&gt; lock(_mutex);   // 付録 1.D.5
+    _condVar.notify_all();
+}
+
+void MessageQueue::pullMessages() noexcept {         // 読み手側
+    uint32_t const written =
+        _writer.writtenMessageCount.load(std::memory_order_acquire);
+    _reader.newMessageCount +=
+        written - _reader.writtenMessageCountSnap;
+    _reader.writtenMessageCountSnap = written;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void MessageQueue::pushMessages() noexcept {         // phía người ghi
+    _writer.writtenMessageCount.fetch_add(
+        _writer.pendingMessageCount, std::memory_order_acq_rel);
+    _writer.pendingMessageCount = 0;
+}
+
+void MessageQueue::kick() noexcept {                 // phía người ghi
+    pushMessages();
+    std::lock_guard&lt;std::mutex&gt; lock(_mutex);   // xem Phụ lục 1.D.5
+    _condVar.notify_all();
+}
+
+void MessageQueue::pullMessages() noexcept {         // phía người đọc
+    uint32_t const written =
+        _writer.writtenMessageCount.load(std::memory_order_acquire);
+    _reader.newMessageCount +=
+        written - _reader.writtenMessageCountSnap;
+    _reader.writtenMessageCountSnap = written;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.9: One atomic add publishes a whole batch of messages</span><span data-lang="ja" >リスト 1.9:一回のアトミック加算でメッセージのバッチ全体を公開する</span><span data-lang="vi">Listing 1.9: Một phép cộng atomic công bố cả một loạt thông điệp</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>That is the entire synchronisation protocol on the hot path: one <code>fetch_add</code> on the writing side, one <code>load</code> on the reading side. Release ordering on the writer and acquire ordering on the reader guarantee one thing, and it is enough: when the reader sees the new count, every byte the writer put into the messages <em>before</em> that addition is visible to the reader too. No allocation, no system call. (Appendix 1.D.3 explains memory orders from scratch.)</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the counters over two batches</p>
+          <ol>
+            <li>The main thread records 3 messages: <code>pendingMessageCount = 3</code>. The reader sees nothing yet.</li>
+            <li><code>kick()</code>: <code>writtenMessageCount</code> goes 0 → 3, pending goes back to 0.</li>
+            <li>The reader pulls: <code>newMessageCount += 3 − 0</code>, so 3; snapshot = 3. It runs three messages; <code>newMessageCount</code> drops to 0.</li>
+            <li>The main thread records 2 more and kicks: written goes 3 → 5.</li>
+            <li>The reader pulls: <code>5 − 3 = 2</code> new messages; snapshot = 5.</li>
+          </ol>
+          <p><strong>Wrap-around.</strong> The counter is a 32-bit unsigned number that only ever grows, so after about four billion messages it wraps. Suppose the snapshot is 4 294 967 294 (that is 2³² − 2) and the writer publishes 5 more: the counter wraps to 3. The reader computes <code>3 − 4 294 967 294</code> in unsigned arithmetic, which is 3 + 2 = 5. Still correct, because unsigned subtraction works modulo 2³². Only the <em>difference</em> matters, never the absolute value.</p>
+        </div>
+        <p>The mutex only shows up when the reader <em>runs out of work</em>:</p>
+        <div class="fn-card">
+          <p class="fn-sig">Message *MessageQueue::readMessage() noexcept</p>
+          <p class="fn-ctx"><b>Thread:</b> reader (device thread) · <b>Called by:</b> <code>executeMessages()</code>, which <code>flushMessages()</code> calls in a loop until it meets the end-of-frame flag. <b>Returns</b> the next message, blocking until one is available.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p>これがホットパス上の同期プロトコルのすべてである。書き手側で <code>fetch_add</code> が一回、読み手側で <code>load</code> が一回。書き手の release 順序と読み手の acquire 順序が保証するのは一つだけだが、それで十分だ。読み手が新しいカウントを見たとき、書き手がその加算の<em>前に</em>メッセージに書き込んだすべてのバイトもまた読み手から見える。メモリ確保もシステムコールもない。(メモリオーダーは付録 1.D.3 で一から説明する。)</p>
+        <div class="worked">
+          <p class="worked-title">具体例:二つのバッチにわたるカウンタ</p>
+          <ol>
+            <li>メインスレッドがメッセージを 3 つ記録する:<code>pendingMessageCount = 3</code>。読み手にはまだ何も見えない。</li>
+            <li><code>kick()</code>:<code>writtenMessageCount</code> が 0 → 3 になり、pending は 0 に戻る。</li>
+            <li>読み手が pull する:<code>newMessageCount += 3 − 0</code> で 3、スナップショット = 3。メッセージを 3 つ実行し、<code>newMessageCount</code> は 0 に下がる。</li>
+            <li>メインスレッドがさらに 2 つ記録して kick する:written は 3 → 5。</li>
+            <li>読み手が pull する:<code>5 − 3 = 2</code> 個の新しいメッセージ。スナップショット = 5。</li>
+          </ol>
+          <p><strong>ラップアラウンド。</strong>カウンタは増える一方の 32 ビット符号なし整数なので、約 40 億メッセージで一周する。スナップショットが 4 294 967 294(つまり 2³² − 2)で、書き手がさらに 5 つ公開したとしよう。カウンタは一周して 3 になる。読み手は符号なし算術で <code>3 − 4 294 967 294</code> を計算し、その結果は 3 + 2 = 5。符号なしの減算は 2³² を法として働くので、やはり正しい。意味があるのは<em>差</em>だけで、絶対値ではない。</p>
+        </div>
+        <p>ミューテックスが登場するのは、読み手が<em>仕事を使い切った</em>ときだけである:</p>
+        <div class="fn-card">
+          <p class="fn-sig">Message *MessageQueue::readMessage() noexcept</p>
+          <p class="fn-ctx"><b>スレッド:</b> 読み手(デバイススレッド) · <b>呼び出し元:</b> <code>executeMessages()</code>。<code>flushMessages()</code> がフレーム終了フラグに出会うまでループで呼ぶ。<b>戻り値</b>は次のメッセージ。届くまでブロックする。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Đó là toàn bộ giao thức đồng bộ trên đường nóng: một <code>fetch_add</code> ở phía ghi, một <code>load</code> ở phía đọc. Thứ tự release ở người ghi và acquire ở người đọc bảo đảm một điều, và chừng đó là đủ: khi người đọc thấy con số mới, mọi byte mà người ghi đã đặt vào các thông điệp <em>trước</em> phép cộng ấy cũng đều nhìn thấy được với người đọc. Không cấp phát, không lời gọi hệ thống. (Phụ lục 1.D.3 giải thích memory order từ đầu.)</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: các bộ đếm qua hai đợt</p>
+          <ol>
+            <li>Luồng chính ghi 3 thông điệp: <code>pendingMessageCount = 3</code>. Người đọc chưa thấy gì.</li>
+            <li><code>kick()</code>: <code>writtenMessageCount</code> đi từ 0 lên 3, pending trở về 0.</li>
+            <li>Người đọc kéo về: <code>newMessageCount += 3 − 0</code>, tức là 3; ảnh chụp = 3. Nó chạy ba thông điệp; <code>newMessageCount</code> giảm về 0.</li>
+            <li>Luồng chính ghi thêm 2 rồi kick: written đi từ 3 lên 5.</li>
+            <li>Người đọc kéo về: <code>5 − 3 = 2</code> thông điệp mới; ảnh chụp = 5.</li>
+          </ol>
+          <p><strong>Tràn vòng.</strong> Bộ đếm là số không dấu 32-bit chỉ tăng, nên sau khoảng bốn tỉ thông điệp nó quay vòng. Giả sử ảnh chụp là 4 294 967 294 (tức 2³² − 2) và người ghi công bố thêm 5: bộ đếm quay về 3. Người đọc tính <code>3 − 4 294 967 294</code> theo số học không dấu, ra 3 + 2 = 5. Vẫn đúng, vì phép trừ không dấu làm việc theo modulo 2³². Chỉ <em>hiệu số</em> là quan trọng, không bao giờ là giá trị tuyệt đối.</p>
+        </div>
+        <p>Mutex chỉ xuất hiện khi người đọc <em>hết việc</em>:</p>
+        <div class="fn-card">
+          <p class="fn-sig">Message *MessageQueue::readMessage() noexcept</p>
+          <p class="fn-ctx"><b>Luồng:</b> người đọc (luồng thiết bị) · <b>Được gọi bởi:</b> <code>executeMessages()</code>, hàm mà <code>flushMessages()</code> gọi lặp đi lặp lại cho đến khi gặp cờ hết khung. <b>Trả về</b> thông điệp kế tiếp, chặn lại cho đến khi có một thông điệp.</p>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>Message *MessageQueue::readMessage() noexcept {
+    while (!hasNewMessage()) {                   // out of work?
+        std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+        pullMessages();                          // try once more
+        if (!hasNewMessage()) {
+            _condVar.wait(lock);                 // sleep until kick()
+            pullMessages();
+        }
+    }
+    Message *const msg = _reader.lastMessage-&gt;getNext();
+    _reader.lastMessage = msg;
+    --_reader.newMessageCount;
+    return msg;
+}
+
+void MessageQueue::executeMessages() noexcept {
+    Message *const msg = readMessage();
+    if (!msg) return;
+    msg-&gt;execute();
+    msg-&gt;~Message();     // destroy in place: no delete, no free
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>Message *MessageQueue::readMessage() noexcept {
+    while (!hasNewMessage()) {                   // 仕事切れ?
+        std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+        pullMessages();                          // もう一度試す
+        if (!hasNewMessage()) {
+            _condVar.wait(lock);                 // kick() まで眠る
+            pullMessages();
+        }
+    }
+    Message *const msg = _reader.lastMessage-&gt;getNext();
+    _reader.lastMessage = msg;
+    --_reader.newMessageCount;
+    return msg;
+}
+
+void MessageQueue::executeMessages() noexcept {
+    Message *const msg = readMessage();
+    if (!msg) return;
+    msg-&gt;execute();
+    msg-&gt;~Message();     // その場で破棄: delete も free もない
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>Message *MessageQueue::readMessage() noexcept {
+    while (!hasNewMessage()) {                   // hết việc?
+        std::unique_lock&lt;std::mutex&gt; lock(_mutex);
+        pullMessages();                          // thử thêm lần nữa
+        if (!hasNewMessage()) {
+            _condVar.wait(lock);              // ngủ đến khi có kick()
+            pullMessages();
+        }
+    }
+    Message *const msg = _reader.lastMessage-&gt;getNext();
+    _reader.lastMessage = msg;
+    --_reader.newMessageCount;
+    return msg;
+}
+
+void MessageQueue::executeMessages() noexcept {
+    Message *const msg = readMessage();
+    if (!msg) return;
+    msg-&gt;execute();
+    msg-&gt;~Message();     // hủy tại chỗ: không delete, không free
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.10: The reader only touches the mutex when it has nothing left to do</span><span data-lang="ja" >リスト 1.10:読み手がミューテックスに触れるのは、やることがなくなったときだけ</span><span data-lang="vi">Listing 1.10: Người đọc chỉ chạm vào mutex khi không còn gì để làm</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 292" role="img" aria-label="Sequence of kick, pull, execute and sleep">
+          <defs>
+            <marker id="ah-1-6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+          </defs>
+          <rect class="c-main" x="40" y="6" width="160" height="30" rx="6"/>
+          <rect class="c-dev" x="340" y="6" width="160" height="30" rx="6"/>
+          <path class="ln dash" d="M120,36 V288"/>
+          <path class="ln dash" d="M420,36 V288"/>
+          <rect class="c-main" x="112" y="46" width="16" height="50"/>
+          <rect class="c-main" x="112" y="150" width="16" height="74"/>
+          <rect class="c-dev" x="412" y="96" width="16" height="62"/>
+          <rect class="c-off" x="412" y="162" width="16" height="62"/>
+          <rect class="c-dev" x="412" y="224" width="16" height="56"/>
+          <path class="ln-main" d="M128,96 H408" marker-end="url(#ah-1-6)"/>
+          <path class="ln-main" d="M128,224 H408" marker-end="url(#ah-1-6)"/>
+          <text class="t-mono t-s" x="268" y="90" text-anchor="middle">kick(): written 0 → 3</text>
+          <text class="t-mono t-s" x="268" y="218" text-anchor="middle">kick(): written 3 → 5</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="120" y="25" text-anchor="middle">Main thread (writer)</text>
+            <text class="t-b t-s" x="420" y="25" text-anchor="middle">Device thread (reader)</text>
+            <text class="t-s" x="136" y="66">allocate() ×3 → pending = 3</text>
+            <text class="t-s" x="136" y="176">meanwhile: allocate() ×2</text>
+            <text class="t-s" x="136" y="194">→ pending = 2</text>
+            <text class="t-s" x="436" y="112">pull: new = 3 − 0 = 3</text>
+            <text class="t-s" x="436" y="130">execute + destroy ×3</text>
+            <text class="t-s" x="436" y="148">new = 0</text>
+            <text class="t-s" x="436" y="180">lock, pull again: still 0</text>
+            <text class="t-s" x="436" y="198">wait(): asleep, 0% CPU</text>
+            <text class="t-s" x="436" y="242">woken: new = 5 − 3 = 2</text>
+            <text class="t-s" x="436" y="260">execute + destroy ×2</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="120" y="25" text-anchor="middle">メインスレッド(書き手)</text>
+            <text class="t-b t-s" x="420" y="25" text-anchor="middle">デバイススレッド(読み手)</text>
+            <text class="t-s" x="136" y="66">allocate() ×3 → pending = 3</text>
+            <text class="t-s" x="136" y="176">その間に: allocate() ×2</text>
+            <text class="t-s" x="136" y="194">→ pending = 2</text>
+            <text class="t-s" x="436" y="112">pull: new = 3 − 0 = 3</text>
+            <text class="t-s" x="436" y="130">実行 + 破棄 ×3</text>
+            <text class="t-s" x="436" y="148">new = 0</text>
+            <text class="t-s" x="436" y="180">ロックして再 pull: まだ 0</text>
+            <text class="t-s" x="436" y="198">wait(): 睡眠、CPU 0%</text>
+            <text class="t-s" x="436" y="242">起床: new = 5 − 3 = 2</text>
+            <text class="t-s" x="436" y="260">実行 + 破棄 ×2</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="120" y="25" text-anchor="middle">Luồng chính (người ghi)</text>
+            <text class="t-b t-s" x="420" y="25" text-anchor="middle">Luồng thiết bị (người đọc)</text>
+            <text class="t-s" x="136" y="66">allocate() ×3 → pending = 3</text>
+            <text class="t-s" x="136" y="176">trong lúc đó: allocate() ×2</text>
+            <text class="t-s" x="136" y="194">→ pending = 2</text>
+            <text class="t-s" x="436" y="112">pull: new = 3 − 0 = 3</text>
+            <text class="t-s" x="436" y="130">thực thi + hủy ×3</text>
+            <text class="t-s" x="436" y="148">new = 0</text>
+            <text class="t-s" x="436" y="180">khóa, pull lại: vẫn 0</text>
+            <text class="t-s" x="436" y="198">wait(): ngủ, 0% CPU</text>
+            <text class="t-s" x="436" y="242">thức dậy: new = 5 − 3 = 2</text>
+            <text class="t-s" x="436" y="260">thực thi + hủy ×2</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.6: The worked example as a timeline. The dashed bar is the only time the mutex and condition variable are involved.</span><span data-lang="ja" >図 1.6:具体例をタイムラインにしたもの。破線のバーが、ミューテックスと条件変数が関わる唯一の時間である。</span><span data-lang="vi">Hình 1.6: Ví dụ cụ thể ở trên, vẽ thành dòng thời gian. Thanh viền đứt là lúc duy nhất mutex và condition variable được dùng đến.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>In <code>readMessage()</code>, if there are no new messages, the device thread locks the mutex, tries pulling once more, and if the queue is still empty, sleeps on the condition variable until <code>kick()</code> wakes it. The mutex protects no data here at all; it is merely the bed the device thread lies in while it waits, without burning CPU. Why does <code>kick()</code> take the lock before notifying, then? To avoid a <em>lost wake-up</em>: without it, the writer could publish and notify in the tiny gap between the reader’s last check and its call to <code>wait()</code>, and the reader would sleep through the signal. Appendix 1.D.5 replays that race step by step.</p>
+      </div><div data-lang="ja" >
+        <p><code>readMessage()</code> では、新しいメッセージがなければデバイススレッドはミューテックスをロックし、もう一度 pull を試み、それでもキューが空なら <code>kick()</code> に起こされるまで条件変数の上で眠る。ここでのミューテックスはデータを何も守っていない。デバイススレッドが CPU を燃やさずに待つあいだ横たわるベッドにすぎないのだ。では、なぜ <code>kick()</code> は通知の前にロックを取るのか。<em>起床の取りこぼし</em>(lost wake-up)を避けるためである。ロックがなければ、読み手が最後に確認してから <code>wait()</code> を呼ぶまでのごくわずかな隙間に書き手が公開と通知を済ませてしまい、読み手はその合図を寝過ごしてしまう。付録 1.D.5 でこの競合を一歩ずつ再現する。</p>
+</div>
+      <div data-lang="vi">
+        <p>Trong <code>readMessage()</code>, nếu không có thông điệp mới, luồng thiết bị khóa mutex, thử kéo thêm một lần, và nếu hàng đợi vẫn trống thì ngủ trên condition variable cho đến khi <code>kick()</code> đánh thức. Mutex ở đây không bảo vệ dữ liệu nào cả; nó chỉ là chiếc giường để luồng thiết bị nằm chờ mà không đốt CPU. Vậy tại sao <code>kick()</code> lại khóa trước khi đánh thức? Để tránh <em>đánh thức bị lạc</em> (lost wake-up): nếu không khóa, người ghi có thể công bố và đánh thức đúng vào khe hở nhỏ xíu giữa lần kiểm tra cuối của người đọc và lời gọi <code>wait()</code>, và người đọc sẽ ngủ quên mất tín hiệu. Phụ lục 1.D.5 diễn lại tình huống tranh chấp này từng bước.</p>
+      </div>
+
+      <h3 id="why-spsc"><span class="sec-num">1.3.4</span><span data-lang="en" class="lang-active">Why exactly one writer and one reader?</span><span data-lang="ja" >なぜ書き手も読み手もちょうど一人なのか?</span><span data-lang="vi">Vì sao đúng một người ghi và một người đọc?</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Because with a multi-producer queue you are forced to use compare-and-swap on the write position, to handle two writers asking for space at the same moment, and every allocation becomes a contended atomic operation. With exactly one writer, the “write position” is just a field that only that thread touches: <code>_writer.offset += alignedSize</code>, an ordinary addition. Cocos chose an <em>architectural</em> constraint (every gfx command must be issued from the main thread) in exchange for a simpler and faster <em>implementation</em>. This is the kind of trade-off you should look for in your own designs: a stricter rule at the layer above often buys a much cheaper implementation at the layer below. Appendix 1.E shows that Godot made the opposite choice, and what it pays for it.</p>
+      </div><div data-lang="ja" >
+        <p>マルチプロデューサのキューでは、二人の書き手が同時に領域を要求する場合に備えて、書き込み位置に compare-and-swap を使わざるを得ず、すべての確保が競合するアトミック操作になってしまうからだ。書き手がちょうど一人なら、「書き込み位置」はそのスレッドしか触らないただのフィールドにすぎない。<code>_writer.offset += alignedSize</code>、普通の加算である。Cocos は<em>アーキテクチャ上の</em>制約(すべての gfx コマンドはメインスレッドから発行しなければならない)と引き換えに、より単純で速い<em>実装</em>を選んだ。自分の設計でも探すべきなのは、この種のトレードオフである。上の層でより厳しい規則を課すと、下の層でずっと安い実装が手に入ることが多い。付録 1.E では、Godot が逆の選択をしたこと、そしてその代償を見る。</p>
+</div>
+      <div data-lang="vi">
+        <p>Vì với một hàng đợi nhiều người ghi, bạn buộc phải dùng compare-and-swap trên vị trí ghi để xử lý trường hợp hai người ghi xin chỗ cùng lúc, và mỗi lần cấp phát trở thành một thao tác atomic có tranh chấp. Với đúng một người ghi, “vị trí ghi” chỉ là một trường mà duy nhất luồng đó chạm vào: <code>_writer.offset += alignedSize</code>, một phép cộng bình thường. Cocos chọn một ràng buộc ở tầng <em>kiến trúc</em> (mọi lệnh gfx phải được phát ra từ luồng chính) để đổi lấy một <em>hiện thực</em> đơn giản và nhanh hơn. Đây là kiểu đánh đổi bạn nên tìm kiếm trong thiết kế của mình: một quy tắc chặt hơn ở tầng trên thường mua được một hiện thực rẻ hơn nhiều ở tầng dưới. Phụ lục 1.E cho thấy Godot đã chọn ngược lại, và họ phải trả giá gì.</p>
+      </div>

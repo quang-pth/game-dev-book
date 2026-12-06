@@ -1,0 +1,478 @@
+
+      <h2 id="who-frees"><span class="sec-num">2.4</span><span data-lang="en" class="lang-active ja-fallback">Who frees what</span><span data-lang="vi">Ai giải phóng cái gì</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Allocating is the easy half. The hard half is answering, for every byte, “who is allowed to free this, and when?” In a game written in TypeScript on top of a C++ engine, a native object can be wanted by three kinds of owner at once: C++ code that holds a pointer to it, a JavaScript object that wraps it, and, for GPU resources, the GPU itself, which may still be reading it two frames after the CPU has forgotten it. Cocos gives each kind of owner its own mechanism.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Cấp phát là nửa dễ. Nửa khó là trả lời, cho từng byte, câu hỏi “ai được phép giải phóng nó, và khi nào?” Trong một game viết bằng TypeScript trên nền một engine C++, một đối tượng native có thể được ba loại chủ sở hữu cùng cần tới: mã C++ giữ con trỏ tới nó, một đối tượng JavaScript bọc nó, và với tài nguyên GPU, chính GPU, thứ có thể vẫn đang đọc nó hai khung sau khi CPU đã quên nó. Cocos cho mỗi loại chủ sở hữu một cơ chế riêng.</p>
+      </div>
+
+      <h3 id="refcounted"><span class="sec-num">2.4.1</span><span data-lang="en" class="lang-active ja-fallback">A counter that is not atomic</span><span data-lang="vi">Một bộ đếm không atomic</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Sixty-four classes in the native tree derive from <code>cc::RefCounted</code>, among them every gfx object, <code>Node</code> (through <code>CCObject</code>), <code>Image</code> and <code>ArrayBuffer</code>. C++ owners hold them through <code>IntrusivePtr</code>, a smart pointer whose comment says it was taken from WebRTC’s <code>scoped_refptr</code>.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void RefCounted::release()</p>
+          <p class="fn-ctx"><b>File:</b> <code>base/RefCounted.cpp</code> · <b>Thread:</b> the thread that owns the object, in practice main · <b>Called by:</b> <code>~IntrusivePtr</code>, <code>IntrusivePtr</code> assignment, <code>CC_SAFE_RELEASE</code>, <code>DeferredReleasePool::clear</code> (§2.4.3) and the private-object destructors of the bindings (§2.4.2).</p>
+          <dl>
+            <dt>(none)</dt><dd>Drops one reference. When the count reaches zero, the object deletes itself, so the caller must not touch it afterwards.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Sáu mươi tư lớp trong cây mã native kế thừa <code>cc::RefCounted</code>, trong đó có mọi đối tượng gfx, <code>Node</code> (thông qua <code>CCObject</code>), <code>Image</code> và <code>ArrayBuffer</code>. Các chủ sở hữu C++ giữ chúng qua <code>IntrusivePtr</code>, một con trỏ thông minh mà chú thích của nó nói là lấy từ <code>scoped_refptr</code> của WebRTC.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void RefCounted::release()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>base/RefCounted.cpp</code> · <b>Luồng:</b> luồng sở hữu đối tượng, trên thực tế là luồng chính · <b>Được gọi bởi:</b> <code>~IntrusivePtr</code>, phép gán của <code>IntrusivePtr</code>, <code>CC_SAFE_RELEASE</code>, <code>DeferredReleasePool::clear</code> (§2.4.3) và các hàm hủy private object của binding (§2.4.2).</p>
+          <dl>
+            <dt>(không có)</dt><dd>Bỏ một tham chiếu. Khi bộ đếm về 0, đối tượng tự xóa mình, nên nơi gọi không được chạm vào nó nữa.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (base/RefCounted.h)
+class RefCounted {
+public:
+    virtual ~RefCounted();          // virtual: delete this is safe
+protected:
+    RefCounted();                   // count starts at 0
+    unsigned int _referenceCount{0}; // plain int, NOT std::atomic
+};
+#define CC_REF_LEAK_DETECTION 0     // line 31: tracking compiled out</code></pre>
+<pre><code>// base/RefCounted.cpp:50
+void RefCounted::addRef() {
+    ++_referenceCount;
+}
+
+void RefCounted::release() {
+    CC_ASSERT_GT(_referenceCount, 0);
+    --_referenceCount;
+    if (_referenceCount == 0) {
+        delete this;
+    }
+}
+
+// base/Ptr.h: the parts of IntrusivePtr that touch the count
+IntrusivePtr(T *p) : _ptr(p) {
+    if (_ptr) { _ptr-&gt;addRef(); }
+}
+IntrusivePtr(IntrusivePtr&lt;T&gt; &amp;&amp;r) noexcept
+: _ptr(r.release()) {}               // a move steals, no count change
+~IntrusivePtr() {
+    if (_ptr) { _ptr-&gt;release(); }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (base/RefCounted.h)
+class RefCounted {
+public:
+    virtual ~RefCounted();          // virtual: delete this an toàn
+protected:
+    RefCounted();                   // bộ đếm bắt đầu từ 0
+    unsigned int _referenceCount{0}; // int thường, KHÔNG std::atomic
+};
+#define CC_REF_LEAK_DETECTION 0     // dòng 31: tắt phần theo dõi</code></pre>
+<pre><code>// base/RefCounted.cpp:50
+void RefCounted::addRef() {
+    ++_referenceCount;
+}
+
+void RefCounted::release() {
+    CC_ASSERT_GT(_referenceCount, 0);
+    --_referenceCount;
+    if (_referenceCount == 0) {
+        delete this;
+    }
+}
+
+// base/Ptr.h: các phần của IntrusivePtr chạm tới bộ đếm
+IntrusivePtr(T *p) : _ptr(p) {
+    if (_ptr) { _ptr-&gt;addRef(); }
+}
+IntrusivePtr(IntrusivePtr&lt;T&gt; &amp;&amp;r) noexcept
+: _ptr(r.release()) {}               // move lấy luôn, không đổi đếm
+~IntrusivePtr() {
+    if (_ptr) { _ptr-&gt;release(); }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.8: An intrusive reference count: the counter lives inside the object, and is a plain integer</span><span data-lang="vi">Listing 2.8: Bộ đếm tham chiếu xâm nhập: bộ đếm nằm bên trong đối tượng, và là một số nguyên thường</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two memory decisions hide in these few lines. The counter is <em>intrusive</em>: it lives inside the object, so an <code>IntrusivePtr</code> is a single pointer, 8 bytes, and creating one needs no second allocation. A <code>std::shared_ptr</code> made with <code>new</code> needs a separate control block and is two pointers wide. And the counter is <em>not atomic</em>. An atomic increment costs a locked read-modify-write on the cache line that holds the counter; a plain increment costs almost nothing. The price is a rule: a <code>RefCounted</code> object may only have its count touched by one thread at a time.</p>
+        <p>Does Cocos keep that rule with a device thread running? Yes, by construction, and Chapter 1 explains how. The main thread owns the agents and their counts; the device thread owns the actors, which it never shares; and an object’s death is itself a message (<a href="01-multithreading.html#destruction">§1.4.3</a>), so the actor is deleted on the thread that uses it. Background threads, such as the image decoders of <a href="01-multithreading.html#round-trip">§1.8.2</a>, hand finished objects to the main thread through a queue, which orders the two threads’ accesses. If you add a worker of your own that takes or drops references on shared engine objects, you have broken the rule, and no tool will tell you.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Có hai quyết định về bộ nhớ ẩn trong vài dòng này. Bộ đếm là <em>xâm nhập</em> (intrusive): nó nằm bên trong đối tượng, nên một <code>IntrusivePtr</code> chỉ là một con trỏ, 8 byte, và tạo nó không cần lần cấp phát thứ hai. Một <code>std::shared_ptr</code> tạo bằng <code>new</code> cần thêm một khối điều khiển riêng và rộng bằng hai con trỏ. Và bộ đếm <em>không atomic</em>. Một phép tăng atomic tốn một thao tác đọc-sửa-ghi có khóa trên cache line chứa bộ đếm; một phép tăng thường gần như không tốn gì. Cái giá là một quy tắc: bộ đếm của một đối tượng <code>RefCounted</code> chỉ được một luồng chạm tới tại một thời điểm.</p>
+        <p>Cocos có giữ quy tắc ấy khi luồng thiết bị đang chạy không? Có, nhờ cách xây dựng, và Chương 1 giải thích vì sao. Luồng chính sở hữu các agent và bộ đếm của chúng; luồng thiết bị sở hữu các actor, thứ nó không bao giờ chia sẻ; và cái chết của một đối tượng tự nó là một thông điệp (<a href="01-multithreading.html#destruction">§1.4.3</a>), nên actor bị xóa trên chính luồng dùng nó. Các luồng nền, như các bộ giải mã ảnh ở <a href="01-multithreading.html#round-trip">§1.8.2</a>, giao đối tượng đã xong cho luồng chính qua một hàng đợi, thứ sắp thứ tự cho lượt truy cập của hai luồng. Nếu bạn tự thêm một worker lấy hay bỏ tham chiếu trên các đối tượng engine dùng chung, bạn đã phá quy tắc, và sẽ không có công cụ nào báo cho bạn.</p>
+      </div>
+
+      <h3 id="gc-owner"><span class="sec-num">2.4.2</span><span data-lang="en" class="lang-active ja-fallback">The garbage collector holds a reference</span><span data-lang="vi">Bộ thu gom rác giữ một tham chiếu</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>When a native object is handed to JavaScript, the wrapper must keep it alive for as long as script can reach the wrapper. Cocos does that the simplest way possible: the wrapper owns an <code>IntrusivePtr</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Khi một đối tượng native được trao cho JavaScript, đối tượng bọc phải giữ nó sống chừng nào script còn với tới được đối tượng bọc. Cocos làm điều đó theo cách đơn giản nhất có thể: đối tượng bọc sở hữu một <code>IntrusivePtr</code>.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// bindings/jswrapper/PrivateObject.h:113
+template &lt;typename T&gt;
+class CCIntrusivePtrPrivateObject final : public TypedPrivateObject&lt;T&gt; {
+public:
+    explicit CCIntrusivePtrPrivateObject(const cc::IntrusivePtr&lt;T&gt; &amp;p)
+    : _ptr(p) {}                     // +1 for the wrapper
+    ~CCIntrusivePtrPrivateObject() override {
+        if constexpr (cc::has_setScriptObject&lt;T, void(se::Object *)&gt;
+                          ::value) {
+            _ptr-&gt;setScriptObject(nullptr);   // forget the wrapper
+        }
+    }                                // ~IntrusivePtr: -1
+    // ...
+private:
+    cc::IntrusivePtr&lt;T&gt; _ptr;
+};
+
+// PrivateObject.h:142: the other flavour, for non-counted types
+~RawRefPrivateObject() override {
+    if constexpr (std::is_destructible&lt;T&gt;::value) {
+        if (_allowGC) { delete _ptr; }  // only if told it may
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// bindings/jswrapper/PrivateObject.h:113
+template &lt;typename T&gt;
+class CCIntrusivePtrPrivateObject final : public TypedPrivateObject&lt;T&gt; {
+public:
+    explicit CCIntrusivePtrPrivateObject(const cc::IntrusivePtr&lt;T&gt; &amp;p)
+    : _ptr(p) {}                     // +1 cho đối tượng bọc
+    ~CCIntrusivePtrPrivateObject() override {
+        if constexpr (cc::has_setScriptObject&lt;T, void(se::Object *)&gt;
+                          ::value) {
+            _ptr-&gt;setScriptObject(nullptr);   // quên đối tượng bọc
+        }
+    }                                // ~IntrusivePtr: -1
+    // ...
+private:
+    cc::IntrusivePtr&lt;T&gt; _ptr;
+};
+
+// PrivateObject.h:142: loại còn lại, cho kiểu không có bộ đếm
+~RawRefPrivateObject() override {
+    if constexpr (std::is_destructible&lt;T&gt;::value) {
+        if (_allowGC) { delete _ptr; }  // chỉ khi được cho phép
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.9: A JavaScript wrapper is simply one more owner of the native object</span><span data-lang="vi">Listing 2.9: Một đối tượng bọc JavaScript đơn giản là thêm một chủ sở hữu của đối tượng native</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>So the JavaScript garbage collector never frees native memory directly. It finalises a wrapper; the wrapper’s private object is destroyed; its <code>IntrusivePtr</code> releases one reference; and only if that was the last one does the native object die. A <code>Node</code> that is still a child of a scene survives the loss of its wrapper, because the parent’s <code>_children</code> vector holds another <code>IntrusivePtr</code>. A native object that script created and nobody else kept dies at the first collection after the last script reference disappears, which may be many frames later. The collector decides when to run from the size of the JavaScript heap, and §2.1.1 showed that it is never told about the native bytes behind a wrapper.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Vậy bộ thu gom rác JavaScript không bao giờ trực tiếp giải phóng bộ nhớ native. Nó kết liễu (finalize) một đối tượng bọc; private object của đối tượng bọc bị hủy; <code>IntrusivePtr</code> của nó bỏ một tham chiếu; và chỉ khi đó là tham chiếu cuối cùng thì đối tượng native mới chết. Một <code>Node</code> vẫn còn là con trong một scene sẽ sống sót khi mất đối tượng bọc, vì vector <code>_children</code> của nút cha giữ một <code>IntrusivePtr</code> khác. Một đối tượng native do script tạo mà không ai khác giữ sẽ chết ở lần thu gom đầu tiên sau khi tham chiếu script cuối cùng biến mất, mà điều đó có thể là nhiều khung sau. Bộ thu gom quyết định khi nào chạy dựa trên kích thước heap JavaScript, và §2.1.1 đã cho thấy nó không bao giờ được báo về các byte native đứng sau một đối tượng bọc.</p>
+      </div>
+
+      <h3 id="deferred-release"><span class="sec-num">2.4.3</span><span data-lang="en" class="lang-active ja-fallback">A pool that empties every frame</span><span data-lang="vi">Một pool được xả sạch mỗi khung</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>There is a gap between the two owners. A binding sometimes has to create a native object just to pass an argument, for example a <code>cc::ArrayBuffer</code> that wraps a JavaScript <code>ArrayBuffer</code> handed to a native function. Nobody owns that temporary yet. If the binding releases it right after the call, a callee that wanted to keep it must have taken its own reference; if the callee did not, the object is gone. Cocos solves the gap with the oldest trick from cocos2d-x: an autorelease pool, here called <code>DeferredReleasePool</code>.</p>
+        <div class="fn-card">
+          <p class="fn-sig">static void DeferredReleasePool::clear()</p>
+          <p class="fn-ctx"><b>File:</b> <code>base/DeferredReleasePool.cpp</code> · <b>Thread:</b> main · <b>Called by:</b> <code>Engine::tick</code> once per frame, right after the script main-loop update (<code>engine/Engine.cpp:320</code>), and at engine shutdown and restart.</p>
+          <dl>
+            <dt>(none)</dt><dd>Calls <code>release()</code> once on every object added since the last clear, then empties the list. Objects whose count reaches zero are deleted inside this call.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Giữa hai loại chủ sở hữu có một khoảng hở. Đôi khi một binding phải tạo một đối tượng native chỉ để truyền một tham số, ví dụ một <code>cc::ArrayBuffer</code> bọc một <code>ArrayBuffer</code> JavaScript được trao cho một hàm native. Chưa ai sở hữu đối tượng tạm ấy. Nếu binding giải phóng nó ngay sau lời gọi, hàm được gọi nào muốn giữ nó phải tự lấy tham chiếu của mình; nếu hàm được gọi không làm vậy, đối tượng mất. Cocos lấp khoảng hở bằng mẹo lâu đời nhất từ cocos2d-x: một autorelease pool, ở đây gọi là <code>DeferredReleasePool</code>.</p>
+        <div class="fn-card">
+          <p class="fn-sig">static void DeferredReleasePool::clear()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>base/DeferredReleasePool.cpp</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>Engine::tick</code> mỗi khung một lần, ngay sau bước cập nhật vòng lặp chính của script (<code>engine/Engine.cpp:320</code>), và lúc engine tắt hay khởi động lại.</p>
+          <dl>
+            <dt>(không có)</dt><dd>Gọi <code>release()</code> một lần trên mỗi đối tượng được thêm vào từ lần xả trước, rồi làm rỗng danh sách. Đối tượng nào có bộ đếm về 0 sẽ bị xóa ngay trong lời gọi này.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (base/DeferredReleasePool.h)
+class DeferredReleasePool {
+    // not thread-safe: main thread only
+    static ccstd::vector&lt;RefCounted *&gt; managedObjectArray;
+};</code></pre>
+<pre><code>// base/DeferredReleasePool.cpp
+void DeferredReleasePool::add(RefCounted *object) {
+    managedObjectArray.push_back(object);   // adopts one reference
+}
+
+void DeferredReleasePool::clear() {
+    for (const auto &amp;obj : managedObjectArray) {
+        obj-&gt;release();
+    }
+    managedObjectArray.clear();
+}
+
+// bindings/manual/jsb_conversions_spec.cpp:981, one of the callers
+bool sevalue_to_native(const se::Value &amp;from,
+                       cc::ArrayBuffer **to, se::Object *) {
+    auto *ab = ccnew cc::ArrayBuffer();
+    ab-&gt;addRef();                            // count: 1
+    ab-&gt;setJSArrayBuffer(/* the JS buffer */);
+    // ...
+    *to = ab;
+    cc::DeferredReleasePool::add(*to);       // released at frame end
+    return true;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (base/DeferredReleasePool.h)
+class DeferredReleasePool {
+    // không an toàn đa luồng: chỉ luồng chính
+    static ccstd::vector&lt;RefCounted *&gt; managedObjectArray;
+};</code></pre>
+<pre><code>// base/DeferredReleasePool.cpp
+void DeferredReleasePool::add(RefCounted *object) {
+    managedObjectArray.push_back(object);   // nhận luôn một tham chiếu
+}
+
+void DeferredReleasePool::clear() {
+    for (const auto &amp;obj : managedObjectArray) {
+        obj-&gt;release();
+    }
+    managedObjectArray.clear();
+}
+
+// bindings/manual/jsb_conversions_spec.cpp:981, một nơi gọi
+bool sevalue_to_native(const se::Value &amp;from,
+                       cc::ArrayBuffer **to, se::Object *) {
+    auto *ab = ccnew cc::ArrayBuffer();
+    ab-&gt;addRef();                            // đếm: 1
+    ab-&gt;setJSArrayBuffer(/* buffer JS */);
+    // ...
+    *to = ab;
+    cc::DeferredReleasePool::add(*to);       // nhả ở cuối khung
+    return true;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.10: A temporary is born with one reference, which the pool gives back at the end of the frame</span><span data-lang="vi">Listing 2.10: Một đối tượng tạm sinh ra với một tham chiếu, và pool trả lại tham chiếu đó ở cuối khung</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Figure 2.6 follows the count of such a temporary through one tick, in the two cases that matter.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hình 2.6 theo dõi bộ đếm của một đối tượng tạm như vậy qua một tick, trong hai trường hợp đáng quan tâm.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 214" role="img" aria-label="Reference count of a deferred-release temporary">
+          <rect class="lane" x="120" y="64" width="540" height="56" rx="6"/>
+          <rect class="lane" x="120" y="138" width="540" height="56" rx="6"/>
+          <path class="ln dash" d="M260,56 V200 M380,56 V200 M520,56 V200"/>
+          <path class="ln-main" d="M120,95 H660"/>
+          <path class="ln-warn" d="M560,95 V112 H660"/>
+          <path class="ln-main" d="M120,169 H300 V152 H560 V169 H660"/>
+          <text class="t-mono t-b" x="190" y="89" text-anchor="middle">1</text>
+          <text class="t-mono t-b" x="320" y="89" text-anchor="middle">1</text>
+          <text class="t-mono t-b" x="450" y="89" text-anchor="middle">1</text>
+          <text class="t-mono t-b" x="190" y="163" text-anchor="middle">1</text>
+          <text class="t-mono t-b" x="320" y="146" text-anchor="middle">2</text>
+          <text class="t-mono t-b" x="450" y="146" text-anchor="middle">2</text>
+          <text class="t-mono t-s" x="590" y="40" text-anchor="middle">clear()</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="190" y="40" text-anchor="middle">argument converted</text>
+            <text class="t-s" x="320" y="40" text-anchor="middle">native call</text>
+            <text class="t-s" x="450" y="40" text-anchor="middle">rest of the tick</text>
+            <text class="t-muted t-s" x="590" y="54" text-anchor="middle">Engine.cpp:320</text>
+            <text class="t-b" x="20" y="88">Case A</text>
+            <text class="t-muted t-s" x="20" y="106">nobody keeps it</text>
+            <text class="t-b" x="20" y="162">Case B</text>
+            <text class="t-muted t-s" x="20" y="180">callee keeps it</text>
+            <text class="t-warn t-s" x="600" y="108">0: deleted</text>
+            <text class="t-s" x="600" y="164">1: lives on</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="190" y="40" text-anchor="middle">đổi tham số</text>
+            <text class="t-s" x="320" y="40" text-anchor="middle">gọi native</text>
+            <text class="t-s" x="450" y="40" text-anchor="middle">phần còn lại của tick</text>
+            <text class="t-muted t-s" x="590" y="54" text-anchor="middle">Engine.cpp:320</text>
+            <text class="t-b" x="20" y="88">Trường hợp A</text>
+            <text class="t-muted t-s" x="20" y="106">không ai giữ</text>
+            <text class="t-b" x="20" y="162">Trường hợp B</text>
+            <text class="t-muted t-s" x="20" y="180">bị giữ lại</text>
+            <text class="t-warn t-s" x="600" y="108">0: bị xóa</text>
+            <text class="t-s" x="600" y="164">1: sống tiếp</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.6: The reference count of a temporary cc::ArrayBuffer during one tick. The pool’s release at the end of the tick deletes it unless the callee took a reference of its own</span><span data-lang="vi">Hình 2.6: Bộ đếm tham chiếu của một cc::ArrayBuffer tạm trong một tick. Lần nhả của pool ở cuối tick sẽ xóa nó, trừ khi hàm được gọi đã tự lấy một tham chiếu</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The pool turns “valid for the duration of the call” into “valid until the end of the frame”, which is generous and simple: a callee may keep a raw pointer for the rest of the tick without thinking. The cost is that every temporary lives longer than it needs to, and a binding called ten thousand times in one frame leaves ten thousand objects in the vector until <code>clear()</code>. One detail in the header is misleading: its comment, inherited from cocos2d-x, says that the array “retains the object once when an object is added”. The code does not; <code>add</code> adopts the reference the caller already holds, which is why Listing 2.10 calls <code>addRef</code> itself before adding.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Pool biến “hợp lệ trong suốt lời gọi” thành “hợp lệ tới cuối khung”, vừa rộng rãi vừa đơn giản: hàm được gọi có thể giữ một con trỏ thô cho tới hết tick mà không cần nghĩ ngợi. Cái giá là mọi đối tượng tạm sống lâu hơn mức cần, và một binding được gọi mười nghìn lần trong một khung để lại mười nghìn đối tượng trong vector cho tới lúc <code>clear()</code>. Có một chi tiết gây hiểu lầm trong tệp header: chú thích của nó, thừa hưởng từ cocos2d-x, nói rằng mảng “giữ (retain) đối tượng một lần khi đối tượng được thêm vào”. Mã không làm vậy; <code>add</code> nhận luôn tham chiếu mà nơi gọi đang giữ, đó là lý do Listing 2.10 tự gọi <code>addRef</code> trước khi thêm.</p>
+      </div>
+
+      <h3 id="gpu-free"><span class="sec-num">2.4.4</span><span data-lang="en" class="lang-active ja-fallback">GPU memory waits for the GPU</span><span data-lang="vi">Bộ nhớ GPU phải chờ GPU</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The third owner cannot take or drop references at all. When the CPU destroys a texture in frame <em>n</em>, the GPU may not even have started frame <em>n</em> yet; the command buffers already submitted still point at that memory. Freeing it immediately would let VMA hand the same bytes to the next allocation while the GPU reads them. The Vulkan backend therefore never frees GPU memory on the spot. <code>shutdown()</code> drops the object into a <em>recycle bin</em>, and each back-buffer index has its own bin.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CCVKDevice::present()</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-vulkan/VKDevice.cpp</code> · <b>Thread:</b> device thread when the agent is on, main otherwise · <b>Called by:</b> the end of every frame, after the last queue submit (through <code>DeviceAgent::present</code> when multithreaded).</p>
+          <dl>
+            <dt>(none)</dt><dd>Presents the swapchain images, advances <code>curBackBufferIndex</code>, waits for the GPU to finish the frame that last used the new index, and only then frees what that frame threw away and resets its staging chunks.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Chủ sở hữu thứ ba hoàn toàn không thể lấy hay bỏ tham chiếu. Khi CPU hủy một texture ở khung <em>n</em>, GPU có thể còn chưa bắt đầu khung <em>n</em>; những command buffer đã nộp vẫn trỏ vào vùng nhớ đó. Giải phóng ngay sẽ để VMA trao chính những byte ấy cho lần cấp phát kế tiếp trong khi GPU vẫn đang đọc chúng. Vì vậy backend Vulkan không bao giờ giải phóng bộ nhớ GPU tại chỗ. <code>shutdown()</code> thả đối tượng vào một <em>thùng tái chế</em> (recycle bin), và mỗi chỉ số back buffer có thùng riêng.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CCVKDevice::present()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-vulkan/VKDevice.cpp</code> · <b>Luồng:</b> luồng thiết bị khi agent bật, luồng chính nếu không · <b>Được gọi bởi:</b> cuối mỗi khung, sau lần nộp hàng đợi cuối cùng (qua <code>DeviceAgent::present</code> khi đa luồng).</p>
+          <dl>
+            <dt>(không có)</dt><dd>Trình chiếu các ảnh swapchain, tăng <code>curBackBufferIndex</code>, chờ GPU làm xong khung gần nhất đã dùng chỉ số mới, và chỉ khi đó mới giải phóng những gì khung ấy đã vứt đi và đặt lại các khối staging của nó.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (renderer/gfx-vulkan/VKDevice.h, .cpp)
+// one of each per back-buffer index (3 by default):
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUFencePool&gt;&gt; _gpuFencePools;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPURecycleBin&gt;&gt; _gpuRecycleBins;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUStagingBufferPool&gt;&gt;
+    _gpuStagingBufferPools;
+// VKDevice.cpp:732: the getters pick the CURRENT index
+CCVKGPURecycleBin *gpuRecycleBin() {
+    return _gpuRecycleBins[_gpuDevice-&gt;curBackBufferIndex].get();
+}</code></pre>
+<pre><code>// VKTexture.cpp:134: destroying a texture frees nothing yet
+void CCVKGPUTexture::shutdown() {
+    // ...
+    if (!hasFlag(flags, TextureFlagBit::EXTERNAL_NORMAL)) {
+        CCVKDevice::getInstance()-&gt;gpuRecycleBin()-&gt;collect(this);
+    }
+}
+
+// VKDevice.cpp:712, the end of present()
+_gpuDevice-&gt;curBackBufferIndex =
+    (_gpuDevice-&gt;curBackBufferIndex + 1) % _gpuDevice-&gt;backBufferCount;
+uint32_t fenceCount = gpuFencePool()-&gt;size();   // new index
+if (fenceCount) {
+    vkWaitForFences(_gpuDevice-&gt;vkDevice, fenceCount,
+                    gpuFencePool()-&gt;data(), VK_TRUE, DEFAULT_TIMEOUT);
+}
+gpuFencePool()-&gt;reset();
+gpuRecycleBin()-&gt;clear();            // vmaDestroyImage / Buffer here
+gpuStagingBufferPool()-&gt;reset();     // chunks reusable again
+gpuStagingBufferPool()-&gt;shrinkSize();</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (renderer/gfx-vulkan/VKDevice.h, .cpp)
+// mỗi chỉ số back buffer có một cái (mặc định 3):
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUFencePool&gt;&gt; _gpuFencePools;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPURecycleBin&gt;&gt; _gpuRecycleBins;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUStagingBufferPool&gt;&gt;
+    _gpuStagingBufferPools;
+// VKDevice.cpp:732: các hàm get chọn chỉ số HIỆN TẠI
+CCVKGPURecycleBin *gpuRecycleBin() {
+    return _gpuRecycleBins[_gpuDevice-&gt;curBackBufferIndex].get();
+}</code></pre>
+<pre><code>// VKTexture.cpp:134: hủy một texture chưa giải phóng gì cả
+void CCVKGPUTexture::shutdown() {
+    // ...
+    if (!hasFlag(flags, TextureFlagBit::EXTERNAL_NORMAL)) {
+        CCVKDevice::getInstance()-&gt;gpuRecycleBin()-&gt;collect(this);
+    }
+}
+
+// VKDevice.cpp:712, phần cuối của present()
+_gpuDevice-&gt;curBackBufferIndex =
+    (_gpuDevice-&gt;curBackBufferIndex + 1) % _gpuDevice-&gt;backBufferCount;
+uint32_t fenceCount = gpuFencePool()-&gt;size();   // chỉ số mới
+if (fenceCount) {
+    vkWaitForFences(_gpuDevice-&gt;vkDevice, fenceCount,
+                    gpuFencePool()-&gt;data(), VK_TRUE, DEFAULT_TIMEOUT);
+}
+gpuFencePool()-&gt;reset();
+gpuRecycleBin()-&gt;clear();            // vmaDestroyImage / Buffer ở đây
+gpuStagingBufferPool()-&gt;reset();     // các khối dùng lại được
+gpuStagingBufferPool()-&gt;shrinkSize();</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.11: GPU memory is freed one full swapchain cycle later, after a fence proves the GPU is done with it</span><span data-lang="vi">Listing 2.11: Bộ nhớ GPU được giải phóng sau trọn một vòng swapchain, khi một fence chứng minh GPU đã dùng xong</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The order of the lines is the whole design: advance the index first, then wait for the fences of the <em>new</em> index, then free that index’s bin. The fences in that pool were signalled by the GPU work of the last frame that had the same index, and the bin holds exactly what that frame destroyed. Figure 2.7 walks through one texture.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Thứ tự các dòng chính là toàn bộ thiết kế: tăng chỉ số trước, rồi chờ các fence của chỉ số <em>mới</em>, rồi giải phóng thùng của chỉ số ấy. Các fence trong pool đó được báo bởi công việc GPU của khung gần nhất có cùng chỉ số, và thùng chứa đúng những gì khung ấy đã hủy. Hình 2.7 đi qua trường hợp một texture.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 252" role="img" aria-label="Timeline of a deferred GPU free with three back buffers">
+          <rect class="lane" x="120" y="52" width="540" height="50" rx="6"/>
+          <rect class="lane" x="120" y="116" width="540" height="50" rx="6"/>
+          <path class="ln dash" d="M255,46 V176 M390,46 V176 M525,46 V176"/>
+          <rect class="c-main" x="140" y="62" width="96" height="30" rx="6"/>
+          <rect class="c-dev" x="180" y="126" width="230" height="30" rx="6"/>
+          <rect class="c-dev" x="414" y="126" width="104" height="30" rx="6"/>
+          <rect class="c-dev" x="522" y="126" width="104" height="30" rx="6"/>
+          <path class="f-main" d="M249,72 l6,5 l-6,5 z"/>
+          <path class="f-main" d="M384,72 l6,5 l-6,5 z"/>
+          <path class="f-warn" d="M519,72 l6,5 l-6,5 z"/>
+          <text class="t-mono t-s" x="188" y="81" text-anchor="middle">destroy T</text>
+          <text class="t-mono t-s" x="255" y="204" text-anchor="middle">clear bin[0]</text>
+          <text class="t-mono t-s" x="390" y="204" text-anchor="middle">clear bin[1]</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="187" y="34" text-anchor="middle">frame 5 · index 2</text>
+            <text class="t-s" x="322" y="34" text-anchor="middle">frame 6 · index 0</text>
+            <text class="t-s" x="457" y="34" text-anchor="middle">frame 7 · index 1</text>
+            <text class="t-s" x="592" y="34" text-anchor="middle">frame 8 · index 2</text>
+            <text class="t-b" x="20" y="82">CPU</text>
+            <text class="t-b" x="20" y="146">GPU</text>
+            <text class="t-s" x="295" y="146" text-anchor="middle">frame 5 work reads T</text>
+            <text class="t-s" x="466" y="146" text-anchor="middle">frame 6</text>
+            <text class="t-s" x="574" y="146" text-anchor="middle">frame 7</text>
+            <text class="t-muted t-s" x="20" y="204">present ▶</text>
+            <text class="t-warn t-s" x="525" y="230" text-anchor="middle">wait fence[2], clear bin[2]: T is freed</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="187" y="34" text-anchor="middle">khung 5 · chỉ số 2</text>
+            <text class="t-s" x="322" y="34" text-anchor="middle">khung 6 · chỉ số 0</text>
+            <text class="t-s" x="457" y="34" text-anchor="middle">khung 7 · chỉ số 1</text>
+            <text class="t-s" x="592" y="34" text-anchor="middle">khung 8 · chỉ số 2</text>
+            <text class="t-b" x="20" y="82">CPU</text>
+            <text class="t-b" x="20" y="146">GPU</text>
+            <text class="t-s" x="295" y="146" text-anchor="middle">khung 5 đọc T</text>
+            <text class="t-s" x="466" y="146" text-anchor="middle">khung 6</text>
+            <text class="t-s" x="574" y="146" text-anchor="middle">khung 7</text>
+            <text class="t-muted t-s" x="20" y="204">present ▶</text>
+            <text class="t-warn t-s" x="525" y="230" text-anchor="middle">chờ fence[2], xả bin[2]: T được giải phóng</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.7: Texture T is destroyed in frame 5 (index 2). Its memory is released at the end of frame 7, when the index returns to 2 and the fence of frame 5’s GPU work has been waited on. Triangles mark present()</span><span data-lang="vi">Hình 2.7: Texture T bị hủy ở khung 5 (chỉ số 2). Bộ nhớ của nó được nhả ở cuối khung 7, khi chỉ số quay lại 2 và fence của công việc GPU khung 5 đã được chờ. Các tam giác đánh dấu present()</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: how long a destroyed texture lingers</p>
+          <p>Three back buffers, frame <em>f</em> uses index <code>f % 3</code>, and T is destroyed during frame 5, so it lands in <code>bin[2]</code>.</p>
+          <ul>
+            <li><strong>End of frame 5</strong>: index becomes <code>(2 + 1) % 3 = 0</code>; wait for frame 3’s fences; free <code>bin[0]</code>. T is untouched.</li>
+            <li><strong>End of frame 6</strong>: index 1; wait for frame 4; free <code>bin[1]</code>. T is untouched.</li>
+            <li><strong>End of frame 7</strong>: index 2; wait for frame 5’s fences, which signal when the GPU has finished every command that could read T; free <code>bin[2]</code>, and <code>vmaDestroyImage</code> finally returns T’s memory.</li>
+          </ul>
+          <p>At 60 frames per second that is about 33 ms after the destroy call. The consequence for budgets: a game that destroys a 16 MB render target and creates a new one every frame, for example on every window resize event, holds four of them just before each <code>present()</code>, 64 MB: the live one plus the ones thrown away in this frame and the two before it, even though only one is alive at any moment. The staging chunks follow the same rule; a 16 MB upload in frame 5 keeps its chunk busy until the end of frame 7.</p>
+          <p>Edge case: <code>CCVKDevice::updateBackBufferCount</code> only ever grows the vectors of bins and pools (<code>VKDevice.cpp:753</code>), so a swapchain that is recreated with fewer images keeps its old bins, and nothing is lost.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một texture đã hủy nán lại bao lâu</p>
+          <p>Ba back buffer, khung <em>f</em> dùng chỉ số <code>f % 3</code>, và T bị hủy trong khung 5, nên nó rơi vào <code>bin[2]</code>.</p>
+          <ul>
+            <li><strong>Cuối khung 5</strong>: chỉ số thành <code>(2 + 1) % 3 = 0</code>; chờ fence của khung 3; giải phóng <code>bin[0]</code>. T không bị đụng tới.</li>
+            <li><strong>Cuối khung 6</strong>: chỉ số 1; chờ khung 4; giải phóng <code>bin[1]</code>. T không bị đụng tới.</li>
+            <li><strong>Cuối khung 7</strong>: chỉ số 2; chờ fence của khung 5, thứ được báo khi GPU đã xong mọi lệnh có thể đọc T; giải phóng <code>bin[2]</code>, và <code>vmaDestroyImage</code> cuối cùng trả lại bộ nhớ của T.</li>
+          </ul>
+          <p>Ở 60 khung mỗi giây, đó là khoảng 33 ms sau lời gọi hủy. Hệ quả cho ngân sách: một game hủy một render target 16 MB rồi tạo cái mới mỗi khung, chẳng hạn ở mỗi sự kiện đổi kích thước cửa sổ, sẽ giữ bốn cái ngay trước mỗi lần <code>present()</code>, 64 MB: cái đang sống cộng với những cái bị vứt ở khung này và hai khung trước, dù tại mỗi thời điểm chỉ một cái còn sống. Các khối staging theo cùng quy tắc; một lần tải lên 16 MB ở khung 5 giữ khối của nó bận tới cuối khung 7.</p>
+          <p>Trường hợp biên: <code>CCVKDevice::updateBackBufferCount</code> chỉ làm các vector thùng và pool lớn lên (<code>VKDevice.cpp:753</code>), nên một swapchain được tạo lại với ít ảnh hơn vẫn giữ các thùng cũ, và không có gì bị mất.</p>
+        </div>
+      </div>

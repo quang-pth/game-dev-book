@@ -1,0 +1,451 @@
+
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Section 2.2 showed two pieces of memory that TypeScript and C++ read and write together: the 80-byte argument mailbox and the 36-byte block inside every <code>Node</code>. This appendix steps back and asks the question those sections postponed: when a buffer is visible from both languages, which side frees it, and how does the other side know it is gone? Cocos uses three answers, one for each direction of ownership. Paths are relative to <code>native/cocos/</code> for C++ and to the repository root for TypeScript.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mục 2.2 đã cho thấy hai vùng nhớ mà TypeScript và C++ cùng đọc và ghi: hộp thư tham số 80 byte và khối 36 byte bên trong mỗi <code>Node</code>. Phụ lục này lùi lại một bước và hỏi câu mà các mục đó đã hoãn lại: khi một buffer nhìn thấy được từ cả hai ngôn ngữ, bên nào giải phóng nó, và bên kia làm sao biết nó đã mất? Cocos dùng ba câu trả lời, mỗi câu cho một hướng sở hữu. Đường dẫn tính từ <code>native/cocos/</code> với C++ và từ gốc repository với TypeScript.</p>
+      </div>
+
+      <h2 id="sa-three"><span class="sec-num">2.A.1</span><span data-lang="en" class="lang-active ja-fallback">Three directions of ownership</span><span data-lang="vi">Ba hướng sở hữu</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A JavaScript <code>ArrayBuffer</code> is a handle to a <em>backing store</em>, a block of bytes plus a function to free it. V8 lets the embedder supply both: the bytes can come from anywhere, and the free function can do anything, including nothing. That freedom is what makes the three patterns in Figure 2.A.1 possible.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <code>ArrayBuffer</code> JavaScript là một handle tới một <em>backing store</em>, tức một khối byte cộng với một hàm để giải phóng nó. V8 cho phép phía nhúng (embedder) cung cấp cả hai: các byte có thể đến từ bất cứ đâu, và hàm giải phóng có thể làm bất cứ gì, kể cả không làm gì. Chính sự tự do đó khiến ba mẫu trong Hình 2.A.1 khả thi.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 270" role="img" aria-label="Three ways Cocos shares a buffer between script and native code">
+          <rect class="c-data" x="20" y="40" width="200" height="140" rx="10"/>
+          <rect class="c-data" x="240" y="40" width="200" height="140" rx="10"/>
+          <rect class="c-data" x="460" y="40" width="200" height="140" rx="10"/>
+          <rect class="c-main" x="20" y="196" width="200" height="56" rx="8"/>
+          <rect class="c-main" x="240" y="196" width="200" height="56" rx="8"/>
+          <rect class="c-main" x="460" y="196" width="200" height="56" rx="8"/>
+          <text class="t-mono t-s" x="120" y="110" text-anchor="middle">Node 36 B</text>
+          <text class="t-mono t-s" x="120" y="128" text-anchor="middle">RenderEntity 12 B</text>
+          <text class="t-mono t-s" x="120" y="146" text-anchor="middle">DrawInfoAttrs 28 B</text>
+          <text class="t-mono t-s" x="340" y="110" text-anchor="middle">_tempFloatArray 80 B</text>
+          <text class="t-mono t-s" x="340" y="128" text-anchor="middle">box2d mailbox 20 B</text>
+          <text class="t-mono t-s" x="560" y="110" text-anchor="middle">UIMeshBuffer vData</text>
+          <text class="t-mono t-s" x="560" y="128" text-anchor="middle">cc::ArrayBuffer (§2.4.3)</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="120" y="64" text-anchor="middle">A  Native owns</text>
+            <text class="t-muted t-s" x="120" y="84" text-anchor="middle">script only looks</text>
+            <text class="t-s" x="120" y="168" text-anchor="middle">deleter: does nothing</text>
+            <text class="t-b" x="340" y="64" text-anchor="middle">B  Native allocates</text>
+            <text class="t-muted t-s" x="340" y="84" text-anchor="middle">the collector owns</text>
+            <text class="t-s" x="340" y="168" text-anchor="middle">deleter: free()</text>
+            <text class="t-b" x="560" y="64" text-anchor="middle">C  Script owns</text>
+            <text class="t-muted t-s" x="560" y="84" text-anchor="middle">native borrows a pointer</text>
+            <text class="t-s" x="560" y="168" text-anchor="middle">V8 frees it</text>
+            <text class="t-s" x="120" y="220" text-anchor="middle">freed when the C++</text>
+            <text class="t-s" x="120" y="238" text-anchor="middle">object is deleted</text>
+            <text class="t-s" x="340" y="220" text-anchor="middle">freed when the last</text>
+            <text class="t-s" x="340" y="238" text-anchor="middle">JS view is collected</text>
+            <text class="t-s" x="560" y="220" text-anchor="middle">valid while a JS field</text>
+            <text class="t-s" x="560" y="238" text-anchor="middle">still references it</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="120" y="64" text-anchor="middle">A  Native sở hữu</text>
+            <text class="t-muted t-s" x="120" y="84" text-anchor="middle">script chỉ nhìn</text>
+            <text class="t-s" x="120" y="168" text-anchor="middle">deleter: không làm gì</text>
+            <text class="t-b" x="340" y="64" text-anchor="middle">B  Native cấp phát</text>
+            <text class="t-muted t-s" x="340" y="84" text-anchor="middle">bộ thu gom sở hữu</text>
+            <text class="t-s" x="340" y="168" text-anchor="middle">deleter: free()</text>
+            <text class="t-b" x="560" y="64" text-anchor="middle">C  Script sở hữu</text>
+            <text class="t-muted t-s" x="560" y="84" text-anchor="middle">native mượn con trỏ</text>
+            <text class="t-s" x="560" y="168" text-anchor="middle">V8 giải phóng</text>
+            <text class="t-s" x="120" y="220" text-anchor="middle">giải phóng khi đối</text>
+            <text class="t-s" x="120" y="238" text-anchor="middle">tượng C++ bị xóa</text>
+            <text class="t-s" x="340" y="220" text-anchor="middle">giải phóng khi view JS</text>
+            <text class="t-s" x="340" y="238" text-anchor="middle">cuối cùng bị thu gom</text>
+            <text class="t-s" x="560" y="220" text-anchor="middle">hợp lệ khi một trường</text>
+            <text class="t-s" x="560" y="238" text-anchor="middle">JS còn tham chiếu nó</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.A.1: The three sharing patterns, with every user of each in the 3.8.8 tree. Purple: the shared bytes; blue: the rule that ends their life</span><span data-lang="vi">Hình 2.A.1: Ba mẫu chia sẻ, kèm mọi nơi dùng mỗi mẫu trong cây mã 3.8.8. Tím: các byte dùng chung; xanh dương: quy tắc kết thúc vòng đời của chúng</span></figcaption>
+      </figure>
+
+      <h2 id="sa-native-owns"><span class="sec-num">2.A.2</span><span data-lang="en" class="lang-active ja-fallback">Native owns, script looks</span><span data-lang="vi">Native sở hữu, script nhìn</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Pattern A is the one behind the shared node block. The bytes are members of a C++ object, so the C++ object’s lifetime is the buffer’s lifetime. All three users go through the same helper, <code>NativeMemorySharedToScriptActor</code>, whose <code>initialize</code> was introduced in §2.2.2. Its other half is <code>destroy</code>.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void NativeMemorySharedToScriptActor::destroy()</p>
+          <p class="fn-ctx"><b>File:</b> <code>bindings/utils/BindingUtils.cpp:42</code> · <b>Thread:</b> main · <b>Called by:</b> the actor’s destructor, which runs when the owning <code>Node</code>, <code>RenderEntity</code> or <code>RenderDrawInfo</code> is deleted.</p>
+          <dl>
+            <dt>(none)</dt><dd>Unroots the <code>ArrayBuffer</code> object and drops the native reference to it, so the collector may reclaim the JavaScript object. The bytes themselves are not touched; they die with the C++ object around them.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Mẫu A là mẫu đứng sau khối nhớ chung của node. Các byte là thành viên của một đối tượng C++, nên vòng đời của đối tượng C++ chính là vòng đời của buffer. Cả ba nơi dùng đều đi qua cùng một lớp trợ giúp, <code>NativeMemorySharedToScriptActor</code>, mà hàm <code>initialize</code> đã được giới thiệu ở §2.2.2. Nửa còn lại của nó là <code>destroy</code>.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void NativeMemorySharedToScriptActor::destroy()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/utils/BindingUtils.cpp:42</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> hàm hủy của actor, chạy khi <code>Node</code>, <code>RenderEntity</code> hay <code>RenderDrawInfo</code> sở hữu nó bị xóa.</p>
+          <dl>
+            <dt>(không có)</dt><dd>Gỡ root của đối tượng <code>ArrayBuffer</code> và bỏ tham chiếu native tới nó, để bộ thu gom có thể lấy lại đối tượng JavaScript. Bản thân các byte không bị đụng tới; chúng chết cùng đối tượng C++ bao quanh.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (bindings/utils/BindingUtils.h)
+class NativeMemorySharedToScriptActor final {
+    se::Object *_sharedArrayBufferObject{nullptr};
+    CC_DISALLOW_COPY_MOVE_ASSIGN(NativeMemorySharedToScriptActor)
+};
+// bindings/jswrapper/v8/Object.h
+uint32_t _rootCount{0};         // root() makes the handle strong</code></pre>
+<pre><code>// bindings/utils/BindingUtils.cpp:34
+void NativeMemorySharedToScriptActor::initialize(void *ptr,
+                                                 uint32_t byteLength) {
+    CC_ASSERT_NULL(_sharedArrayBufferObject);
+    // The callback of freeing buffer is empty since the memory is
+    // managed in native, the external array buffer just holds a
+    // reference to the memory.
+    _sharedArrayBufferObject =
+        se::Object::createExternalArrayBufferObject(
+            ptr, byteLength, [](void *, size_t, void *) {});
+    _sharedArrayBufferObject-&gt;root();
+}
+
+void NativeMemorySharedToScriptActor::destroy() {
+    if (_sharedArrayBufferObject != nullptr) {
+        _sharedArrayBufferObject-&gt;unroot();
+        _sharedArrayBufferObject-&gt;decRef();
+        _sharedArrayBufferObject = nullptr;
+    }
+}
+
+// 2d/renderer/RenderEntity.h:57, another user (12 bytes)
+struct EntityAttrLayout {
+    uint32_t priority{0};
+    uint8_t colorR{255}, colorG{255}, colorB{255}, colorA{255};
+    uint8_t maskMode{0};
+    FillColorType fillColorType{FillColorType::COLOR};
+    uint8_t enabledIndex : 1;
+    uint8_t useLocal : 1;
+    uint8_t paddings : 6;
+    uint8_t paddings2{0};
+};</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (bindings/utils/BindingUtils.h)
+class NativeMemorySharedToScriptActor final {
+    se::Object *_sharedArrayBufferObject{nullptr};
+    CC_DISALLOW_COPY_MOVE_ASSIGN(NativeMemorySharedToScriptActor)
+};
+// bindings/jswrapper/v8/Object.h
+uint32_t _rootCount{0};         // root() biến handle thành mạnh</code></pre>
+<pre><code>// bindings/utils/BindingUtils.cpp:34
+void NativeMemorySharedToScriptActor::initialize(void *ptr,
+                                                 uint32_t byteLength) {
+    CC_ASSERT_NULL(_sharedArrayBufferObject);
+    // The callback of freeing buffer is empty since the memory is
+    // managed in native, the external array buffer just holds a
+    // reference to the memory.
+    _sharedArrayBufferObject =
+        se::Object::createExternalArrayBufferObject(
+            ptr, byteLength, [](void *, size_t, void *) {});
+    _sharedArrayBufferObject-&gt;root();
+}
+
+void NativeMemorySharedToScriptActor::destroy() {
+    if (_sharedArrayBufferObject != nullptr) {
+        _sharedArrayBufferObject-&gt;unroot();
+        _sharedArrayBufferObject-&gt;decRef();
+        _sharedArrayBufferObject = nullptr;
+    }
+}
+
+// 2d/renderer/RenderEntity.h:57, một nơi dùng khác (12 byte)
+struct EntityAttrLayout {
+    uint32_t priority{0};
+    uint8_t colorR{255}, colorG{255}, colorB{255}, colorA{255};
+    uint8_t maskMode{0};
+    FillColorType fillColorType{FillColorType::COLOR};
+    uint8_t enabledIndex : 1;
+    uint8_t useLocal : 1;
+    uint8_t paddings : 6;
+    uint8_t paddings2{0};
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.A.1: An ArrayBuffer whose free function does nothing, pinned for the life of the C++ object (EntityAttrLayout regrouped on fewer lines)</span><span data-lang="vi">Listing 2.A.1: Một ArrayBuffer có hàm giải phóng không làm gì, được ghim suốt đời đối tượng C++ (EntityAttrLayout gom lại cho ít dòng hơn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>An empty free function sounds dangerous: what stops script from reading the bytes after the C++ object is gone? Figure 2.A.2 answers with a chain of references. The typed-array views that read the bytes are fields of the TypeScript <code>Node</code>; that object is the wrapper of the native <code>Node</code>, and the wrapper holds an <code>IntrusivePtr</code> to it (§2.4.2). So as long as script can reach a view through the TypeScript node, the native node cannot be deleted, and the bytes are alive. The <code>root()</code> call closes the other end: it keeps the <code>ArrayBuffer</code> object alive even between the moment it is created and the moment TypeScript wraps views around it.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một hàm giải phóng rỗng nghe có vẻ nguy hiểm: điều gì ngăn script đọc các byte sau khi đối tượng C++ đã mất? Hình 2.A.2 trả lời bằng một chuỗi tham chiếu. Các view typed array đọc những byte đó là trường của <code>Node</code> TypeScript; đối tượng ấy là đối tượng bọc của <code>Node</code> native, và đối tượng bọc giữ một <code>IntrusivePtr</code> tới nó (§2.4.2). Vậy chừng nào script còn với tới một view qua node TypeScript, node native không thể bị xóa, và các byte còn sống. Lời gọi <code>root()</code> khép đầu kia lại: nó giữ đối tượng <code>ArrayBuffer</code> sống cả trong khoảng từ lúc nó được tạo tới lúc TypeScript bọc các view quanh nó.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 230" role="img" aria-label="Reference chain that keeps a shared node block alive">
+          <defs>
+            <marker id="ah-2a-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="40" width="190" height="64" rx="8"/>
+          <rect class="c-main" x="250" y="40" width="190" height="64" rx="8"/>
+          <rect class="c-main" x="480" y="40" width="180" height="64" rx="8"/>
+          <rect class="c-main" x="20" y="146" width="190" height="64" rx="8"/>
+          <rect class="c-data" x="250" y="146" width="190" height="64" rx="8"/>
+          <rect class="c-main" x="480" y="146" width="180" height="64" rx="8"/>
+          <path class="ln" d="M212,72 H246" marker-end="url(#ah-2a-2)"/>
+          <path class="ln" d="M442,72 H476" marker-end="url(#ah-2a-2)"/>
+          <path class="ln" d="M115,106 V142" marker-end="url(#ah-2a-2)"/>
+          <path class="ln" d="M212,178 H246" marker-end="url(#ah-2a-2)"/>
+          <path class="ln dash" d="M570,142 V106" marker-end="url(#ah-2a-2)"/>
+          <path class="ln dash" d="M476,178 H442" marker-end="url(#ah-2a-2)"/>
+          <text class="t-mono t-s" x="345" y="66" text-anchor="middle">PrivateObject</text>
+          <text class="t-mono t-s" x="345" y="86" text-anchor="middle">IntrusivePtr</text>
+          <text class="t-mono t-s" x="570" y="66" text-anchor="middle">cc::Node</text>
+          <text class="t-mono t-s" x="115" y="172" text-anchor="middle">Uint32Array, Int32Array</text>
+          <text class="t-mono t-s" x="115" y="192" text-anchor="middle">Uint8Array, Float32Array</text>
+          <text class="t-mono t-s" x="345" y="172" text-anchor="middle">ArrayBuffer</text>
+          <text class="t-mono t-s" x="570" y="172" text-anchor="middle">_eventMask …</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="115" y="66" text-anchor="middle">TS Node</text>
+            <text class="t-muted t-s" x="115" y="86" text-anchor="middle">JS heap</text>
+            <text class="t-muted t-s" x="570" y="86" text-anchor="middle">refcount ≥ 1</text>
+            <text class="t-muted t-s" x="115" y="130" text-anchor="middle">4 view fields</text>
+            <text class="t-muted t-s" x="345" y="192" text-anchor="middle">rooted, empty deleter</text>
+            <text class="t-muted t-s" x="570" y="192" text-anchor="middle">36 bytes inside</text>
+            <text class="t-muted t-s" x="20" y="28">solid: keeps alive · dashed: points to, owns nothing</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="115" y="66" text-anchor="middle">Node TS</text>
+            <text class="t-muted t-s" x="115" y="86" text-anchor="middle">heap JS</text>
+            <text class="t-muted t-s" x="570" y="86" text-anchor="middle">refcount ≥ 1</text>
+            <text class="t-muted t-s" x="115" y="130" text-anchor="middle">4 trường view</text>
+            <text class="t-muted t-s" x="345" y="192" text-anchor="middle">được root, deleter rỗng</text>
+            <text class="t-muted t-s" x="570" y="192" text-anchor="middle">36 byte bên trong</text>
+            <text class="t-muted t-s" x="20" y="28">liền: giữ sống · đứt: chỉ tới, không sở hữu</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.A.2: Why an empty deleter is safe. Every path from script to the shared bytes passes through the TypeScript node, which keeps the C++ node, and therefore the bytes, alive</span><span data-lang="vi">Hình 2.A.2: Vì sao một deleter rỗng là an toàn. Mọi đường đi từ script tới các byte dùng chung đều qua node TypeScript, thứ giữ node C++, và do đó các byte, còn sống</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The guarantee holds only while the views stay where the engine put them. If your code copies <code>node._sharedUint32Arr</code> into some long-lived table and drops the node, the table now holds a view onto bytes that the C++ destructor has freed, and nothing will warn you: reads return garbage, and writes corrupt whatever the allocator put there next. The underscore is a real warning in this case.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Sự bảo đảm chỉ đứng vững khi các view nằm yên ở chỗ engine đặt chúng. Nếu mã của bạn chép <code>node._sharedUint32Arr</code> vào một bảng sống lâu nào đó rồi bỏ node đi, bảng giờ giữ một view trỏ vào những byte mà hàm hủy C++ đã giải phóng, và sẽ không có gì cảnh báo bạn: đọc trả về rác, còn ghi thì phá hỏng bất cứ thứ gì bộ cấp phát đặt vào đó sau này. Ở đây, dấu gạch dưới đầu tên là một lời cảnh báo thật sự.</p>
+      </div>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: what pattern A costs for a 10,000-node scene</p>
+          <p>Each node shares 36 bytes, so 10,000 nodes share 360,000 bytes, a figure too small to matter. The objects are what matter. Each node’s shared block is reached through one <code>ArrayBuffer</code> object and four typed-array views (<code>node.jsb.ts:1554-1561</code>: a <code>Uint32Array</code> of 3, an <code>Int32Array</code> of 1, a <code>Uint8Array</code> of 4 and a <code>Float32Array</code> of 4). That is five extra JavaScript objects per node, 50,000 for the scene, every one of which the collector must trace on each full collection, plus one rooted handle per node that the collector treats as a root.</p>
+          <p>A 2D sprite adds a <code>RenderEntity</code> (12 bytes) and at least one <code>RenderDrawInfo</code>, whose <code>DrawInfoAttrs</code> come to 28 bytes: 4 bytes of type and flags, two <code>uint16_t</code> ids, four <code>uint32_t</code> offsets and counts, and a 4-byte <code>ccstd::hash_t</code>. Each has its own <code>ArrayBuffer</code> and its own views. A scene of 5,000 sprites thus carries at least 10,000 more buffers.</p>
+          <p>The design trades JavaScript objects for the absence of per-frame calls: a flag read from script costs one typed-array load instead of a trip through the binding layer. For a scene that is mostly static, that is a good trade; for one that creates and destroys thousands of nodes per second, the extra objects show up as collection time.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: mẫu A tốn bao nhiêu cho một scene 10.000 node</p>
+          <p>Mỗi node chia sẻ 36 byte, nên 10.000 node chia sẻ 360.000 byte, một con số quá nhỏ để đáng bận tâm. Thứ đáng bận tâm là các đối tượng. Khối nhớ chung của mỗi node được với tới qua một đối tượng <code>ArrayBuffer</code> và bốn view typed array (<code>node.jsb.ts:1554-1561</code>: một <code>Uint32Array</code> 3 phần tử, một <code>Int32Array</code> 1 phần tử, một <code>Uint8Array</code> 4 phần tử và một <code>Float32Array</code> 4 phần tử). Tức là thêm năm đối tượng JavaScript mỗi node, 50.000 cho cả scene, đối tượng nào bộ thu gom cũng phải duyệt ở mỗi lần thu gom toàn phần, cộng thêm mỗi node một handle được root mà bộ thu gom coi là một gốc.</p>
+          <p>Một sprite 2D thêm một <code>RenderEntity</code> (12 byte) và ít nhất một <code>RenderDrawInfo</code>, với <code>DrawInfoAttrs</code> tổng cộng 28 byte: 4 byte kiểu và cờ, hai id <code>uint16_t</code>, bốn offset và bộ đếm <code>uint32_t</code>, và một <code>ccstd::hash_t</code> 4 byte. Mỗi cái có <code>ArrayBuffer</code> và các view riêng. Vậy một scene 5.000 sprite mang thêm ít nhất 10.000 buffer.</p>
+          <p>Thiết kế này đổi các đối tượng JavaScript lấy việc không phải gọi hàm mỗi khung: đọc một cờ từ script tốn một lần nạp typed array thay vì một chuyến qua tầng binding. Với một scene phần lớn tĩnh, đó là một vụ đổi chác tốt; với scene tạo và hủy hàng nghìn node mỗi giây, các đối tượng thêm vào sẽ lộ ra thành thời gian thu gom.</p>
+        </div>
+      </div>
+
+      <h2 id="sa-gc-owns"><span class="sec-num">2.A.3</span><span data-lang="en" class="lang-active ja-fallback">Native allocates, the collector frees</span><span data-lang="vi">Native cấp phát, bộ thu gom giải phóng</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Pattern B is the mailbox. Script asks the engine for a buffer whose bytes live in the native heap, so that C++ can hold a plain pointer to them, but whose lifetime is decided by the collector, like any other script object.</p>
+        <div class="fn-card">
+          <p class="fn-sig">jsb.createExternalArrayBuffer(byteLength: number): ArrayBuffer | null</p>
+          <p class="fn-ctx"><b>File:</b> <code>bindings/manual/jsb_global.cpp:975</code> (<code>jsb_createExternalArrayBuffer</code>) · <b>Thread:</b> main · <b>Called by:</b> two module-level statements that run once when their module loads: <code>cocos/scene-graph/utils.jsb.ts:30</code> (20 floats) and <code>cocos/physics-2d/box2d-jsb/physics-world.ts:52</code> (5 floats).</p>
+          <dl>
+            <dt>byteLength</dt><dd>Size in bytes. Zero returns <code>null</code> rather than an empty buffer.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Mẫu B là hộp thư. Script xin engine một buffer có các byte nằm trong heap native, để C++ có thể giữ một con trỏ thường tới chúng, nhưng vòng đời lại do bộ thu gom quyết định, như mọi đối tượng script khác.</p>
+        <div class="fn-card">
+          <p class="fn-sig">jsb.createExternalArrayBuffer(byteLength: number): ArrayBuffer | null</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/manual/jsb_global.cpp:975</code> (<code>jsb_createExternalArrayBuffer</code>) · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> hai câu lệnh ở cấp module chạy một lần khi module của chúng được nạp: <code>cocos/scene-graph/utils.jsb.ts:30</code> (20 float) và <code>cocos/physics-2d/box2d-jsb/physics-world.ts:52</code> (5 float).</p>
+          <dl>
+            <dt>byteLength</dt><dd>Kích thước tính bằng byte. Bằng 0 thì trả về <code>null</code> chứ không phải một buffer rỗng.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// bindings/manual/jsb_global.cpp:983
+if (byteLength &gt; 0) {
+// NOTE: Currently V8 use shared_ptr which has different abi on
+// win64-debug and win64-release
+#if (CC_PLATFORM == CC_PLATFORM_WINDOWS &amp;&amp; \
+     SCRIPT_ENGINE_TYPE == SCRIPT_ENGINE_V8) || \
+    (SCRIPT_ENGINE_TYPE == SCRIPT_ENGINE_JSVM)
+    se::HandleObject arrayBuffer{
+        se::Object::createArrayBufferObject(nullptr, byteLength)};
+#else
+    void *buffer = malloc(byteLength);
+    memset(buffer, 0x00, byteLength);
+    se::HandleObject arrayBuffer{
+        se::Object::createExternalArrayBufferObject(
+        buffer, byteLength, [](void *contents, size_t, void *) {
+            if (contents != nullptr) {
+                free(contents);       // runs when the collector is done
+            }
+        })};
+#endif
+    s.rval().setObject(arrayBuffer);
+}
+
+// bindings/jswrapper/v8/Object.cpp:298
+std::shared_ptr&lt;v8::BackingStore&gt; backingStore =
+    v8::ArrayBuffer::NewBackingStore(contents, byteLength,
+                                     freeFunc, freeUserData);
+v8::Local&lt;v8::ArrayBuffer&gt; jsobj =
+    v8::ArrayBuffer::New(__isolate, backingStore);</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// bindings/manual/jsb_global.cpp:983
+if (byteLength &gt; 0) {
+// NOTE: Currently V8 use shared_ptr which has different abi on
+// win64-debug and win64-release
+#if (CC_PLATFORM == CC_PLATFORM_WINDOWS &amp;&amp; \
+     SCRIPT_ENGINE_TYPE == SCRIPT_ENGINE_V8) || \
+    (SCRIPT_ENGINE_TYPE == SCRIPT_ENGINE_JSVM)
+    se::HandleObject arrayBuffer{
+        se::Object::createArrayBufferObject(nullptr, byteLength)};
+#else
+    void *buffer = malloc(byteLength);
+    memset(buffer, 0x00, byteLength);
+    se::HandleObject arrayBuffer{
+        se::Object::createExternalArrayBufferObject(
+        buffer, byteLength, [](void *contents, size_t, void *) {
+            if (contents != nullptr) {
+                free(contents);       // chạy khi bộ thu gom xong việc
+            }
+        })};
+#endif
+    s.rval().setObject(arrayBuffer);
+}
+
+// bindings/jswrapper/v8/Object.cpp:298
+std::shared_ptr&lt;v8::BackingStore&gt; backingStore =
+    v8::ArrayBuffer::NewBackingStore(contents, byteLength,
+                                     freeFunc, freeUserData);
+v8::Local&lt;v8::ArrayBuffer&gt; jsobj =
+    v8::ArrayBuffer::New(__isolate, backingStore);</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.A.2: The mailbox’s bytes come from malloc and go back through free, but only when V8 decides the buffer is dead</span><span data-lang="vi">Listing 2.A.2: Các byte của hộp thư lấy từ malloc và trả về qua free, nhưng chỉ khi V8 quyết định buffer đã chết</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The Windows branch is worth a second look. On Windows with V8, and on the HarmonyOS JSVM engine, the bytes come from V8 itself instead of from <code>malloc</code>, because handing a <code>std::shared_ptr&lt;BackingStore&gt;</code> across the boundary between a debug engine and a release V8 library breaks: the two halves disagree on the layout of <code>shared_ptr</code>. The result is the same buffer with a different owner of the bytes, which the rest of the engine never notices, because it only ever asks for the data pointer.</p>
+        <p>Why is pattern B safe for the mailbox? Because the mailbox is held by a module-level <code>const</code>, which lives as long as the script context; and because, at startup, <code>Node._setTempFloatArray</code> hands the same buffer to C++, which keeps a raw pointer to it in the global <code>TempFloatArray</code>. That pointer owns nothing. If the module were ever unloaded while the engine still ran, C++ would be left pointing at freed memory. The engine never unloads it, so the rule holds by convention, not by construction.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Nhánh Windows đáng nhìn lại lần nữa. Trên Windows với V8, và trên engine JSVM của HarmonyOS, các byte đến từ chính V8 thay vì từ <code>malloc</code>, vì trao một <code>std::shared_ptr&lt;BackingStore&gt;</code> qua ranh giới giữa một engine bản debug và một thư viện V8 bản release sẽ hỏng: hai nửa không thống nhất với nhau về bố cục của <code>shared_ptr</code>. Kết quả là cùng một buffer, chỉ khác chủ sở hữu của các byte, và phần còn lại của engine không bao giờ nhận ra, vì nó chỉ hỏi con trỏ dữ liệu.</p>
+        <p>Vì sao mẫu B an toàn với hộp thư? Vì hộp thư được giữ bởi một <code>const</code> cấp module, thứ sống lâu bằng ngữ cảnh script; và vì, lúc khởi động, <code>Node._setTempFloatArray</code> trao chính buffer đó cho C++, nơi giữ một con trỏ thô tới nó trong biến toàn cục <code>TempFloatArray</code>. Con trỏ ấy không sở hữu gì. Nếu module từng bị gỡ khi engine vẫn chạy, C++ sẽ còn lại một con trỏ tới vùng nhớ đã giải phóng. Engine không bao giờ gỡ nó, nên quy tắc đứng vững nhờ quy ước, không phải nhờ cách xây dựng.</p>
+      </div>
+
+      <h2 id="sa-script-owns"><span class="sec-num">2.A.4</span><span data-lang="en" class="lang-active ja-fallback">Script owns, native borrows</span><span data-lang="vi">Script sở hữu, native mượn</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Pattern C runs the other way. The 2D renderer keeps its vertex data in an ordinary <code>Float32Array</code>, created by <code>new Float32Array(n)</code> in <code>cocos/2d/renderer/mesh-buffer.ts:262</code>, and gives C++ a raw pointer into it. No buffer is created on the native side at all; the binding simply extracts the address.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mẫu C chạy theo chiều ngược lại. Bộ render 2D giữ dữ liệu đỉnh trong một <code>Float32Array</code> bình thường, tạo bằng <code>new Float32Array(n)</code> ở <code>cocos/2d/renderer/mesh-buffer.ts:262</code>, và đưa cho C++ một con trỏ thô vào trong đó. Phía native không tạo buffer nào cả; binding chỉ đơn giản lấy ra địa chỉ.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// cocos/2d/renderer/mesh-buffer.ts:152
+set vData (val: Float32Array) {
+    this._vData = val;                   // the owning reference
+    if (JSB) {
+        this._nativeObj.vData = val;     // native gets a pointer
+    }
+}
+
+// bindings/manual/jsb_conversions.h:733, T** from a typed array
+uint8_t *tmp;
+if (data-&gt;isArrayBuffer()) {
+    data-&gt;getArrayBufferData(&amp;tmp, nullptr);
+} else if (data-&gt;isTypedArray()) {
+    data-&gt;getTypedArrayData(&amp;tmp, nullptr);
+}
+// ...
+*to = reinterpret_cast&lt;T *&gt;(tmp);
+
+// bindings/jswrapper/v8/Object.cpp:688
+v8::Local&lt;v8::TypedArray&gt; arr = v8::Local&lt;v8::TypedArray&gt;::Cast(obj);
+const auto &amp;backingStore = arr-&gt;Buffer()-&gt;GetBackingStore();
+*ptr = static_cast&lt;uint8_t *&gt;(backingStore-&gt;Data()) + arr-&gt;ByteOffset();
+
+// 2d/renderer/UIMeshBuffer.cpp:43
+void UIMeshBuffer::setVData(float *vData) {
+    _vData = vData;                      // borrowed, not owned
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// cocos/2d/renderer/mesh-buffer.ts:152
+set vData (val: Float32Array) {
+    this._vData = val;                   // tham chiếu sở hữu
+    if (JSB) {
+        this._nativeObj.vData = val;     // native nhận một con trỏ
+    }
+}
+
+// bindings/manual/jsb_conversions.h:733, T** từ một typed array
+uint8_t *tmp;
+if (data-&gt;isArrayBuffer()) {
+    data-&gt;getArrayBufferData(&amp;tmp, nullptr);
+} else if (data-&gt;isTypedArray()) {
+    data-&gt;getTypedArrayData(&amp;tmp, nullptr);
+}
+// ...
+*to = reinterpret_cast&lt;T *&gt;(tmp);
+
+// bindings/jswrapper/v8/Object.cpp:688
+v8::Local&lt;v8::TypedArray&gt; arr = v8::Local&lt;v8::TypedArray&gt;::Cast(obj);
+const auto &amp;backingStore = arr-&gt;Buffer()-&gt;GetBackingStore();
+*ptr = static_cast&lt;uint8_t *&gt;(backingStore-&gt;Data()) + arr-&gt;ByteOffset();
+
+// 2d/renderer/UIMeshBuffer.cpp:43
+void UIMeshBuffer::setVData(float *vData) {
+    _vData = vData;                      // mượn, không sở hữu
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.A.3: A raw pointer into V8’s memory, kept valid only by the TypeScript field next to it</span><span data-lang="vi">Listing 2.A.3: Một con trỏ thô vào bộ nhớ của V8, chỉ hợp lệ nhờ trường TypeScript nằm cạnh nó</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two facts keep this pointer valid. First, <code>this._vData</code> holds the array for as long as the mesh buffer lives, and <code>destroy()</code> sets <code>vData</code> to <code>null</code>, which passes a null pointer to C++ through the same setter. Second, the call to <code>Buffer()</code> forces V8 to give the array a backing store outside the moving part of the JavaScript heap, if it did not have one already, so the address does not change when the collector compacts the heap.</p>
+        <p>The C++ side also contains a trace of an earlier design. <code>UIMeshBuffer::destroy</code> frees the arrays itself when <code>_needDeleteVData</code> is true. Nothing in the tree ever sets that flag, which is fortunate: the pointer belongs to V8, and the code frees it with scalar <code>delete</code>, not even <code>delete[]</code>. It is dead code, but if you ever set the flag on a borrowed buffer, the engine will crash in V8’s allocator.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hai sự thật giữ con trỏ này hợp lệ. Thứ nhất, <code>this._vData</code> giữ mảng chừng nào mesh buffer còn sống, và <code>destroy()</code> đặt <code>vData</code> thành <code>null</code>, qua đó truyền một con trỏ null cho C++ bằng chính setter ấy. Thứ hai, lời gọi <code>Buffer()</code> buộc V8 cấp cho mảng một backing store nằm ngoài phần di chuyển được của heap JavaScript, nếu nó chưa có, nên địa chỉ không đổi khi bộ thu gom nén heap.</p>
+        <p>Phía C++ còn chứa dấu vết của một thiết kế trước đó. <code>UIMeshBuffer::destroy</code> tự giải phóng các mảng khi <code>_needDeleteVData</code> là true. Không chỗ nào trong cây mã đặt cờ đó, và may là vậy: con trỏ thuộc về V8, và mã giải phóng nó bằng <code>delete</code> dạng đơn, thậm chí không phải <code>delete[]</code>. Đó là mã chết, nhưng nếu bạn từng đặt cờ cho một buffer đi mượn, engine sẽ crash trong bộ cấp phát của V8.</p>
+      </div>
+
+      <h2 id="sa-blind-spot"><span class="sec-num">2.A.5</span><span data-lang="en" class="lang-active ja-fallback">What the collector cannot see</span><span data-lang="vi">Những gì bộ thu gom không thấy</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>V8 decides when to collect from the growth of its own heap. An embedder that keeps large native allocations behind small JavaScript objects is expected to report them with <code>Isolate::AdjustAmountOfExternalAllocatedMemory</code>, so that the collector runs sooner when native memory piles up. In the 3.8.8 tree that call appears exactly once, inside the HarmonyOS JSVM backend’s implementation of <code>OH_JSVM_AdjustExternalMemory</code> (<code>bindings/jswrapper/jsvm-v8-backend/js_native_api_v8.cc:4694</code>), and nothing in Cocos calls that function. The OpenHarmony N-API header offers the same service as <code>MemoryManagement::AdjustExternalMemory</code>, also without callers. The collector therefore never learns what a texture or a mesh costs on the native side.</p>
+      </div>
+      <div data-lang="vi">
+        <p>V8 quyết định khi nào thu gom dựa trên mức tăng của chính heap của nó. Một phía nhúng giữ những khối cấp phát native lớn đằng sau các đối tượng JavaScript nhỏ được kỳ vọng báo chúng qua <code>Isolate::AdjustAmountOfExternalAllocatedMemory</code>, để bộ thu gom chạy sớm hơn khi bộ nhớ native chồng chất. Trong cây mã 3.8.8, lời gọi đó xuất hiện đúng một lần, bên trong phần cài đặt <code>OH_JSVM_AdjustExternalMemory</code> của backend JSVM cho HarmonyOS (<code>bindings/jswrapper/jsvm-v8-backend/js_native_api_v8.cc:4694</code>), và không chỗ nào trong Cocos gọi hàm ấy. Header N-API của OpenHarmony cũng cung cấp dịch vụ tương tự dưới tên <code>MemoryManagement::AdjustExternalMemory</code>, cũng không có nơi gọi. Vậy bộ thu gom không bao giờ biết một texture hay một mesh tốn bao nhiêu ở phía native.</p>
+      </div>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: textures the collector does not know about</p>
+          <p>Suppose a gallery screen creates a <code>Texture2D</code> for each of 50 photos at 2048×2048, then drops all of them when the player leaves, without calling <code>destroy()</code>. Each texture holds a 16 MiB RGBA8 GPU image (§2.5.2), so 800 MiB of device memory hangs off 50 script objects. On the JavaScript heap, those 50 wrappers and their fields take a few tens of kilobytes at most.</p>
+          <p>From V8’s point of view, the gallery allocated a few tens of kilobytes; nothing about that suggests a collection is urgent. The wrappers will be finalised whenever the next collection happens to run for other reasons, and only then will <code>CCIntrusivePtrPrivateObject</code> release the native textures. Until then, the 800 MiB stays allocated. On a phone with 4 GB shared between the CPU and GPU, that is easily enough for the operating system to kill the app before the collector wakes up.</p>
+          <p>The edge case that saves most games: assets loaded through <code>assetManager</code> are also referenced by the asset cache, so they are not freed by the collector at all. They need <code>assetManager.releaseAsset</code> or <code>releaseUnusedAssets()</code> (<code>asset-manager.ts:768</code>), which destroy the native side explicitly. The blind spot bites objects created directly in script.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>Treat every script object that owns GPU memory like a file handle: call <code>destroy()</code> when you are done with it, instead of waiting for the collector. For textures created at run time (render textures, downloaded images), keep them in one place and destroy them when the screen that uses them closes.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: những texture mà bộ thu gom không biết</p>
+          <p>Giả sử một màn hình thư viện ảnh tạo một <code>Texture2D</code> cho mỗi tấm trong 50 tấm ảnh 2048×2048, rồi bỏ tất cả khi người chơi rời đi, mà không gọi <code>destroy()</code>. Mỗi texture giữ một image GPU RGBA8 16 MiB (§2.5.2), nên 800 MiB bộ nhớ thiết bị treo trên 50 đối tượng script. Trên heap JavaScript, 50 đối tượng bọc ấy cùng các trường của chúng chiếm nhiều nhất vài chục kilobyte.</p>
+          <p>Theo góc nhìn của V8, màn hình thư viện đã cấp phát vài chục kilobyte; chẳng có gì trong đó gợi ý rằng phải thu gom gấp. Các đối tượng bọc sẽ được kết liễu bất cứ khi nào lần thu gom tiếp theo tình cờ chạy vì lý do khác, và chỉ khi đó <code>CCIntrusivePtrPrivateObject</code> mới nhả các texture native. Tới lúc ấy, 800 MiB vẫn bị chiếm. Trên một điện thoại có 4 GB dùng chung giữa CPU và GPU, như vậy thừa đủ để hệ điều hành giết ứng dụng trước khi bộ thu gom thức dậy.</p>
+          <p>Trường hợp biên cứu phần lớn các game: asset nạp qua <code>assetManager</code> còn được cache asset tham chiếu, nên chúng hoàn toàn không do bộ thu gom giải phóng. Chúng cần <code>assetManager.releaseAsset</code> hoặc <code>releaseUnusedAssets()</code> (<code>asset-manager.ts:768</code>), những hàm hủy phía native một cách tường minh. Điểm mù cắn vào những đối tượng được tạo trực tiếp trong script.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Hãy đối xử với mọi đối tượng script sở hữu bộ nhớ GPU như một file handle: gọi <code>destroy()</code> khi dùng xong, thay vì chờ bộ thu gom. Với texture tạo lúc chạy (render texture, ảnh tải về), hãy giữ chúng ở một chỗ và hủy chúng khi màn hình dùng chúng đóng lại.</p>
+        </div>
+      </div>

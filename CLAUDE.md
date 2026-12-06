@@ -15,6 +15,7 @@ Static, responsive reader for online books, with English / Japanese / Vietnamese
   - `chapters/NN-kebab-title.html` — one page per chapter.
   - `images/` — chapter images (auto books: extracted; DOD: `images/chapterN/` dropped in manually).
   - `original/` — (DOD only) raw LaTeX2HTML scrape. Reference material, never linked from the site.
+  - `src/` — (original engine books only) chapter body fragments; `tools/engine-book/assemble.mjs` generates `chapters/` from them.
 - `tools/` — Node build tooling (`npm run build | rebuild | dev | scrape`):
   - `build.mjs` CLI; `lib/library.mjs` scan/ingest/sync; `lib/layout.mjs` HTML templates; `lib/extractors/{index,pdf,docx}.mjs` one extractor per format; `lib/png.mjs`, `lib/util.mjs`.
   - `scrape.mjs` CLI; `lib/scraper/index.mjs` fetch (cache in `.scrape-cache/`, robots.txt, delay) + crawl + write; `lib/scraper/html.mjs` web HTML → IR blocks (LaTeX → MathML via `temml`); `lib/scraper/sites/*.mjs` one profile per site (`generic.mjs` is the selector/heuristic fallback, `learnopengl.mjs` the reference profile).
@@ -56,15 +57,23 @@ Use the `/translate-chapter` skill (`.claude/skills/translate-chapter/SKILL.md`)
 
 ## Writing an original chapter (Inside Cocos Engine and similar)
 
-Use the `/write-engine-chapter` skill (`.claude/skills/write-engine-chapter/SKILL.md`). It holds the book owner's house rules:
+- **From an engine source repo and a topic** (e.g. "analyse the task graph of this engine"): use the `/engine-deep-dive` skill (`.claude/skills/engine-deep-dive/SKILL.md`). It covers the whole pipeline: research with `path:line` facts, an outline, the book setup, writing the fragments, and verification.
+- **Pipeline:**
+  - Chapter bodies are fragments in `books/<slug>/src/<stem>/NN.html`.
+  - `node tools/engine-book/assemble.mjs <slug>` wraps them into `chapters/<stem>.html`, using `book.json` for titles, pager and footer, and runs static checks.
+  - `node tools/engine-book/check-pages.mjs <slug>` renders the pages in a browser, checks them and screenshots the diagrams into `.layout-check/<slug>/`.
+  - `tools/engine-book/ja-blocks.mjs` adds Japanese on request.
+  - Edit the fragments, never the generated chapter pages.
+
+The `/write-engine-chapter` skill (`.claude/skills/write-engine-chapter/SKILL.md`) holds the book owner's house rules:
 
 - EN + VI by default, with a JA fallback to English; Japanese is added only on request (procedure in the skill, §1.1);
 - hierarchical 1 / 1.1 / 1.1.1 numbering and a nested sidebar TOC, plus appendices 1.A…;
 - function cards (parameters, thread, caller);
 - member declarations above each implementation listing;
 - mandatory worked examples for long or arithmetic code;
-- inline SVG diagrams styled by `books/cocos-engine-internals/book.css`;
-- `<pre>` lines of at most 72 characters.
+- inline SVG diagrams styled by the per-book `book.css` (copy it from `books/cocos-engine-internals/`);
+- `<pre>` lines of at most 72 columns (CJK characters count as 2).
 
 ## Known quirks of the DOD source material
 

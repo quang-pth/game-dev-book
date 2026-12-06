@@ -1,0 +1,607 @@
+      <div data-lang="en" class="lang-active">
+        <p>If you hire a second cook, will dinner be served twice as fast?</p>
+        <p>The honest answer is: it depends. If the two of them have to fight over one knife, one chopping board and one stove, dinner may well arrive later than before. But if one of them only does the preparation, writing out ticket after ticket (“dice the onion, marinate the meat, into the pan”) and passing each ticket through a hatch to the other, who does the cooking, then both can work at the same time and almost never get in each other’s way. The whole secret lies in that hatch: what gets passed through it, when, and who holds on to what.</p>
+        <p>This chapter is about the hatch inside Cocos Engine. We will open the native C++ source of Cocos Creator 3.8 and follow a single draw call, from the moment it is issued on the game thread to the moment it reaches Vulkan, Metal or OpenGL ES on another thread. Along the way you will see that most of an engine’s “multithreading technique” is not about creating more threads at all. It is about organising data so that the threads <em>do not need</em> to talk to each other.</p>
+        <p>How to read this chapter:</p>
+        <ul>
+          <li>All file paths are relative to the <code>native/cocos/</code> folder of the source tree. Code excerpts are shortened; wherever I have cut something you will see <code>// ...</code>.</li>
+          <li>Before each important function you will find a <strong>function card</strong>: which thread runs it, who calls it, and what each parameter means. A parameter explained once is not explained again.</li>
+          <li>When a listing shows the body of a member function, the declarations of the members it uses are printed <strong>above it</strong>, in a dashed box, so you always know their types.</li>
+          <li>Code that computes something (sizes, indices, how work is split) comes with a green <strong>worked example</strong> using real numbers.</li>
+          <li>The building blocks get their own appendices at the end: the message macros (1.A), the job system (1.B), thread pools (1.C), the C++ tools such as <code>std::move</code> and <code>std::atomic</code> (1.D), and a comparison with Godot (1.E).</li>
+        </ul>
+      </div><div data-lang="ja" >
+        <p>料理人をもう一人雇えば、夕食は倍の速さで出てくるだろうか?</p>
+        <p>正直に答えるなら、場合による。二人が一本の包丁、一枚のまな板、一つのコンロを奪い合わなければならないなら、夕食はむしろ以前より遅くなるかもしれない。しかし一人が下ごしらえだけを担当し、「玉ねぎを刻む、肉を漬け込む、フライパンへ」と伝票を次々に書いては受け渡し口から調理担当のもう一人へ渡していくなら、二人は同時に働けて、互いの邪魔になることはほとんどない。秘訣はすべてその受け渡し口にある。何を、いつ渡し、誰が何を持っているのか。</p>
+        <p>本章は、Cocos Engine の中にあるその受け渡し口の話である。Cocos Creator 3.8 のネイティブ C++ ソースを開き、一つのドローコール(draw call)を、ゲームスレッドで発行された瞬間から、別のスレッドで Vulkan、Metal、OpenGL ES に届く瞬間まで追いかける。その道中で、エンジンの「マルチスレッド技術」の大部分は、スレッドを増やすことではまったくない、ということが見えてくるはずだ。それは、スレッド同士が互いに話す<em>必要がない</em>ようにデータを整理することなのである。</p>
+        <p>本章の読み方:</p>
+        <ul>
+          <li>ファイルパスはすべてソースツリーの <code>native/cocos/</code> フォルダからの相対パスである。コードの抜粋は短縮してあり、省略した箇所には <code>// ...</code> と書いてある。</li>
+          <li>重要な関数の前には<strong>関数カード</strong>を置いた。どのスレッドで実行されるか、誰が呼ぶか、各パラメータが何を意味するかをまとめたものである。一度説明したパラメータは再び説明しない。</li>
+          <li>リストがメンバ関数の本体を示すときは、その関数が使うメンバの宣言を<strong>その直上</strong>の破線の枠に載せている。型が常にわかるようにするためである。</li>
+          <li>何かを計算するコード(サイズ、インデックス、仕事の分け方)には、実際の数値を使った緑色の<strong>具体例</strong>を添えた。</li>
+          <li>基礎となる部品は章末の付録でそれぞれ扱う。メッセージマクロ(1.A)、ジョブシステム(1.B)、スレッドプール(1.C)、<code>std::move</code> や <code>std::atomic</code> などの C++ の道具(1.D)、そして Godot との比較(1.E)である。</li>
+        </ul>
+</div>
+      <div data-lang="vi">
+        <p>Nếu bạn thuê thêm một đầu bếp, bữa tối có được dọn ra nhanh gấp đôi không?</p>
+        <p>Câu trả lời trung thực là: còn tùy. Nếu hai người phải tranh nhau một con dao, một cái thớt và một bếp lửa, có khi bữa tối còn đến muộn hơn. Nhưng nếu một người chỉ lo sơ chế, viết ra từng tờ phiếu “thái hành, ướp thịt, cho vào chảo”, rồi chuyền phiếu qua ô cửa cho người kia nấu, thì cả hai có thể làm việc cùng lúc mà gần như không bao giờ va vào nhau. Toàn bộ bí quyết nằm ở cái ô cửa ấy: thứ gì được chuyền qua, chuyền khi nào, và ai giữ cái gì.</p>
+        <p>Chương này kể về cái ô cửa trong Cocos Engine. Chúng ta sẽ mở mã nguồn C++ native của Cocos Creator 3.8 và đi theo một lệnh vẽ, từ lúc nó được gọi trên luồng game cho đến lúc nó chạm vào Vulkan, Metal hay OpenGL ES trên một luồng khác. Trên đường đi, bạn sẽ thấy rằng phần lớn “kỹ thuật đa luồng” của một engine không nằm ở việc tạo thêm luồng, mà nằm ở việc tổ chức dữ liệu sao cho các luồng <em>không cần</em> nói chuyện với nhau.</p>
+        <p>Cách đọc chương này:</p>
+        <ul>
+          <li>Mọi đường dẫn tệp đều tính từ thư mục <code>native/cocos/</code> của kho mã nguồn. Các đoạn mã được rút gọn; chỗ nào tôi lược bớt sẽ có dấu <code>// ...</code>.</li>
+          <li>Trước mỗi hàm quan trọng có một <strong>thẻ hàm</strong>: hàm chạy trên luồng nào, ai gọi nó, và từng tham số nghĩa là gì. Tham số nào đã giải thích rồi thì không giải thích lại.</li>
+          <li>Khi một listing cho thấy thân của một hàm thành viên, khai báo của các thành viên mà nó dùng được in <strong>ngay phía trên</strong>, trong một khung viền đứt, để bạn luôn biết kiểu của chúng.</li>
+          <li>Đoạn mã nào có tính toán (kích thước, chỉ số, cách chia việc) đều đi kèm một hộp <strong>ví dụ cụ thể</strong> màu xanh lá với con số thật.</li>
+          <li>Các viên gạch nền có phụ lục riêng ở cuối: macro thông điệp (1.A), job system (1.B), thread pool (1.C), các công cụ C++ như <code>std::move</code> và <code>std::atomic</code> (1.D), và phần so sánh với Godot (1.E).</li>
+        </ul>
+      </div>
+
+      <h2 id="how-many-threads"><span class="sec-num">1.1</span><span data-lang="en" class="lang-active">How many threads?</span><span data-lang="ja" >スレッドはいくつあるのか?</span><span data-lang="vi">Có bao nhiêu luồng?</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Before we dig in, let us count. When a Cocos game runs on Android or Windows, the question “how many threads does the engine use?” has a fairly modest answer, and that modesty is the first thing worth learning from. Figure 1.1 shows every thread and every channel between them.</p>
+      </div><div data-lang="ja" >
+        <p>掘り下げる前に、まず数えてみよう。Cocos のゲームが Android や Windows で動くとき、「エンジンはスレッドをいくつ使うのか」という問いへの答えはかなり控えめであり、その控えめさこそが最初に学ぶべきことである。図 1.1 に、すべてのスレッドとその間のすべての経路を示す。</p>
+</div>
+      <div data-lang="vi">
+        <p>Trước khi đi sâu, hãy đếm. Khi một game Cocos chạy trên Android hay Windows, câu hỏi “engine dùng bao nhiêu luồng” có một câu trả lời khá khiêm tốn, và chính sự khiêm tốn đó là điều đáng học đầu tiên. Hình 1.1 cho thấy mọi luồng và mọi kênh liên lạc giữa chúng.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 336" role="img" aria-label="Thread map of native Cocos">
+          <defs>
+            <marker id="ah-1-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+            <marker id="ahm-1-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+            <marker id="ahd-1-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-dev"/></marker>
+            <marker id="ahw-1-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-wrk"/></marker>
+          </defs>
+          <rect class="c-off" x="20" y="16" width="220" height="56" rx="8"/>
+          <rect class="c-off" x="440" y="16" width="220" height="56" rx="8"/>
+          <rect class="c-main" x="20" y="112" width="220" height="104" rx="10"/>
+          <rect class="c-dev" x="440" y="112" width="220" height="104" rx="10"/>
+          <rect class="c-wrk" x="20" y="270" width="420" height="54" rx="8"/>
+          <path class="ln-main" d="M242,142 H436" marker-end="url(#ahm-1-1)"/>
+          <path class="ln-dev dash" d="M438,190 H244" marker-end="url(#ahd-1-1)"/>
+          <path class="ln-main" d="M70,218 V266" marker-end="url(#ahm-1-1)"/>
+          <path class="ln-wrk" d="M200,268 V220" marker-end="url(#ahw-1-1)"/>
+          <path class="ln dash" d="M550,110 V76" marker-end="url(#ah-1-1)"/>
+          <text class="t-mono t-b" x="340" y="134" text-anchor="middle">MessageQueue</text>
+          <text class="t-mono t-s" x="78" y="247">pushTask()</text>
+          <text class="t-mono t-s" x="208" y="247">performFunctionInCocosThread()</text>
+          <text class="t-mono t-s" x="558" y="97">flushCommands</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b" x="130" y="38" text-anchor="middle">PhysX: 0 worker threads</text>
+            <text class="t-muted t-s" x="130" y="58" text-anchor="middle">simulation runs on the calling thread</text>
+            <text class="t-b" x="550" y="38" text-anchor="middle">Job system workers</text>
+            <text class="t-muted t-s" x="550" y="58" text-anchor="middle">OFF by default (DummyJobSystem)</text>
+            <text class="t-b" x="130" y="136" text-anchor="middle">Main thread</text>
+            <text class="t-muted" x="130" y="156" text-anchor="middle">(game thread)</text>
+            <text x="130" y="178" text-anchor="middle">JavaScript · scene · pipeline</text>
+            <text x="130" y="198" text-anchor="middle">records gfx commands</text>
+            <text class="t-b" x="550" y="136" text-anchor="middle">Device thread</text>
+            <text class="t-muted" x="550" y="156" text-anchor="middle">(render device thread)</text>
+            <text x="550" y="178" text-anchor="middle">executes every call into</text>
+            <text x="550" y="198" text-anchor="middle">Vulkan · Metal · GLES</text>
+            <text class="t-muted t-s" x="340" y="158" text-anchor="middle">one-way · lock-free on the hot path</text>
+            <text class="t-muted t-s" x="340" y="207" text-anchor="middle">semaphore: “frame done”</text>
+            <text class="t-b" x="230" y="292" text-anchor="middle">Helper threads</text>
+            <text class="t-muted t-s" x="230" y="311" text-anchor="middle">IO pool ×5 (image decoding) · HTTP pool ×4 · audio decoding</text>
+          </g><g data-lang="ja" >
+            <text class="t-b" x="130" y="38" text-anchor="middle">PhysX:ワーカースレッド 0</text>
+            <text class="t-muted t-s" x="130" y="58" text-anchor="middle">シミュレーションは呼び出し側で実行</text>
+            <text class="t-b" x="550" y="38" text-anchor="middle">ジョブシステムのワーカー</text>
+            <text class="t-muted t-s" x="550" y="58" text-anchor="middle">既定で OFF(DummyJobSystem)</text>
+            <text class="t-b" x="130" y="136" text-anchor="middle">メインスレッド</text>
+            <text class="t-muted" x="130" y="156" text-anchor="middle">(ゲームスレッド)</text>
+            <text x="130" y="178" text-anchor="middle">JavaScript · シーン · パイプライン</text>
+            <text x="130" y="198" text-anchor="middle">gfx コマンドを記録</text>
+            <text class="t-b" x="550" y="136" text-anchor="middle">デバイススレッド</text>
+            <text class="t-muted" x="550" y="156" text-anchor="middle">(レンダーデバイススレッド)</text>
+            <text x="550" y="178" text-anchor="middle">あらゆる呼び出しを実行</text>
+            <text x="550" y="198" text-anchor="middle">Vulkan · Metal · GLES</text>
+            <text class="t-muted t-s" x="340" y="158" text-anchor="middle">一方向 · ホットパスはロックフリー</text>
+            <text class="t-muted t-s" x="340" y="207" text-anchor="middle">セマフォ:「フレーム完了」</text>
+            <text class="t-b" x="230" y="292" text-anchor="middle">補助スレッド</text>
+            <text class="t-muted t-s" x="230" y="311" text-anchor="middle">IO プール ×5(画像デコード)· HTTP プール ×4 · 音声デコード</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b" x="130" y="38" text-anchor="middle">PhysX: 0 luồng worker</text>
+            <text class="t-muted t-s" x="130" y="58" text-anchor="middle">mô phỏng chạy trên luồng gọi nó</text>
+            <text class="t-b" x="550" y="38" text-anchor="middle">Worker của job system</text>
+            <text class="t-muted t-s" x="550" y="58" text-anchor="middle">TẮT mặc định (DummyJobSystem)</text>
+            <text class="t-b" x="130" y="136" text-anchor="middle">Luồng chính</text>
+            <text class="t-muted" x="130" y="156" text-anchor="middle">(luồng game)</text>
+            <text x="130" y="178" text-anchor="middle">JavaScript · scene · pipeline</text>
+            <text x="130" y="198" text-anchor="middle">ghi lại các lệnh đồ họa</text>
+            <text class="t-b" x="550" y="136" text-anchor="middle">Luồng thiết bị</text>
+            <text class="t-muted" x="550" y="156" text-anchor="middle">(device thread)</text>
+            <text x="550" y="178" text-anchor="middle">thực thi mọi lời gọi tới</text>
+            <text x="550" y="198" text-anchor="middle">Vulkan · Metal · GLES</text>
+            <text class="t-muted t-s" x="340" y="158" text-anchor="middle">một chiều · không khóa trên đường nóng</text>
+            <text class="t-muted t-s" x="340" y="207" text-anchor="middle">semaphore: “xong một khung”</text>
+            <text class="t-b" x="230" y="292" text-anchor="middle">Các luồng phụ</text>
+            <text class="t-muted t-s" x="230" y="311" text-anchor="middle">nhóm IO ×5 (giải mã ảnh) · nhóm HTTP ×4 · giải mã âm thanh</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.1: The threads of native Cocos and the channels between them. Dashed boxes exist in the source but do no parallel work by default.</span><span data-lang="ja" >図 1.1:ネイティブ Cocos のスレッドと、その間の経路。破線の箱はソースには存在するが、既定では並列の仕事をしない。</span><span data-lang="vi">Hình 1.1: Các luồng của Cocos native và các kênh liên lạc giữa chúng. Khung viền đứt có trong mã nguồn nhưng mặc định không làm việc song song nào.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Two things in this picture deserve attention. First, the dashed boxes. The job system exists in the source, with two backends, Taskflow and TBB, but in <code>templates/common/CMakeLists.txt</code> both <code>USE_JOB_SYSTEM_TASKFLOW</code> and <code>USE_JOB_SYSTEM_TBB</code> default to <code>OFF</code>. The engine then uses <code>DummyJobSystem</code>, whose thread count is fixed at one (Appendix 1.B takes it apart). Even PhysX is created with <code>PxDefaultCpuDispatcherCreate(0)</code>, meaning no worker threads at all.</p>
+        <p>Second, and more important: the pair “main thread – device thread” is the backbone of the whole system. The helper threads come and go; this pair runs side by side in every single frame, from the moment the game starts until it shuts down. Most of this chapter revolves around the arrow between them.</p>
+        <p>Why split the work this way? Think about what a frame costs. The main thread has to run the game logic in JavaScript, which the V8 virtual machine only allows on a single thread. It cannot be divided up. But the job of “talking to the driver” (calling <code>vkCmdDraw</code>, <code>glDrawElements</code>, switching pipeline state, uploading buffers) is a sizeable chunk of work too, especially with OpenGL ES, where the driver does a great deal behind every call. And that chunk has one wonderful property: it hardly ever needs to read anything back from the game. All it needs is a list saying “please do these things”. That list is the ticket passed through the hatch.</p>
+      </div><div data-lang="ja" >
+        <p>この図で注目すべき点が二つある。一つ目は破線の箱だ。ジョブシステム(job system)はソースに存在し、Taskflow と TBB という二つのバックエンドを持つが、<code>templates/common/CMakeLists.txt</code> では <code>USE_JOB_SYSTEM_TASKFLOW</code> と <code>USE_JOB_SYSTEM_TBB</code> のどちらも既定値が <code>OFF</code> である。するとエンジンは <code>DummyJobSystem</code> を使い、そのスレッド数は 1 に固定される(付録 1.B で分解する)。PhysX でさえ <code>PxDefaultCpuDispatcherCreate(0)</code> で生成されており、ワーカースレッドはまったくない。</p>
+        <p>二つ目は、より重要な点である。「メインスレッド – デバイススレッド」という組がシステム全体の背骨なのだ。補助スレッドは現れては消えるが、この組はゲームの起動から終了まで、あらゆるフレームで並んで走り続ける。本章の大部分は、この二つの間の矢印をめぐる話である。</p>
+        <p>なぜこのように仕事を分けるのか。1 フレームのコストを考えてみよう。メインスレッドは JavaScript でゲームロジックを実行しなければならず、V8 仮想マシンはそれを単一のスレッドでしか許さない。分割はできない。しかし「ドライバと話す」仕事(<code>vkCmdDraw</code> や <code>glDrawElements</code> の呼び出し、パイプラインステートの切り替え、バッファのアップロード)も、かなりの量の仕事である。とりわけ OpenGL ES では、呼び出しの一つひとつの裏でドライバが多くのことをこなす。そしてこの仕事には素晴らしい性質が一つある。ゲーム側から何かを読み戻す必要がほとんどないのだ。必要なのは「これらをやってください」というリストだけである。そのリストこそが、受け渡し口を通る伝票なのである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Có hai điều đáng chú ý trong hình này. Thứ nhất, những khung viền đứt. Job system có mặt trong mã nguồn, với hai backend Taskflow và TBB, nhưng trong <code>templates/common/CMakeLists.txt</code> cả hai tùy chọn <code>USE_JOB_SYSTEM_TASKFLOW</code> và <code>USE_JOB_SYSTEM_TBB</code> đều mặc định là <code>OFF</code>. Khi đó engine dùng <code>DummyJobSystem</code>, với số luồng cố định bằng một (Phụ lục 1.B sẽ mổ xẻ nó). Ngay cả PhysX cũng được tạo với <code>PxDefaultCpuDispatcherCreate(0)</code>, nghĩa là không có worker nào.</p>
+        <p>Thứ hai, và quan trọng hơn: cặp “luồng chính – luồng thiết bị” là xương sống của cả hệ thống. Các luồng phụ chạy ra chạy vào; còn cặp này thì chạy song song với nhau trong suốt từng khung hình, từ lúc game mở lên cho đến khi tắt. Phần lớn chương sẽ xoay quanh mũi tên nối hai luồng ấy.</p>
+        <p>Vì sao lại chọn cách chia này? Hãy nghĩ về chi phí của một khung hình. Luồng chính phải chạy logic game bằng JavaScript, thứ mà máy ảo V8 chỉ cho phép chạy trên một luồng. Nó không thể chia nhỏ ra được. Nhưng phần việc “nói chuyện với driver”, tức là gọi <code>vkCmdDraw</code>, <code>glDrawElements</code>, đổi pipeline state, upload buffer, lại là một khối việc khá lớn, nhất là với OpenGL ES, nơi driver làm rất nhiều thứ phía sau mỗi lời gọi. Khối việc này lại có một đặc điểm tuyệt vời: nó gần như không cần đọc lại gì từ game. Nó chỉ cần một danh sách “hãy làm những việc này”. Đó chính là tờ phiếu chuyền qua ô cửa.</p>
+      </div>
+
+      <h2 id="agent-and-actor"><span class="sec-num">1.2</span><span data-lang="en" class="lang-active">Agents and actors</span><span data-lang="ja" >エージェントとアクター</span><span data-lang="vi">Agent và actor</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>If you have read through the <code>gfx-base</code> layer of Cocos, you know that the whole renderer talks to an abstract interface: <code>gfx::Device</code>, <code>gfx::Buffer</code>, <code>gfx::CommandBuffer</code>… Each backend (<code>gfx-vulkan</code>, <code>gfx-metal</code>, <code>gfx-gles3</code>…) implements that interface. The question, then, is how to slip a new thread in between without changing a single line of either the render pipeline or the backends.</p>
+      </div><div data-lang="ja" >
+        <p>Cocos の <code>gfx-base</code> 層を読んだことがあれば、レンダラ全体が抽象インターフェース <code>gfx::Device</code>、<code>gfx::Buffer</code>、<code>gfx::CommandBuffer</code>… と話していることを知っているだろう。各バックエンド(<code>gfx-vulkan</code>、<code>gfx-metal</code>、<code>gfx-gles3</code>…)がそのインターフェースを実装する。では問題は、レンダーパイプラインにもバックエンドにも一行も手を加えずに、どうやってその間に新しいスレッドを差し込むか、である。</p>
+</div>
+      <div data-lang="vi">
+        <p>Nếu bạn đã đọc qua tầng <code>gfx-base</code> của Cocos, bạn biết rằng toàn bộ renderer nói chuyện với một interface trừu tượng: <code>gfx::Device</code>, <code>gfx::Buffer</code>, <code>gfx::CommandBuffer</code>… Mỗi backend (<code>gfx-vulkan</code>, <code>gfx-metal</code>, <code>gfx-gles3</code>…) hiện thực interface đó. Câu hỏi đặt ra là: làm sao chèn một luồng mới vào giữa mà không phải sửa một dòng nào của render pipeline lẫn của các backend?</p>
+      </div>
+
+      <h3 id="nesting-dolls"><span class="sec-num">1.2.1</span><span data-lang="en" class="lang-active">Three nesting dolls</span><span data-lang="ja" >三つの入れ子人形</span><span data-lang="vi">Ba lớp búp bê Nga</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Cocos answers with a wrapper. It is fitted in exactly one place, when the device is created:</p>
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;typename DeviceCtor&gt; static bool DeviceManager::tryCreate(const DeviceInfo &amp;info, Device **pDevice)</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/GFXDeviceManager.h</code> · <b>Thread:</b> main, once at start-up · <b>Called by:</b> <code>DeviceManager::create</code>, which tries the backends in order (Vulkan, then Metal, then GLES3, then GLES2, then an empty device) and stops at the first that initialises.</p>
+          <dl>
+            <dt>DeviceCtor</dt><dd>The concrete backend class to try, e.g. <code>CCVKDevice</code> or <code>GLES3Device</code>. A template parameter, so the backend is picked at compile time.</dd>
+            <dt>info</dt><dd>Start-up settings for the device: binding layout, window handle and so on. Passed straight through to <code>initialize</code>.</dd>
+            <dt>pDevice</dt><dd>Out-parameter. On success it receives the <em>outermost</em> wrapper, which is what the rest of the engine will use.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>Cocos の答えはラッパーである。それはデバイスを生成するときの、ただ一か所で取り付けられる:</p>
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;typename DeviceCtor&gt; static bool DeviceManager::tryCreate(const DeviceInfo &amp;info, Device **pDevice)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>renderer/GFXDeviceManager.h</code> · <b>スレッド:</b> メイン、起動時に一度 · <b>呼び出し元:</b> <code>DeviceManager::create</code>。バックエンドを順に(Vulkan、Metal、GLES3、GLES2、最後に空のデバイス)試し、最初に初期化に成功したところで止まる。</p>
+          <dl>
+            <dt>DeviceCtor</dt><dd>試す具体的なバックエンドクラス。例えば <code>CCVKDevice</code> や <code>GLES3Device</code>。テンプレートパラメータなので、バックエンドはコンパイル時に選ばれる。</dd>
+            <dt>info</dt><dd>デバイスの起動設定。バインディングレイアウト、ウィンドウハンドルなど。そのまま <code>initialize</code> に渡される。</dd>
+            <dt>pDevice</dt><dd>出力パラメータ。成功すると<em>最も外側</em>のラッパーを受け取り、エンジンの残りの部分はそれを使う。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Câu trả lời của Cocos là một lớp vỏ. Nó được lắp vào đúng một chỗ, lúc tạo thiết bị:</p>
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;typename DeviceCtor&gt; static bool DeviceManager::tryCreate(const DeviceInfo &amp;info, Device **pDevice)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/GFXDeviceManager.h</code> · <b>Luồng:</b> luồng chính, một lần lúc khởi động · <b>Được gọi bởi:</b> <code>DeviceManager::create</code>, hàm thử lần lượt từng backend (Vulkan, rồi Metal, rồi GLES3, GLES2, cuối cùng là thiết bị rỗng) và dừng ở backend đầu tiên khởi tạo được.</p>
+          <dl>
+            <dt>DeviceCtor</dt><dd>Lớp backend cụ thể cần thử, ví dụ <code>CCVKDevice</code> hay <code>GLES3Device</code>. Đây là tham số template, nên backend được chọn lúc biên dịch.</dd>
+            <dt>info</dt><dd>Thông số khởi động thiết bị: bố cục binding, handle cửa sổ, v.v. Được chuyển thẳng xuống <code>initialize</code>.</dd>
+            <dt>pDevice</dt><dd>Tham số đầu ra. Khi thành công, nó nhận lớp vỏ <em>ngoài cùng</em>, chính là thứ mà phần còn lại của engine sẽ dùng.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (renderer/GFXDeviceManager.h)
+class DeviceManager final {
+    static constexpr bool DETACH_DEVICE_THREAD{true};
+    static constexpr bool FORCE_DISABLE_VALIDATION{false};
+    static constexpr bool FORCE_ENABLE_VALIDATION{false};
+
+    static bool isDetachDeviceThread() {
+        // false in the GLES + XR/AR builds, see §1.9.1
+        return DETACH_DEVICE_THREAD &amp;&amp;
+               Device::isSupportDetachDeviceThread;
+    }
+};</code></pre>
+<pre><code>template &lt;typename DeviceCtor&gt;
+static bool tryCreate(const DeviceInfo &amp;info, Device **pDevice) {
+    Device *device = ccnew DeviceCtor;          // e.g. CCVKDevice
+
+    if (isDetachDeviceThread()) {
+        // wrap in the multithreading layer
+        device = ccnew gfx::DeviceAgent(device);
+    }
+
+    if ((CC_DEBUG &gt; 0 &amp;&amp; !FORCE_DISABLE_VALIDATION) ||
+        FORCE_ENABLE_VALIDATION) {
+        // wrap in the validation layer
+        device = ccnew gfx::DeviceValidator(device);
+    }
+
+    if (!device-&gt;initialize(info)) { /* ... */ }
+    *pDevice = device;
+    return true;
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(renderer/GFXDeviceManager.h)
+class DeviceManager final {
+    static constexpr bool DETACH_DEVICE_THREAD{true};
+    static constexpr bool FORCE_DISABLE_VALIDATION{false};
+    static constexpr bool FORCE_ENABLE_VALIDATION{false};
+
+    static bool isDetachDeviceThread() {
+        // GLES + XR/AR ビルドでは false。§1.9.1 参照
+        return DETACH_DEVICE_THREAD &amp;&amp;
+               Device::isSupportDetachDeviceThread;
+    }
+};</code></pre>
+<pre><code>template &lt;typename DeviceCtor&gt;
+static bool tryCreate(const DeviceInfo &amp;info, Device **pDevice) {
+    Device *device = ccnew DeviceCtor;          // 例: CCVKDevice
+
+    if (isDetachDeviceThread()) {
+        // マルチスレッド層で包む
+        device = ccnew gfx::DeviceAgent(device);
+    }
+
+    if ((CC_DEBUG &gt; 0 &amp;&amp; !FORCE_DISABLE_VALIDATION) ||
+        FORCE_ENABLE_VALIDATION) {
+        // 検証層で包む
+        device = ccnew gfx::DeviceValidator(device);
+    }
+
+    if (!device-&gt;initialize(info)) { /* ... */ }
+    *pDevice = device;
+    return true;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (renderer/GFXDeviceManager.h)
+class DeviceManager final {
+    static constexpr bool DETACH_DEVICE_THREAD{true};
+    static constexpr bool FORCE_DISABLE_VALIDATION{false};
+    static constexpr bool FORCE_ENABLE_VALIDATION{false};
+
+    static bool isDetachDeviceThread() {
+        // false ở các bản build GLES + XR/AR, xem §1.9.1
+        return DETACH_DEVICE_THREAD &amp;&amp;
+               Device::isSupportDetachDeviceThread;
+    }
+};</code></pre>
+<pre><code>template &lt;typename DeviceCtor&gt;
+static bool tryCreate(const DeviceInfo &amp;info, Device **pDevice) {
+    Device *device = ccnew DeviceCtor;          // ví dụ: CCVKDevice
+
+    if (isDetachDeviceThread()) {
+        // bọc thêm lớp đa luồng
+        device = ccnew gfx::DeviceAgent(device);
+    }
+
+    if ((CC_DEBUG &gt; 0 &amp;&amp; !FORCE_DISABLE_VALIDATION) ||
+        FORCE_ENABLE_VALIDATION) {
+        // bọc thêm lớp kiểm tra
+        device = ccnew gfx::DeviceValidator(device);
+    }
+
+    if (!device-&gt;initialize(info)) { /* ... */ }
+    *pDevice = device;
+    return true;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.1: Backend, then agent, then validator</span><span data-lang="ja" >リスト 1.1:バックエンド、次にエージェント、次にバリデータ</span><span data-lang="vi">Listing 1.1: Backend, rồi agent, rồi validator</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 196" role="img" aria-label="Device wrappers nested like dolls">
+          <defs>
+            <marker id="ah-1-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-off" x="16" y="14" width="440" height="168" rx="12"/>
+          <rect class="c-main" x="34" y="54" width="404" height="114" rx="10"/>
+          <rect class="c-dev" x="52" y="98" width="368" height="56" rx="8"/>
+          <rect class="box" x="496" y="14" width="168" height="48" rx="8"/>
+          <path class="ln" d="M580,62 V96 Q580,104 572,104 H460" marker-end="url(#ah-1-2)"/>
+          <text class="t-mono t-b" x="30" y="38">DeviceValidator</text>
+          <text class="t-mono t-b" x="48" y="78">DeviceAgent</text>
+          <text class="t-mono" x="236" y="121" text-anchor="middle">CCVKDevice · CCMTLDevice · GLES3Device</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-muted t-s" x="160" y="38">debug builds only: checks every call</text>
+            <text class="t-muted t-s" x="146" y="78">multithreading layer, used on the main thread</text>
+            <text class="t-s" x="236" y="141" text-anchor="middle">the actor: only the device thread touches it</text>
+            <text class="t-b" x="580" y="35" text-anchor="middle">Render pipeline</text>
+            <text class="t-muted t-s" x="580" y="52" text-anchor="middle">holds a gfx::Device*</text>
+            <text class="t-muted t-s" x="490" y="134">All three layers inherit</text>
+            <text class="t-muted t-s" x="490" y="150">gfx::Device, so the pipeline</text>
+            <text class="t-muted t-s" x="490" y="166">cannot tell them apart.</text>
+          </g><g data-lang="ja" >
+            <text class="t-muted t-s" x="160" y="38">デバッグビルドのみ:全呼び出しを検査</text>
+            <text class="t-muted t-s" x="146" y="78">マルチスレッド層。メインスレッドが使う</text>
+            <text class="t-s" x="236" y="141" text-anchor="middle">アクター:デバイススレッドだけが触る</text>
+            <text class="t-b" x="580" y="35" text-anchor="middle">レンダーパイプライン</text>
+            <text class="t-muted t-s" x="580" y="52" text-anchor="middle">gfx::Device* を保持</text>
+            <text class="t-muted t-s" x="490" y="134">三つの層はどれも</text>
+            <text class="t-muted t-s" x="490" y="150">gfx::Device を継承するので、</text>
+            <text class="t-muted t-s" x="490" y="166">パイプラインには区別できない。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-muted t-s" x="160" y="38">chỉ ở bản debug: kiểm tra mọi lời gọi</text>
+            <text class="t-muted t-s" x="146" y="78">lớp đa luồng, được dùng trên luồng chính</text>
+            <text class="t-s" x="236" y="141" text-anchor="middle">actor: chỉ luồng thiết bị được chạm vào</text>
+            <text class="t-b" x="580" y="35" text-anchor="middle">Render pipeline</text>
+            <text class="t-muted t-s" x="580" y="52" text-anchor="middle">giữ một gfx::Device*</text>
+            <text class="t-muted t-s" x="490" y="134">Cả ba lớp đều kế thừa</text>
+            <text class="t-muted t-s" x="490" y="150">gfx::Device, nên pipeline</text>
+            <text class="t-muted t-s" x="490" y="166">không phân biệt được.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.2: What the rest of the engine receives is a set of nesting dolls</span><span data-lang="ja" >図 1.2:エンジンの残りの部分が受け取るのは、入れ子人形のセットである</span><span data-lang="vi">Hình 1.2: Thứ mà phần còn lại của engine nhận được là một chồng búp bê Nga</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>The graphics device that the rest of the engine receives is a set of nesting dolls (Figure 1.2): the outermost is the validator (debug builds only), the middle one is the <em>agent</em>, and the innermost is the real backend, which Cocos calls the <em>actor</em>. All three inherit the same <code>gfx::Device</code> interface, so the render pipeline has no idea which layer it is talking to.</p>
+      </div><div data-lang="ja" >
+        <p>エンジンの残りの部分が受け取るグラフィックスデバイスは、入れ子人形のセットである(図 1.2)。いちばん外側がバリデータ(デバッグビルドのみ)、真ん中が<em>エージェント</em>(agent)、いちばん内側が本物のバックエンドで、Cocos はこれを<em>アクター</em>(actor)と呼ぶ。三つとも同じ <code>gfx::Device</code> インターフェースを継承しているので、レンダーパイプラインは自分がどの層と話しているのかまったく知らない。</p>
+</div>
+      <div data-lang="vi">
+        <p>Thiết bị đồ họa mà phần còn lại của engine nhận được là một chồng búp bê Nga (Hình 1.2): lớp ngoài cùng là validator (chỉ có ở bản debug), lớp giữa là <em>agent</em>, lớp trong cùng là backend thật, mà Cocos gọi là <em>actor</em>. Ba lớp đều kế thừa cùng một interface <code>gfx::Device</code>, nên render pipeline không hề biết mình đang nói chuyện với lớp nào.</p>
+      </div>
+
+      <h3 id="agent-template"><span class="sec-num">1.2.2</span><span data-lang="en" class="lang-active">The Agent template</span><span data-lang="ja" >Agent テンプレート</span><span data-lang="vi">Khuôn mẫu Agent</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The common template for every agent lives in <code>base/Agent.h</code>, and it is surprisingly short:</p>
+<figure>
+<pre><code>template &lt;typename Actor&gt;
+class Agent : public Actor {             // an Agent IS an Actor ...
+public:
+    explicit Agent(Actor *const actor) noexcept
+    : Actor(), _actor(actor) {}
+    inline Actor *getActor() const noexcept { return _actor; }
+
+    Agent(Agent const &amp;) = delete;       // never copied or moved
+    Agent &amp;operator=(Agent const &amp;) = delete;
+protected:
+    Actor *_actor{nullptr};              // ... and HOLDS an Actor
+};</code></pre>
+          <figcaption class="figure-caption">Listing 1.2: An agent both <em>is</em> an Actor and <em>holds</em> an Actor</figcaption>
+        </figure>
+        <p>A <code>BufferAgent</code> (declared as <code>class BufferAgent final : public Agent&lt;Buffer&gt;</code>) both <em>is</em> a <code>gfx::Buffer</code>, so it can be passed around like any other buffer, and <em>holds</em> a pointer to the backend’s real <code>gfx::Buffer</code>. The <code>renderer/gfx-agent/</code> folder has one agent per object type: <code>DeviceAgent</code>, <code>BufferAgent</code>, <code>TextureAgent</code>, <code>CommandBufferAgent</code>, <code>ShaderAgent</code>, and so on.</p>
+      </div><div data-lang="ja" >
+        <p>すべてのエージェントに共通するテンプレートは <code>base/Agent.h</code> にあり、驚くほど短い:</p>
+<figure>
+<pre><code>template &lt;typename Actor&gt;
+class Agent : public Actor {             // Agent は Actor「である」...
+public:
+    explicit Agent(Actor *const actor) noexcept
+    : Actor(), _actor(actor) {}
+    inline Actor *getActor() const noexcept { return _actor; }
+
+    Agent(Agent const &amp;) = delete;       // コピーもムーブもしない
+    Agent &amp;operator=(Agent const &amp;) = delete;
+protected:
+    Actor *_actor{nullptr};              // ...そして Actor を「持つ」
+};</code></pre>
+          <figcaption class="figure-caption">リスト 1.2:エージェントは Actor <em>である</em>と同時に Actor を<em>持つ</em></figcaption>
+        </figure>
+        <p><code>BufferAgent</code>(<code>class BufferAgent final : public Agent&lt;Buffer&gt;</code> と宣言されている)は <code>gfx::Buffer</code> <em>である</em>ので他のバッファと同じように受け渡しでき、同時にバックエンドの本物の <code>gfx::Buffer</code> へのポインタを<em>持つ</em>。<code>renderer/gfx-agent/</code> フォルダにはオブジェクトの種類ごとにエージェントが一つずつある。<code>DeviceAgent</code>、<code>BufferAgent</code>、<code>TextureAgent</code>、<code>CommandBufferAgent</code>、<code>ShaderAgent</code> などだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Khuôn mẫu chung cho mọi agent nằm trong <code>base/Agent.h</code>, và nó ngắn đến bất ngờ:</p>
+        <figure>
+<pre><code>template &lt;typename Actor&gt;
+class Agent : public Actor {             // Agent LÀ một Actor ...
+public:
+    explicit Agent(Actor *const actor) noexcept
+    : Actor(), _actor(actor) {}
+    inline Actor *getActor() const noexcept { return _actor; }
+
+    // không bao giờ sao chép hay di chuyển
+    Agent(Agent const &amp;) = delete;
+    Agent &amp;operator=(Agent const &amp;) = delete;
+protected:
+    Actor *_actor{nullptr};              // ... và GIỮ một Actor
+};</code></pre>
+          <figcaption class="figure-caption">Listing 1.2: Agent vừa <em>là</em> một Actor, vừa <em>giữ</em> một Actor</figcaption>
+        </figure>
+        <p>Một <code>BufferAgent</code> (khai báo là <code>class BufferAgent final : public Agent&lt;Buffer&gt;</code>) vừa <em>là</em> một <code>gfx::Buffer</code>, để được truyền đi khắp nơi như mọi buffer khác, vừa <em>giữ</em> một con trỏ tới <code>gfx::Buffer</code> thật của backend. Thư mục <code>renderer/gfx-agent/</code> có một agent cho mỗi loại đối tượng: <code>DeviceAgent</code>, <code>BufferAgent</code>, <code>TextureAgent</code>, <code>CommandBufferAgent</code>, <code>ShaderAgent</code>, và cứ thế.</p>
+      </div>
+
+      <h3 id="one-call-two-threads"><span class="sec-num">1.2.3</span><span data-lang="en" class="lang-active">One call, two threads</span><span data-lang="ja" >一つの呼び出し、二つのスレッド</span><span data-lang="vi">Một lời gọi, hai luồng</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>There is an unwritten rule here that matters a great deal, and if you remember only one thing from this section, remember this: <strong>once it has been created, an actor is only ever touched from the device thread</strong>. The main thread works only with agents. When the main thread calls <code>bufferAgent-&gt;update(data, size)</code>, the agent does not call <code>_actor-&gt;update(...)</code> right away. It copies the data, writes a ticket saying “call <code>update</code> on this actor, with this copy”, drops the ticket into the queue and returns. The real work happens later, on the other thread (Figure 1.3).</p>
+      </div><div data-lang="ja" >
+        <p>ここには非常に重要な不文律がある。この節から一つだけ覚えるなら、これを覚えてほしい。<strong>アクターは、生成されたあとはデバイススレッドからしか触られない</strong>。メインスレッドが扱うのはエージェントだけである。メインスレッドが <code>bufferAgent-&gt;update(data, size)</code> を呼んでも、エージェントはすぐに <code>_actor-&gt;update(...)</code> を呼ぶわけではない。データをコピーし、「このアクターに対して、このコピーで <code>update</code> を呼べ」という伝票を書き、それをキューに放り込んで戻る。本当の仕事は後で、もう一方のスレッドで行われる(図 1.3)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Có một quy tắc ngầm rất quan trọng ở đây, và nếu bạn chỉ nhớ một điều từ phần này, hãy nhớ điều này: <strong>sau khi được tạo ra, actor chỉ được chạm vào từ luồng thiết bị</strong>. Luồng chính chỉ làm việc với agent. Khi luồng chính gọi <code>bufferAgent-&gt;update(data, size)</code>, agent không gọi <code>_actor-&gt;update(...)</code> ngay. Nó chép dữ liệu, viết một tờ phiếu “hãy gọi <code>update</code> trên actor này, với bản sao này”, đặt phiếu vào hàng đợi rồi trả về. Việc thật diễn ra sau đó, trên luồng kia (Hình 1.3).</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 262" role="img" aria-label="One buffer update crossing two threads">
+          <defs>
+            <marker id="ah-1-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="lane" x="0" y="8" width="680" height="88" rx="8"/>
+          <rect class="lane" x="0" y="166" width="680" height="88" rx="8"/>
+          <rect class="c-main" x="14" y="44" width="196" height="38" rx="6"/>
+          <rect class="c-main" x="240" y="44" width="196" height="38" rx="6"/>
+          <rect class="c-main" x="466" y="44" width="200" height="38" rx="6"/>
+          <path class="ln" d="M212,63 H236" marker-end="url(#ah-1-3)"/>
+          <path class="ln" d="M438,63 H462" marker-end="url(#ah-1-3)"/>
+          <rect class="c-free" x="120" y="114" width="60" height="30"/>
+          <rect class="c-data" x="180" y="114" width="120" height="30"/>
+          <rect class="c-main" x="300" y="114" width="140" height="30"/>
+          <rect class="c-free" x="440" y="114" width="120" height="30"/>
+          <text class="t-mono t-s t-muted" x="14" y="134">MessageQueue</text>
+          <text class="t-muted" x="150" y="134" text-anchor="middle">…</text>
+          <text class="t-muted" x="500" y="134" text-anchor="middle">…</text>
+          <text class="t-mono t-s" x="370" y="134" text-anchor="middle">BufferUpdate</text>
+          <path class="ln" d="M338,84 Q338,100 260,112" marker-end="url(#ah-1-3)"/>
+          <path class="ln" d="M566,84 Q566,104 400,112" marker-end="url(#ah-1-3)"/>
+          <path class="ln dash" d="M370,146 Q370,176 116,198" marker-end="url(#ah-1-3)"/>
+          <rect class="c-dev" x="14" y="202" width="196" height="38" rx="6"/>
+          <rect class="c-dev" x="240" y="202" width="196" height="38" rx="6"/>
+          <rect class="c-dev" x="466" y="202" width="200" height="38" rx="6"/>
+          <path class="ln" d="M212,221 H236" marker-end="url(#ah-1-3)"/>
+          <path class="ln" d="M438,221 H462" marker-end="url(#ah-1-3)"/>
+          <text class="t-mono t-s" x="112" y="67" text-anchor="middle">bufferAgent-&gt;update()</text>
+          <text class="t-mono t-s" x="338" y="225" text-anchor="middle">actor-&gt;update(copy)</text>
+          <text class="t-mono t-s" x="566" y="225" text-anchor="middle">glBufferSubData / vkCmd…</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="14" y="28">Main thread: returns in microseconds</text>
+            <text class="t-s" x="338" y="67" text-anchor="middle">copy the data into the queue</text>
+            <text class="t-s" x="566" y="67" text-anchor="middle">append a BufferUpdate ticket</text>
+            <text class="t-s" x="240" y="134" text-anchor="middle">copy of data</text>
+            <text class="t-b t-s" x="666" y="186" text-anchor="end">Device thread: later, in queue order</text>
+            <text class="t-s" x="112" y="225" text-anchor="middle">read the ticket</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="14" y="28">メインスレッド:数マイクロ秒で戻る</text>
+            <text class="t-s" x="338" y="67" text-anchor="middle">データをキューにコピー</text>
+            <text class="t-s" x="566" y="67" text-anchor="middle">BufferUpdate 伝票を追加</text>
+            <text class="t-s" x="240" y="134" text-anchor="middle">データのコピー</text>
+            <text class="t-b t-s" x="666" y="186" text-anchor="end">デバイススレッド:後で、キューの順に</text>
+            <text class="t-s" x="112" y="225" text-anchor="middle">伝票を読む</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="14" y="28">Luồng chính: trả về sau vài micro giây</text>
+            <text class="t-s" x="338" y="67" text-anchor="middle">chép dữ liệu vào hàng đợi</text>
+            <text class="t-s" x="566" y="67" text-anchor="middle">thêm phiếu BufferUpdate</text>
+            <text class="t-s" x="240" y="134" text-anchor="middle">bản sao dữ liệu</text>
+            <text class="t-b t-s" x="666" y="186" text-anchor="end">Luồng thiết bị: lúc sau, theo thứ tự hàng đợi</text>
+            <text class="t-s" x="112" y="225" text-anchor="middle">đọc tờ phiếu</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.3: One <code>update()</code> call is split into “record” on the main thread and “execute” on the device thread</span><span data-lang="ja" >図 1.3:一回の <code>update()</code> 呼び出しは、メインスレッドでの「記録」とデバイススレッドでの「実行」に分かれる</span><span data-lang="vi">Hình 1.3: Một lời gọi <code>update()</code> được tách thành “ghi lại” trên luồng chính và “thực thi” trên luồng thiết bị</span></figcaption>
+      </figure>
+
+      <h3 id="copy-ahead"><span class="sec-num">1.2.4</span><span data-lang="en" class="lang-active">Copy ahead what the main thread will ask</span><span data-lang="ja" >メインスレッドが尋ねることは先にコピーしておく</span><span data-lang="vi">Chép trước những gì luồng chính sẽ hỏi</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>But what about questions the main thread needs answered immediately? How big is this buffer? Does the device support this texture format? If every such question had to send a ticket to the device thread and wait for the reply, every benefit of splitting the threads would evaporate. Cocos solves this by letting the agent <em>keep its own copy</em> of every piece of descriptive information that never changes. <code>Buffer::initialize</code> stores <code>_size</code>, <code>_usage</code>, <code>_stride</code>… on the agent object itself before calling <code>doInit</code>. And <code>DeviceAgent::doInit</code> copies the device’s whole capability table across:</p>
+        <div class="fn-card">
+          <p class="fn-sig">bool DeviceAgent::doInit(const DeviceInfo &amp;info) override</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-agent/DeviceAgent.cpp</code> · <b>Thread:</b> main, once · <b>Called by:</b> <code>Device::initialize</code>, from <code>tryCreate</code> in Listing 1.1. When it starts, no device thread exists yet.</p>
+          <dl>
+            <dt>info</dt><dd>The same <code>DeviceInfo</code> as in Listing 1.1, passed on to the actor.</dd>
+            <dt>return</dt><dd><code>false</code> if the backend failed to start; <code>tryCreate</code> then moves on to the next backend.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>では、メインスレッドがすぐに答えを必要とする問いはどうするのか。このバッファの大きさは? デバイスはこのテクスチャフォーマットをサポートしているか? そうした問いのたびにデバイススレッドへ伝票を送って返事を待たなければならないとしたら、スレッドを分けた利点はすべて消えてしまう。Cocos はこれを、変わることのない記述情報をエージェントに<em>自分用のコピーとして持たせる</em>ことで解決している。<code>Buffer::initialize</code> は <code>doInit</code> を呼ぶ前に <code>_size</code>、<code>_usage</code>、<code>_stride</code>… をエージェントオブジェクト自身に保存する。そして <code>DeviceAgent::doInit</code> はデバイスの能力表を丸ごと写し取る:</p>
+        <div class="fn-card">
+          <p class="fn-sig">bool DeviceAgent::doInit(const DeviceInfo &amp;info) override</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>renderer/gfx-agent/DeviceAgent.cpp</code> · <b>スレッド:</b> メイン、一度だけ · <b>呼び出し元:</b> <code>Device::initialize</code>(リスト 1.1 の <code>tryCreate</code> から)。開始時点ではデバイススレッドはまだ存在しない。</p>
+          <dl>
+            <dt>info</dt><dd>リスト 1.1 と同じ <code>DeviceInfo</code>。アクターにそのまま渡される。</dd>
+            <dt>return</dt><dd>バックエンドの起動に失敗したら <code>false</code>。その場合 <code>tryCreate</code> は次のバックエンドに進む。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Nhưng còn những câu hỏi mà luồng chính cần trả lời ngay thì sao? Buffer này lớn bao nhiêu? Thiết bị có hỗ trợ định dạng texture này không? Nếu mỗi câu hỏi như vậy phải gửi phiếu sang luồng thiết bị rồi ngồi chờ trả lời, mọi lợi ích của việc tách luồng sẽ tan biến. Cocos giải quyết bằng cách để agent <em>tự giữ bản sao</em> của mọi thông tin mô tả không đổi. <code>Buffer::initialize</code> ghi <code>_size</code>, <code>_usage</code>, <code>_stride</code>… vào chính đối tượng agent trước khi gọi <code>doInit</code>. Còn <code>DeviceAgent::doInit</code> chép hẳn bảng khả năng của thiết bị sang:</p>
+        <div class="fn-card">
+          <p class="fn-sig">bool DeviceAgent::doInit(const DeviceInfo &amp;info) override</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-agent/DeviceAgent.cpp</code> · <b>Luồng:</b> luồng chính, một lần · <b>Được gọi bởi:</b> <code>Device::initialize</code>, từ <code>tryCreate</code> ở Listing 1.1. Lúc hàm bắt đầu, luồng thiết bị chưa tồn tại.</p>
+          <dl>
+            <dt>info</dt><dd>Chính <code>DeviceInfo</code> ở Listing 1.1, được chuyển tiếp cho actor.</dd>
+            <dt>trả về</dt><dd><code>false</code> nếu backend không khởi động được; khi đó <code>tryCreate</code> chuyển sang backend tiếp theo.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below
+// inherited from gfx::Device (renderer/gfx-base/GFXDevice.h)
+API            _api{API::UNKNOWN};     // VULKAN, METAL, GLES3...
+ccstd::string  _deviceName;
+DeviceCaps     _caps;                  // limits: max texture size...
+ccstd::array&lt;bool, Feature::COUNT&gt;          _features;
+ccstd::array&lt;FormatFeature, Format::COUNT&gt; _formatFeatures;
+// declared in DeviceAgent (renderer/gfx-agent/DeviceAgent.h)
+Device       *_actor;                  // from Agent&lt;Device&gt;
+MessageQueue *_mainMessageQueue{nullptr};
+bool          _multithreaded{false};</code></pre>
+<pre><code>bool DeviceAgent::doInit(const DeviceInfo &amp;info) {
+    // backend init: still on the main thread
+    if (!_actor-&gt;initialize(info)) return false;
+    _api        = _actor-&gt;getGfxAPI();
+    _deviceName = _actor-&gt;getDeviceName();
+    _caps       = _actor-&gt;_caps;
+    memcpy(_features.data(), _actor-&gt;_features.data(), /*...*/);
+    memcpy(_formatFeatures.data(),
+           _actor-&gt;_formatFeatures.data(), /* ... */);
+
+    _mainMessageQueue = ccnew MessageQueue;
+    // ...
+    setMultithreaded(true);   // only from here on are threads split
+    return true;
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言
+// gfx::Device から継承(renderer/gfx-base/GFXDevice.h)
+API            _api{API::UNKNOWN};     // VULKAN, METAL, GLES3...
+ccstd::string  _deviceName;
+DeviceCaps     _caps;                  // 上限: 最大テクスチャ寸法...
+ccstd::array&lt;bool, Feature::COUNT&gt;          _features;
+ccstd::array&lt;FormatFeature, Format::COUNT&gt; _formatFeatures;
+// DeviceAgent で宣言(renderer/gfx-agent/DeviceAgent.h)
+Device       *_actor;                  // Agent&lt;Device&gt; から
+MessageQueue *_mainMessageQueue{nullptr};
+bool          _multithreaded{false};</code></pre>
+<pre><code>bool DeviceAgent::doInit(const DeviceInfo &amp;info) {
+    // バックエンドの初期化: まだメインスレッド上
+    if (!_actor-&gt;initialize(info)) return false;
+    _api        = _actor-&gt;getGfxAPI();
+    _deviceName = _actor-&gt;getDeviceName();
+    _caps       = _actor-&gt;_caps;
+    memcpy(_features.data(), _actor-&gt;_features.data(), /*...*/);
+    memcpy(_formatFeatures.data(),
+           _actor-&gt;_formatFeatures.data(), /* ... */);
+
+    _mainMessageQueue = ccnew MessageQueue;
+    // ...
+    setMultithreaded(true);   // ここから初めてスレッドが分かれる
+    return true;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới
+// kế thừa từ gfx::Device (renderer/gfx-base/GFXDevice.h)
+API            _api{API::UNKNOWN};     // VULKAN, METAL, GLES3...
+ccstd::string  _deviceName;
+DeviceCaps     _caps;                  // giới hạn: cỡ texture tối đa...
+ccstd::array&lt;bool, Feature::COUNT&gt;          _features;
+ccstd::array&lt;FormatFeature, Format::COUNT&gt; _formatFeatures;
+// khai báo trong DeviceAgent (renderer/gfx-agent/DeviceAgent.h)
+Device       *_actor;                  // từ Agent&lt;Device&gt;
+MessageQueue *_mainMessageQueue{nullptr};
+bool          _multithreaded{false};</code></pre>
+<pre><code>bool DeviceAgent::doInit(const DeviceInfo &amp;info) {
+    // khởi tạo backend: vẫn trên luồng chính
+    if (!_actor-&gt;initialize(info)) return false;
+    _api        = _actor-&gt;getGfxAPI();
+    _deviceName = _actor-&gt;getDeviceName();
+    _caps       = _actor-&gt;_caps;
+    memcpy(_features.data(), _actor-&gt;_features.data(), /*...*/);
+    memcpy(_formatFeatures.data(),
+           _actor-&gt;_formatFeatures.data(), /* ... */);
+
+    _mainMessageQueue = ccnew MessageQueue;
+    // ...
+    setMultithreaded(true);   // từ đây trở đi mới tách luồng
+    return true;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.3: Copy ahead of time what the main thread will ask</span><span data-lang="ja" >リスト 1.3:メインスレッドが尋ねることを前もってコピーしておく</span><span data-lang="vi">Listing 1.3: Chép trước những gì luồng chính sẽ hỏi</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>From now on, <code>device-&gt;hasFeature(...)</code> on the main thread reads the agent’s own array: no queue, no waiting, no lock. This is an idea you will meet again and again in this book: instead of sharing data between threads and then guarding it with locks, <em>duplicate</em> the read-only data so that each thread has its own copy. Data that nobody writes needs no lock.</p>
+        <div class="callout">
+          <p class="callout-title">A small crack</p>
+          <p>Not every getter follows the rule. <code>DeviceAgent::getNumDrawCalls()</code>, <code>getNumTris()</code> and <code>getMemoryStatus()</code> read straight from <code>_actor</code>, while the device thread may be writing to exactly those variables. In theory this is a data race; in practice they are just statistics for display, so being one frame off goes unnoticed. It is a deliberate trade-off, but you should recognise it when reading the code, and not copy it for data that really matters.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p>これ以降、メインスレッドでの <code>device-&gt;hasFeature(...)</code> はエージェント自身の配列を読む。キューもなく、待ちもなく、ロックもない。これは本書で何度も出会う考え方である。スレッド間でデータを共有してからロックで守るのではなく、読み取り専用のデータを<em>複製</em>して、各スレッドが自分のコピーを持つようにする。誰も書かないデータにロックはいらない。</p>
+        <div class="callout">
+          <p class="callout-title">小さなひび</p>
+          <p>すべてのゲッターがこの規則に従っているわけではない。<code>DeviceAgent::getNumDrawCalls()</code>、<code>getNumTris()</code>、<code>getMemoryStatus()</code> は <code>_actor</code> から直接読んでおり、その同じ変数にデバイススレッドが書き込んでいる最中かもしれない。理論上はデータ競合(data race)である。実際には表示用の統計にすぎないので、1 フレームずれても誰も気づかない。意図的なトレードオフではあるが、コードを読むときにはそれと見抜けるようにしておき、本当に重要なデータでは真似しないことだ。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Từ đây, <code>device-&gt;hasFeature(...)</code> trên luồng chính đọc mảng của chính agent: không hàng đợi, không chờ, không khóa. Đây là một ý tưởng mà bạn sẽ gặp lại nhiều lần trong sách này: thay vì chia sẻ dữ liệu giữa các luồng rồi bảo vệ nó bằng khóa, hãy <em>nhân bản</em> những dữ liệu chỉ-đọc để mỗi luồng có một bản của riêng mình. Dữ liệu không ai ghi thì không cần khóa.</p>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ</p>
+          <p>Không phải getter nào cũng tuân thủ quy tắc. <code>DeviceAgent::getNumDrawCalls()</code>, <code>getNumTris()</code> và <code>getMemoryStatus()</code> đọc thẳng từ <code>_actor</code>, trong khi luồng thiết bị có thể đang ghi vào đúng những biến đó. Về lý thuyết đây là một data race; trên thực tế, chúng chỉ là số liệu thống kê để hiển thị, nên sai lệch một khung hình chẳng ai để ý. Đó là một sự đánh đổi có ý thức, nhưng bạn nên nhận ra nó khi đọc mã, và đừng bắt chước nó cho dữ liệu thật sự quan trọng.</p>
+        </div>
+      </div>

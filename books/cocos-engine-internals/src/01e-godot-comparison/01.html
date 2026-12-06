@@ -1,0 +1,633 @@
+
+      <div data-lang="en" class="lang-active">
+        <p>A design is easier to judge next to another design that solves the same problem. Godot is a good partner for this: open source, also cross-platform, also faced with a game thread that must talk to a renderer that may live on another thread. This appendix puts the two side by side. The Godot code quoted here is from the 4.8 release candidate; file paths are relative to the Godot repository root. The goal is not a winner, but to see which choices are forced by the problem and which are a matter of taste.</p>
+      </div><div data-lang="ja" >
+        <p>設計は、同じ問題を解く別の設計の隣に置くと判断しやすくなる。Godot はその相手にふさわしい。オープンソースで、同じくクロスプラットフォームで、同じく別のスレッドに住むかもしれないレンダラと話さなければならないゲームスレッドを抱えている。この付録では二つを並べる。ここで引用する Godot のコードは 4.8 のリリース候補版のもので、ファイルパスは Godot リポジトリのルートからの相対パスである。目的は勝者を決めることではなく、どの選択が問題によって強いられたもので、どれが好みの問題なのかを見ることにある。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một thiết kế dễ đánh giá hơn khi đặt cạnh một thiết kế khác giải cùng bài toán. Godot là một đối tác tốt cho việc này: mã nguồn mở, cũng đa nền tảng, cũng phải đối mặt với một luồng game cần nói chuyện với một bộ render có thể sống trên luồng khác. Phụ lục này đặt hai engine cạnh nhau. Mã Godot được trích ở đây lấy từ bản release candidate 4.8; đường dẫn tệp tính từ gốc kho mã Godot. Mục tiêu không phải tìm người thắng, mà là xem lựa chọn nào bị bài toán ép buộc và lựa chọn nào là chuyện khẩu vị.</p>
+      </div>
+
+      <h2 id="e-overview"><span class="sec-num">1.E.1</span><span data-lang="en" class="lang-active">Where each engine cuts</span><span data-lang="ja" >それぞれのエンジンはどこで切るか</span><span data-lang="vi">Mỗi engine cắt ở đâu</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The single most important difference is not in any queue. It is <em>where</em> each engine draws the line between threads.</p>
+        <p>Cocos cuts low, at the GFX layer. The main thread still walks the scene, culls, runs the render pipeline and records every draw call; only the translation of those calls into Vulkan, Metal or GLES moves to the device thread. Godot cuts high, at the <em>server</em> layer. Game code calls <code>RenderingServer</code> functions such as <code>instance_set_transform</code> or <code>canvas_item_add_rect</code>, which describe changes to the scene, and with a separate render thread <em>all</em> of rendering, culling included, happens on the other side.</p>
+      </div><div data-lang="ja" >
+        <p>いちばん重要な違いは、どのキューの中にもない。それぞれのエンジンがスレッドの境界線を<em>どこに</em>引くか、である。</p>
+        <p>Cocos は低いところ、GFX 層で切る。メインスレッドは依然としてシーンをたどり、カリングし、レンダーパイプラインを実行し、すべてのドローコールを記録する。デバイススレッドに移るのは、それらの呼び出しを Vulkan、Metal、GLES に翻訳する部分だけだ。Godot は高いところ、<em>サーバ</em>層で切る。ゲームのコードは <code>instance_set_transform</code> や <code>canvas_item_add_rect</code> のような <code>RenderingServer</code> の関数を呼んでシーンへの変更を記述し、レンダースレッドを分けた場合は、カリングを含むレンダリングの<em>すべて</em>が向こう側で行われる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Khác biệt quan trọng nhất không nằm ở hàng đợi nào cả. Nó nằm ở chỗ mỗi engine vạch đường ranh giới giữa các luồng <em>ở đâu</em>.</p>
+        <p>Cocos cắt ở tầng thấp, tại tầng GFX. Luồng chính vẫn duyệt scene, cull, chạy render pipeline và ghi mọi lệnh vẽ; chỉ việc dịch các lệnh đó sang Vulkan, Metal hay GLES là chuyển sang luồng thiết bị. Godot cắt ở tầng cao, tại tầng <em>server</em>. Mã game gọi các hàm của <code>RenderingServer</code> như <code>instance_set_transform</code> hay <code>canvas_item_add_rect</code>, vốn mô tả thay đổi của scene, và khi có luồng render riêng thì <em>toàn bộ</em> việc render, kể cả cull, xảy ra ở phía bên kia.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 300" role="img" aria-label="Where Cocos and Godot split threads">
+          <defs>
+            <marker id="ah-e-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="40" width="290" height="34" rx="5"/>
+          <rect class="c-main" x="20" y="80" width="290" height="34" rx="5"/>
+          <rect class="c-main" x="20" y="120" width="290" height="34" rx="5"/>
+          <path class="ln-warn" d="M10,170 H320" style="stroke-width:2;stroke-dasharray:6 4"/>
+          <rect class="c-dev" x="20" y="186" width="290" height="34" rx="5"/>
+          <rect class="c-dev" x="20" y="226" width="290" height="34" rx="5"/>
+          <rect class="c-main" x="370" y="40" width="290" height="34" rx="5"/>
+          <path class="ln-warn" d="M360,90 H670" style="stroke-width:2;stroke-dasharray:6 4"/>
+          <rect class="c-dev" x="370" y="106" width="290" height="34" rx="5"/>
+          <rect class="c-dev" x="370" y="146" width="290" height="34" rx="5"/>
+          <rect class="c-dev" x="370" y="186" width="290" height="34" rx="5"/>
+          <rect class="c-dev" x="370" y="226" width="290" height="34" rx="5"/>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="20" y="26">Cocos: cut at the GFX layer (on by default)</text>
+            <text class="t-b t-s" x="370" y="26">Godot: cut at the server layer (opt-in)</text>
+            <text class="t-s" x="165" y="61" text-anchor="middle">game logic, scene graph</text>
+            <text class="t-s" x="165" y="101" text-anchor="middle">culling, render pipeline, passes</text>
+            <text class="t-s" x="165" y="141" text-anchor="middle">gfx calls on agents (draw, update…)</text>
+            <text class="t-s t-warn" x="318" y="166" text-anchor="end">MessageQueue</text>
+            <text class="t-s" x="165" y="207" text-anchor="middle">translate to the backend API</text>
+            <text class="t-s" x="165" y="247" text-anchor="middle">Vulkan / Metal / GLES, present</text>
+            <text class="t-s" x="515" y="61" text-anchor="middle">game logic; RenderingServer calls</text>
+            <text class="t-s t-warn" x="668" y="86" text-anchor="end">CommandQueueMT</text>
+            <text class="t-s" x="515" y="127" text-anchor="middle">scene state, culling</text>
+            <text class="t-s" x="515" y="167" text-anchor="middle">renderer: passes, sorting</text>
+            <text class="t-s" x="515" y="207" text-anchor="middle">RenderingDevice command recording</text>
+            <text class="t-s" x="515" y="247" text-anchor="middle">Vulkan / D3D12 / Metal, present</text>
+            <rect class="c-main" x="20" y="276" width="14" height="12"/><text class="t-s" x="40" y="286">main thread</text>
+            <rect class="c-dev" x="130" y="276" width="14" height="12"/><text class="t-s" x="150" y="286">device / render thread</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="20" y="26">Cocos:GFX 層で切る(既定でオン)</text>
+            <text class="t-b t-s" x="370" y="26">Godot:サーバ層で切る(オプトイン)</text>
+            <text class="t-s" x="165" y="61" text-anchor="middle">ゲームロジック、シーングラフ</text>
+            <text class="t-s" x="165" y="101" text-anchor="middle">カリング、パイプライン、パス</text>
+            <text class="t-s" x="165" y="141" text-anchor="middle">エージェントへの gfx 呼び出し</text>
+            <text class="t-s t-warn" x="318" y="166" text-anchor="end">MessageQueue</text>
+            <text class="t-s" x="165" y="207" text-anchor="middle">バックエンド API へ翻訳</text>
+            <text class="t-s" x="165" y="247" text-anchor="middle">Vulkan / Metal / GLES、present</text>
+            <text class="t-s" x="515" y="61" text-anchor="middle">ゲームロジック、RenderingServer 呼び出し</text>
+            <text class="t-s t-warn" x="668" y="86" text-anchor="end">CommandQueueMT</text>
+            <text class="t-s" x="515" y="127" text-anchor="middle">シーンの状態、カリング</text>
+            <text class="t-s" x="515" y="167" text-anchor="middle">レンダラ:パス、ソート</text>
+            <text class="t-s" x="515" y="207" text-anchor="middle">RenderingDevice のコマンド記録</text>
+            <text class="t-s" x="515" y="247" text-anchor="middle">Vulkan / D3D12 / Metal、present</text>
+            <rect class="c-main" x="20" y="276" width="14" height="12"/><text class="t-s" x="40" y="286">メインスレッド</text>
+            <rect class="c-dev" x="130" y="276" width="14" height="12"/><text class="t-s" x="150" y="286">デバイス / レンダースレッド</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="26">Cocos: cắt ở tầng GFX (mặc định bật)</text>
+            <text class="t-b t-s" x="370" y="26">Godot: cắt ở tầng server (tùy chọn bật)</text>
+            <text class="t-s" x="165" y="61" text-anchor="middle">logic game, scene graph</text>
+            <text class="t-s" x="165" y="101" text-anchor="middle">cull, render pipeline, các pass</text>
+            <text class="t-s" x="165" y="141" text-anchor="middle">lệnh gfx trên agent (draw, update…)</text>
+            <text class="t-s t-warn" x="318" y="166" text-anchor="end">MessageQueue</text>
+            <text class="t-s" x="165" y="207" text-anchor="middle">dịch sang API của backend</text>
+            <text class="t-s" x="165" y="247" text-anchor="middle">Vulkan / Metal / GLES, present</text>
+            <text class="t-s" x="515" y="61" text-anchor="middle">logic game; gọi RenderingServer</text>
+            <text class="t-s t-warn" x="668" y="86" text-anchor="end">CommandQueueMT</text>
+            <text class="t-s" x="515" y="127" text-anchor="middle">trạng thái scene, cull</text>
+            <text class="t-s" x="515" y="167" text-anchor="middle">renderer: các pass, sắp xếp</text>
+            <text class="t-s" x="515" y="207" text-anchor="middle">RenderingDevice ghi command</text>
+            <text class="t-s" x="515" y="247" text-anchor="middle">Vulkan / D3D12 / Metal, present</text>
+            <rect class="c-main" x="20" y="276" width="14" height="12"/><text class="t-s" x="40" y="286">luồng chính</text>
+            <rect class="c-dev" x="130" y="276" width="14" height="12"/><text class="t-s" x="150" y="286">luồng thiết bị / render</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.E.1: The same stack, cut at different heights. The dashed red line is the thread boundary.</span><span data-lang="ja" >図 1.E.1:同じスタックを、違う高さで切ったもの。赤い破線がスレッドの境界である。</span><span data-lang="vi">Hình 1.E.1: Cùng một chồng tầng, cắt ở độ cao khác nhau. Đường đỏ nét đứt là ranh giới luồng.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Each cut has a price. Cutting low keeps the boundary narrow and mechanical: a few dozen GFX calls, each easy to turn into a message, but the main thread keeps most of the rendering work. Cutting high moves far more work off the main thread, but the boundary becomes the entire rendering API, hundreds of functions, and every one must be safe to call from another thread. Godot pays with a long-lived “experimental” label. Its project setting <code>rendering/driver/threads/thread_model</code> defaults to <em>Safe</em>, where rendering stays on the main thread, and choosing <em>Separate</em> prints a warning at startup that it “can lead to project crashes or instability” (<code>main/main.cpp</code>). Cocos, with its narrower boundary, ships its device thread on by default.</p>
+      </div><div data-lang="ja" >
+        <p>どちらの切り方にも代償がある。低く切れば、境界は狭く機械的に保たれる。数十個の GFX 呼び出しで、どれも簡単にメッセージにできるが、レンダリングの仕事の大半はメインスレッドに残る。高く切れば、ずっと多くの仕事をメインスレッドから移せるが、境界はレンダリング API 全体、数百の関数になり、その一つひとつが別のスレッドから呼んでも安全でなければならない。Godot はその代償を、長く続く「実験的」というラベルで払っている。プロジェクト設定 <code>rendering/driver/threads/thread_model</code> の既定値は <em>Safe</em> で、レンダリングはメインスレッドにとどまる。<em>Separate</em> を選ぶと、起動時に「プロジェクトのクラッシュや不安定さにつながる可能性がある」という警告が表示される(<code>main/main.cpp</code>)。境界の狭い Cocos は、デバイススレッドを既定でオンにして出荷している。</p>
+</div>
+      <div data-lang="vi">
+        <p>Mỗi cách cắt có cái giá riêng. Cắt thấp giữ ranh giới hẹp và máy móc: vài chục lệnh GFX, mỗi lệnh dễ biến thành một thông điệp, nhưng luồng chính giữ phần lớn việc render. Cắt cao chuyển nhiều việc hơn hẳn ra khỏi luồng chính, nhưng ranh giới trở thành toàn bộ API render, hàng trăm hàm, và mọi hàm đều phải an toàn khi gọi từ luồng khác. Godot trả giá bằng một nhãn “thử nghiệm” kéo dài. Thiết lập dự án <code>rendering/driver/threads/thread_model</code> của nó mặc định là <em>Safe</em>, nơi việc render vẫn ở luồng chính, và chọn <em>Separate</em> sẽ in ra một cảnh báo lúc khởi động rằng nó “can lead to project crashes or instability” (<code>main/main.cpp</code>). Cocos, với ranh giới hẹp hơn, phát hành luồng thiết bị ở trạng thái bật sẵn.</p>
+      </div>
+
+      <h2 id="e-queues"><span class="sec-num">1.E.2</span><span data-lang="en" class="lang-active">MessageQueue versus CommandQueueMT</span><span data-lang="ja" >MessageQueue 対 CommandQueueMT</span><span data-lang="vi">MessageQueue và CommandQueueMT</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Godot’s queue lives in <code>core/templates/command_queue_mt.h</code>, under 300 lines. A command is a template instance holding an object pointer, a member-function pointer and a <code>Tuple</code> of the decayed arguments, essentially the <code>LambdaMessage</code> sketched in §1.A.7, specialised for method calls. Where it differs from Cocos is storage and locking:</p>
+      </div><div data-lang="ja" >
+        <p>Godot のキューは <code>core/templates/command_queue_mt.h</code> にあり、300 行に満たない。コマンドは、オブジェクトへのポインタ、メンバ関数へのポインタ、decay した引数の <code>Tuple</code> を持つテンプレートのインスタンスで、要するに §1.A.7 でスケッチした <code>LambdaMessage</code> をメソッド呼び出し用に特殊化したものである。Cocos と違うのは保存方法とロックだ:</p>
+</div>
+      <div data-lang="vi">
+        <p>Hàng đợi của Godot nằm trong <code>core/templates/command_queue_mt.h</code>, chưa tới 300 dòng. Một command là một thể hiện template giữ một con trỏ đối tượng, một con trỏ hàm thành viên và một <code>Tuple</code> các đối số đã decay, về cơ bản là <code>LambdaMessage</code> được phác thảo ở §1.A.7, chuyên biệt cho lời gọi phương thức. Chỗ nó khác Cocos là cách lưu trữ và cách khóa:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (core/templates/command_queue_mt.h)
+static const size_t MAX_COMMAND_SIZE = 1024;
+BinaryMutex mutex;               // every push and flush takes it
+LocalVector&lt;uint8_t&gt; command_mem;  // ONE growing byte buffer
+uint64_t flush_read_ptr = 0;     // reader position in command_mem
+uint32_t sync_head = 0;          // sync commands executed
+uint32_t sync_tail = 0;          // sync commands pushed</code></pre>
+<pre><code>template &lt;typename T, typename... Args&gt;
+void create_command(Args &amp;&amp;...p_args) {
+    // size rounded up to 8, plus an 8-byte size header
+    constexpr uint64_t alloc_size = (sizeof(T) + 7U) &amp; ~7U;
+    uint64_t size = command_mem.size();
+    command_mem.resize(size + alloc_size + sizeof(uint64_t));
+    *(uint64_t *)&amp;command_mem[size] = alloc_size;
+    void *cmd = &amp;command_mem[size + sizeof(uint64_t)];
+    memnew_placement(cmd, T(std::forward&lt;Args&gt;(p_args)...));
+}
+
+void _flush() {                                   // abridged
+    MutexLock lock(mutex);
+    alignas(uint64_t) char cmd_local_mem[MAX_COMMAND_SIZE];
+    while (flush_read_ptr &lt; command_mem.size()) {
+        uint64_t size = *(uint64_t *)&amp;command_mem[flush_read_ptr];
+        flush_read_ptr += sizeof(uint64_t);
+        // a pusher may realloc command_mem meanwhile (GH-100509)
+        memcpy(cmd_local_mem, &amp;command_mem[flush_read_ptr], size);
+        CommandBase *cmd = (CommandBase *)cmd_local_mem;
+        lock.temp_unlock();
+        cmd-&gt;call();                              // without the lock
+        lock.temp_relock();
+        if (cmd-&gt;sync) { sync_head++; /* notify_all */ }
+        cmd-&gt;~CommandBase();
+        flush_read_ptr += size;
+    }
+    command_mem.clear();
+    flush_read_ptr = 0;
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(core/templates/command_queue_mt.h)
+static const size_t MAX_COMMAND_SIZE = 1024;
+BinaryMutex mutex;               // push も flush も毎回取る
+LocalVector&lt;uint8_t&gt; command_mem;  // 伸びるバイトバッファが「一つ」
+uint64_t flush_read_ptr = 0;     // command_mem 内の読み手の位置
+uint32_t sync_head = 0;          // 実行済みの sync コマンド
+uint32_t sync_tail = 0;          // 投入済みの sync コマンド</code></pre>
+<pre><code>template &lt;typename T, typename... Args&gt;
+void create_command(Args &amp;&amp;...p_args) {
+    // サイズを 8 に切り上げ、8 バイトのサイズヘッダを足す
+    constexpr uint64_t alloc_size = (sizeof(T) + 7U) &amp; ~7U;
+    uint64_t size = command_mem.size();
+    command_mem.resize(size + alloc_size + sizeof(uint64_t));
+    *(uint64_t *)&amp;command_mem[size] = alloc_size;
+    void *cmd = &amp;command_mem[size + sizeof(uint64_t)];
+    memnew_placement(cmd, T(std::forward&lt;Args&gt;(p_args)...));
+}
+
+void _flush() {                                   // 抜粋
+    MutexLock lock(mutex);
+    alignas(uint64_t) char cmd_local_mem[MAX_COMMAND_SIZE];
+    while (flush_read_ptr &lt; command_mem.size()) {
+        uint64_t size = *(uint64_t *)&amp;command_mem[flush_read_ptr];
+        flush_read_ptr += sizeof(uint64_t);
+        // その間に push 側が command_mem を realloc しうる(GH-100509)
+        memcpy(cmd_local_mem, &amp;command_mem[flush_read_ptr], size);
+        CommandBase *cmd = (CommandBase *)cmd_local_mem;
+        lock.temp_unlock();
+        cmd-&gt;call();                              // ロックなしで
+        lock.temp_relock();
+        if (cmd-&gt;sync) { sync_head++; /* notify_all */ }
+        cmd-&gt;~CommandBase();
+        flush_read_ptr += size;
+    }
+    command_mem.clear();
+    flush_read_ptr = 0;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (core/templates/command_queue_mt.h)
+static const size_t MAX_COMMAND_SIZE = 1024;
+BinaryMutex mutex;               // mọi lần push và flush đều lấy nó
+LocalVector&lt;uint8_t&gt; command_mem;  // MỘT buffer byte nở dần
+uint64_t flush_read_ptr = 0;     // vị trí người đọc trong command_mem
+uint32_t sync_head = 0;          // số command sync đã thực thi
+uint32_t sync_tail = 0;          // số command sync đã đẩy vào</code></pre>
+<pre><code>template &lt;typename T, typename... Args&gt;
+void create_command(Args &amp;&amp;...p_args) {
+    // kích thước làm tròn lên bội 8, cộng 8 byte đầu ghi kích thước
+    constexpr uint64_t alloc_size = (sizeof(T) + 7U) &amp; ~7U;
+    uint64_t size = command_mem.size();
+    command_mem.resize(size + alloc_size + sizeof(uint64_t));
+    *(uint64_t *)&amp;command_mem[size] = alloc_size;
+    void *cmd = &amp;command_mem[size + sizeof(uint64_t)];
+    memnew_placement(cmd, T(std::forward&lt;Args&gt;(p_args)...));
+}
+
+void _flush() {                                   // rút gọn
+    MutexLock lock(mutex);
+    alignas(uint64_t) char cmd_local_mem[MAX_COMMAND_SIZE];
+    while (flush_read_ptr &lt; command_mem.size()) {
+        uint64_t size = *(uint64_t *)&amp;command_mem[flush_read_ptr];
+        flush_read_ptr += sizeof(uint64_t);
+        // người đẩy có thể realloc command_mem lúc này (GH-100509)
+        memcpy(cmd_local_mem, &amp;command_mem[flush_read_ptr], size);
+        CommandBase *cmd = (CommandBase *)cmd_local_mem;
+        lock.temp_unlock();
+        cmd-&gt;call();                              // không giữ khóa
+        lock.temp_relock();
+        if (cmd-&gt;sync) { sync_head++; /* notify_all */ }
+        cmd-&gt;~CommandBase();
+        flush_read_ptr += size;
+    }
+    command_mem.clear();
+    flush_read_ptr = 0;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.E.1: Godot’s queue: one buffer, one mutex, and a copy before every call</span><span data-lang="ja" >リスト 1.E.1:Godot のキュー。バッファ一つ、ミューテックス一つ、そして呼び出しのたびのコピー</span><span data-lang="vi">Listing 1.E.1: Hàng đợi của Godot: một buffer, một mutex, và một lần chép trước mỗi lời gọi</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>The <code>memcpy</code> line is the most revealing one. Because commands live in one vector that grows with <code>resize</code>, any push may reallocate the buffer and move every command in it. The reader releases the lock while it runs a command, so another thread could push meanwhile and pull the command out from under it. Godot’s answer is to copy each command onto the stack before calling it. The comment points to the bug report that made this necessary.</p>
+        <p>Cocos never has this problem, by construction: a chunk, once allocated, never moves, and a full chunk is chained to a new one instead of grown (§1.3.2). That invariant is worth more than it first appears. It is what allows Cocos to place a draw’s data <em>inside</em> the queue and hand the device thread a raw pointer to it (§1.3.2.1). In Godot, a pointer into <code>command_mem</code> would be invalid after the next push.</p>
+      </div><div data-lang="ja" >
+        <p>最も多くを物語るのは <code>memcpy</code> の行である。コマンドは <code>resize</code> で伸びる一つの vector に住んでいるので、どの push もバッファを再確保して、中のすべてのコマンドを動かしうる。読み手はコマンドを実行するあいだロックを放すので、その間に別のスレッドが push して、読み手の足元からコマンドを引き抜いてしまうかもしれない。Godot の答えは、呼び出す前に各コマンドをスタックにコピーすることだった。コメントは、それを必要にしたバグ報告を指している。</p>
+        <p>Cocos には構造上この問題がない。チャンクは一度確保されたら決して動かず、満杯のチャンクは伸ばされるのではなく新しいチャンクに鎖でつながれる(§1.3.2)。この不変条件は見かけ以上の価値を持つ。Cocos がドローのデータをキューの<em>中に</em>置き、デバイススレッドにそれへの生ポインタを渡せるのは、これのおかげなのだ(§1.3.2.1)。Godot では、<code>command_mem</code> の中を指すポインタは次の push の後には無効になる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Dòng <code>memcpy</code> là dòng hé lộ nhiều nhất. Vì các command sống trong một vector nở ra bằng <code>resize</code>, bất kỳ lần push nào cũng có thể cấp phát lại buffer và di chuyển mọi command trong đó. Người đọc nhả khóa trong lúc chạy một command, nên một luồng khác có thể push đúng lúc đó và rút command ra khỏi chân nó. Câu trả lời của Godot là chép từng command lên stack trước khi gọi. Dòng chú thích trỏ tới báo cáo lỗi khiến việc này trở nên cần thiết.</p>
+        <p>Cocos không bao giờ gặp vấn đề này, nhờ chính cấu trúc của nó: một khối nhớ đã cấp phát thì không bao giờ di chuyển, và khối đầy thì được nối sang khối mới thay vì nở ra (§1.3.2). Bất biến đó đáng giá hơn vẻ ngoài của nó. Chính nó cho phép Cocos đặt dữ liệu của một lệnh draw <em>bên trong</em> hàng đợi và trao cho luồng thiết bị một con trỏ thô tới đó (§1.3.2.1). Ở Godot, một con trỏ vào <code>command_mem</code> sẽ mất hiệu lực sau lần push kế tiếp.</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th></th><th>Cocos <code>MessageQueue</code></th><th>Godot <code>CommandQueueMT</code></th></tr></thead>
+            <tbody>
+              <tr><td>Writers</td><td>exactly one (per queue)</td><td>any number</td></tr>
+              <tr><td>Storage</td><td>64 KB chunks, chained, never move</td><td>one byte vector that grows and may move</td></tr>
+              <tr><td>Publishing</td><td>batch: one atomic add per <code>kick()</code></td><td>per command, under a mutex</td></tr>
+              <tr><td>Command</td><td>macro-generated local class with named members</td><td>template: object, method pointer, tuple of arguments</td></tr>
+              <tr><td>Executed</td><td>in place</td><td>after a <code>memcpy</code> to the stack</td></tr>
+              <tr><td>Size limit</td><td>about half a chunk</td><td>1 024 bytes (<code>static_assert</code>)</td></tr>
+              <tr><td>Data next to commands</td><td>yes, with stable pointers</td><td>no</td></tr>
+              <tr><td>Waiting for a result</td><td><code>kickAndWait()</code>, rare; copied state instead</td><td><code>push_and_sync</code>, <code>push_and_ret</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Neither is simply better. Godot needs many writers, because any thread may call a server, and a mutex is the simplest correct way to allow that. Cocos has one writer per queue by design, and spends that freedom on a faster hot path. Note, though, that Godot’s per-push lock is mostly uncontended in practice: the render thread holds it only between commands, not while running them.</p>
+      </div><div data-lang="ja" >
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th></th><th>Cocos <code>MessageQueue</code></th><th>Godot <code>CommandQueueMT</code></th></tr></thead>
+            <tbody>
+              <tr><td>書き手</td><td>ちょうど一人(キューごと)</td><td>何人でも</td></tr>
+              <tr><td>保存</td><td>64 KB のチャンクを鎖でつなぐ。決して動かない</td><td>伸びて動きうるバイトの vector が一つ</td></tr>
+              <tr><td>公開</td><td>バッチ:<code>kick()</code> ごとにアトミック加算一回</td><td>コマンドごと、ミューテックスの下で</td></tr>
+              <tr><td>コマンド</td><td>マクロが生成する、名前付きメンバを持つローカルクラス</td><td>テンプレート:オブジェクト、メソッドポインタ、引数のタプル</td></tr>
+              <tr><td>実行</td><td>その場で</td><td>スタックへの <code>memcpy</code> の後で</td></tr>
+              <tr><td>サイズ上限</td><td>チャンクの約半分</td><td>1 024 バイト(<code>static_assert</code>)</td></tr>
+              <tr><td>コマンドの隣のデータ</td><td>あり、ポインタは安定</td><td>なし</td></tr>
+              <tr><td>結果を待つ</td><td><code>kickAndWait()</code>、まれ。代わりに状態をコピー</td><td><code>push_and_sync</code>、<code>push_and_ret</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>どちらかが単純に優れているわけではない。どのスレッドもサーバを呼びうるので、Godot には多数の書き手が必要であり、それを許す最も単純で正しい方法がミューテックスなのだ。Cocos は設計上キューごとに書き手が一人で、その自由をより速いホットパスに費やしている。ただし、Godot の push ごとのロックは実際にはほとんど競合しないことに注意してほしい。レンダースレッドがそれを持つのはコマンドとコマンドの間だけで、実行中ではないからだ。</p>
+</div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th></th><th><code>MessageQueue</code> của Cocos</th><th><code>CommandQueueMT</code> của Godot</th></tr></thead>
+            <tbody>
+              <tr><td>Người ghi</td><td>đúng một (mỗi hàng đợi)</td><td>bao nhiêu cũng được</td></tr>
+              <tr><td>Lưu trữ</td><td>các khối 64 KB, nối chuỗi, không bao giờ di chuyển</td><td>một vector byte nở dần và có thể di chuyển</td></tr>
+              <tr><td>Công bố</td><td>theo mẻ: một phép cộng atomic mỗi lần <code>kick()</code></td><td>từng command, dưới một mutex</td></tr>
+              <tr><td>Command</td><td>lớp cục bộ do macro sinh, thành viên có tên</td><td>template: đối tượng, con trỏ phương thức, tuple đối số</td></tr>
+              <tr><td>Thực thi</td><td>tại chỗ</td><td>sau một lần <code>memcpy</code> lên stack</td></tr>
+              <tr><td>Giới hạn kích thước</td><td>khoảng nửa khối</td><td>1 024 byte (<code>static_assert</code>)</td></tr>
+              <tr><td>Dữ liệu cạnh command</td><td>có, với con trỏ ổn định</td><td>không</td></tr>
+              <tr><td>Chờ kết quả</td><td><code>kickAndWait()</code>, hiếm; thay vào đó dùng trạng thái đã chép</td><td><code>push_and_sync</code>, <code>push_and_ret</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Không bên nào đơn giản là tốt hơn. Godot cần nhiều người ghi, vì bất kỳ luồng nào cũng có thể gọi một server, và mutex là cách đúng đắn đơn giản nhất để cho phép điều đó. Cocos chỉ có một người ghi mỗi hàng đợi theo thiết kế, và dùng sự tự do đó để có một đường nóng nhanh hơn. Dù vậy, cần lưu ý rằng trên thực tế khóa mỗi lần push của Godot phần lớn không bị tranh chấp: luồng render chỉ giữ nó giữa các command, không giữ trong lúc chạy chúng.</p>
+      </div>
+
+      <h2 id="e-push-or-call"><span class="sec-num">1.E.3</span><span data-lang="en" class="lang-active">Push or call: decided per call</span><span data-lang="ja" >キューに積むか、呼ぶか:呼び出しごとに決める</span><span data-lang="vi">Đẩy hay gọi: quyết định theo từng lời gọi</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Godot wraps each server in a <code>…WrapMT</code> class generated by macros from <code>servers/server_wrap_mt_common.h</code>, the counterpart of Cocos’ agents. Each wrapper function decides at run time, from the calling thread, whether to queue the call or make it directly:</p>
+      </div><div data-lang="ja" >
+        <p>Godot は各サーバを、<code>servers/server_wrap_mt_common.h</code> のマクロが生成する <code>…WrapMT</code> クラスで包む。Cocos のエージェントに相当するものだ。各ラッパー関数は、呼び出したスレッドに応じて、呼び出しをキューに積むか直接行うかを実行時に決める:</p>
+</div>
+      <div data-lang="vi">
+        <p>Godot bọc mỗi server trong một lớp <code>…WrapMT</code> được sinh bằng macro từ <code>servers/server_wrap_mt_common.h</code>, thứ tương ứng với agent của Cocos. Mỗi hàm bọc quyết định lúc chạy, dựa trên luồng gọi, có xếp hàng lời gọi hay gọi thẳng:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// rendering_server_default.h
+#define ASYNC_COND_PUSH (Thread::get_caller_id() != server_thread)
+
+// server_wrap_mt_common.h, a getter with no arguments (FUNC0R)
+virtual m_r m_type() override {
+    if (ASYNC_COND_PUSH_AND_RET) {
+        m_r ret;
+        command_queue.push_and_ret(server_name,
+                                   &amp;ServerName::m_type, &amp;ret);
+        MAIN_THREAD_SYNC_CHECK   // debug: warn if this happens
+        return ret;              // every frame
+    } else {
+        command_queue.flush_if_pending();
+        return server_name-&gt;m_type();
+    }
+}
+
+// creation: the handle now, the work later (FUNCRIDSPLIT)
+virtual RID m_type##_create() override {
+    RID ret = server_name-&gt;m_type##_allocate();  // caller thread
+    if (ASYNC_COND_PUSH)
+        command_queue.push(server_name,
+                           &amp;ServerName::m_type##_initialize, ret);
+    else
+        server_name-&gt;m_type##_initialize(ret);
+    return ret;
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>// rendering_server_default.h
+#define ASYNC_COND_PUSH (Thread::get_caller_id() != server_thread)
+
+// server_wrap_mt_common.h、引数なしのゲッター(FUNC0R)
+virtual m_r m_type() override {
+    if (ASYNC_COND_PUSH_AND_RET) {
+        m_r ret;
+        command_queue.push_and_ret(server_name,
+                                   &amp;ServerName::m_type, &amp;ret);
+        MAIN_THREAD_SYNC_CHECK   // デバッグ: 毎フレーム起きたら
+        return ret;              // 警告する
+    } else {
+        command_queue.flush_if_pending();
+        return server_name-&gt;m_type();
+    }
+}
+
+// 生成: ハンドルは今、仕事は後で(FUNCRIDSPLIT)
+virtual RID m_type##_create() override {
+    RID ret = server_name-&gt;m_type##_allocate();  // 呼び出し側スレッド
+    if (ASYNC_COND_PUSH)
+        command_queue.push(server_name,
+                           &amp;ServerName::m_type##_initialize, ret);
+    else
+        server_name-&gt;m_type##_initialize(ret);
+    return ret;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// rendering_server_default.h
+#define ASYNC_COND_PUSH (Thread::get_caller_id() != server_thread)
+
+// server_wrap_mt_common.h, một getter không đối số (FUNC0R)
+virtual m_r m_type() override {
+    if (ASYNC_COND_PUSH_AND_RET) {
+        m_r ret;
+        command_queue.push_and_ret(server_name,
+                                   &amp;ServerName::m_type, &amp;ret);
+        MAIN_THREAD_SYNC_CHECK   // debug: cảnh báo nếu việc này
+        return ret;              // xảy ra mỗi khung
+    } else {
+        command_queue.flush_if_pending();
+        return server_name-&gt;m_type();
+    }
+}
+
+// tạo mới: handle ngay bây giờ, việc làm sau (FUNCRIDSPLIT)
+virtual RID m_type##_create() override {
+    RID ret = server_name-&gt;m_type##_allocate();  // luồng gọi
+    if (ASYNC_COND_PUSH)
+        command_queue.push(server_name,
+                           &amp;ServerName::m_type##_initialize, ret);
+    else
+        server_name-&gt;m_type##_initialize(ret);
+    return ret;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.E.2: Two of Godot’s wrapper macros, expanded and simplified</span><span data-lang="ja" >リスト 1.E.2:Godot のラッパーマクロのうち二つを、展開して単純化したもの</span><span data-lang="vi">Listing 1.E.2: Hai macro bọc của Godot, đã khai triển và đơn giản hóa</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Two ideas here map directly onto Cocos, and one does not.</p>
+        <p><strong>Same idea: create the handle now, initialise later.</strong> <code>FUNCRIDSPLIT</code> allocates the RID on the caller’s thread, so the game can use it immediately, and queues the expensive initialisation. Cocos does the same thing: <code>DeviceAgent::createBuffer()</code> constructs the backend <code>Buffer</code> object on the main thread and wraps it in an agent, while <code>BufferAgent::doInit</code> sends the real initialisation as a message.</p>
+        <p><strong>Same idea, different answer: reading back.</strong> A getter through the queue must wait for the render thread: <code>push_and_ret</code> pushes the call and sleeps until it has run. That is a full synchronisation per call, which is why debug builds warn when it happens every frame. Cocos’ answer is to avoid the question: agents copy the read-only state at creation (§1.2.4), and the few real waits go through <code>kickAndWait()</code> (§1.6). Both engines agree that a getter which crosses threads is a performance bug waiting to happen; Godot detects it, Cocos designs it away.</p>
+        <p><strong>Different idea: the decision is dynamic.</strong> In Godot, the same wrapper works from the render thread (direct call) and from any other thread (queued). Cocos decides by structure instead: agents are only ever called on the main thread, and the device thread only ever talks to actors. Godot’s way is more flexible, needed when any thread may touch a server. Cocos’ way is easier to reason about: you can tell from the type which thread you are on.</p>
+      </div><div data-lang="ja" >
+        <p>ここには Cocos にそのまま対応する考えが二つと、対応しない考えが一つある。</p>
+        <p><strong>同じ考え:ハンドルは今作り、初期化は後で。</strong><code>FUNCRIDSPLIT</code> は呼び出し側のスレッドで RID を確保するので、ゲームはそれをすぐに使え、高くつく初期化はキューに積まれる。Cocos も同じことをしている。<code>DeviceAgent::createBuffer()</code> はバックエンドの <code>Buffer</code> オブジェクトをメインスレッドで構築してエージェントで包み、<code>BufferAgent::doInit</code> が本当の初期化をメッセージとして送る。</p>
+        <p><strong>同じ考え、違う答え:読み戻し。</strong>キューを通すゲッターは、レンダースレッドを待たなければならない。<code>push_and_ret</code> は呼び出しを積み、それが実行されるまで眠る。呼び出しごとの完全な同期であり、だからデバッグビルドはそれが毎フレーム起きると警告するのだ。Cocos の答えは、その問いを避けることである。エージェントは生成時に読み取り専用の状態をコピーし(§1.2.4)、少数の本当の待ちは <code>kickAndWait()</code> を通る(§1.6)。スレッドをまたぐゲッターは起こるべくして起こる性能バグだ、という点で両エンジンは一致している。Godot はそれを検出し、Cocos は設計で取り除く。</p>
+        <p><strong>違う考え:判断が動的。</strong>Godot では、同じラッパーがレンダースレッドからも(直接呼び出し)、他のどのスレッドからも(キューに積む)動く。Cocos は代わりに構造で決める。エージェントはメインスレッドでしか呼ばれず、デバイススレッドはアクターとしか話さない。どのスレッドがサーバに触れてもよい場合に必要な、柔軟性の高いやり方が Godot のもの。考えやすいのが Cocos のやり方で、型を見ればどのスレッドにいるかがわかる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Hai ý tưởng ở đây khớp thẳng với Cocos, và một ý thì không.</p>
+        <p><strong>Cùng ý tưởng: tạo handle ngay, khởi tạo sau.</strong> <code>FUNCRIDSPLIT</code> cấp phát RID trên luồng của người gọi, để game dùng được ngay, và xếp hàng phần khởi tạo tốn kém. Cocos làm đúng như vậy: <code>DeviceAgent::createBuffer()</code> dựng đối tượng <code>Buffer</code> của backend trên luồng chính rồi bọc nó trong một agent, còn <code>BufferAgent::doInit</code> gửi phần khởi tạo thật đi dưới dạng thông điệp.</p>
+        <p><strong>Cùng ý tưởng, khác câu trả lời: đọc ngược lại.</strong> Một getter đi qua hàng đợi phải chờ luồng render: <code>push_and_ret</code> đẩy lời gọi vào rồi ngủ cho tới khi nó chạy xong. Đó là một lần đồng bộ trọn vẹn cho mỗi lời gọi, vì vậy bản build debug cảnh báo khi việc này xảy ra mỗi khung. Câu trả lời của Cocos là né câu hỏi: agent chép trạng thái chỉ-đọc ngay khi tạo (§1.2.4), và vài lần chờ thật sự đi qua <code>kickAndWait()</code> (§1.6). Cả hai engine đồng ý rằng một getter đi qua ranh giới luồng là một lỗi hiệu năng chực chờ xảy ra; Godot phát hiện nó, Cocos thiết kế để nó không tồn tại.</p>
+        <p><strong>Khác ý tưởng: quyết định là động.</strong> Ở Godot, cùng một hàm bọc hoạt động từ luồng render (gọi thẳng) và từ mọi luồng khác (xếp hàng). Cocos thì quyết định bằng cấu trúc: agent chỉ bao giờ được gọi trên luồng chính, và luồng thiết bị chỉ bao giờ nói chuyện với actor. Cách của Godot linh hoạt hơn, cần thiết khi bất kỳ luồng nào cũng có thể chạm vào server. Cách của Cocos dễ suy luận hơn: nhìn kiểu là biết mình đang ở luồng nào.</p>
+      </div>
+
+      <h2 id="e-pacing"><span class="sec-num">1.E.4</span><span data-lang="en" class="lang-active">Frame pacing: a semaphore and a sync</span><span data-lang="ja" >フレームペーシング:セマフォと sync</span><span data-lang="vi">Nhịp khung: một semaphore và một lần sync</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Godot’s main loop, in <code>main/main.cpp</code>, contains two lines that do what §1.5 took a section to explain:</p>
+<pre><code>RenderingServer::get_singleton()-&gt;sync(); // sync if still drawing
+                                          // from previous frames.
+RenderingServer::get_singleton()-&gt;draw(true, scaled_step);</code></pre>
+        <p>With a separate render thread, <code>sync()</code> pushes an empty “sync” command and waits until the render thread has executed it, which means until everything queued before it, including the previous frame’s <code>_draw</code>, has run. Then <code>draw()</code> pushes this frame’s <code>_draw</code> and returns. So the main thread can prepare frame N+1 while frame N is drawn, and never get further ahead: exactly Cocos’ <code>MAX_CPU_FRAME_AHEAD = 1</code>.</p>
+        <p>The mechanisms differ in a way that echoes §1.D.6. Cocos uses a semaphore: the device thread signals at the end of each present, and the count remembers the signal even if the main thread is not waiting yet. Godot uses a counter pair, <code>sync_head</code> and <code>sync_tail</code>, protected by its mutex, with a condition variable for sleeping; the waiter loops until <code>sync_head</code> reaches the value of <code>sync_tail</code> it pushed. The same idea, “how many have been done versus how many I need”, built from different parts. Allowing two frames ahead would be a one-number change in Cocos; in Godot it would mean waiting for an older sync point, which this design does not track.</p>
+      </div><div data-lang="ja" >
+        <p><code>main/main.cpp</code> にある Godot のメインループには、§1.5 が一節かけて説明したことを行う二行がある:</p>
+<pre><code>RenderingServer::get_singleton()-&gt;sync(); // sync if still drawing
+                                          // from previous frames.
+RenderingServer::get_singleton()-&gt;draw(true, scaled_step);</code></pre>
+        <p>レンダースレッドを分けた場合、<code>sync()</code> は空の「sync」コマンドを積み、レンダースレッドがそれを実行するまで待つ。つまり、前のフレームの <code>_draw</code> を含め、それより前に積まれたすべてが実行されるまで待つ。それから <code>draw()</code> がこのフレームの <code>_draw</code> を積んで戻る。こうしてメインスレッドは、フレーム N が描かれているあいだにフレーム N+1 を準備でき、それより先には決して進まない。まさに Cocos の <code>MAX_CPU_FRAME_AHEAD = 1</code> である。</p>
+        <p>仕組みの違いは §1.D.6 を思い起こさせる。Cocos はセマフォを使う。デバイススレッドは present のたびに最後に合図し、メインスレッドがまだ待っていなくても、カウントがその合図を覚えている。Godot はミューテックスで守られたカウンタの対 <code>sync_head</code> と <code>sync_tail</code> を使い、眠るためには条件変数を使う。待つ側は、自分が積んだ時点の <code>sync_tail</code> の値に <code>sync_head</code> が達するまでループする。「何個終わったか対何個必要か」という同じ考えを、違う部品で組み立てたものだ。2 フレームの先行を許すのは、Cocos なら数字一つの変更で済む。Godot では、この設計が追跡していない、より古い sync ポイントを待つことを意味する。</p>
+</div>
+      <div data-lang="vi">
+        <p>Vòng lặp chính của Godot, trong <code>main/main.cpp</code>, có hai dòng làm điều mà §1.5 phải tốn cả một mục để giải thích:</p>
+<pre><code>RenderingServer::get_singleton()-&gt;sync(); // sync if still drawing
+                                          // from previous frames.
+RenderingServer::get_singleton()-&gt;draw(true, scaled_step);</code></pre>
+        <p>Khi có luồng render riêng, <code>sync()</code> đẩy một command “sync” rỗng rồi chờ cho tới khi luồng render đã thực thi nó, nghĩa là cho tới khi mọi thứ xếp hàng trước nó, kể cả <code>_draw</code> của khung trước, đã chạy xong. Sau đó <code>draw()</code> đẩy <code>_draw</code> của khung này rồi trả về. Vậy là luồng chính có thể chuẩn bị khung N+1 trong khi khung N đang được vẽ, và không bao giờ đi xa hơn: đúng như <code>MAX_CPU_FRAME_AHEAD = 1</code> của Cocos.</p>
+        <p>Cơ chế thì khác nhau theo cách gợi lại §1.D.6. Cocos dùng một semaphore: luồng thiết bị báo hiệu ở cuối mỗi lần present, và bộ đếm nhớ tín hiệu kể cả khi luồng chính chưa chờ. Godot dùng một cặp bộ đếm, <code>sync_head</code> và <code>sync_tail</code>, được mutex của nó bảo vệ, cùng một condition variable để ngủ; người chờ lặp cho tới khi <code>sync_head</code> đạt tới giá trị <code>sync_tail</code> mà nó đã đẩy vào. Cùng một ý tưởng, “đã làm được bao nhiêu so với tôi cần bao nhiêu”, dựng từ những mảnh khác nhau. Cho phép đi trước hai khung là thay một con số ở Cocos; ở Godot thì phải chờ một điểm sync cũ hơn, thứ mà thiết kế này không theo dõi.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 210" role="img" aria-label="One frame ahead in both engines">
+          <defs>
+            <marker id="ah-e-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-acc"/></marker>
+          </defs>
+          <rect class="lane" x="0" y="20" width="680" height="40" rx="5"/>
+          <rect class="lane" x="0" y="66" width="680" height="40" rx="5"/>
+          <rect class="c-main" x="130" y="28" width="150" height="24" rx="3"/><rect class="c-main" x="300" y="28" width="150" height="24" rx="3"/><rect class="c-main" x="490" y="28" width="150" height="24" rx="3"/>
+          <rect class="c-off" x="450" y="28" width="40" height="24" rx="3"/>
+          <rect class="c-dev" x="290" y="74" width="190" height="24" rx="3"/><rect class="c-dev" x="490" y="74" width="180" height="24" rx="3"/>
+          <rect class="c-dev" x="130" y="74" width="150" height="24" rx="3"/>
+          <path class="ln-acc" d="M484,74 V56" marker-end="url(#ah-e-2)"/>
+          <text class="t-mono t-s" x="205" y="44" text-anchor="middle">frame N+1</text><text class="t-mono t-s" x="375" y="44" text-anchor="middle">frame N+2</text><text class="t-mono t-s" x="565" y="44" text-anchor="middle">frame N+3</text>
+          <text class="t-mono t-s" x="205" y="90" text-anchor="middle">draw N</text><text class="t-mono t-s" x="385" y="90" text-anchor="middle">draw N+1</text><text class="t-mono t-s" x="580" y="90" text-anchor="middle">draw N+2</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="10" y="44">main</text>
+            <text class="t-b t-s" x="10" y="90">render / device</text>
+            <text class="t-s t-muted" x="456" y="16">waits</text>
+            <text class="t-s" x="10" y="140">Cocos: <tspan class="t-mono">_frameBoundarySemaphore.wait()</tspan> at the end of present; the device</text>
+            <text class="t-s" x="10" y="158">thread signals when it finishes presenting the previous frame. Initial count: 1.</text>
+            <text class="t-s" x="10" y="184">Godot: <tspan class="t-mono">RenderingServer::sync()</tspan> before <tspan class="t-mono">draw()</tspan>; returns when the render</text>
+            <text class="t-s" x="10" y="202">thread has executed the sync command queued behind the previous frame’s _draw.</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="10" y="44">メイン</text>
+            <text class="t-b t-s" x="10" y="90">レンダー / デバイス</text>
+            <text class="t-s t-muted" x="456" y="16">待つ</text>
+            <text class="t-s" x="10" y="140">Cocos:present の最後に <tspan class="t-mono">_frameBoundarySemaphore.wait()</tspan>。デバイス</text>
+            <text class="t-s" x="10" y="158">スレッドは前のフレームの present を終えると signal する。初期カウント:1。</text>
+            <text class="t-s" x="10" y="184">Godot:<tspan class="t-mono">draw()</tspan> の前に <tspan class="t-mono">RenderingServer::sync()</tspan>。前のフレームの</text>
+            <text class="t-s" x="10" y="202">_draw の後ろに積まれた sync コマンドをレンダースレッドが実行すると戻る。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="10" y="44">chính</text>
+            <text class="t-b t-s" x="10" y="90">render / thiết bị</text>
+            <text class="t-s t-muted" x="456" y="16">chờ</text>
+            <text class="t-s" x="10" y="140">Cocos: <tspan class="t-mono">_frameBoundarySemaphore.wait()</tspan> ở cuối present; luồng thiết bị</text>
+            <text class="t-s" x="10" y="158">báo hiệu khi present xong khung trước. Giá trị khởi đầu: 1.</text>
+            <text class="t-s" x="10" y="184">Godot: <tspan class="t-mono">RenderingServer::sync()</tspan> trước <tspan class="t-mono">draw()</tspan>; trả về khi luồng render</text>
+            <text class="t-s" x="10" y="202">đã thực thi command sync xếp sau _draw của khung trước.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.E.2: Different code, same timeline. When drawing is slower than logic, the main thread waits at the same point in both engines.</span><span data-lang="ja" >図 1.E.2:違うコード、同じタイムライン。描画がロジックより遅いとき、両エンジンともメインスレッドは同じ地点で待つ。</span><span data-lang="vi">Hình 1.E.2: Mã khác nhau, cùng một dòng thời gian. Khi vẽ chậm hơn logic, luồng chính chờ ở cùng một điểm trong cả hai engine.</span></figcaption>
+      </figure>
+
+      <h2 id="e-split"><span class="sec-num">1.E.5</span><span data-lang="en" class="lang-active">Splitting work: a fixed share or an atomic counter</span><span data-lang="ja" >仕事の分け方:固定の取り分か、アトミックカウンタか</span><span data-lang="vi">Chia việc: phần cố định hay một bộ đếm atomic</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Godot’s general-purpose pool, <code>WorkerThreadPool</code> (<code>core/object/worker_thread_pool.cpp</code>), has “group tasks”: run a function for indices 0 … N − 1 on several threads. Here is how each worker takes its share:</p>
+<pre><code>while (true) {
+    uint32_t work_index = p_task-&gt;group-&gt;index.postincrement();
+    if (work_index &gt;= p_task-&gt;group-&gt;max) break;
+    /* call the function for work_index */
+    uint32_t completed_amount =
+        p_task-&gt;group-&gt;completed_index.increment();
+    if (completed_amount == p_task-&gt;group-&gt;max) do_post = true;
+}
+// the worker that completed the last item posts done_semaphore</code></pre>
+        <p>There is no plan. Every worker grabs the next unclaimed index with one atomic increment, runs it, and comes back for more. A worker that got a cheap item simply takes more items. This is the simplest possible dynamic scheduling, and it balances itself without knowing anything about cost. The caller then waits on <code>done_semaphore</code>; like Taskflow’s <code>future.wait()</code> in Cocos, it does not help.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the heavy buffer again</p>
+          <p>The case from §1.B.6: ten items, CB 0 costs 5 ms, the others 1 ms each, four workers. With an atomic index, workers 1 to 4 grab indices 0, 1, 2, 3 at once. Worker 1 is stuck on index 0 for 5 ms. Workers 2 to 4 finish their items at 1 ms and grab 4, 5, 6, then 7, 8, 9 at 2 ms, and are done at 3 ms. The last item completes at <strong>5 ms</strong>, the floor set by the largest item. Cocos’ fixed share, as written, finishes at 7 ms.</p>
+        </div>
+        <p>The other difference is usage. Godot’s group tasks have real callers on hot paths: scene culling in <code>RendererSceneCull</code>, shader compilation in <code>ShaderRD</code>, the threaded process groups in <code>SceneTree</code>, signed-distance-field baking for particle collisions. Cocos’ job system has one caller that, in practice, never splits (§1.7.3). A parallel facility that is exercised every frame stays correct; one that is not gathers dust and bugs (§1.B).</p>
+      </div><div data-lang="ja" >
+        <p>Godot の汎用プール <code>WorkerThreadPool</code>(<code>core/object/worker_thread_pool.cpp</code>)には「グループタスク」がある。インデックス 0 … N − 1 について関数を複数のスレッドで実行するものだ。各ワーカーはこのように自分の分を取る:</p>
+<pre><code>while (true) {
+    uint32_t work_index = p_task-&gt;group-&gt;index.postincrement();
+    if (work_index &gt;= p_task-&gt;group-&gt;max) break;
+    /* work_index について関数を呼ぶ */
+    uint32_t completed_amount =
+        p_task-&gt;group-&gt;completed_index.increment();
+    if (completed_amount == p_task-&gt;group-&gt;max) do_post = true;
+}
+// 最後の項目を終えたワーカーが done_semaphore に post する</code></pre>
+        <p>計画はない。どのワーカーも、アトミックなインクリメント一回で次の未取得のインデックスをつかみ、それを実行し、また取りに戻ってくる。安い項目を引いたワーカーは、単にもっと多くの項目を取るだけだ。これは考えうる最も単純な動的スケジューリングであり、コストについて何も知らずに自ら均衡する。呼び出し側はその後 <code>done_semaphore</code> で待つ。Cocos の Taskflow の <code>future.wait()</code> と同じく、手伝いはしない。</p>
+        <div class="worked">
+          <p class="worked-title">具体例:再び重いバッファ</p>
+          <p>§1.B.6 のケース:項目 10 個、CB 0 は 5 ms、他はそれぞれ 1 ms、ワーカー 4 本。アトミックなインデックスでは、ワーカー 1 から 4 が一斉にインデックス 0, 1, 2, 3 をつかむ。ワーカー 1 はインデックス 0 で 5 ms 足止めされる。ワーカー 2 から 4 は 1 ms で自分の項目を終えて 4, 5, 6 をつかみ、2 ms で 7, 8, 9 をつかみ、3 ms で終わる。最後の項目が完了するのは <strong>5 ms</strong>、最大の項目が決める下限である。Cocos の固定の取り分は、書かれたとおりなら 7 ms で終わる。</p>
+        </div>
+        <p>もう一つの違いは使われ方である。Godot のグループタスクには、ホットパス上に本物の呼び出し元がある。<code>RendererSceneCull</code> のシーンカリング、<code>ShaderRD</code> のシェーダコンパイル、<code>SceneTree</code> のスレッド化されたプロセスグループ、パーティクル衝突のための符号付き距離場のベイク。Cocos のジョブシステムには呼び出し元が一つしかなく、それも実際には決して分割しない(§1.7.3)。毎フレーム動かされる並列の仕組みは正しくあり続け、そうでないものは埃とバグをためこむ(§1.B)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Pool đa dụng của Godot, <code>WorkerThreadPool</code> (<code>core/object/worker_thread_pool.cpp</code>), có “group task”: chạy một hàm cho các chỉ số 0 … N − 1 trên nhiều luồng. Đây là cách mỗi worker nhận phần của mình:</p>
+<pre><code>while (true) {
+    uint32_t work_index = p_task-&gt;group-&gt;index.postincrement();
+    if (work_index &gt;= p_task-&gt;group-&gt;max) break;
+    /* gọi hàm cho work_index */
+    uint32_t completed_amount =
+        p_task-&gt;group-&gt;completed_index.increment();
+    if (completed_amount == p_task-&gt;group-&gt;max) do_post = true;
+}
+// worker hoàn thành món cuối cùng sẽ post done_semaphore</code></pre>
+        <p>Không có kế hoạch nào. Mỗi worker chộp chỉ số chưa ai nhận kế tiếp bằng một phép tăng atomic, chạy nó, rồi quay lại lấy thêm. Worker nào nhận được món rẻ thì đơn giản là nhận thêm món. Đây là cách lập lịch động đơn giản nhất có thể, và nó tự cân bằng mà không cần biết gì về chi phí. Người gọi sau đó chờ trên <code>done_semaphore</code>; giống <code>future.wait()</code> của Taskflow trong Cocos, nó không phụ giúp.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: lại là buffer nặng</p>
+          <p>Trường hợp ở §1.B.6: mười món, CB 0 tốn 5 ms, mỗi món còn lại 1 ms, bốn worker. Với chỉ số atomic, worker 1 đến 4 chộp ngay chỉ số 0, 1, 2, 3. Worker 1 kẹt ở chỉ số 0 trong 5 ms. Worker 2 đến 4 xong món của mình ở 1 ms và chộp 4, 5, 6, rồi 7, 8, 9 ở 2 ms, và xong ở 3 ms. Món cuối cùng hoàn tất ở <strong>5 ms</strong>, mức sàn do món lớn nhất đặt ra. Phần cố định của Cocos, như mã hiện tại, xong ở 7 ms.</p>
+        </div>
+        <p>Khác biệt còn lại là việc sử dụng. Group task của Godot có những nơi gọi thật trên đường nóng: cull scene trong <code>RendererSceneCull</code>, biên dịch shader trong <code>ShaderRD</code>, các nhóm xử lý đa luồng trong <code>SceneTree</code>, nướng trường khoảng cách có dấu cho va chạm hạt. Job system của Cocos có một nơi gọi mà trên thực tế không bao giờ chia việc (§1.7.3). Một tiện ích song song được chạy mỗi khung thì luôn đúng; một tiện ích không được chạy thì phủ bụi và tích lỗi (§1.B).</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 170" role="img" aria-label="Atomic index scheduling of ten items">
+          <g class="t-mono t-s t-muted">
+            <text x="120" y="16" text-anchor="middle">0</text><text x="200" y="16" text-anchor="middle">1</text><text x="280" y="16" text-anchor="middle">2</text><text x="360" y="16" text-anchor="middle">3</text><text x="440" y="16" text-anchor="middle">4</text><text x="520" y="16" text-anchor="middle">5 ms</text>
+          </g>
+          <rect class="c-wrk" x="120" y="26" width="400" height="24" rx="3"/>
+          <rect class="c-wrk" x="120" y="56" width="80" height="24" rx="3"/><rect class="c-wrk" x="200" y="56" width="80" height="24" rx="3"/><rect class="c-wrk" x="280" y="56" width="80" height="24" rx="3"/>
+          <rect class="c-wrk" x="120" y="86" width="80" height="24" rx="3"/><rect class="c-wrk" x="200" y="86" width="80" height="24" rx="3"/><rect class="c-wrk" x="280" y="86" width="80" height="24" rx="3"/>
+          <rect class="c-wrk" x="120" y="116" width="80" height="24" rx="3"/><rect class="c-wrk" x="200" y="116" width="80" height="24" rx="3"/>
+          <path class="ln-acc" d="M520,22 V146"/>
+          <text class="t-mono t-s" x="320" y="42" text-anchor="middle">#0 (5 ms)</text>
+          <text class="t-mono t-s" x="160" y="72" text-anchor="middle">#1</text><text class="t-mono t-s" x="240" y="72" text-anchor="middle">#4</text><text class="t-mono t-s" x="320" y="72" text-anchor="middle">#7</text>
+          <text class="t-mono t-s" x="160" y="102" text-anchor="middle">#2</text><text class="t-mono t-s" x="240" y="102" text-anchor="middle">#5</text><text class="t-mono t-s" x="320" y="102" text-anchor="middle">#8</text>
+          <text class="t-mono t-s" x="160" y="132" text-anchor="middle">#3</text><text class="t-mono t-s" x="240" y="132" text-anchor="middle">#6</text>
+          <text class="t-mono t-s" x="320" y="132" text-anchor="middle">#9</text>
+          <rect class="c-wrk" x="280" y="116" width="80" height="24" rx="3"/>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="10" y="42">worker 1</text><text class="t-s" x="10" y="72">worker 2</text><text class="t-s" x="10" y="102">worker 3</text><text class="t-s" x="10" y="132">worker 4</text>
+            <text class="t-s t-acc" x="528" y="42">all done at 5 ms</text>
+            <text class="t-s t-muted" x="372" y="102">idle: nothing</text>
+            <text class="t-s t-muted" x="372" y="118">left to grab</text>
+            <text class="t-s t-muted" x="10" y="164">#n = the value index.postincrement() returned. One possible interleaving.</text>
+          </g><g data-lang="ja" >
+            <text class="t-s" x="10" y="42">ワーカー 1</text><text class="t-s" x="10" y="72">ワーカー 2</text><text class="t-s" x="10" y="102">ワーカー 3</text><text class="t-s" x="10" y="132">ワーカー 4</text>
+            <text class="t-s t-acc" x="528" y="42">5 ms で全完了</text>
+            <text class="t-s t-muted" x="372" y="102">アイドル:取れる</text>
+            <text class="t-s t-muted" x="372" y="118">ものが残っていない</text>
+            <text class="t-s t-muted" x="10" y="164">#n = index.postincrement() が返した値。インターリーブの一例。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="10" y="42">worker 1</text><text class="t-s" x="10" y="72">worker 2</text><text class="t-s" x="10" y="102">worker 3</text><text class="t-s" x="10" y="132">worker 4</text>
+            <text class="t-s t-acc" x="528" y="42">xong hết ở 5 ms</text>
+            <text class="t-s t-muted" x="372" y="102">rảnh: không còn</text>
+            <text class="t-s t-muted" x="372" y="118">gì để chộp</text>
+            <text class="t-s t-muted" x="10" y="164">#n = giá trị mà index.postincrement() trả về. Một kiểu xen kẽ có thể xảy ra.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.E.3: Self-balancing with one atomic counter. Compare with Figure 1.B.3, where a fixed share made the barrier open at 7 ms.</span><span data-lang="ja" >図 1.E.3:アトミックカウンタ一つで自ら均衡する。固定の取り分のせいでバリアが 7 ms で開いた図 1.B.3 と比べてほしい。</span><span data-lang="vi">Hình 1.E.3: Tự cân bằng bằng một bộ đếm atomic. So với Hình 1.B.3, nơi phần cố định khiến rào chắn mở ở 7 ms.</span></figcaption>
+      </figure>
+
+      <h2 id="e-deferred"><span class="sec-num">1.E.6</span><span data-lang="en" class="lang-active">The way back: call_deferred and the Cocos mailbox</span><span data-lang="ja" >帰り道:call_deferred と Cocos の郵便受け</span><span data-lang="vi">Đường về: call_deferred và hộp thư của Cocos</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Both engines need a road back to the main thread for results produced elsewhere (§1.8). Cocos uses a vector of <code>std::function</code> guarded by a mutex, drained once per frame within a 16 ms budget (§1.8.1). Godot uses <code>call_deferred</code>, backed by <code>CallQueue</code> in <code>core/object/message_queue.h</code>: calls are stored as a target and arguments in 4 KB pages guarded by a mutex, and the scene tree flushes the queue at several fixed points in each frame. A thread may also install its own queue through a <code>thread_local</code> pointer, so deferred calls made on it stay on it.</p>
+        <p>The designs are close relatives. The interesting differences are small: Godot’s pages avoid a heap allocation per call, while Cocos pays one or more for each <code>std::function</code>; Cocos caps the time spent per frame, while Godot flushes everything; and Godot avoids the unlocked emptiness check of §1.D.10: <code>CallQueue::flush()</code> takes the mutex before looking, and <code>CommandQueueMT::flush_if_pending()</code> reads an atomic <code>pending</code> flag, the very fix suggested there. For a few calls per frame none of this matters, which is precisely why neither engine invests more here.</p>
+      </div><div data-lang="ja" >
+        <p>どちらのエンジンも、よそで作られた結果のためにメインスレッドへの帰り道を必要とする(§1.8)。Cocos はミューテックスで守られた <code>std::function</code> の vector を使い、フレームごとに 16 ms の予算内で空にする(§1.8.1)。Godot は <code>call_deferred</code> を使い、その裏には <code>core/object/message_queue.h</code> の <code>CallQueue</code> がある。呼び出しは対象と引数として、ミューテックスで守られた 4 KB のページに保存され、シーンツリーが各フレームのいくつかの決まった地点でキューをフラッシュする。スレッドは <code>thread_local</code> ポインタを通じて自分専用のキューを設置することもでき、そうすればそのスレッドで行われた遅延呼び出しはそのスレッドにとどまる。</p>
+        <p>二つの設計は近い親戚である。興味深い違いは小さなところにある。Godot のページは呼び出しごとのヒープ確保を避けるが、Cocos は <code>std::function</code> ごとに一回以上払う。Cocos はフレームあたりに費やす時間に上限を設けるが、Godot はすべてをフラッシュする。そして Godot は §1.D.10 のロックなしの空判定を避けている。<code>CallQueue::flush()</code> は見る前にミューテックスを取り、<code>CommandQueueMT::flush_if_pending()</code> はアトミックな <code>pending</code> フラグを読む。そこで提案した修正そのものである。1 フレームに数回の呼び出しならどれも問題にならず、だからこそどちらのエンジンもここにそれ以上投資していない。</p>
+</div>
+      <div data-lang="vi">
+        <p>Cả hai engine đều cần một con đường quay về luồng chính cho các kết quả được tạo ra ở nơi khác (§1.8). Cocos dùng một vector các <code>std::function</code> được mutex bảo vệ, xả mỗi khung một lần trong ngân sách 16 ms (§1.8.1). Godot dùng <code>call_deferred</code>, dựa trên <code>CallQueue</code> trong <code>core/object/message_queue.h</code>: các lời gọi được lưu dưới dạng đích và đối số trong những trang 4 KB được mutex bảo vệ, và scene tree xả hàng đợi tại vài điểm cố định trong mỗi khung. Một luồng cũng có thể cài hàng đợi riêng của mình qua một con trỏ <code>thread_local</code>, để các lời gọi trì hoãn tạo ra trên luồng đó ở lại luồng đó.</p>
+        <p>Hai thiết kế là họ hàng gần. Những khác biệt thú vị đều nhỏ: các trang của Godot tránh được một lần cấp phát heap cho mỗi lời gọi, còn Cocos trả một hoặc vài lần cho mỗi <code>std::function</code>; Cocos giới hạn thời gian mỗi khung, còn Godot xả hết; và Godot tránh được phép kiểm tra rỗng không khóa ở §1.D.10: <code>CallQueue::flush()</code> lấy mutex trước khi nhìn, còn <code>CommandQueueMT::flush_if_pending()</code> đọc một cờ atomic <code>pending</code>, đúng cách sửa được gợi ý ở đó. Với vài lời gọi mỗi khung, không điều nào trong số này quan trọng, và chính vì thế mà không engine nào đầu tư thêm ở đây.</p>
+      </div>
+
+      <h2 id="e-borrow"><span class="sec-num">1.E.7</span><span data-lang="en" class="lang-active">What each could borrow from the other</span><span data-lang="ja" >互いに借りられるもの</span><span data-lang="vi">Mỗi bên có thể mượn gì của bên kia</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p><strong>From Cocos, Godot could take:</strong></p>
+        <ul>
+          <li><strong>Storage that never moves.</strong> Chained fixed-size chunks would remove the <code>memcpy</code> before every call and the class of bugs behind GH-100509, and would allow bulk data to travel inside the queue with stable pointers.</li>
+          <li><strong>Batched publishing.</strong> For the main thread, which pushes most commands, a private batch published with one atomic operation per frame would replace thousands of mutex acquisitions. Other threads could keep the locked path.</li>
+          <li><strong>Copied state instead of round trips.</strong> Many <code>push_and_ret</code> getters could be served from values cached on the calling side, as Cocos agents do.</li>
+        </ul>
+        <p><strong>From Godot, Cocos could take:</strong></p>
+        <ul>
+          <li><strong>Dynamic work distribution.</strong> An atomic index in place of a fixed device-thread share (§1.B.6), and a parallel facility with enough real users to stay healthy.</li>
+          <li><strong>Templates instead of macros.</strong> A <code>Command&lt;T, M, Args...&gt;</code> with a method pointer and a tuple keeps the explicit “these values cross the boundary” property (§1.A.7) without the preprocessor’s comma traps.</li>
+          <li><strong>A warning when the boundary is crossed backwards.</strong> Godot’s debug check for per-frame synchronisation would translate directly into a counter on <code>kickAndWait()</code>.</li>
+        </ul>
+        <p>Underneath the differences, the two engines agree on the essentials. Both turn calls into data. Both copy arguments by value and decay their types. Both keep the producer at most one frame ahead. Both create handles immediately and do the work later. When two independent teams converge on the same few rules, those rules are probably not a matter of taste. They are what the problem demands.</p>
+      </div><div data-lang="ja" >
+        <p><strong>Cocos から Godot が借りられるもの:</strong></p>
+        <ul>
+          <li><strong>決して動かない保存領域。</strong>鎖でつないだ固定サイズのチャンクにすれば、呼び出しのたびの <code>memcpy</code> と GH-100509 の背後にある種類のバグがなくなり、大きなデータを安定したポインタとともにキューの中で運べるようになる。</li>
+          <li><strong>バッチでの公開。</strong>コマンドの大半を積むメインスレッドについては、専用のバッチをフレームごとにアトミック操作一回で公開すれば、何千回ものミューテックス取得を置き換えられる。他のスレッドはロック付きの道を使い続ければよい。</li>
+          <li><strong>往復の代わりにコピーした状態。</strong>多くの <code>push_and_ret</code> ゲッターは、Cocos のエージェントのように、呼び出し側にキャッシュした値で応えられる。</li>
+        </ul>
+        <p><strong>Godot から Cocos が借りられるもの:</strong></p>
+        <ul>
+          <li><strong>動的な仕事の分配。</strong>デバイススレッドの固定の取り分の代わりにアトミックなインデックスを(§1.B.6)。そして健全であり続けるだけの本物の利用者を持つ並列の仕組み。</li>
+          <li><strong>マクロの代わりにテンプレート。</strong>メソッドポインタとタプルを持つ <code>Command&lt;T, M, Args...&gt;</code> なら、プリプロセッサのカンマの罠なしに、「これらの値が境界を越える」と明示する性質(§1.A.7)を保てる。</li>
+          <li><strong>境界が逆向きに越えられたときの警告。</strong>Godot の毎フレーム同期に対するデバッグ検査は、そのまま <code>kickAndWait()</code> のカウンタに置き換えられる。</li>
+        </ul>
+        <p>違いの下で、二つのエンジンは本質について一致している。どちらも呼び出しをデータに変える。どちらも引数を値でコピーし、その型を decay させる。どちらも生産者の先行を最大 1 フレームに抑える。どちらもハンドルをすぐに作り、仕事は後で行う。独立した二つのチームが同じ少数の規則にたどり着いたなら、それらの規則はおそらく好みの問題ではない。問題そのものが求めているものなのである。</p>
+</div>
+      <div data-lang="vi">
+        <p><strong>Từ Cocos, Godot có thể lấy:</strong></p>
+        <ul>
+          <li><strong>Vùng lưu trữ không bao giờ di chuyển.</strong> Các khối kích thước cố định nối chuỗi sẽ bỏ được lần <code>memcpy</code> trước mỗi lời gọi và cả loại lỗi đằng sau GH-100509, đồng thời cho phép dữ liệu khối lớn đi kèm bên trong hàng đợi với con trỏ ổn định.</li>
+          <li><strong>Công bố theo mẻ.</strong> Với luồng chính, nơi đẩy phần lớn command, một mẻ riêng được công bố bằng một thao tác atomic mỗi khung sẽ thay cho hàng nghìn lần lấy mutex. Các luồng khác có thể giữ đường có khóa.</li>
+          <li><strong>Trạng thái sao chép thay cho các chuyến đi vòng.</strong> Nhiều getter dùng <code>push_and_ret</code> có thể được phục vụ từ giá trị lưu sẵn ở phía gọi, như agent của Cocos làm.</li>
+        </ul>
+        <p><strong>Từ Godot, Cocos có thể lấy:</strong></p>
+        <ul>
+          <li><strong>Phân phối việc động.</strong> Một chỉ số atomic thay cho phần cố định của luồng thiết bị (§1.B.6), và một tiện ích song song có đủ người dùng thật để luôn khỏe mạnh.</li>
+          <li><strong>Template thay cho macro.</strong> Một <code>Command&lt;T, M, Args...&gt;</code> với con trỏ phương thức và một tuple giữ được tính chất “những giá trị này đi qua ranh giới” một cách tường minh (§1.A.7) mà không có các bẫy dấu phẩy của bộ tiền xử lý.</li>
+          <li><strong>Một cảnh báo khi ranh giới bị đi ngược.</strong> Phép kiểm debug của Godot cho việc đồng bộ mỗi khung có thể chuyển thẳng thành một bộ đếm trên <code>kickAndWait()</code>.</li>
+        </ul>
+        <p>Bên dưới những khác biệt, hai engine đồng ý với nhau về những điều cốt lõi. Cả hai đều biến lời gọi thành dữ liệu. Cả hai đều sao chép đối số theo giá trị và decay kiểu của chúng. Cả hai đều giữ bên sản xuất đi trước tối đa một khung. Cả hai đều tạo handle ngay và làm việc sau. Khi hai nhóm độc lập cùng hội tụ về vài quy tắc như nhau, những quy tắc đó có lẽ không phải chuyện khẩu vị. Chúng là thứ bài toán đòi hỏi.</p>
+      </div>

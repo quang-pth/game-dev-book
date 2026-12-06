@@ -1,0 +1,1182 @@
+
+      <h2 id="command-buffers"><span class="sec-num">1.7</span><span data-lang="en" class="lang-active">Command buffers and the job system</span><span data-lang="ja" >コマンドバッファとジョブシステム</span><span data-lang="vi">Command buffer và job system</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>There is a detail I deliberately skimmed over earlier. In Listing 1.4, <code>CommandBufferAgent::draw</code> does not write to the device’s main queue, but to the <code>_messageQueue</code> of <em>that command buffer itself</em>. Every <code>CommandBufferAgent</code> owns its own <code>MessageQueue</code>, and that queue has no consumer thread of its own. So who reads it?</p>
+      </div><div data-lang="ja" >
+        <p>先ほど意図的に流した細部がある。リスト 1.4 の <code>CommandBufferAgent::draw</code> は、デバイスのメインキューではなく、<em>そのコマンドバッファ自身の</em> <code>_messageQueue</code> に書き込んでいた。どの <code>CommandBufferAgent</code> も自分専用の <code>MessageQueue</code> を持ち、そのキューには専用のコンシューマスレッドがない。では誰がそれを読むのか。</p>
+</div>
+      <div data-lang="vi">
+        <p>Có một chi tiết tôi cố tình lướt qua lúc trước. Ở Listing 1.4, <code>CommandBufferAgent::draw</code> không ghi vào hàng đợi chính của thiết bị, mà ghi vào <code>_messageQueue</code> của <em>chính command buffer đó</em>. Mỗi <code>CommandBufferAgent</code> sở hữu một <code>MessageQueue</code> riêng, và hàng đợi đó không có luồng tiêu thụ nào của riêng nó. Vậy ai đọc nó?</p>
+      </div>
+
+      <h3 id="queue-per-cb"><span class="sec-num">1.7.1</span><span data-lang="en" class="lang-active">A queue per command buffer</span><span data-lang="ja" >コマンドバッファごとのキュー</span><span data-lang="vi">Mỗi command buffer một hàng đợi</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The answer lies in <code>DeviceAgent::flushCommands</code>:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::flushCommands(CommandBuffer *const *cmdBuffs, uint32_t count) override</p>
+          <p class="fn-ctx"><b>Thread:</b> main · <b>Called by:</b> the render pipeline, once per frame, after it has finished recording the frame’s command buffers and before submitting them to the queue.</p>
+          <dl>
+            <dt>cmdBuffs</dt><dd>Array of the command buffers recorded this frame. They are really <code>CommandBufferAgent</code>s, hence the <code>static_cast</code>.</dd>
+            <dt>count</dt><dd>Number of entries in <code>cmdBuffs</code>. In practice 1 (§1.7.3).</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>答えは <code>DeviceAgent::flushCommands</code> にある:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::flushCommands(CommandBuffer *const *cmdBuffs, uint32_t count) override</p>
+          <p class="fn-ctx"><b>スレッド:</b> メイン · <b>呼び出し元:</b> レンダーパイプライン。フレームのコマンドバッファを記録し終えた後、キューに提出する前に、フレームごとに一回。</p>
+          <dl>
+            <dt>cmdBuffs</dt><dd>このフレームに記録されたコマンドバッファの配列。実体は <code>CommandBufferAgent</code> なので <code>static_cast</code> している。</dd>
+            <dt>count</dt><dd><code>cmdBuffs</code> の要素数。実際には 1(§1.7.3)。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Câu trả lời nằm ở <code>DeviceAgent::flushCommands</code>:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::flushCommands(CommandBuffer *const *cmdBuffs, uint32_t count) override</p>
+          <p class="fn-ctx"><b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> render pipeline, mỗi khung một lần, sau khi đã ghi xong các command buffer của khung và trước khi nộp chúng lên queue.</p>
+          <dl>
+            <dt>cmdBuffs</dt><dd>Mảng các command buffer được ghi trong khung này. Thực chất chúng là <code>CommandBufferAgent</code>, nên mới có <code>static_cast</code>.</dd>
+            <dt>count</dt><dd>Số phần tử trong <code>cmdBuffs</code>. Trên thực tế là 1 (§1.7.3).</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below
+// renderer/gfx-agent/DeviceAgent.h
+bool          _multithreaded{false};     // device thread running?
+MessageQueue *_mainMessageQueue{nullptr};
+// inherited from gfx::Device: may command buffers be recorded
+// on several threads? true by default; GLES2/GLES3 set false
+bool _multithreadedCommandRecording{true};
+// renderer/gfx-agent/CommandBufferAgent.h
+MessageQueue *_messageQueue = nullptr;   // one per command buffer</code></pre>
+<pre><code>void DeviceAgent::flushCommands(CommandBuffer *const *cmdBuffs,
+                                uint32_t count) {
+    // immediate mode: every command has already run
+    if (!_multithreaded) return;
+
+    // the pointer array is data, allocated in the queue (§1.3.2)
+    auto **agentCmdBuffs =
+        _mainMessageQueue-&gt;allocate&lt;CommandBufferAgent *&gt;(count);
+    for (uint32_t i = 0; i &lt; count; ++i) {
+        agentCmdBuffs[i] =
+            static_cast&lt;CommandBufferAgent *const&gt;(cmdBuffs[i]);
+        MessageQueue::freeChunksInFreeQueue(
+            agentCmdBuffs[i]-&gt;_messageQueue);
+        // close this command buffer's queue for the frame
+        agentCmdBuffs[i]-&gt;_messageQueue-&gt;finishWriting();
+    }
+
+    ENQUEUE_MESSAGE_3(_mainMessageQueue, DeviceFlushCommands,
+        count, count,
+        cmdBuffs, agentCmdBuffs,
+        multiThreaded, _actor-&gt;_multithreadedCommandRecording,
+        {
+            CommandBufferAgent::flushCommands(count, cmdBuffs,
+                                              multiThreaded);
+        });
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言
+// renderer/gfx-agent/DeviceAgent.h
+bool          _multithreaded{false};     // デバイススレッド稼働中?
+MessageQueue *_mainMessageQueue{nullptr};
+// gfx::Device から継承: コマンドバッファを複数スレッドで
+// 記録してよいか? 既定は true。GLES2/GLES3 は false にする
+bool _multithreadedCommandRecording{true};
+// renderer/gfx-agent/CommandBufferAgent.h
+MessageQueue *_messageQueue = nullptr;   // コマンドバッファごとに一つ</code></pre>
+<pre><code>void DeviceAgent::flushCommands(CommandBuffer *const *cmdBuffs,
+                                uint32_t count) {
+    // 即時モード: すべてのコマンドはすでに実行済み
+    if (!_multithreaded) return;
+
+    // ポインタ配列はデータとしてキュー内に確保する(§1.3.2)
+    auto **agentCmdBuffs =
+        _mainMessageQueue-&gt;allocate&lt;CommandBufferAgent *&gt;(count);
+    for (uint32_t i = 0; i &lt; count; ++i) {
+        agentCmdBuffs[i] =
+            static_cast&lt;CommandBufferAgent *const&gt;(cmdBuffs[i]);
+        MessageQueue::freeChunksInFreeQueue(
+            agentCmdBuffs[i]-&gt;_messageQueue);
+        // このコマンドバッファのキューを今フレーム分閉じる
+        agentCmdBuffs[i]-&gt;_messageQueue-&gt;finishWriting();
+    }
+
+    ENQUEUE_MESSAGE_3(_mainMessageQueue, DeviceFlushCommands,
+        count, count,
+        cmdBuffs, agentCmdBuffs,
+        multiThreaded, _actor-&gt;_multithreadedCommandRecording,
+        {
+            CommandBufferAgent::flushCommands(count, cmdBuffs,
+                                              multiThreaded);
+        });
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới
+// renderer/gfx-agent/DeviceAgent.h
+bool          _multithreaded{false};     // luồng thiết bị đang chạy?
+MessageQueue *_mainMessageQueue{nullptr};
+// kế thừa từ gfx::Device: có được ghi command buffer trên
+// nhiều luồng không? mặc định true; GLES2/GLES3 đặt false
+bool _multithreadedCommandRecording{true};
+// renderer/gfx-agent/CommandBufferAgent.h
+MessageQueue *_messageQueue = nullptr;   // mỗi command buffer một cái</code></pre>
+<pre><code>void DeviceAgent::flushCommands(CommandBuffer *const *cmdBuffs,
+                                uint32_t count) {
+    // chế độ tức thời: mọi lệnh đã chạy rồi
+    if (!_multithreaded) return;
+
+    // mảng con trỏ là dữ liệu, cấp phát trong hàng đợi (§1.3.2)
+    auto **agentCmdBuffs =
+        _mainMessageQueue-&gt;allocate&lt;CommandBufferAgent *&gt;(count);
+    for (uint32_t i = 0; i &lt; count; ++i) {
+        agentCmdBuffs[i] =
+            static_cast&lt;CommandBufferAgent *const&gt;(cmdBuffs[i]);
+        MessageQueue::freeChunksInFreeQueue(
+            agentCmdBuffs[i]-&gt;_messageQueue);
+        // đóng hàng đợi của command buffer này cho khung hiện tại
+        agentCmdBuffs[i]-&gt;_messageQueue-&gt;finishWriting();
+    }
+
+    ENQUEUE_MESSAGE_3(_mainMessageQueue, DeviceFlushCommands,
+        count, count,
+        cmdBuffs, agentCmdBuffs,
+        multiThreaded, _actor-&gt;_multithreadedCommandRecording,
+        {
+            CommandBufferAgent::flushCommands(count, cmdBuffs,
+                                              multiThreaded);
+        });
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.17: A message on the device queue that says “now drain those other queues”</span><span data-lang="ja" >リスト 1.17:「さあ、あちらのキューを空にせよ」と告げる、デバイスキュー上のメッセージ</span><span data-lang="vi">Listing 1.17: Một thông điệp trên hàng đợi thiết bị nói rằng “giờ hãy xả các hàng đợi kia”</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 236" role="img" aria-label="Two-level queues">
+          <defs>
+            <marker id="ah-1-11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-data"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="36" width="130" height="32"/>
+          <rect class="c-data" x="150" y="36" width="90" height="32"/>
+          <rect class="c-dev" x="240" y="36" width="200" height="32"/>
+          <rect class="c-main" x="440" y="36" width="120" height="32"/>
+          <rect class="c-free" x="560" y="36" width="100" height="32"/>
+          <text class="t-mono t-s" x="85" y="56" text-anchor="middle">BufferUpdate…</text>
+          <text class="t-mono t-s" x="195" y="56" text-anchor="middle">cmdBuffs[3]</text>
+          <text class="t-mono t-s" x="340" y="56" text-anchor="middle">DeviceFlushCommands</text>
+          <text class="t-mono t-s" x="500" y="56" text-anchor="middle">DevicePresent</text>
+          <path class="ln-data" d="M165,70 V118 H85 V138" marker-end="url(#ah-1-11)"/>
+          <path class="ln-data" d="M195,70 V104 H330 V138" marker-end="url(#ah-1-11)"/>
+          <path class="ln-data" d="M225,70 V90 H560 V138" marker-end="url(#ah-1-11)"/>
+          <g>
+            <rect class="c-main" x="20" y="142" width="70" height="30"/><rect class="c-main" x="90" y="142" width="60" height="30"/><rect class="c-main" x="150" y="142" width="40" height="30"/><rect class="c-off" x="190" y="142" width="30" height="30"/>
+            <rect class="c-main" x="240" y="142" width="70" height="30"/><rect class="c-main" x="310" y="142" width="60" height="30"/><rect class="c-main" x="370" y="142" width="40" height="30"/><rect class="c-off" x="410" y="142" width="30" height="30"/>
+            <rect class="c-main" x="460" y="142" width="70" height="30"/><rect class="c-main" x="530" y="142" width="60" height="30"/><rect class="c-main" x="590" y="142" width="40" height="30"/><rect class="c-off" x="630" y="142" width="30" height="30"/>
+            <text class="t-mono t-s" x="55" y="161" text-anchor="middle">begin…</text><text class="t-mono t-s" x="120" y="161" text-anchor="middle">draw</text><text class="t-mono t-s" x="170" y="161" text-anchor="middle">…</text><text class="t-mono t-s" x="205" y="161" text-anchor="middle">■</text>
+            <text class="t-mono t-s" x="275" y="161" text-anchor="middle">begin…</text><text class="t-mono t-s" x="340" y="161" text-anchor="middle">draw</text><text class="t-mono t-s" x="390" y="161" text-anchor="middle">…</text><text class="t-mono t-s" x="425" y="161" text-anchor="middle">■</text>
+            <text class="t-mono t-s" x="495" y="161" text-anchor="middle">begin…</text><text class="t-mono t-s" x="560" y="161" text-anchor="middle">draw</text><text class="t-mono t-s" x="610" y="161" text-anchor="middle">…</text><text class="t-mono t-s" x="645" y="161" text-anchor="middle">■</text>
+          </g>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="20" y="26">device queue (_mainMessageQueue): read by the device thread</text>
+            <text class="t-b t-s" x="20" y="192">CB 0 queue</text>
+            <text class="t-b t-s" x="240" y="192">CB 1 queue</text>
+            <text class="t-b t-s" x="460" y="192">CB 2 queue</text>
+            <text class="t-s t-muted" x="20" y="216">■ = the finishWriting message that ends the CB’s frame. The CB queues are drained only when the</text>
+            <text class="t-s t-muted" x="20" y="232">device thread reaches DeviceFlushCommands: in order on one thread, or in parallel (Listing 1.18).</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="20" y="26">デバイスキュー(_mainMessageQueue):デバイススレッドが読む</text>
+            <text class="t-b t-s" x="20" y="192">CB 0 のキュー</text>
+            <text class="t-b t-s" x="240" y="192">CB 1 のキュー</text>
+            <text class="t-b t-s" x="460" y="192">CB 2 のキュー</text>
+            <text class="t-s t-muted" x="20" y="216">■ = CB のフレームを終える finishWriting メッセージ。CB のキューが空にされるのは、</text>
+            <text class="t-s t-muted" x="20" y="232">デバイスが DeviceFlushCommands に達したとき:一つのスレッドで順に、または並列に(リスト 1.18)。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="26">hàng đợi thiết bị (_mainMessageQueue): luồng thiết bị đọc</text>
+            <text class="t-b t-s" x="20" y="192">hàng đợi CB 0</text>
+            <text class="t-b t-s" x="240" y="192">hàng đợi CB 1</text>
+            <text class="t-b t-s" x="460" y="192">hàng đợi CB 2</text>
+            <text class="t-s t-muted" x="20" y="216">■ = thông điệp finishWriting kết thúc khung của CB. Các hàng đợi CB chỉ được xả khi luồng</text>
+            <text class="t-s t-muted" x="20" y="232">thiết bị chạy tới DeviceFlushCommands: lần lượt trên một luồng, hoặc song song (Listing 1.18).</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.11: Two levels of queues. One message on the device queue points at a whole set of command-buffer queues.</span><span data-lang="ja" >図 1.11:二段階のキュー。デバイスキュー上の一つのメッセージが、コマンドバッファのキューの一式を指している。</span><span data-lang="vi">Hình 1.11: Hai tầng hàng đợi. Một thông điệp trên hàng đợi thiết bị trỏ tới cả một nhóm hàng đợi command buffer.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>This is a two-level structure. The device queue holds device-level commands (creating resources, uploads, present) plus one “flush the command buffers” message. Only when the device thread reaches that message does it read each command buffer’s own queue. The design opens a door: if there are several command buffers, they can be drained <em>in parallel</em>, on several threads, because modern backends such as Vulkan and Metal allow multiple command buffers to be recorded at the same time.</p>
+      </div><div data-lang="ja" >
+        <p>これは二段階の構造である。デバイスキューはデバイスレベルのコマンド(リソース生成、アップロード、present)と、「コマンドバッファをフラッシュせよ」というメッセージを一つ持つ。デバイススレッドはそのメッセージに達したときに初めて、各コマンドバッファ専用のキューを読む。この設計は一つの扉を開いている。コマンドバッファが複数あれば、それらを複数のスレッドで<em>並列に</em>空にできるのだ。Vulkan や Metal のような現代的なバックエンドは、複数のコマンドバッファを同時に記録することを許しているからである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Đây là cấu trúc hai tầng. Hàng đợi thiết bị chứa các lệnh cấp thiết bị (tạo tài nguyên, upload, present) cộng với một thông điệp “xả các command buffer”. Chỉ khi luồng thiết bị chạy tới thông điệp đó, nó mới đọc hàng đợi riêng của từng command buffer. Thiết kế này mở ra một cánh cửa: nếu có nhiều command buffer, chúng có thể được xả <em>song song</em> trên nhiều luồng, vì các backend hiện đại như Vulkan và Metal cho phép ghi nhiều command buffer cùng lúc.</p>
+      </div>
+
+      <h3 id="splitting-work"><span class="sec-num">1.7.2</span><span data-lang="en" class="lang-active">Splitting the work</span><span data-lang="ja" >仕事を分ける</span><span data-lang="vi">Chia việc</span></h3>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">static void CommandBufferAgent::flushCommands(uint32_t count, CommandBufferAgent *const *cmdBuffs, bool multiThreaded)</p>
+          <p class="fn-ctx"><b>Thread:</b> device thread (plus job workers, if it decides to split) · <b>Called by:</b> the <code>DeviceFlushCommands</code> message of Listing 1.17, with the three values that message carried.</p>
+          <dl>
+            <dt>count</dt><dd>How many command-buffer queues to drain.</dd>
+            <dt>cmdBuffs</dt><dd>The agents, read from the pointer array that was allocated inside the device queue.</dd>
+            <dt>multiThreaded</dt><dd>The backend’s <code>_multithreadedCommandRecording</code>: <code>false</code> on GLES, so draining is always serial there.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <div class="fn-card">
+          <p class="fn-sig">static void CommandBufferAgent::flushCommands(uint32_t count, CommandBufferAgent *const *cmdBuffs, bool multiThreaded)</p>
+          <p class="fn-ctx"><b>スレッド:</b> デバイススレッド(分割すると決めた場合はジョブワーカーも) · <b>呼び出し元:</b> リスト 1.17 の <code>DeviceFlushCommands</code> メッセージ。そのメッセージが運んできた三つの値を渡す。</p>
+          <dl>
+            <dt>count</dt><dd>空にするコマンドバッファのキューの数。</dd>
+            <dt>cmdBuffs</dt><dd>エージェント群。デバイスキュー内に確保されたポインタ配列から読む。</dd>
+            <dt>multiThreaded</dt><dd>バックエンドの <code>_multithreadedCommandRecording</code>。GLES では <code>false</code> なので、そこでは常に直列に空にされる。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">static void CommandBufferAgent::flushCommands(uint32_t count, CommandBufferAgent *const *cmdBuffs, bool multiThreaded)</p>
+          <p class="fn-ctx"><b>Luồng:</b> luồng thiết bị (cộng thêm các worker của job system, nếu nó quyết định chia) · <b>Được gọi bởi:</b> thông điệp <code>DeviceFlushCommands</code> ở Listing 1.17, với ba giá trị mà thông điệp đó mang theo.</p>
+          <dl>
+            <dt>count</dt><dd>Cần xả bao nhiêu hàng đợi command buffer.</dd>
+            <dt>cmdBuffs</dt><dd>Các agent, đọc từ mảng con trỏ đã được cấp phát ngay trong hàng đợi thiết bị.</dd>
+            <dt>multiThreaded</dt><dd><code>_multithreadedCommandRecording</code> của backend: <code>false</code> với GLES, nên ở đó luôn xả tuần tự.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (base/job-system/, see Appendix 1.B)
+// JobSystem is an alias chosen at build time:
+//   TFJobSystem    threadCount() = max(2, cores - 2)
+//   TBBJobSystem   threadCount() = max(2, cores - 2)
+//   DummyJobSystem threadCount() = 1  (the default build)
+uint32_t JobSystem::threadCount();
+class JobGraph {
+    // one job that calls func(i) for i = begin, begin+step, ... &lt; end
+    uint32_t createForEachIndexJob(uint32_t begin, uint32_t end,
+                                   uint32_t step, Function &amp;&amp;func);
+    void run();          // start the jobs; returns immediately
+    void waitForAll();   // block until every job has finished
+};</code></pre>
+<pre><code>void CommandBufferAgent::flushCommands(
+        uint32_t count, CommandBufferAgent *const *cmdBuffs,
+        bool multiThreaded) {
+    // don't even touch the job system for a single buffer
+    if (count == 1) {
+        cmdBuffs[0]-&gt;getMessageQueue()-&gt;flushMessages();
+        return;
+    }
+
+    uint32_t jobThreadCount = JobSystem::getInstance()-&gt;threadCount();
+    // ceil(count / jobThreadCount)
+    uint32_t workForThisThread = (count - 1) / jobThreadCount + 1;
+
+    // more than one job to dispatch?
+    if (count &gt; workForThisThread + 1 &amp;&amp; multiThreaded) {
+        JobGraph g(JobSystem::getInstance());
+        g.createForEachIndexJob(workForThisThread, count, 1U,
+            [cmdBuffs](uint32_t i) {
+                cmdBuffs[i]-&gt;getMessageQueue()-&gt;flushMessages();
+            });
+        g.run();
+        // the device thread does the first share itself
+        for (uint32_t i = 0U; i &lt; workForThisThread; ++i) {
+            cmdBuffs[i]-&gt;getMessageQueue()-&gt;flushMessages();
+        }
+        g.waitForAll();
+    } else {
+        for (uint32_t i = 0U; i &lt; count; ++i) {
+            cmdBuffs[i]-&gt;getMessageQueue()-&gt;flushMessages();
+        }
+    }
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(base/job-system/、付録 1.B 参照)
+// JobSystem はビルド時に選ばれる別名:
+//   TFJobSystem    threadCount() = max(2, cores - 2)
+//   TBBJobSystem   threadCount() = max(2, cores - 2)
+//   DummyJobSystem threadCount() = 1  (既定のビルド)
+uint32_t JobSystem::threadCount();
+class JobGraph {
+    // i = begin, begin+step, ... &lt; end について func(i) を呼ぶジョブ
+    uint32_t createForEachIndexJob(uint32_t begin, uint32_t end,
+                                   uint32_t step, Function &amp;&amp;func);
+    void run();          // ジョブを開始し、すぐに戻る
+    void waitForAll();   // すべてのジョブが終わるまでブロック
+};</code></pre>
+<pre><code>void CommandBufferAgent::flushCommands(
+        uint32_t count, CommandBufferAgent *const *cmdBuffs,
+        bool multiThreaded) {
+    // バッファが一つならジョブシステムには触れもしない
+    if (count == 1) {
+        cmdBuffs[0]-&gt;getMessageQueue()-&gt;flushMessages();
+        return;
+    }
+
+    uint32_t jobThreadCount = JobSystem::getInstance()-&gt;threadCount();
+    // ceil(count / jobThreadCount)
+    uint32_t workForThisThread = (count - 1) / jobThreadCount + 1;
+
+    // 振り分けるジョブが二つ以上あるか?
+    if (count &gt; workForThisThread + 1 &amp;&amp; multiThreaded) {
+        JobGraph g(JobSystem::getInstance());
+        g.createForEachIndexJob(workForThisThread, count, 1U,
+            [cmdBuffs](uint32_t i) {
+                cmdBuffs[i]-&gt;getMessageQueue()-&gt;flushMessages();
+            });
+        g.run();
+        // 最初の取り分はデバイススレッド自身がこなす
+        for (uint32_t i = 0U; i &lt; workForThisThread; ++i) {
+            cmdBuffs[i]-&gt;getMessageQueue()-&gt;flushMessages();
+        }
+        g.waitForAll();
+    } else {
+        for (uint32_t i = 0U; i &lt; count; ++i) {
+            cmdBuffs[i]-&gt;getMessageQueue()-&gt;flushMessages();
+        }
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (base/job-system/, xem Phụ lục 1.B)
+// JobSystem là một bí danh được chọn lúc build:
+//   TFJobSystem    threadCount() = max(2, số lõi - 2)
+//   TBBJobSystem   threadCount() = max(2, số lõi - 2)
+//   DummyJobSystem threadCount() = 1  (bản build mặc định)
+uint32_t JobSystem::threadCount();
+class JobGraph {
+    // một job gọi func(i) với i = begin, begin+step, ... &lt; end
+    uint32_t createForEachIndexJob(uint32_t begin, uint32_t end,
+                                   uint32_t step, Function &amp;&amp;func);
+    void run();          // khởi động các job; trả về ngay
+    void waitForAll();   // chặn đến khi mọi job đã xong
+};</code></pre>
+<pre><code>void CommandBufferAgent::flushCommands(
+        uint32_t count, CommandBufferAgent *const *cmdBuffs,
+        bool multiThreaded) {
+    // chỉ một buffer thì đừng đụng tới job system
+    if (count == 1) {
+        cmdBuffs[0]-&gt;getMessageQueue()-&gt;flushMessages();
+        return;
+    }
+
+    uint32_t jobThreadCount = JobSystem::getInstance()-&gt;threadCount();
+    // ceil(count / jobThreadCount)
+    uint32_t workForThisThread = (count - 1) / jobThreadCount + 1;
+
+    // có nhiều hơn một job để phân phát không?
+    if (count &gt; workForThisThread + 1 &amp;&amp; multiThreaded) {
+        JobGraph g(JobSystem::getInstance());
+        g.createForEachIndexJob(workForThisThread, count, 1U,
+            [cmdBuffs](uint32_t i) {
+                cmdBuffs[i]-&gt;getMessageQueue()-&gt;flushMessages();
+            });
+        g.run();
+        // luồng thiết bị tự làm phần đầu tiên
+        for (uint32_t i = 0U; i &lt; workForThisThread; ++i) {
+            cmdBuffs[i]-&gt;getMessageQueue()-&gt;flushMessages();
+        }
+        g.waitForAll();
+    } else {
+        for (uint32_t i = 0U; i &lt; count; ++i) {
+            cmdBuffs[i]-&gt;getMessageQueue()-&gt;flushMessages();
+        }
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.18: Parallel draining via the job system, if there is enough work to split</span><span data-lang="ja" >リスト 1.18:分けるだけの仕事があれば、ジョブシステムで並列に空にする</span><span data-lang="vi">Listing 1.18: Xả song song qua job system, nếu có đủ việc để chia</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Read the arithmetic slowly. <code>workForThisThread</code> is “the size of one share if the buffers were spread evenly over <code>jobThreadCount</code> threads”: <code>(count − 1) / jobThreadCount + 1</code> is integer division that rounds <em>up</em>. The device thread keeps indices <code>0 … workForThisThread − 1</code> for itself; the job graph gets the rest, <code>workForThisThread … count − 1</code>, as <em>one</em> for-each job that the job system spreads over its workers. The condition <code>count &gt; workForThisThread + 1</code> means “the job graph would get at least two buffers”; with only one, starting the graph would cost more than it saves.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: who drains what</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>count</code></th><th>Job system</th><th><code>workForThisThread</code></th><th>Parallel?</th><th>Device thread drains</th><th>Job workers drain</th></tr></thead>
+              <tbody>
+                <tr><td>1</td><td>any</td><td>not computed</td><td>early return</td><td>CB 0</td><td>nothing</td></tr>
+                <tr><td>2</td><td>Taskflow, 4 workers</td><td>(2 − 1) / 4 + 1 = 1</td><td>2 &gt; 2? <strong>no</strong></td><td>CB 0, 1</td><td>nothing</td></tr>
+                <tr><td>3</td><td>Taskflow, 4 workers</td><td>(3 − 1) / 4 + 1 = 1</td><td>3 &gt; 2? <strong>yes</strong></td><td>CB 0</td><td>CB 1, 2</td></tr>
+                <tr><td>10</td><td>Taskflow, 4 workers (6-core CPU)</td><td>(10 − 1) / 4 + 1 = 3</td><td>10 &gt; 4? <strong>yes</strong></td><td>CB 0, 1, 2</td><td>CB 3 … 9 (7 buffers)</td></tr>
+                <tr><td>8</td><td>TBB, 6 workers (8-core CPU)</td><td>(8 − 1) / 6 + 1 = 2</td><td>8 &gt; 3? <strong>yes</strong></td><td>CB 0, 1</td><td>CB 2 … 7 (6 buffers, about one each)</td></tr>
+                <tr><td>10</td><td>Dummy (default build)</td><td>(10 − 1) / 1 + 1 = 10</td><td>10 &gt; 11? <strong>never</strong></td><td>CB 0 … 9</td><td>nothing</td></tr>
+                <tr><td>10</td><td>Taskflow, 4 workers, but GLES</td><td>3</td><td><code>multiThreaded</code> is false: <strong>no</strong></td><td>CB 0 … 9</td><td>nothing</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>Two things fall out of the table. First, with the dummy job system <code>workForThisThread</code> always equals <code>count</code>, and <code>count &gt; count + 1</code> is impossible: in the default build the parallel branch cannot run, whatever the pipeline does. Second, the device thread’s share is computed as if it were one of the <code>jobThreadCount</code> workers, but it is an <em>extra</em> thread. With 10 buffers and 4 workers it takes 3, while the 4 workers share the remaining 7 (about 2, 2, 2 and 1, see Figure 1.12). The device thread becomes the slowest participant. That is not unreasonable, since it starts immediately while workers first have to wake up, but it shows how easily “ceil(n / threads)” hides an off-by-one in who counts as a thread.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p>算術をゆっくり読んでほしい。<code>workForThisThread</code> は「バッファを <code>jobThreadCount</code> 個のスレッドに均等に配ったときの一人分の大きさ」である。<code>(count − 1) / jobThreadCount + 1</code> は<em>切り上げ</em>の整数除算だ。デバイススレッドはインデックス <code>0 … workForThisThread − 1</code> を自分の分として取り、ジョブグラフは残りの <code>workForThisThread … count − 1</code> を、ジョブシステムがワーカーに分散させる<em>一つの</em> for-each ジョブとして受け取る。条件 <code>count &gt; workForThisThread + 1</code> は「ジョブグラフが少なくとも二つのバッファを受け取る」という意味である。一つだけなら、グラフを起動するコストのほうが節約分より大きい。</p>
+        <div class="worked">
+          <p class="worked-title">具体例:誰が何を空にするか</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>count</code></th><th>ジョブシステム</th><th><code>workForThisThread</code></th><th>並列?</th><th>デバイススレッドが空にする</th><th>ジョブワーカーが空にする</th></tr></thead>
+              <tbody>
+                <tr><td>1</td><td>何でも</td><td>計算しない</td><td>早期リターン</td><td>CB 0</td><td>なし</td></tr>
+                <tr><td>2</td><td>Taskflow、ワーカー 4 本</td><td>(2 − 1) / 4 + 1 = 1</td><td>2 &gt; 2? <strong>いいえ</strong></td><td>CB 0, 1</td><td>なし</td></tr>
+                <tr><td>3</td><td>Taskflow、ワーカー 4 本</td><td>(3 − 1) / 4 + 1 = 1</td><td>3 &gt; 2? <strong>はい</strong></td><td>CB 0</td><td>CB 1, 2</td></tr>
+                <tr><td>10</td><td>Taskflow、ワーカー 4 本(6 コア CPU)</td><td>(10 − 1) / 4 + 1 = 3</td><td>10 &gt; 4? <strong>はい</strong></td><td>CB 0, 1, 2</td><td>CB 3 … 9(7 個)</td></tr>
+                <tr><td>8</td><td>TBB、ワーカー 6 本(8 コア CPU)</td><td>(8 − 1) / 6 + 1 = 2</td><td>8 &gt; 3? <strong>はい</strong></td><td>CB 0, 1</td><td>CB 2 … 7(6 個、ほぼ一人一つ)</td></tr>
+                <tr><td>10</td><td>Dummy(既定のビルド)</td><td>(10 − 1) / 1 + 1 = 10</td><td>10 &gt; 11? <strong>決してない</strong></td><td>CB 0 … 9</td><td>なし</td></tr>
+                <tr><td>10</td><td>Taskflow、ワーカー 4 本、ただし GLES</td><td>3</td><td><code>multiThreaded</code> が false:<strong>いいえ</strong></td><td>CB 0 … 9</td><td>なし</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>この表から二つのことがわかる。一つ目、ダミーのジョブシステムでは <code>workForThisThread</code> が常に <code>count</code> に等しく、<code>count &gt; count + 1</code> はありえない。既定のビルドでは、パイプラインが何をしようと並列の分岐は実行されない。二つ目、デバイススレッドの取り分は、あたかもそれが <code>jobThreadCount</code> 個のワーカーの一人であるかのように計算されるが、実際には<em>追加の</em>スレッドである。バッファ 10 個とワーカー 4 本なら、デバイススレッドが 3 個を取り、4 つのワーカーが残り 7 個を分け合う(およそ 2, 2, 2, 1。図 1.12 参照)。デバイススレッドがいちばん遅い参加者になるのだ。ワーカーはまず起きなければならないのに対し、デバイススレッドはすぐに始められるので、不合理ではない。しかし「ceil(n / スレッド数)」が、誰をスレッドとして数えるかという一つずれ(off-by-one)をいかに簡単に隠してしまうかを示している。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Hãy đọc chậm phần số học. <code>workForThisThread</code> là “kích thước một phần nếu các buffer được rải đều cho <code>jobThreadCount</code> luồng”: <code>(count − 1) / jobThreadCount + 1</code> là phép chia nguyên làm tròn <em>lên</em>. Luồng thiết bị giữ các chỉ số <code>0 … workForThisThread − 1</code> cho mình; job graph nhận phần còn lại, <code>workForThisThread … count − 1</code>, dưới dạng <em>một</em> job for-each mà job system tự rải ra cho các worker. Điều kiện <code>count &gt; workForThisThread + 1</code> nghĩa là “job graph sẽ nhận ít nhất hai buffer”; nếu chỉ có một, chi phí khởi động graph còn lớn hơn phần tiết kiệm được.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ai xả cái gì</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>count</code></th><th>Job system</th><th><code>workForThisThread</code></th><th>Song song?</th><th>Luồng thiết bị xả</th><th>Các worker xả</th></tr></thead>
+              <tbody>
+                <tr><td>1</td><td>bất kỳ</td><td>không tính</td><td>trả về sớm</td><td>CB 0</td><td>không gì</td></tr>
+                <tr><td>2</td><td>Taskflow, 4 worker</td><td>(2 − 1) / 4 + 1 = 1</td><td>2 &gt; 2? <strong>không</strong></td><td>CB 0, 1</td><td>không gì</td></tr>
+                <tr><td>3</td><td>Taskflow, 4 worker</td><td>(3 − 1) / 4 + 1 = 1</td><td>3 &gt; 2? <strong>có</strong></td><td>CB 0</td><td>CB 1, 2</td></tr>
+                <tr><td>10</td><td>Taskflow, 4 worker (CPU 6 lõi)</td><td>(10 − 1) / 4 + 1 = 3</td><td>10 &gt; 4? <strong>có</strong></td><td>CB 0, 1, 2</td><td>CB 3 … 9 (7 buffer)</td></tr>
+                <tr><td>8</td><td>TBB, 6 worker (CPU 8 lõi)</td><td>(8 − 1) / 6 + 1 = 2</td><td>8 &gt; 3? <strong>có</strong></td><td>CB 0, 1</td><td>CB 2 … 7 (6 buffer, mỗi worker khoảng một)</td></tr>
+                <tr><td>10</td><td>Dummy (bản build mặc định)</td><td>(10 − 1) / 1 + 1 = 10</td><td>10 &gt; 11? <strong>không bao giờ</strong></td><td>CB 0 … 9</td><td>không gì</td></tr>
+                <tr><td>10</td><td>Taskflow, 4 worker, nhưng GLES</td><td>3</td><td><code>multiThreaded</code> là false: <strong>không</strong></td><td>CB 0 … 9</td><td>không gì</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>Có hai điều rút ra từ bảng. Thứ nhất, với job system dummy, <code>workForThisThread</code> luôn bằng <code>count</code>, và <code>count &gt; count + 1</code> là không thể: ở bản build mặc định, nhánh song song không thể chạy, bất kể pipeline làm gì. Thứ hai, phần của luồng thiết bị được tính như thể nó là một trong <code>jobThreadCount</code> worker, nhưng thực ra nó là một luồng <em>thêm vào</em>. Với 10 buffer và 4 worker, nó nhận 3, trong khi 4 worker chia nhau 7 buffer còn lại (khoảng 2, 2, 2 và 1, xem Hình 1.12). Luồng thiết bị trở thành người chậm nhất. Điều đó không vô lý, vì nó bắt đầu ngay trong khi các worker còn phải thức dậy, nhưng nó cho thấy công thức “ceil(n / số luồng)” dễ giấu một lỗi lệch một về chuyện ai được tính là một luồng.</p>
+        </div>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 244" role="img" aria-label="Schedule for 10 command buffers and 4 workers">
+          <rect class="c-dev" x="120" y="30" width="76" height="26" rx="3"/><rect class="c-dev" x="196" y="30" width="76" height="26" rx="3"/><rect class="c-dev" x="272" y="30" width="76" height="26" rx="3"/>
+          <rect class="c-wrk" x="134" y="72" width="76" height="26" rx="3"/><rect class="c-wrk" x="210" y="72" width="76" height="26" rx="3"/>
+          <rect class="c-wrk" x="134" y="104" width="76" height="26" rx="3"/><rect class="c-wrk" x="210" y="104" width="76" height="26" rx="3"/>
+          <rect class="c-wrk" x="134" y="136" width="76" height="26" rx="3"/><rect class="c-wrk" x="210" y="136" width="76" height="26" rx="3"/>
+          <rect class="c-wrk" x="134" y="168" width="76" height="26" rx="3"/>
+          <rect class="c-off" x="286" y="72" width="62" height="26" rx="3"/><rect class="c-off" x="286" y="104" width="62" height="26" rx="3"/><rect class="c-off" x="286" y="136" width="62" height="26" rx="3"/><rect class="c-off" x="210" y="168" width="138" height="26" rx="3"/>
+          <path class="ln-acc dash" d="M120,22 V200"/>
+          <path class="ln-acc" d="M350,22 V200"/>
+          <text class="t-mono t-s" x="158" y="47" text-anchor="middle">CB 0</text><text class="t-mono t-s" x="234" y="47" text-anchor="middle">CB 1</text><text class="t-mono t-s" x="310" y="47" text-anchor="middle">CB 2</text>
+          <text class="t-mono t-s" x="172" y="89" text-anchor="middle">CB 3</text><text class="t-mono t-s" x="248" y="89" text-anchor="middle">CB 4</text>
+          <text class="t-mono t-s" x="172" y="121" text-anchor="middle">CB 5</text><text class="t-mono t-s" x="248" y="121" text-anchor="middle">CB 6</text>
+          <text class="t-mono t-s" x="172" y="153" text-anchor="middle">CB 7</text><text class="t-mono t-s" x="248" y="153" text-anchor="middle">CB 8</text>
+          <text class="t-mono t-s" x="172" y="185" text-anchor="middle">CB 9</text>
+          <text class="t-mono t-s t-acc" x="124" y="16">g.run()</text>
+          <text class="t-mono t-s t-acc" x="354" y="16">g.waitForAll() returns</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s t-b" x="10" y="47">device thread</text>
+            <text class="t-s" x="10" y="89">worker 1</text>
+            <text class="t-s" x="10" y="121">worker 2</text>
+            <text class="t-s" x="10" y="153">worker 3</text>
+            <text class="t-s" x="10" y="185">worker 4</text>
+            <text class="t-s t-muted" x="362" y="89">idle: finished early</text>
+            <text class="t-s" x="10" y="222">count = 10, jobThreadCount = 4 → workForThisThread = (10 − 1) / 4 + 1 = 3.</text>
+            <text class="t-s t-muted" x="10" y="238">One possible schedule: the job system decides which worker takes which of CB 3 … 9.</text>
+          </g><g data-lang="ja" >
+            <text class="t-s t-b" x="10" y="47">デバイス</text>
+            <text class="t-s" x="10" y="89">ワーカー 1</text>
+            <text class="t-s" x="10" y="121">ワーカー 2</text>
+            <text class="t-s" x="10" y="153">ワーカー 3</text>
+            <text class="t-s" x="10" y="185">ワーカー 4</text>
+            <text class="t-s t-muted" x="362" y="89">アイドル:早く終わった</text>
+            <text class="t-s" x="10" y="222">count = 10, jobThreadCount = 4 → workForThisThread = (10 − 1) / 4 + 1 = 3。</text>
+            <text class="t-s t-muted" x="10" y="238">スケジュールの一例:CB 3 … 9 のどれをどのワーカーが取るかはジョブシステムが決める。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s t-b" x="10" y="47">luồng thiết bị</text>
+            <text class="t-s" x="10" y="89">worker 1</text>
+            <text class="t-s" x="10" y="121">worker 2</text>
+            <text class="t-s" x="10" y="153">worker 3</text>
+            <text class="t-s" x="10" y="185">worker 4</text>
+            <text class="t-s t-muted" x="362" y="89">rảnh: xong sớm</text>
+            <text class="t-s" x="10" y="222">count = 10, jobThreadCount = 4 → workForThisThread = (10 − 1) / 4 + 1 = 3.</text>
+            <text class="t-s t-muted" x="10" y="238">Một lịch chạy có thể xảy ra: job system quyết định worker nào nhận buffer nào trong CB 3 … 9.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.12: The worked example drawn as a schedule, with equal-cost buffers. The device thread’s larger share decides when the barrier opens.</span><span data-lang="ja" >図 1.12:具体例を、コストの等しいバッファでスケジュールとして描いたもの。デバイススレッドの大きな取り分が、バリアの開く時刻を決める。</span><span data-lang="vi">Hình 1.12: Ví dụ cụ thể vẽ thành lịch chạy, giả sử mọi buffer tốn công như nhau. Phần lớn hơn của luồng thiết bị quyết định khi nào rào chắn mở.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Two more details are worth learning from. The device thread does not just hand out work and sit waiting; it takes the first share itself before calling <code>waitForAll()</code>, so no core sits idle. And it respects the <code>_multithreadedCommandRecording</code> flag: <code>GLES2Device</code> and <code>GLES3Device</code> set it to <code>false</code>, because an OpenGL context can only be current on one thread at a time.</p>
+      </div><div data-lang="ja" >
+        <p>学ぶに値する細部がさらに二つある。デバイススレッドは仕事を配って座って待つだけではない。<code>waitForAll()</code> を呼ぶ前に最初の取り分を自分でこなすので、遊んでいるコアがない。そして <code>_multithreadedCommandRecording</code> フラグを尊重する。<code>GLES2Device</code> と <code>GLES3Device</code> はこれを <code>false</code> にしている。OpenGL のコンテキストは、一度に一つのスレッドでしかカレントにできないからだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Còn hai chi tiết nữa đáng học. Luồng thiết bị không chỉ phát việc rồi ngồi chờ; nó tự làm phần đầu tiên trước khi gọi <code>waitForAll()</code>, nên không lõi nào ngồi không. Và nó tôn trọng cờ <code>_multithreadedCommandRecording</code>: <code>GLES2Device</code> và <code>GLES3Device</code> đặt cờ này về <code>false</code>, vì một context OpenGL chỉ có thể là current trên một luồng tại một thời điểm.</p>
+      </div>
+
+      <h3 id="never-runs"><span class="sec-num">1.7.3</span><span data-lang="en" class="lang-active">The honest part: a door left open</span><span data-lang="ja" >正直な話:開け放たれた扉</span><span data-lang="vi">Phần thật lòng: một cánh cửa để ngỏ</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>If you look for who actually passes more than one command buffer to <code>flushCommands</code>, you will find no one. <code>ForwardPipeline</code> and <code>DeferredPipeline</code> both push just <code>_device-&gt;getCommandBuffer()</code> into the list. The new custom pipeline (<code>NativeExecutor</code>) even asserts <code>CC_EXPECTS(cmdBuffers.size() == 1)</code>. Add the default dummy job system, and the parallel branch of Listing 1.18 practically never runs.</p>
+        <p>I do not consider this a shortcoming. It is a door left open: the infrastructure is ready for parallel command recording, but the render pipeline does not yet split a frame across several command buffers, because doing so means splitting the scene, splitting passes and merging the results, a large piece of work at the layer above. The lesson for you is: design your boundaries so that the next step of parallelisation is <em>possible</em>, but do not pay for it before you actually need it.</p>
+      </div><div data-lang="ja" >
+        <p><code>flushCommands</code> に実際に二つ以上のコマンドバッファを渡しているのは誰かを探しても、誰も見つからない。<code>ForwardPipeline</code> も <code>DeferredPipeline</code> も、リストに入れるのは <code>_device-&gt;getCommandBuffer()</code> 一つだけである。新しいカスタムパイプライン(<code>NativeExecutor</code>)に至っては <code>CC_EXPECTS(cmdBuffers.size() == 1)</code> とアサートしている。既定のダミージョブシステムを加えれば、リスト 1.18 の並列分岐は事実上一度も実行されない。</p>
+        <p>私はこれを欠点だとは考えない。開け放たれた扉なのだ。並列コマンド記録のためのインフラは整っているが、レンダーパイプラインはまだフレームを複数のコマンドバッファに分割していない。そうするにはシーンを分け、パスを分け、結果を統合しなければならず、上の層での大仕事になるからだ。ここでの教訓はこうである。並列化の次の一歩が<em>可能</em>になるように境界を設計せよ。ただし、実際に必要になるまでその代価は払うな。</p>
+</div>
+      <div data-lang="vi">
+        <p>Nếu bạn tìm xem ai thật sự truyền nhiều hơn một command buffer cho <code>flushCommands</code>, bạn sẽ không thấy ai cả. <code>ForwardPipeline</code> và <code>DeferredPipeline</code> đều chỉ đẩy đúng <code>_device-&gt;getCommandBuffer()</code> vào danh sách. Pipeline tùy biến mới (<code>NativeExecutor</code>) thậm chí còn khẳng định <code>CC_EXPECTS(cmdBuffers.size() == 1)</code>. Cộng thêm job system dummy mặc định, nhánh song song ở Listing 1.18 trên thực tế gần như không bao giờ chạy.</p>
+        <p>Tôi không coi đây là một thiếu sót. Đó là một cánh cửa để ngỏ: hạ tầng đã sẵn sàng cho việc ghi lệnh song song, nhưng render pipeline chưa chia một khung ra nhiều command buffer, vì làm vậy đồng nghĩa với chia scene, chia pass rồi gộp kết quả, một khối việc lớn ở tầng trên. Bài học cho bạn là: hãy thiết kế ranh giới sao cho bước song song hóa tiếp theo là <em>khả thi</em>, nhưng đừng trả giá cho nó trước khi thật sự cần.</p>
+      </div>
+
+      <h2 id="back-to-main"><span class="sec-num">1.8</span><span data-lang="en" class="lang-active">Back to the main thread</span><span data-lang="ja" >メインスレッドへ戻る</span><span data-lang="vi">Quay về luồng chính</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>So far, data has only flowed one way: from the main thread to the device thread. But what about the helper threads, such as the IO pool, the audio threads and the network threads, when they finish their work and need to report back to the game? They cannot call straight into JavaScript, because the V8 virtual machine may only be touched from the thread that created it.</p>
+      </div><div data-lang="ja" >
+        <p>ここまで、データは一方向にしか流れていなかった。メインスレッドからデバイススレッドへ、である。では IO プール、音声スレッド、ネットワークスレッドのような補助スレッドが仕事を終えて、ゲームに結果を報告する必要があるときはどうか。JavaScript を直接呼ぶことはできない。V8 仮想マシンは、それを作ったスレッドからしか触れてはならないからだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Cho đến giờ, dữ liệu chỉ chảy theo một chiều: từ luồng chính sang luồng thiết bị. Nhưng còn các luồng phụ, như nhóm IO, các luồng âm thanh và mạng, khi làm xong việc và cần báo lại cho game thì sao? Chúng không thể gọi thẳng vào JavaScript, vì máy ảo V8 chỉ được chạm vào từ luồng đã tạo ra nó.</p>
+      </div>
+
+      <h3 id="mailbox"><span class="sec-num">1.8.1</span><span data-lang="en" class="lang-active">The return mailbox</span><span data-lang="ja" >帰りの郵便受け</span><span data-lang="vi">Hộp thư chiều về</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Every road back goes through one pair of functions in <code>base/Scheduler.cpp</code>:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Scheduler::performFunctionInCocosThread(const std::function&lt;void()&gt; &amp;function)</p>
+          <p class="fn-ctx"><b>Thread:</b> any · <b>Called by:</b> helper-thread code that has a result for the game: image decoding, audio, HTTP callbacks.</p>
+          <dl>
+            <dt>function</dt><dd>What to run on the main thread. Copied into a vector; any data it captured travels with it.</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">void Scheduler::runFunctionsToBePerformedInCocosThread()</p>
+          <p class="fn-ctx"><b>Thread:</b> main · <b>Called by:</b> <code>Engine</code>’s frame tick (<code>engine/Engine.cpp</code>), once per frame. No parameters.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p>帰り道はすべて、<code>base/Scheduler.cpp</code> にある一対の関数を通る:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Scheduler::performFunctionInCocosThread(const std::function&lt;void()&gt; &amp;function)</p>
+          <p class="fn-ctx"><b>スレッド:</b> どれでも · <b>呼び出し元:</b> ゲームに渡す結果を持った補助スレッドのコード。画像デコード、音声、HTTP コールバック。</p>
+          <dl>
+            <dt>function</dt><dd>メインスレッドで実行するもの。vector にコピーされ、キャプチャしたデータも一緒に運ばれる。</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">void Scheduler::runFunctionsToBePerformedInCocosThread()</p>
+          <p class="fn-ctx"><b>スレッド:</b> メイン · <b>呼び出し元:</b> <code>Engine</code> のフレーム tick(<code>engine/Engine.cpp</code>)、フレームごとに一回。パラメータはない。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Mọi con đường quay về đều đi qua một cặp hàm trong <code>base/Scheduler.cpp</code>:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Scheduler::performFunctionInCocosThread(const std::function&lt;void()&gt; &amp;function)</p>
+          <p class="fn-ctx"><b>Luồng:</b> bất kỳ · <b>Được gọi bởi:</b> mã chạy trên luồng phụ có kết quả cần trả cho game: giải mã ảnh, âm thanh, callback HTTP.</p>
+          <dl>
+            <dt>function</dt><dd>Việc cần chạy trên luồng chính. Được chép vào một vector; dữ liệu nó bắt (capture) đi theo nó.</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">void Scheduler::runFunctionsToBePerformedInCocosThread()</p>
+          <p class="fn-ctx"><b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> nhịp khung của <code>Engine</code> (<code>engine/Engine.cpp</code>), mỗi khung một lần. Không tham số.</p>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (base/Scheduler.h)
+ccstd::vector&lt;std::function&lt;void()&gt;&gt; _functionsToPerform;
+std::mutex _performMutex;</code></pre>
+<pre><code>void Scheduler::performFunctionInCocosThread(
+        const std::function&lt;void()&gt; &amp;function) {
+    _performMutex.lock();
+    _functionsToPerform.push_back(function);
+    _performMutex.unlock();
+}
+
+void Scheduler::runFunctionsToBePerformedInCocosThread() {
+    auto beginTime = std::chrono::steady_clock::now();
+    // "Testing size is faster than locking / unlocking."
+    if (!_functionsToPerform.empty()) {
+        _performMutex.lock();
+        // take everything, then release the lock AT ONCE
+        auto temp = std::move(_functionsToPerform);
+        _performMutex.unlock();
+
+        auto iter = temp.begin();
+        for (; iter != temp.end(); ++iter) {
+            auto passedMS = /* ms since beginTime, truncated */;
+            if (passedMS &gt; 16) break;   // the rest: next frame
+            (*iter)();
+        }
+        std::lock_guard&lt;std::mutex&gt; lk(_performMutex);
+        _functionsToPerform.insert(_functionsToPerform.begin(),
+                                   std::make_move_iterator(iter),
+                                   std::make_move_iterator(temp.end()));
+    }
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(base/Scheduler.h)
+ccstd::vector&lt;std::function&lt;void()&gt;&gt; _functionsToPerform;
+std::mutex _performMutex;</code></pre>
+<pre><code>void Scheduler::performFunctionInCocosThread(
+        const std::function&lt;void()&gt; &amp;function) {
+    _performMutex.lock();
+    _functionsToPerform.push_back(function);
+    _performMutex.unlock();
+}
+
+void Scheduler::runFunctionsToBePerformedInCocosThread() {
+    auto beginTime = std::chrono::steady_clock::now();
+    // "Testing size is faster than locking / unlocking."
+    if (!_functionsToPerform.empty()) {
+        _performMutex.lock();
+        // 全部取り出し、ロックは「すぐに」放す
+        auto temp = std::move(_functionsToPerform);
+        _performMutex.unlock();
+
+        auto iter = temp.begin();
+        for (; iter != temp.end(); ++iter) {
+            auto passedMS = /* beginTime からの ms、切り捨て */;
+            if (passedMS &gt; 16) break;   // 残りは次のフレーム
+            (*iter)();
+        }
+        std::lock_guard&lt;std::mutex&gt; lk(_performMutex);
+        _functionsToPerform.insert(_functionsToPerform.begin(),
+                                   std::make_move_iterator(iter),
+                                   std::make_move_iterator(temp.end()));
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (base/Scheduler.h)
+ccstd::vector&lt;std::function&lt;void()&gt;&gt; _functionsToPerform;
+std::mutex _performMutex;</code></pre>
+<pre><code>void Scheduler::performFunctionInCocosThread(
+        const std::function&lt;void()&gt; &amp;function) {
+    _performMutex.lock();
+    _functionsToPerform.push_back(function);
+    _performMutex.unlock();
+}
+
+void Scheduler::runFunctionsToBePerformedInCocosThread() {
+    auto beginTime = std::chrono::steady_clock::now();
+    // "Kiểm tra size nhanh hơn khóa / mở khóa."
+    if (!_functionsToPerform.empty()) {
+        _performMutex.lock();
+        // lấy hết, rồi nhả khóa NGAY
+        auto temp = std::move(_functionsToPerform);
+        _performMutex.unlock();
+
+        auto iter = temp.begin();
+        for (; iter != temp.end(); ++iter) {
+            auto passedMS = /* số ms từ beginTime, cắt phần lẻ */;
+            if (passedMS &gt; 16) break;   // phần còn lại: khung sau
+            (*iter)();
+        }
+        std::lock_guard&lt;std::mutex&gt; lk(_performMutex);
+        _functionsToPerform.insert(_functionsToPerform.begin(),
+                                   std::make_move_iterator(iter),
+                                   std::make_move_iterator(temp.end()));
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.19: The return mailbox: simple, locked, and in no hurry</span><span data-lang="ja" >リスト 1.19:帰りの郵便受け。単純で、ロック付きで、急がない</span><span data-lang="vi">Listing 1.19: Hộp thư chiều về: đơn giản, có khóa, và không vội vàng</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Compared with <code>MessageQueue</code>, this mailbox is far cruder: a <code>std::vector</code> of <code>std::function</code>s guarded by a mutex. And that is the right choice. It may have many senders (any thread at all), traffic is very low, a handful of calls per second as images finish loading, and it is not on the hot path. There is no reason to optimise it. Spend your effort where it counts.</p>
+        <p>Even so, two details are worth learning. First, the “swap out, then unlock” technique (<code>std::move</code> the whole vector out): the main thread holds the lock only for the time it takes to swap three pointers, then runs the functions with the lock released. A comment in the code gives the reason: if the functions were called while the lock was held, a function that posted more work would try to lock a mutex its own thread already holds, and deadlock. Second, the 16 ms budget.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the 16 ms budget</p>
+          <p>Fifty decoded images arrive in the same frame, and each callback takes 0.5 ms. Before callback <em>k</em>, about (<em>k</em> − 1) × 0.5 ms have passed, truncated to whole milliseconds. The loop breaks when that value exceeds 16, that is, when it reaches 17: (<em>k</em> − 1) × 0.5 ≥ 17, so <em>k</em> ≥ 35. Callbacks 1 to 34 run this frame (about 17 ms of work); the other 16 are moved back to the <em>front</em> of the vector, ahead of anything that arrived meanwhile, and run first next frame. The budget is checked <em>before</em> each call, so one slow callback can still overrun it; it limits the queue, not each function.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">A small exercise for you</p>
+          <p>The line <code>if (!_functionsToPerform.empty())</code> reads the vector <em>without</em> holding the lock, while another thread may be in the middle of a <code>push_back</code>. Under the C++ memory model this is a data race, which is undefined behaviour, even though on mainstream hardware it almost always works: at worst a function waits one extra frame. How would you fix it while keeping the speed? (Hint: a <code>std::atomic&lt;bool&gt;</code> or an atomic counter next to the vector, written under the lock and read without it. Appendix 1.D.10 discusses this exact line.)</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p><code>MessageQueue</code> と比べると、この郵便受けはずっと素朴だ。ミューテックスで守られた <code>std::function</code> の <code>std::vector</code> にすぎない。そして、それが正しい選択なのである。送り手は多数(どのスレッドでもよい)ありうるが、通信量はごくわずか、画像のロードが終わるたびに毎秒数回の呼び出しがある程度で、ホットパスにもない。最適化する理由がない。労力は効くところに使おう。</p>
+        <p>それでも、学ぶに値する細部が二つある。一つ目は「取り替えてからアンロック」という手法(vector 全体を <code>std::move</code> で取り出す)である。メインスレッドがロックを持つのはポインタ三つを入れ替えるあいだだけで、関数はロックを放してから実行する。コード中のコメントが理由を述べている。ロックを持ったまま関数を呼ぶと、さらに仕事を投稿する関数が、自分のスレッドがすでに持っているミューテックスをロックしようとして、デッドロックするのだ。二つ目は 16 ms の予算である。</p>
+        <div class="worked">
+          <p class="worked-title">具体例:16 ms の予算</p>
+          <p>デコードされた画像が 50 枚同じフレームに届き、コールバックはそれぞれ 0.5 ms かかるとする。コールバック <em>k</em> の前には、約 (<em>k</em> − 1) × 0.5 ms が経過しており、ミリ秒単位に切り捨てられる。ループはその値が 16 を超えたとき、つまり 17 に達したときに抜ける。(<em>k</em> − 1) × 0.5 ≥ 17 より <em>k</em> ≥ 35。コールバック 1 から 34 がこのフレームで実行され(約 17 ms の仕事)、残りの 16 個は、その間に届いたものより前、vector の<em>先頭</em>に戻されて、次のフレームで最初に実行される。予算は各呼び出しの<em>前</em>に確認されるので、遅いコールバックが一つあれば予算を超えうる。制限されるのはキューであって、個々の関数ではない。</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">ちょっとした演習</p>
+          <p><code>if (!_functionsToPerform.empty())</code> の行は、ロックを持た<em>ずに</em> vector を読んでいる。そのとき別のスレッドが <code>push_back</code> の真っ最中かもしれない。C++ のメモリモデルではこれはデータ競合であり、未定義動作である。主流のハードウェアではほぼ常に動くのだが(最悪でも関数が 1 フレーム余計に待つだけ)。速さを保ったまま、どう直すか。(ヒント:vector の隣に <code>std::atomic&lt;bool&gt;</code> かアトミックなカウンタを置き、ロックの下で書いて、ロックなしで読む。付録 1.D.10 でまさにこの行を論じる。)</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>So với <code>MessageQueue</code>, hộp thư này thô sơ hơn nhiều: một <code>std::vector</code> các <code>std::function</code>, được bảo vệ bằng một mutex. Và đó là lựa chọn đúng. Nó có thể có nhiều người gửi (bất kỳ luồng nào), lưu lượng rất thấp, vài lời gọi mỗi giây khi ảnh tải xong, và nó không nằm trên đường nóng. Chẳng có lý do gì để tối ưu nó. Hãy dồn công sức vào chỗ đáng.</p>
+        <p>Dù vậy, vẫn có hai chi tiết đáng học. Thứ nhất, kỹ thuật “tráo ra rồi mở khóa” (<code>std::move</code> cả vector ra ngoài): luồng chính chỉ giữ khóa trong khoảng thời gian tráo ba con trỏ, rồi chạy các hàm khi khóa đã được nhả. Một dòng chú thích trong mã nói rõ lý do: nếu gọi các hàm trong lúc giữ khóa, một hàm muốn gửi thêm việc sẽ cố khóa một mutex mà chính luồng của nó đang giữ, và bị deadlock. Thứ hai, ngân sách 16 ms.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ngân sách 16 ms</p>
+          <p>Năm mươi ảnh giải mã xong đến cùng một khung, và mỗi callback tốn 0,5 ms. Trước callback thứ <em>k</em>, đã trôi qua khoảng (<em>k</em> − 1) × 0,5 ms, cắt về số mili giây nguyên. Vòng lặp dừng khi giá trị đó vượt 16, tức là khi nó đạt 17: (<em>k</em> − 1) × 0,5 ≥ 17, nên <em>k</em> ≥ 35. Callback 1 đến 34 chạy trong khung này (khoảng 17 ms công việc); 16 cái còn lại được chuyển về <em>đầu</em> vector, đứng trước mọi thứ mới đến trong lúc đó, và chạy đầu tiên ở khung sau. Ngân sách được kiểm tra <em>trước</em> mỗi lời gọi, nên một callback chậm vẫn có thể vượt quá; nó giới hạn hàng đợi, chứ không giới hạn từng hàm.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Một bài tập nhỏ cho bạn</p>
+          <p>Dòng <code>if (!_functionsToPerform.empty())</code> đọc vector <em>mà không</em> giữ khóa, trong khi một luồng khác có thể đang ở giữa một lần <code>push_back</code>. Theo mô hình bộ nhớ của C++, đây là một data race, tức hành vi không xác định, dù trên phần cứng phổ biến nó gần như luôn chạy đúng: tệ nhất là một hàm phải đợi thêm một khung. Bạn sẽ sửa thế nào để vẫn giữ được tốc độ? (Gợi ý: một <code>std::atomic&lt;bool&gt;</code> hoặc một bộ đếm atomic đặt cạnh vector, ghi khi giữ khóa và đọc không cần khóa. Phụ lục 1.D.10 bàn về đúng dòng này.)</p>
+        </div>
+      </div>
+
+      <h3 id="round-trip"><span class="sec-num">1.8.2</span><span data-lang="en" class="lang-active">A full round trip: loading an image</span><span data-lang="ja" >完全な往復:画像をロードする</span><span data-lang="vi">Một vòng đầy đủ: tải một bức ảnh</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Let us put everything together by following an image. In <code>bindings/manual/jsb_global.cpp</code>, when JavaScript asks for an image to be loaded, the engine pushes a task to its IO pool:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void LegacyThreadPool::pushTask(const std::function&lt;void(int)&gt; &amp;runnable, TaskType type = TaskType::DEFAULT)</p>
+          <p class="fn-ctx"><b>Thread:</b> main (the header says it “has to be invoked in cocos thread”) · <b>Here:</b> <code>gIOThreadPool</code>, created with <code>newFixedThreadPool(5)</code>. Appendix 1.C opens up the pool itself.</p>
+          <dl>
+            <dt>runnable</dt><dd>The work. It receives the index of the pool thread that runs it (0 … 4 here).</dd>
+            <dt>type</dt><dd>A tag (<code>DEFAULT</code>, <code>NETWORK</code>, <code>IO</code>, <code>AUDIO</code>…) so that <code>stopTasksByType</code> can cancel a group of tasks still waiting in the queue.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p>一枚の画像を追いかけて、すべてをつなげてみよう。<code>bindings/manual/jsb_global.cpp</code> では、JavaScript が画像のロードを求めると、エンジンは IO プールにタスクを投入する:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void LegacyThreadPool::pushTask(const std::function&lt;void(int)&gt; &amp;runnable, TaskType type = TaskType::DEFAULT)</p>
+          <p class="fn-ctx"><b>スレッド:</b> メイン(ヘッダには「has to be invoked in cocos thread」とある) · <b>ここでは:</b> <code>newFixedThreadPool(5)</code> で作られた <code>gIOThreadPool</code>。プールそのものは付録 1.C で開く。</p>
+          <dl>
+            <dt>runnable</dt><dd>仕事。それを実行するプールスレッドのインデックス(ここでは 0 … 4)を受け取る。</dd>
+            <dt>type</dt><dd>タグ(<code>DEFAULT</code>、<code>NETWORK</code>、<code>IO</code>、<code>AUDIO</code>…)。<code>stopTasksByType</code> がキューでまだ待っているタスクの一群を取り消せるようにするためのもの。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Hãy ráp mọi thứ lại bằng cách đi theo một bức ảnh. Trong <code>bindings/manual/jsb_global.cpp</code>, khi JavaScript yêu cầu tải một bức ảnh, engine đẩy một tác vụ vào nhóm luồng IO:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void LegacyThreadPool::pushTask(const std::function&lt;void(int)&gt; &amp;runnable, TaskType type = TaskType::DEFAULT)</p>
+          <p class="fn-ctx"><b>Luồng:</b> luồng chính (header ghi rõ nó “has to be invoked in cocos thread”) · <b>Ở đây:</b> <code>gIOThreadPool</code>, được tạo bằng <code>newFixedThreadPool(5)</code>. Phụ lục 1.C mổ xẻ chính cái pool này.</p>
+          <dl>
+            <dt>runnable</dt><dd>Công việc. Nó nhận chỉ số của luồng trong pool đang chạy nó (ở đây là 0 … 4).</dd>
+            <dt>type</dt><dd>Một nhãn (<code>DEFAULT</code>, <code>NETWORK</code>, <code>IO</code>, <code>AUDIO</code>…) để <code>stopTasksByType</code> có thể hủy một nhóm tác vụ còn đang chờ trong hàng đợi.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// Main thread: resolve the full path FIRST,
+// because FileUtils is not thread-safe.
+gIOThreadPool-&gt;pushTask([=](int /*tid*/) {
+    // On one of the 5 IO threads: decode PNG/JPG
+    bool loadSucceed = img-&gt;initWithImageFile(fullPath);
+    ImageInfo *imgInfo = loadSucceed ? createImageInfo(img)
+                                     : nullptr;
+
+    engine-&gt;getScheduler()-&gt;performFunctionInCocosThread([=]() {
+        // Back on the main thread: only now may we touch JS.
+        se::AutoHandleScope hs;
+        // ... build a JS object with the pixels, call back ...
+    });
+});</code></pre>
+        </div><div data-lang="ja" >
+<pre><code>// メインスレッド: 「先に」フルパスを解決する。
+// FileUtils はスレッドセーフではないため。
+gIOThreadPool-&gt;pushTask([=](int /*tid*/) {
+    // 5 本の IO スレッドの一つで: PNG/JPG をデコード
+    bool loadSucceed = img-&gt;initWithImageFile(fullPath);
+    ImageInfo *imgInfo = loadSucceed ? createImageInfo(img)
+                                     : nullptr;
+
+    engine-&gt;getScheduler()-&gt;performFunctionInCocosThread([=]() {
+        // メインスレッドに戻った: ここで初めて JS に触れてよい。
+        se::AutoHandleScope hs;
+        // ... ピクセルで JS オブジェクトを作り、コールバック ...
+    });
+});</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// Luồng chính: phân giải đường dẫn đầy đủ TRƯỚC,
+// vì FileUtils không an toàn luồng.
+gIOThreadPool-&gt;pushTask([=](int /*tid*/) {
+    // Trên một trong 5 luồng IO: giải mã PNG/JPG
+    bool loadSucceed = img-&gt;initWithImageFile(fullPath);
+    ImageInfo *imgInfo = loadSucceed ? createImageInfo(img)
+                                     : nullptr;
+
+    engine-&gt;getScheduler()-&gt;performFunctionInCocosThread([=]() {
+        // Trở lại luồng chính: giờ mới được chạm vào JS.
+        se::AutoHandleScope hs;
+        // ... dựng đối tượng JS chứa điểm ảnh, gọi callback ...
+    });
+});</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.20: Main thread → IO thread → main thread → (later) device thread</span><span data-lang="ja" >リスト 1.20:メインスレッド → IO スレッド → メインスレッド →(後で)デバイススレッド</span><span data-lang="vi">Listing 1.20: Luồng chính → luồng IO → luồng chính → (sau đó) luồng thiết bị</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 262" role="img" aria-label="Image loading crosses three threads">
+          <defs>
+            <marker id="ah-1-13" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="lane" x="0" y="8" width="680" height="74" rx="6"/>
+          <rect class="lane" x="0" y="94" width="680" height="74" rx="6"/>
+          <rect class="lane" x="0" y="180" width="680" height="74" rx="6"/>
+          <rect class="c-main" x="20" y="34" width="190" height="40" rx="6"/>
+          <rect class="c-wrk" x="170" y="120" width="210" height="40" rx="6"/>
+          <rect class="c-main" x="340" y="34" width="230" height="40" rx="6"/>
+          <rect class="c-dev" x="430" y="206" width="236" height="40" rx="6"/>
+          <path class="ln" d="M190,76 V116" marker-end="url(#ah-1-13)"/>
+          <path class="ln" d="M360,118 V78" marker-end="url(#ah-1-13)"/>
+          <path class="ln dash" d="M548,76 V202" marker-end="url(#ah-1-13)"/>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="10" y="24">main thread</text>
+            <text class="t-b t-s" x="10" y="110">IO pool thread (1 of 5)</text>
+            <text class="t-b t-s" x="10" y="196">device thread</text>
+            <text class="t-s" x="115" y="51" text-anchor="middle">① JS asks for an image;</text>
+            <text class="t-s" x="115" y="67" text-anchor="middle">resolve path, pushTask()</text>
+            <text class="t-s" x="275" y="137" text-anchor="middle">② decode PNG/JPG: pure work,</text>
+            <text class="t-s" x="275" y="153" text-anchor="middle">no engine state touched</text>
+            <text class="t-s" x="455" y="51" text-anchor="middle">③ next frame: build JS object,</text>
+            <text class="t-s" x="455" y="67" text-anchor="middle">run the JS callback</text>
+            <text class="t-s" x="548" y="223" text-anchor="middle">④ texture upload: copyBuffersToTexture</text>
+            <text class="t-s" x="548" y="239" text-anchor="middle">message, data copied with it</text>
+            <text class="t-mono t-s t-muted" x="368" y="104">performFunctionInCocosThread</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="10" y="24">メインスレッド</text>
+            <text class="t-b t-s" x="10" y="110">IO プールのスレッド(1/5)</text>
+            <text class="t-b t-s" x="10" y="196">デバイススレッド</text>
+            <text class="t-s" x="115" y="51" text-anchor="middle">① JS が画像を要求。</text>
+            <text class="t-s" x="115" y="67" text-anchor="middle">パス解決、pushTask()</text>
+            <text class="t-s" x="275" y="137" text-anchor="middle">② PNG/JPG をデコード:純粋な仕事、</text>
+            <text class="t-s" x="275" y="153" text-anchor="middle">エンジンの状態に触れない</text>
+            <text class="t-s" x="455" y="51" text-anchor="middle">③ 次のフレーム:JS オブジェクト作成、</text>
+            <text class="t-s" x="455" y="67" text-anchor="middle">JS コールバックを実行</text>
+            <text class="t-s" x="548" y="223" text-anchor="middle">④ テクスチャのアップロード:</text>
+            <text class="t-s" x="548" y="239" text-anchor="middle">copyBuffersToTexture、データも一緒にコピー</text>
+            <text class="t-mono t-s t-muted" x="368" y="104">performFunctionInCocosThread</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="10" y="24">luồng chính</text>
+            <text class="t-b t-s" x="10" y="110">luồng của nhóm IO (1 trong 5)</text>
+            <text class="t-b t-s" x="10" y="196">luồng thiết bị</text>
+            <text class="t-s" x="115" y="51" text-anchor="middle">① JS yêu cầu một ảnh;</text>
+            <text class="t-s" x="115" y="67" text-anchor="middle">phân giải đường dẫn, pushTask()</text>
+            <text class="t-s" x="275" y="137" text-anchor="middle">② giải mã PNG/JPG: việc thuần,</text>
+            <text class="t-s" x="275" y="153" text-anchor="middle">không chạm trạng thái engine</text>
+            <text class="t-s" x="455" y="51" text-anchor="middle">③ khung sau: dựng đối tượng JS,</text>
+            <text class="t-s" x="455" y="67" text-anchor="middle">chạy callback JS</text>
+            <text class="t-s" x="548" y="223" text-anchor="middle">④ upload texture: thông điệp</text>
+            <text class="t-s" x="548" y="239" text-anchor="middle">copyBuffersToTexture, kèm bản sao dữ liệu</text>
+            <text class="t-mono t-s t-muted" x="368" y="104">performFunctionInCocosThread</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.13: An image crosses three threads, and no thread ever waits for another</span><span data-lang="ja" >図 1.13:画像は三つのスレッドを渡るが、どのスレッドも他を待つことはない</span><span data-lang="vi">Hình 1.13: Một bức ảnh đi qua ba luồng, và không luồng nào phải chờ luồng nào</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>The original comment in the code deserves to be quoted: <em>“FileUtils::getInstance()-&gt;fullPathForFilename isn’t a threadsafe method… Be careful of invoking any Cocos2d-x interface in a sub-thread.”</em> It shows a principle Cocos applies throughout: helper threads only do <em>pure</em> work, taking input data and producing output data, and never touch the engine’s global state. Everything that needs global state is done on the main thread, before the work is sent off and after the result comes back. When the pixels are later used to create a texture, they go through <code>DeviceAgent::copyBuffersToTexture</code>, where they are copied into a <code>ThreadSafeLinearAllocator</code> and sent to the device thread along with the message.</p>
+      </div><div data-lang="ja" >
+        <p>コード中の元のコメントは引用に値する:<em>「FileUtils::getInstance()-&gt;fullPathForFilename isn’t a threadsafe method… Be careful of invoking any Cocos2d-x interface in a sub-thread.」</em>これは Cocos が全体を通して適用している原則を示している。補助スレッドは<em>純粋な</em>仕事、つまり入力データを受け取って出力データを生み出すことだけを行い、エンジンのグローバルな状態には決して触れない。グローバルな状態を必要とすることはすべて、仕事を送り出す前と結果が戻ってきた後に、メインスレッドで行う。ピクセルが後でテクスチャの作成に使われるときは <code>DeviceAgent::copyBuffersToTexture</code> を通り、そこで <code>ThreadSafeLinearAllocator</code> にコピーされて、メッセージとともにデバイススレッドへ送られる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Dòng chú thích gốc trong mã đáng được trích lại: <em>“FileUtils::getInstance()-&gt;fullPathForFilename isn’t a threadsafe method… Be careful of invoking any Cocos2d-x interface in a sub-thread.”</em> Nó cho thấy một nguyên tắc mà Cocos áp dụng xuyên suốt: luồng phụ chỉ làm việc <em>thuần</em>, nhận dữ liệu vào và cho dữ liệu ra, không bao giờ chạm vào trạng thái toàn cục của engine. Mọi thứ cần trạng thái toàn cục đều được làm trên luồng chính, trước khi gửi việc đi và sau khi kết quả quay về. Khi các điểm ảnh sau đó được dùng để tạo texture, chúng đi qua <code>DeviceAgent::copyBuffersToTexture</code>, nơi chúng được chép vào một <code>ThreadSafeLinearAllocator</code> và gửi sang luồng thiết bị cùng với thông điệp.</p>
+      </div>
+
+      <h2 id="when-off"><span class="sec-num">1.9</span><span data-lang="en" class="lang-active">When multithreading is off</span><span data-lang="ja" >マルチスレッドがオフのとき</span><span data-lang="vi">Khi đa luồng bị tắt</span></h2>
+
+      <h3 id="never-split"><span class="sec-num">1.9.1</span><span data-lang="en" class="lang-active">Devices that never split</span><span data-lang="ja" >決して分かれないデバイス</span><span data-lang="vi">Những thiết bị không bao giờ tách luồng</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>There are times when Cocos chooses <em>not</em> to split off the device thread. In <code>GFXDeviceManager.h</code>, the static flag <code>Device::isSupportDetachDeviceThread</code> (true by default) is set to <code>false</code> in three places:</p>
+        <ul>
+          <li>before trying <code>GLES3Device</code> in builds with XR or the AR module (<code>CC_USE_XR || CC_USE_AR_MODULE</code>);</li>
+          <li>before trying <code>GLES2Device</code> in builds with the AR module, because “arcore &amp; arengine currently only supports gles, session update requires gl context”;</li>
+          <li>before falling back to the <code>EmptyDevice</code> in editor builds (<code>CC_EDITOR</code>).</li>
+        </ul>
+        <p>In those cases <code>isDetachDeviceThread()</code> in Listing 1.1 returns false, no <code>DeviceAgent</code> is created, and every command goes straight from the pipeline to the backend.</p>
+      </div><div data-lang="ja" >
+        <p>Cocos がデバイススレッドを分けない<em>ことを選ぶ</em>場合がある。<code>GFXDeviceManager.h</code> では、静的フラグ <code>Device::isSupportDetachDeviceThread</code>(既定は true)が三か所で <code>false</code> にされる:</p>
+        <ul>
+          <li>XR または AR モジュール付きのビルド(<code>CC_USE_XR || CC_USE_AR_MODULE</code>)で <code>GLES3Device</code> を試す前。</li>
+          <li>AR モジュール付きのビルドで <code>GLES2Device</code> を試す前。「arcore &amp; arengine currently only supports gles, session update requires gl context」だからである。</li>
+          <li>エディタビルド(<code>CC_EDITOR</code>)で <code>EmptyDevice</code> にフォールバックする前。</li>
+        </ul>
+        <p>これらの場合、リスト 1.1 の <code>isDetachDeviceThread()</code> は false を返し、<code>DeviceAgent</code> は作られず、すべてのコマンドがパイプラインからバックエンドへ直行する。</p>
+</div>
+      <div data-lang="vi">
+        <p>Có những lúc Cocos chọn <em>không</em> tách luồng thiết bị. Trong <code>GFXDeviceManager.h</code>, cờ tĩnh <code>Device::isSupportDetachDeviceThread</code> (mặc định true) bị đặt về <code>false</code> ở ba chỗ:</p>
+        <ul>
+          <li>trước khi thử <code>GLES3Device</code> ở các bản build có XR hoặc module AR (<code>CC_USE_XR || CC_USE_AR_MODULE</code>);</li>
+          <li>trước khi thử <code>GLES2Device</code> ở các bản build có module AR, vì “arcore &amp; arengine currently only supports gles, session update requires gl context”;</li>
+          <li>trước khi lùi về <code>EmptyDevice</code> ở bản build editor (<code>CC_EDITOR</code>).</li>
+        </ul>
+        <p>Trong những trường hợp đó, <code>isDetachDeviceThread()</code> ở Listing 1.1 trả về false, <code>DeviceAgent</code> không được tạo, và mọi lệnh đi thẳng từ pipeline tới backend.</p>
+      </div>
+
+      <h3 id="relay"><span class="sec-num">1.9.2</span><span data-lang="en" class="lang-active">Passing the context like a relay baton</span><span data-lang="ja" >リレーのバトンのようにコンテキストを渡す</span><span data-lang="vi">Chuyền context như chuyền gậy tiếp sức</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Even with a <code>DeviceAgent</code> in place, multithreading can be switched on and off at runtime:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::setMultithreaded(bool multithreaded)</p>
+          <p class="fn-ctx"><b>Thread:</b> main · <b>Called by:</b> <code>doInit</code> (Listing 1.3) with <code>true</code>; by engine or tool code that needs everything on one thread for a while; at shutdown.</p>
+          <dl>
+            <dt>multithreaded</dt><dd><code>true</code>: start the device thread and queue commands. <code>false</code>: stop it and run every command immediately. Calling it with the current value does nothing.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja" >
+        <p><code>DeviceAgent</code> があっても、マルチスレッドは実行時にオンとオフを切り替えられる:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::setMultithreaded(bool multithreaded)</p>
+          <p class="fn-ctx"><b>スレッド:</b> メイン · <b>呼び出し元:</b> <code>doInit</code>(リスト 1.3)が <code>true</code> で。しばらくすべてを一つのスレッドで行う必要があるエンジンやツールのコード。そして終了時。</p>
+          <dl>
+            <dt>multithreaded</dt><dd><code>true</code>:デバイススレッドを開始し、コマンドをキューに積む。<code>false</code>:それを止め、すべてのコマンドを即座に実行する。現在の値と同じ値で呼んでも何もしない。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Ngay cả khi có <code>DeviceAgent</code>, đa luồng vẫn có thể được bật tắt lúc chạy:</p>
+        <div class="fn-card">
+          <p class="fn-sig">void DeviceAgent::setMultithreaded(bool multithreaded)</p>
+          <p class="fn-ctx"><b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>doInit</code> (Listing 1.3) với <code>true</code>; bởi mã engine hay công cụ cần mọi thứ chạy trên một luồng trong một lúc; khi tắt máy.</p>
+          <dl>
+            <dt>multithreaded</dt><dd><code>true</code>: khởi động luồng thiết bị và xếp hàng các lệnh. <code>false</code>: dừng nó và chạy mọi lệnh ngay lập tức. Gọi với giá trị hiện tại thì không làm gì.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below
+// renderer/gfx-agent/DeviceAgent.h
+bool _multithreaded{false};
+ccstd::unordered_set&lt;CommandBufferAgent *&gt; _cmdBuffRefs; // all CBs
+// renderer/gfx-base/GFXDevice.h: GL backends override this
+virtual void bindContext(bool bound) {}</code></pre>
+<pre><code>void DeviceAgent::setMultithreaded(bool multithreaded) {
+    if (multithreaded == _multithreaded) return;
+    _multithreaded = multithreaded;
+    if (multithreaded) {
+        _mainMessageQueue-&gt;setImmediateMode(false);
+        _actor-&gt;bindContext(false);         // main lets go
+        _mainMessageQueue-&gt;runConsumerThread(); // new thread
+        ENQUEUE_MESSAGE_1(_mainMessageQueue, DeviceMakeCurrentTrue,
+                          actor, _actor,
+                          { actor-&gt;bindContext(true); }); // FIRST job
+        for (CommandBufferAgent *cmdBuff : _cmdBuffRefs)
+            cmdBuff-&gt;_messageQueue-&gt;setImmediateMode(false);
+    } else {
+        ENQUEUE_MESSAGE_1(_mainMessageQueue, DeviceMakeCurrentFalse,
+                          actor, _actor,
+                          { actor-&gt;bindContext(false); }); // LAST job
+        _mainMessageQueue-&gt;terminateConsumerThread(); // waits, joins
+        _mainMessageQueue-&gt;setImmediateMode(true);
+        _actor-&gt;bindContext(true);          // main takes it back
+        for (CommandBufferAgent *cmdBuff : _cmdBuffRefs)
+            cmdBuff-&gt;_messageQueue-&gt;setImmediateMode(true);
+    }
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言
+// renderer/gfx-agent/DeviceAgent.h
+bool _multithreaded{false};
+ccstd::unordered_set&lt;CommandBufferAgent *&gt; _cmdBuffRefs; // 全 CB
+// renderer/gfx-base/GFXDevice.h: GL バックエンドがオーバーライド
+virtual void bindContext(bool bound) {}</code></pre>
+<pre><code>void DeviceAgent::setMultithreaded(bool multithreaded) {
+    if (multithreaded == _multithreaded) return;
+    _multithreaded = multithreaded;
+    if (multithreaded) {
+        _mainMessageQueue-&gt;setImmediateMode(false);
+        _actor-&gt;bindContext(false);         // メインが手放す
+        _mainMessageQueue-&gt;runConsumerThread(); // 新しいスレッド
+        ENQUEUE_MESSAGE_1(_mainMessageQueue, DeviceMakeCurrentTrue,
+                          actor, _actor,
+                          { actor-&gt;bindContext(true); }); // 最初の仕事
+        for (CommandBufferAgent *cmdBuff : _cmdBuffRefs)
+            cmdBuff-&gt;_messageQueue-&gt;setImmediateMode(false);
+    } else {
+        ENQUEUE_MESSAGE_1(_mainMessageQueue, DeviceMakeCurrentFalse,
+                          actor, _actor,
+                          { actor-&gt;bindContext(false); }); // 最後
+        _mainMessageQueue-&gt;terminateConsumerThread(); // 待って join
+        _mainMessageQueue-&gt;setImmediateMode(true);
+        _actor-&gt;bindContext(true);          // メインが取り戻す
+        for (CommandBufferAgent *cmdBuff : _cmdBuffRefs)
+            cmdBuff-&gt;_messageQueue-&gt;setImmediateMode(true);
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới
+// renderer/gfx-agent/DeviceAgent.h
+bool _multithreaded{false};
+ccstd::unordered_set&lt;CommandBufferAgent *&gt; _cmdBuffRefs; // mọi CB
+// renderer/gfx-base/GFXDevice.h: backend GL ghi đè hàm này
+virtual void bindContext(bool bound) {}</code></pre>
+<pre><code>void DeviceAgent::setMultithreaded(bool multithreaded) {
+    if (multithreaded == _multithreaded) return;
+    _multithreaded = multithreaded;
+    if (multithreaded) {
+        _mainMessageQueue-&gt;setImmediateMode(false);
+        _actor-&gt;bindContext(false);         // luồng chính nhả ra
+        _mainMessageQueue-&gt;runConsumerThread(); // luồng mới
+        ENQUEUE_MESSAGE_1(_mainMessageQueue, DeviceMakeCurrentTrue,
+                          actor, _actor,
+                          { actor-&gt;bindContext(true); }); // việc ĐẦU
+        for (CommandBufferAgent *cmdBuff : _cmdBuffRefs)
+            cmdBuff-&gt;_messageQueue-&gt;setImmediateMode(false);
+    } else {
+        ENQUEUE_MESSAGE_1(_mainMessageQueue, DeviceMakeCurrentFalse,
+                          actor, _actor,
+                          { actor-&gt;bindContext(false); }); // việc CUỐI
+        _mainMessageQueue-&gt;terminateConsumerThread(); // chờ, join
+        _mainMessageQueue-&gt;setImmediateMode(true);
+        _actor-&gt;bindContext(true);          // luồng chính lấy lại
+        for (CommandBufferAgent *cmdBuff : _cmdBuffRefs)
+            cmdBuff-&gt;_messageQueue-&gt;setImmediateMode(true);
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.21: Passing the graphics context back and forth like a relay baton</span><span data-lang="ja" >リスト 1.21:グラフィックスコンテキストをリレーのバトンのように行き来させる</span><span data-lang="vi">Listing 1.21: Chuyền context đồ họa qua lại như chuyền gậy tiếp sức</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 196" role="img" aria-label="Handing the GL context between threads">
+          <defs>
+            <marker id="ah-1-14" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-acc"/></marker>
+          </defs>
+          <rect class="lane" x="0" y="32" width="680" height="72" rx="6"/>
+          <rect class="lane" x="0" y="114" width="680" height="72" rx="6"/>
+          <path class="ln dash" d="M335,26 V190"/>
+          <rect class="c-main" x="14" y="56" width="150" height="44" rx="6"/>
+          <rect class="c-main" x="174" y="56" width="152" height="44" rx="6"/>
+          <rect class="c-dev" x="100" y="142" width="226" height="34" rx="6"/>
+          <rect class="c-dev" x="346" y="142" width="226" height="34" rx="6"/>
+          <rect class="c-main" x="346" y="56" width="184" height="44" rx="6"/>
+          <rect class="c-main" x="538" y="56" width="132" height="44" rx="6"/>
+          <path class="ln-acc" d="M250,102 V138" marker-end="url(#ah-1-14)"/>
+          <path class="ln-acc" d="M438,140 V104" marker-end="url(#ah-1-14)"/>
+          <text class="t-mono" style="font-size:11px" x="89" y="91" text-anchor="middle">bindContext(false)</text>
+          <text class="t-mono" style="font-size:11px" x="250" y="91" text-anchor="middle">runConsumerThread()</text>
+          <text class="t-mono" style="font-size:11px" x="438" y="91" text-anchor="middle">terminateConsumerThread()</text>
+          <text class="t-mono" style="font-size:11px" x="604" y="91" text-anchor="middle">bindContext(true)</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="14" y="20">setMultithreaded(true)</text>
+            <text class="t-b t-s" x="346" y="20">setMultithreaded(false)</text>
+            <text class="t-s t-muted" x="14" y="48">main thread</text>
+            <text class="t-s t-muted" x="14" y="130">device thread</text>
+            <text class="t-s" x="213" y="163" text-anchor="middle">③ FIRST message: bindContext(true)</text>
+            <text class="t-s" x="459" y="163" text-anchor="middle">① LAST message: bindContext(false)</text>
+            <text class="t-s t-muted" x="590" y="130">thread joined</text>
+            <text class="t-s" x="89" y="74" text-anchor="middle">① main lets go</text>
+            <text class="t-s" x="250" y="74" text-anchor="middle">② start device thread</text>
+            <text class="t-s" x="438" y="74" text-anchor="middle">② wait for it, then join</text>
+            <text class="t-s" x="604" y="74" text-anchor="middle">③ main takes it back</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="14" y="20">setMultithreaded(true)</text>
+            <text class="t-b t-s" x="346" y="20">setMultithreaded(false)</text>
+            <text class="t-s t-muted" x="14" y="48">メインスレッド</text>
+            <text class="t-s t-muted" x="14" y="130">デバイススレッド</text>
+            <text class="t-s" x="213" y="163" text-anchor="middle">③ 最初のメッセージ:bindContext(true)</text>
+            <text class="t-s" x="459" y="163" text-anchor="middle">① 最後のメッセージ:bindContext(false)</text>
+            <text class="t-s t-muted" x="590" y="130">join 済み</text>
+            <text class="t-s" x="89" y="74" text-anchor="middle">① メインが手放す</text>
+            <text class="t-s" x="250" y="74" text-anchor="middle">② デバイススレッド開始</text>
+            <text class="t-s" x="438" y="74" text-anchor="middle">② 終了を待って join</text>
+            <text class="t-s" x="604" y="74" text-anchor="middle">③ メインが取り戻す</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="14" y="20">setMultithreaded(true)</text>
+            <text class="t-b t-s" x="346" y="20">setMultithreaded(false)</text>
+            <text class="t-s t-muted" x="14" y="48">luồng chính</text>
+            <text class="t-s t-muted" x="14" y="130">luồng thiết bị</text>
+            <text class="t-s" x="213" y="163" text-anchor="middle">③ thông điệp ĐẦU: bindContext(true)</text>
+            <text class="t-s" x="459" y="163" text-anchor="middle">① thông điệp CUỐI: bindContext(false)</text>
+            <text class="t-s t-muted" x="586" y="130">luồng đã join</text>
+            <text class="t-s" x="89" y="74" text-anchor="middle">① luồng chính nhả ra</text>
+            <text class="t-s" x="250" y="74" text-anchor="middle">② khởi động luồng thiết bị</text>
+            <text class="t-s" x="438" y="74" text-anchor="middle">② chờ nó xong, rồi join</text>
+            <text class="t-s" x="604" y="74" text-anchor="middle">③ luồng chính lấy lại</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.14: The GL context is “current” on exactly one thread at every moment. Queue order decides the hand-over.</span><span data-lang="ja" >図 1.14:GL コンテキストは、どの瞬間にもちょうど一つのスレッドで「カレント」である。受け渡しはキューの順序が決める。</span><span data-lang="vi">Hình 1.14: Context GL là “current” trên đúng một luồng tại mọi thời điểm. Thứ tự hàng đợi quyết định lúc trao tay.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>This is a relay race. An OpenGL context can only be current on one thread at a time, so the main thread must let go of it first, and the command that picks it up must be the very first message the device thread executes. The reverse direction works the same way, in the opposite order: <code>terminateConsumerThread()</code> waits (with an event, like <code>kickAndWait</code>) until the device thread has run its last message, then joins it, and only then does the main thread take the context back. Once again, the order of the queue is used as a synchronisation tool.</p>
+      </div><div data-lang="ja" >
+        <p>これはリレー競走である。OpenGL のコンテキストは一度に一つのスレッドでしかカレントにできないので、メインスレッドがまずそれを手放さなければならず、それを拾うコマンドはデバイススレッドが実行する最初のメッセージでなければならない。逆方向も同じ仕組みで、順序が逆になるだけだ。<code>terminateConsumerThread()</code> は、デバイススレッドが最後のメッセージを実行し終えるまで(<code>kickAndWait</code> と同じくイベントで)待ち、それから join し、そのあとで初めてメインスレッドがコンテキストを取り戻す。ここでもまた、キューの順序が同期の道具として使われている。</p>
+</div>
+      <div data-lang="vi">
+        <p>Đây là một màn chạy tiếp sức. Một context OpenGL chỉ có thể là current trên một luồng tại một thời điểm, nên luồng chính phải nhả nó ra trước, và lệnh nhận lấy nó phải là thông điệp đầu tiên luồng thiết bị thực thi. Chiều ngược lại cũng vậy, theo thứ tự đảo ngược: <code>terminateConsumerThread()</code> chờ (bằng một event, giống <code>kickAndWait</code>) cho đến khi luồng thiết bị chạy xong thông điệp cuối cùng, rồi join nó, và chỉ khi đó luồng chính mới lấy lại context. Một lần nữa, thứ tự của hàng đợi được dùng làm công cụ đồng bộ.</p>
+      </div>
+
+      <h3 id="immediate-mode"><span class="sec-num">1.9.3</span><span data-lang="en" class="lang-active">Immediate mode as a debugging tool</span><span data-lang="ja" >デバッグの道具としての即時モード</span><span data-lang="vi">Chế độ tức thời: một công cụ gỡ lỗi</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>This is where the <code>isImmediateMode()</code> branch in the macro (Listing 1.5) earns its keep. In immediate mode, every <code>ENQUEUE_MESSAGE</code> builds the message on the stack and calls <code>execute()</code> right away. Same code, same agents, but no second thread. For an engine developer this is a gift when debugging: when you suspect a graphics bug is caused by a race between threads, just switch multithreading off. If the bug disappears, you know where to look. If it stays, you have just saved yourself hours of staring at things that are not involved. What is more, in immediate mode the call stack leads straight from the pipeline into the backend, instead of stopping at <code>consumerThreadLoop</code> with no clue as to who sent the message.</p>
+      </div><div data-lang="ja" >
+        <p>ここで、マクロの <code>isImmediateMode()</code> 分岐(リスト 1.5)が真価を発揮する。即時モードでは、どの <code>ENQUEUE_MESSAGE</code> もメッセージをスタック上に作り、すぐに <code>execute()</code> を呼ぶ。同じコード、同じエージェントで、二つ目のスレッドだけがない。エンジン開発者にとって、これはデバッグ時の贈り物である。グラフィックスのバグがスレッド間の競合から来ているのではと疑ったら、マルチスレッドを切ってみればよい。バグが消えれば、どこを見ればよいかがわかる。残るなら、関係のないものを何時間も眺める手間が省けたことになる。さらに即時モードでは、コールスタックがパイプラインからバックエンドへまっすぐつながる。誰がメッセージを送ったのか手がかりのないまま <code>consumerThreadLoop</code> で止まってしまうことはない。</p>
+</div>
+      <div data-lang="vi">
+        <p>Đây là lúc nhánh <code>isImmediateMode()</code> trong macro (Listing 1.5) phát huy tác dụng. Ở chế độ tức thời, mọi <code>ENQUEUE_MESSAGE</code> dựng thông điệp trên stack rồi gọi <code>execute()</code> ngay. Cùng một đoạn mã, cùng các agent, nhưng không còn luồng thứ hai. Với người phát triển engine, đây là một món quà khi gỡ lỗi: khi bạn nghi một lỗi đồ họa là do tranh chấp giữa các luồng, chỉ cần tắt đa luồng. Nếu lỗi biến mất, bạn biết mình cần tìm ở đâu. Nếu lỗi vẫn còn, bạn vừa tiết kiệm được nhiều giờ nhìn vào những thứ không liên quan. Hơn nữa, call stack ở chế độ tức thời dẫn thẳng từ pipeline vào backend, thay vì dừng lại ở <code>consumerThreadLoop</code> mà không biết ai đã gửi thông điệp.</p>
+      </div>
+
+      <h2 id="lessons"><span class="sec-num">1.10</span><span data-lang="en" class="lang-active">What to take home</span><span data-lang="ja" >持ち帰るもの</span><span data-lang="vi">Mang được gì về nhà</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Let us step back and look at what we have seen. The entire multithreading system of the Cocos graphics layer rests on a surprisingly small number of synchronisation tools: one atomic add to publish messages, one condition variable for the device thread to sleep on when it runs out of work, one semaphore at the frame boundary, and a few <code>kickAndWait</code> calls for rare cases. There is no lock protecting textures, buffers or pipeline state. The safety does not come from locking shared data, but from <em>having no shared data</em> in the first place.</p>
+        <p>If you are writing your own engine, here is what I think is worth taking with you:</p>
+        <ul>
+          <li><strong>Separate recording commands from executing them.</strong> The thread that knows <em>what needs doing</em> records; the thread that is allowed to <em>do it</em> executes. The boundary between the two is a list of data, not a function call.</li>
+          <li><strong>Messages own their data.</strong> Copy by value, allocate the accompanying data inside the queue, transfer ownership with <code>std::move</code>. Never let a message point at anything the sender might still change.</li>
+          <li><strong>Order is a synchronisation tool.</strong> Destroying resources, handing over a context, ending a frame: all of them are solved by placing a message at the right point in the stream, rather than by adding a new locking mechanism.</li>
+          <li><strong>Bound the distance between threads.</strong> A semaphore starting at N lets the producer run N frames ahead. That number determines latency, queue memory and the number of copies of every staging buffer. Choose N deliberately.</li>
+          <li><strong>Duplicate read-only data.</strong> Information that never changes, such as device capabilities or buffer sizes, should be copied to the side that asks, so it never has to be asked across a thread boundary.</li>
+          <li><strong>Count your synchronisation points.</strong> Every <code>kickAndWait</code> is a place where two threads become one. Find them, list them, and for each one ask whether data that is one frame old would do.</li>
+          <li><strong>Optimise in the right place.</strong> The hot-path queue is lock-free, cache-line aligned and chunk-allocated. The mailbox back to the main thread is just a vector with a mutex. Both are right for their jobs.</li>
+          <li><strong>Keep a single-threaded mode.</strong> The ability to switch multithreading off at runtime without changing any code is the most valuable debugging tool you can give yourself.</li>
+        </ul>
+        <p>One last thing. Have you noticed that most of the decisions in this chapter (contiguous memory chunks, sequential reads, writer and reader state on separate cache lines, duplicated read-only data) are really decisions about <em>data layout</em>? Good multithreading and good data-oriented design are the same skill seen from two sides. When you know exactly which data is read by whom, written by whom, and when, splitting it across threads is little more than bookkeeping. And when you do not, no mutex will save you.</p>
+        <p>Back to our two cooks. Cocos did not try to make them share a chopping board. It gave one of them the tickets to write, the other the cooking, a hatch just wide enough for two stacks of tickets, and a bell for the cook to ring when a batch is done. Most of the time, nobody waits for anybody.</p>
+        <p><strong>Going further.</strong> The appendices take the building blocks of this chapter apart one by one:</p>
+        <ul class="appendix-list">
+          <li><a href="01a-message-macros.html"><span class="sec-num">1.A</span>The message macros, up close</a>: what <code>ENQUEUE_MESSAGE_N</code> generates, what lands in memory, and the traps.</li>
+          <li><a href="01b-job-system.html"><span class="sec-num">1.B</span>The job system</a>: the Taskflow, TBB and dummy backends, and a bug in one of them.</li>
+          <li><a href="01c-thread-pools.html"><span class="sec-num">1.C</span>Thread pools</a>: <code>LegacyThreadPool</code>, the unused <code>cc::ThreadPool</code> and the audio pool.</li>
+          <li><a href="01d-cpp-toolbox.html"><span class="sec-num">1.D</span>The C++ concurrency toolbox</a>: <code>std::move</code>, <code>std::atomic</code>, memory order, condition variables, false sharing.</li>
+          <li><a href="01e-godot-comparison.html"><span class="sec-num">1.E</span>Cocos and Godot, side by side</a>: the same problems, solved by another engine.</li>
+        </ul>
+      </div><div data-lang="ja" >
+        <p>一歩下がって、見てきたものを振り返ろう。Cocos のグラフィックス層のマルチスレッドの仕組み全体は、驚くほど少ない同期の道具の上に成り立っている。メッセージを公開するためのアトミック加算が一つ、仕事が尽きたデバイススレッドが眠るための条件変数が一つ、フレーム境界のセマフォが一つ、そしてまれなケースのためのいくつかの <code>kickAndWait</code> 呼び出し。テクスチャ、バッファ、パイプラインステートを守るロックはない。安全性は共有データをロックすることからではなく、そもそも<em>共有データを持たない</em>ことから来ている。</p>
+        <p>自分のエンジンを書いているなら、持ち帰る価値があると私が思うものはこれだ:</p>
+        <ul>
+          <li><strong>コマンドの記録と実行を分ける。</strong><em>何をすべきか</em>を知っているスレッドが記録し、<em>それをしてよい</em>スレッドが実行する。両者の境界は関数呼び出しではなく、データのリストである。</li>
+          <li><strong>メッセージは自分のデータを所有する。</strong>値でコピーし、付随するデータはキューの中に確保し、所有権は <code>std::move</code> で移す。送り手がまだ変更しうるものをメッセージに指させてはならない。</li>
+          <li><strong>順序は同期の道具である。</strong>リソースの破棄、コンテキストの受け渡し、フレームの終了。どれも新しいロック機構を足すのではなく、ストリームの正しい位置にメッセージを置くことで解決されている。</li>
+          <li><strong>スレッド間の距離に上限を設ける。</strong>N から始まるセマフォは、生産者が N フレーム先まで走ることを許す。その数が遅延、キューのメモリ、すべてのステージングバッファのコピー数を決める。N は意図して選ぶこと。</li>
+          <li><strong>読み取り専用のデータは複製する。</strong>デバイスの能力やバッファのサイズのように決して変わらない情報は、尋ねる側にコピーしておき、スレッドの境界をまたいで尋ねる必要がないようにする。</li>
+          <li><strong>同期ポイントを数える。</strong><code>kickAndWait</code> の一つひとつが、二つのスレッドが一つになる場所である。それらを見つけ、一覧にし、それぞれについて 1 フレーム古いデータで足りないかを問うこと。</li>
+          <li><strong>正しい場所で最適化する。</strong>ホットパスのキューはロックフリーで、キャッシュラインに整列し、チャンクで確保される。メインスレッドへの郵便受けはミューテックス付きの vector にすぎない。どちらもその仕事にとって正しい。</li>
+          <li><strong>シングルスレッドのモードを残しておく。</strong>コードを一切変えずに実行時にマルチスレッドを切れることは、自分に与えられる最も価値あるデバッグの道具である。</li>
+        </ul>
+        <p>最後に一つ。本章の決定の大半(連続したメモリチャンク、シーケンシャルな読み取り、別々のキャッシュラインに置かれた書き手と読み手の状態、複製された読み取り専用データ)が、実は<em>データレイアウト</em>についての決定であることに気づいただろうか。良いマルチスレッドと良いデータ指向設計は、同じ技能を二つの側から見たものである。どのデータが誰に読まれ、誰に書かれ、いつそうなるのかを正確に知っていれば、それをスレッドに分けるのは帳簿づけとたいして変わらない。そしてそれを知らなければ、どんなミューテックスも救ってはくれない。</p>
+        <p>二人の料理人に話を戻そう。Cocos は二人にまな板を共有させようとはしなかった。一人には伝票書きを、もう一人には調理を与え、伝票の束が二つ通るだけの幅の受け渡し口と、ひと山終わったら料理人が鳴らすベルを用意した。たいていの時間、誰も誰かを待ってはいない。</p>
+        <p><strong>さらに先へ。</strong>付録では、本章の部品を一つずつ分解する:</p>
+        <ul class="appendix-list">
+          <li><a href="01a-message-macros.html"><span class="sec-num">1.A</span>メッセージマクロを詳しく</a>:<code>ENQUEUE_MESSAGE_N</code> が何を生成し、何がメモリに置かれるのか、そしてその罠。</li>
+          <li><a href="01b-job-system.html"><span class="sec-num">1.B</span>ジョブシステム</a>:Taskflow、TBB、ダミーの各バックエンドと、そのうち一つにあるバグ。</li>
+          <li><a href="01c-thread-pools.html"><span class="sec-num">1.C</span>スレッドプール</a>:<code>LegacyThreadPool</code>、使われていない <code>cc::ThreadPool</code>、そして音声のプール。</li>
+          <li><a href="01d-cpp-toolbox.html"><span class="sec-num">1.D</span>C++ 並行処理の道具箱</a>:<code>std::move</code>、<code>std::atomic</code>、メモリオーダー、条件変数、偽共有。</li>
+          <li><a href="01e-godot-comparison.html"><span class="sec-num">1.E</span>Cocos と Godot を並べて</a>:同じ問題を、別のエンジンが解いた方法。</li>
+        </ul>
+</div>
+      <div data-lang="vi">
+        <p>Hãy lùi lại một bước và nhìn những gì chúng ta đã thấy. Toàn bộ hệ thống đa luồng của tầng đồ họa Cocos dựa trên một số lượng công cụ đồng bộ ít đến ngạc nhiên: một phép cộng atomic để công bố thông điệp, một condition variable để luồng thiết bị ngủ khi hết việc, một semaphore ở ranh giới khung, và một vài lần <code>kickAndWait</code> cho những trường hợp hiếm. Không có khóa nào bảo vệ texture, buffer hay pipeline state. Sự an toàn không đến từ việc khóa dữ liệu dùng chung, mà đến từ việc <em>không có dữ liệu dùng chung</em> ngay từ đầu.</p>
+        <p>Nếu bạn đang viết engine của riêng mình, dưới đây là những gì tôi nghĩ đáng mang theo:</p>
+        <ul>
+          <li><strong>Tách việc ghi lệnh khỏi việc thực thi lệnh.</strong> Luồng nào biết <em>cần làm gì</em> thì ghi; luồng nào có quyền <em>làm</em> thì thực thi. Ranh giới giữa hai việc ấy là một danh sách dữ liệu, không phải một lời gọi hàm.</li>
+          <li><strong>Thông điệp sở hữu dữ liệu của nó.</strong> Sao chép theo giá trị, cấp phát dữ liệu đi kèm ngay trong hàng đợi, chuyển quyền sở hữu bằng <code>std::move</code>. Đừng để một thông điệp trỏ vào thứ gì mà người gửi có thể thay đổi.</li>
+          <li><strong>Thứ tự là một công cụ đồng bộ.</strong> Xóa tài nguyên, chuyền context, kết thúc khung: tất cả đều được giải quyết bằng cách đặt một thông điệp vào đúng vị trí trong dòng chảy, thay vì thêm một cơ chế khóa mới.</li>
+          <li><strong>Giới hạn khoảng cách giữa các luồng.</strong> Một semaphore khởi đầu bằng N cho phép luồng sản xuất chạy trước N khung. Con số đó quyết định độ trễ, bộ nhớ hàng đợi và số bản sao của mỗi staging buffer. Hãy chọn N một cách có ý thức.</li>
+          <li><strong>Nhân bản dữ liệu chỉ-đọc.</strong> Thông tin không đổi, như khả năng thiết bị hay kích thước buffer, nên được chép sang phía cần hỏi, để không bao giờ phải hỏi qua ranh giới luồng.</li>
+          <li><strong>Đếm các điểm đồng bộ.</strong> Mỗi <code>kickAndWait</code> là một chỗ hai luồng trở thành một. Tìm chúng, liệt kê chúng, và với mỗi chỗ, hãy hỏi liệu dữ liệu cũ một khung có đủ dùng không.</li>
+          <li><strong>Tối ưu đúng chỗ.</strong> Hàng đợi trên đường nóng được làm không khóa, căn theo dòng cache, cấp phát theo khối. Hộp thư quay về luồng chính chỉ là một vector với một mutex. Cả hai đều đúng cho công việc của mình.</li>
+          <li><strong>Giữ một chế độ đơn luồng.</strong> Khả năng tắt đa luồng lúc chạy mà không phải đổi mã là công cụ gỡ lỗi quý nhất bạn có thể tự tặng cho mình.</li>
+        </ul>
+        <p>Còn một điều cuối cùng. Bạn có để ý rằng hầu hết các quyết định trong chương này, như khối nhớ liên tục, đọc tuần tự, tách trạng thái người ghi và người đọc ra hai dòng cache, nhân bản dữ liệu chỉ-đọc, thực chất là những quyết định về <em>bố trí dữ liệu</em> không? Đa luồng tốt và thiết kế hướng dữ liệu tốt là cùng một kỹ năng nhìn từ hai phía. Khi bạn biết chính xác dữ liệu nào được ai đọc, ai ghi, vào lúc nào, thì việc chia nó cho nhiều luồng gần như chỉ còn là chuyện ghi chép. Còn khi bạn không biết, sẽ không có mutex nào cứu được bạn.</p>
+        <p>Trở lại với hai người đầu bếp. Cocos đã không cố cho họ dùng chung một cái thớt. Nó cho một người viết phiếu, một người nấu, một ô cửa đủ rộng cho đúng hai xấp phiếu, và một cái chuông để người nấu báo “xong một mẻ”. Phần lớn thời gian, chẳng ai phải đợi ai.</p>
+        <p><strong>Đi xa hơn.</strong> Các phụ lục lần lượt mổ xẻ từng viên gạch của chương này:</p>
+        <ul class="appendix-list">
+          <li><a href="01a-message-macros.html"><span class="sec-num">1.A</span>Cận cảnh các macro thông điệp</a>: <code>ENQUEUE_MESSAGE_N</code> sinh ra gì, cái gì nằm trong bộ nhớ, và những cái bẫy.</li>
+          <li><a href="01b-job-system.html"><span class="sec-num">1.B</span>Job system</a>: các backend Taskflow, TBB và dummy, và một lỗi trong một backend.</li>
+          <li><a href="01c-thread-pools.html"><span class="sec-num">1.C</span>Thread pool</a>: <code>LegacyThreadPool</code>, <code>cc::ThreadPool</code> không ai dùng, và pool của audio.</li>
+          <li><a href="01d-cpp-toolbox.html"><span class="sec-num">1.D</span>Hộp đồ nghề C++ cho đa luồng</a>: <code>std::move</code>, <code>std::atomic</code>, memory order, condition variable, chia sẻ giả.</li>
+          <li><a href="01e-godot-comparison.html"><span class="sec-num">1.E</span>Cocos và Godot, đặt cạnh nhau</a>: cùng những bài toán ấy, được một engine khác giải.</li>
+        </ul>
+      </div>
+
+      <div class="footnotes lang-active" data-lang="en">
+        <ol>
+          <li id="fn1-en">On false sharing and how to lay out data to avoid it, see Richard Fabian, <a href="../../data-oriented-design/chapters/10-helping-the-compiler.html"><em>Data-Oriented Design</em>, chapter “Helping the Compiler”</a>, also in this library. The concurrent queue Cocos uses for its chunk pool and for <code>ThreadPool</code> is Cameron Desrochers’ <a href="https://github.com/cameron314/concurrentqueue" target="_blank" rel="noopener">moodycamel::ConcurrentQueue</a>; the optional job system is built on <a href="https://taskflow.github.io/" target="_blank" rel="noopener">Taskflow</a> or Intel oneTBB. <a href="#fnref1-en">↩</a></li>
+        </ol>
+      </div><div class="footnotes" data-lang="ja">
+        <ol>
+          <li id="fn1-ja">偽共有と、それを避けるためのデータの配置については、本ライブラリにもある Richard Fabian の<a href="../../data-oriented-design/chapters/10-helping-the-compiler.html">『データ指向設計』の章「コンパイラを助ける」</a>を参照。Cocos がチャンクプールと <code>ThreadPool</code> に使っている並行キューは Cameron Desrochers の <a href="https://github.com/cameron314/concurrentqueue" target="_blank" rel="noopener">moodycamel::ConcurrentQueue</a> であり、オプションのジョブシステムは <a href="https://taskflow.github.io/" target="_blank" rel="noopener">Taskflow</a> または Intel oneTBB の上に作られている。<a href="#fnref1-ja">↩</a></li>
+        </ol>
+</div>
+      <div class="footnotes" data-lang="vi">
+        <ol>
+          <li id="fn1-vi">Về chia sẻ giả và cách bố trí dữ liệu để tránh nó, xem Richard Fabian, <a href="../../data-oriented-design/chapters/10-helping-the-compiler.html"><em>Data-Oriented Design</em>, chương “Helping the Compiler”</a>, cũng có trong thư viện này. Hàng đợi đồng thời mà Cocos dùng cho pool khối nhớ và cho <code>ThreadPool</code> là <a href="https://github.com/cameron314/concurrentqueue" target="_blank" rel="noopener">moodycamel::ConcurrentQueue</a> của Cameron Desrochers; job system tùy chọn dựa trên <a href="https://taskflow.github.io/" target="_blank" rel="noopener">Taskflow</a> hoặc Intel oneTBB. <a href="#fnref1-vi">↩</a></li>
+        </ol>
+      </div>
