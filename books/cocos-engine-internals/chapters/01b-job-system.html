@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1.B The Job System — Inside Cocos Engine</title>
+<meta name="description" content="Appendix 1.B: the three job-system backends of Cocos (Taskflow, TBB, dummy) and how work is split. EN/JA/VI.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<link rel="stylesheet" href="../book.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html"><span data-lang="en" class="lang-active">Inside Cocos Engine</span><span data-lang="ja">Cocos Engine の内側</span><span data-lang="vi">Bên Trong Cocos Engine</span></a>
+    <a class="toc-chapter-label" href="#top">1.B · <span data-lang="en" class="lang-active">The Job System</span><span data-lang="ja">ジョブシステム</span><span data-lang="vi">Job System</span></a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+        <li><a href="#b-backends"><span class="toc-num">1.B.1</span><span data-lang="en" class="lang-active">One interface, three backends</span><span data-lang="ja" >一つのインターフェース、三つのバックエンド</span><span data-lang="vi">Một giao diện, ba backend</span></a></li>
+        <li><a href="#b-interface"><span class="toc-num">1.B.2</span><span data-lang="en" class="lang-active">The interface by convention</span><span data-lang="ja" >慣習によるインターフェース</span><span data-lang="vi">Giao diện theo quy ước</span></a></li>
+        <li><a href="#b-taskflow"><span class="toc-num">1.B.3</span><span data-lang="en" class="lang-active">The Taskflow backend</span><span data-lang="ja" >Taskflow バックエンド</span><span data-lang="vi">Backend Taskflow</span></a></li>
+        <li><a href="#b-tbb"><span class="toc-num">1.B.4</span><span data-lang="en" class="lang-active">The TBB backend, and a dangling reference</span><span data-lang="ja" >TBB バックエンドと、宙ぶらりんの参照</span><span data-lang="vi">Backend TBB, và một tham chiếu treo</span></a></li>
+        <li><a href="#b-dummy"><span class="toc-num">1.B.5</span><span data-lang="en" class="lang-active">The dummy backend: a real graph on one thread</span><span data-lang="ja" >ダミーバックエンド:一つのスレッド上の本物のグラフ</span><span data-lang="vi">Backend dummy: một graph thật trên một luồng</span></a></li>
+        <li><a href="#b-balance"><span class="toc-num">1.B.6</span><span data-lang="en" class="lang-active">Static shares versus stealing</span><span data-lang="ja" >固定の取り分か、盗み合いか</span><span data-lang="vi">Chia phần cố định hay để worker lấy trộm việc</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none"><span data-lang="en" class="lang-active">Chapter 1 · Appendix B</span><span data-lang="ja">第1章 · 付録 B</span><span data-lang="vi">Chương 1 · Phụ lục B</span></a></p>
+      <h1><span class="sec-num">1.B</span><span data-lang="en" class="lang-active">The Job System</span><span data-lang="ja">ジョブシステム</span><span data-lang="vi">Job System</span></h1>
+
+<div data-lang="en" class="lang-active">
+        <p>§1.7.2 used the job system for exactly one thing: draining several command-buffer queues at once. Here we look at the job system itself. It is small, about 900 lines in <code>native/cocos/base/job-system/</code>, and has exactly one caller in the whole engine. That makes it an unusually clean place to study two things: how to put several threading libraries behind one interface at zero cost, and how the differences between those libraries leak through anyway. Along the way we will find a real bug in one backend and an arithmetic trap shared by two.</p>
+      </div><div data-lang="ja" >
+        <p>§1.7.2 でジョブシステムを使ったのは、たった一つのこと、つまり複数のコマンドバッファのキューを一度に空にするためだけだった。ここではジョブシステムそのものを見る。<code>native/cocos/base/job-system/</code> にある約 900 行の小さなもので、エンジン全体で呼び出し元はちょうど一つしかない。そのおかげで、二つのことを学ぶには珍しくきれいな題材になっている。複数のスレッドライブラリをコストゼロで一つのインターフェースの背後に置く方法と、それでもライブラリ間の違いがどう漏れ出してくるか、である。その途中で、一つのバックエンドにある本物のバグと、二つのバックエンドに共通する算術の罠を見つけることになる。</p>
+</div>
+      <div data-lang="vi">
+        <p>§1.7.2 dùng job system cho đúng một việc: xả nhiều hàng đợi command buffer cùng lúc. Ở đây chúng ta nhìn vào chính job system. Nó nhỏ, khoảng 900 dòng trong <code>native/cocos/base/job-system/</code>, và chỉ có đúng một nơi gọi trong toàn engine. Điều đó khiến nó trở thành một nơi sạch sẽ hiếm có để học hai điều: làm sao đặt nhiều thư viện đa luồng sau cùng một giao diện mà không tốn chi phí, và làm sao những khác biệt giữa các thư viện ấy vẫn rò rỉ ra ngoài. Trên đường đi, chúng ta sẽ gặp một lỗi thật trong một backend và một cái bẫy số học chung cho hai backend.</p>
+      </div>
+
+      <h2 id="b-backends"><span class="sec-num">1.B.1</span><span data-lang="en" class="lang-active">One interface, three backends</span><span data-lang="ja" >一つのインターフェース、三つのバックエンド</span><span data-lang="vi">Một giao diện, ba backend</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The whole public face of the job system is one header, <code>JobSystem.h</code>, and it contains no code at all, only a choice:</p>
+      </div><div data-lang="ja" >
+        <p>ジョブシステムの公開された顔は <code>JobSystem.h</code> というヘッダ一つだけで、そこにはコードが一切なく、あるのは選択だけである:</p>
+</div>
+      <div data-lang="vi">
+        <p>Toàn bộ bộ mặt công khai của job system là một header, <code>JobSystem.h</code>, và nó không chứa chút mã nào, chỉ có một lựa chọn:</p>
+      </div>
+      <figure>
+<pre><code>#if CC_USE_JOB_SYSTEM_TASKFLOW
+    #include "job-system-taskflow/TFJobGraph.h"
+    #include "job-system-taskflow/TFJobSystem.h"
+namespace cc {
+using JobToken = TFJobToken;    // void
+using JobGraph = TFJobGraph;
+using JobSystem = TFJobSystem;
+} // namespace cc
+#elif CC_USE_JOB_SYSTEM_TBB
+    // ... the same three aliases for TBBJob* ...
+#else
+    // ... the same three aliases for DummyJob* ...
+#endif</code></pre>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.B.1: The entire public header, abridged</span><span data-lang="ja" >リスト 1.B.1:公開ヘッダの全体(抜粋)</span><span data-lang="vi">Listing 1.B.1: Toàn bộ header công khai, rút gọn</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>There is no abstract base class and no virtual function. <code>JobGraph</code> is not an interface that three classes implement; it is a type alias that names one of three unrelated classes, chosen when the engine is compiled. The three classes simply agree, by convention, to have the same member functions. Calls compile straight to the chosen backend and can be inlined. The price is that nothing checks the convention: if one backend’s signature drifts, you only find out when someone builds with that flag on.</p>
+        <p>The flags come from the native <code>CMakeLists.txt</code>. Both <code>USE_JOB_SYSTEM_TASKFLOW</code> and <code>USE_JOB_SYSTEM_TBB</code> default to <code>OFF</code>. If both are switched on, Taskflow wins. TBB is forced off on HarmonyOS. Turning Taskflow on raises the C++ standard to 17 and requires iOS 12 or later.</p>
+      </div><div data-lang="ja" >
+        <p>抽象基底クラスも仮想関数もない。<code>JobGraph</code> は三つのクラスが実装するインターフェースではなく、エンジンのコンパイル時に選ばれる、互いに無関係な三つのクラスの一つを指す型別名である。三つのクラスは、慣習として同じメンバ関数を持つことに合意しているだけだ。呼び出しは選ばれたバックエンドへ直接コンパイルされ、インライン化もできる。その代償として、慣習を検査するものは何もない。あるバックエンドのシグネチャがずれても、誰かがそのフラグを有効にしてビルドするまで気づかない。</p>
+        <p>フラグはネイティブの <code>CMakeLists.txt</code> から来る。<code>USE_JOB_SYSTEM_TASKFLOW</code> と <code>USE_JOB_SYSTEM_TBB</code> はどちらも既定値が <code>OFF</code> である。両方を有効にすると Taskflow が勝つ。HarmonyOS では TBB は強制的にオフになる。Taskflow を有効にすると C++ 標準が 17 に引き上げられ、iOS 12 以降が必要になる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Không có lớp cơ sở trừu tượng, không có hàm ảo. <code>JobGraph</code> không phải một giao diện mà ba lớp hiện thực; nó là một bí danh kiểu trỏ tới một trong ba lớp không liên quan gì nhau, được chọn khi biên dịch engine. Ba lớp chỉ đơn giản thỏa thuận, theo quy ước, sẽ có cùng các hàm thành viên. Lời gọi được biên dịch thẳng tới backend đã chọn và có thể được inline. Cái giá là không gì kiểm tra quy ước đó: nếu chữ ký hàm của một backend bị lệch, bạn chỉ phát hiện ra khi có người build với cờ đó bật.</p>
+        <p>Các cờ đến từ <code>CMakeLists.txt</code> của phần native. Cả <code>USE_JOB_SYSTEM_TASKFLOW</code> và <code>USE_JOB_SYSTEM_TBB</code> đều mặc định <code>OFF</code>. Nếu bật cả hai, Taskflow thắng. TBB bị buộc tắt trên HarmonyOS. Bật Taskflow sẽ nâng chuẩn C++ lên 17 và đòi iOS 12 trở lên.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 262" role="img" aria-label="Three job system backends behind one alias">
+          <defs>
+            <marker id="ah-b-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-dev" x="200" y="10" width="280" height="36" rx="6"/>
+          <rect class="box" x="200" y="74" width="280" height="44" rx="6"/>
+          <rect class="c-wrk" x="10" y="160" width="208" height="92" rx="6"/>
+          <rect class="c-wrk" x="236" y="160" width="208" height="92" rx="6"/>
+          <rect class="c-off" x="462" y="160" width="208" height="92" rx="6"/>
+          <path class="ln" d="M340,48 V70" marker-end="url(#ah-b-1)"/>
+          <path class="ln dash" d="M260,120 V138 H114 V156" marker-end="url(#ah-b-1)"/>
+          <path class="ln dash" d="M340,120 V156" marker-end="url(#ah-b-1)"/>
+          <path class="ln" d="M420,120 V138 H566 V156" marker-end="url(#ah-b-1)"/>
+          <text class="t-mono t-s" x="340" y="33" text-anchor="middle">CommandBufferAgent::flushCommands</text>
+          <text class="t-mono t-s" x="340" y="93" text-anchor="middle">JobSystem / JobGraph</text>
+          <text class="t-b t-s" x="114" y="180" text-anchor="middle">TFJobSystem</text>
+          <text class="t-b t-s" x="340" y="180" text-anchor="middle">TBBJobSystem</text>
+          <text class="t-b t-s" x="566" y="180" text-anchor="middle">DummyJobSystem</text>
+          <text class="t-mono t-s" x="114" y="198" text-anchor="middle">tf::Executor</text>
+          <text class="t-mono t-s" x="340" y="198" text-anchor="middle">tbb::flow::graph</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s t-muted" x="340" y="110" text-anchor="middle">type aliases, chosen at compile time</text>
+            <text class="t-s" x="114" y="218" text-anchor="middle">max(2, cores − 2) workers</text>
+            <text class="t-s t-muted" x="114" y="236" text-anchor="middle">C++17, iOS 12+; wins if both on</text>
+            <text class="t-s" x="340" y="218" text-anchor="middle">max(2, cores − 2) threads</text>
+            <text class="t-s t-muted" x="340" y="236" text-anchor="middle">not on HarmonyOS</text>
+            <text class="t-mono t-s" x="566" y="198" text-anchor="middle">runs inline</text>
+            <text class="t-s" x="566" y="218" text-anchor="middle">threadCount() = 1</text>
+            <text class="t-s t-muted" x="566" y="236" text-anchor="middle">the default build</text>
+          </g><g data-lang="ja" >
+            <text class="t-s t-muted" x="340" y="110" text-anchor="middle">型別名、コンパイル時に選択</text>
+            <text class="t-s" x="114" y="218" text-anchor="middle">ワーカー max(2, コア数 − 2)</text>
+            <text class="t-s t-muted" x="114" y="236" text-anchor="middle">C++17、iOS 12+。両方なら勝つ</text>
+            <text class="t-s" x="340" y="218" text-anchor="middle">スレッド max(2, コア数 − 2)</text>
+            <text class="t-s t-muted" x="340" y="236" text-anchor="middle">HarmonyOS では不可</text>
+            <text class="t-mono t-s" x="566" y="198" text-anchor="middle">その場で実行</text>
+            <text class="t-s" x="566" y="218" text-anchor="middle">threadCount() = 1</text>
+            <text class="t-s t-muted" x="566" y="236" text-anchor="middle">既定のビルド</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s t-muted" x="340" y="110" text-anchor="middle">bí danh kiểu, chọn lúc biên dịch</text>
+            <text class="t-s" x="114" y="218" text-anchor="middle">max(2, số lõi − 2) worker</text>
+            <text class="t-s t-muted" x="114" y="236" text-anchor="middle">C++17, iOS 12+; thắng nếu bật cả hai</text>
+            <text class="t-s" x="340" y="218" text-anchor="middle">max(2, số lõi − 2) luồng</text>
+            <text class="t-s t-muted" x="340" y="236" text-anchor="middle">không có trên HarmonyOS</text>
+            <text class="t-mono t-s" x="566" y="198" text-anchor="middle">chạy tại chỗ</text>
+            <text class="t-s" x="566" y="218" text-anchor="middle">threadCount() = 1</text>
+            <text class="t-s t-muted" x="566" y="236" text-anchor="middle">bản build mặc định</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.B.1: One caller, one alias, three unrelated classes. The solid arrow is the path a default build takes.</span><span data-lang="ja" >図 1.B.1:呼び出し元一つ、別名一つ、互いに無関係なクラス三つ。実線の矢印が既定のビルドのたどる道である。</span><span data-lang="vi">Hình 1.B.1: Một nơi gọi, một bí danh, ba lớp không liên quan. Mũi tên liền là đường mà bản build mặc định đi.</span></figcaption>
+      </figure>
+
+      <h2 id="b-interface"><span class="sec-num">1.B.2</span><span data-lang="en" class="lang-active">The interface by convention</span><span data-lang="ja" >慣習によるインターフェース</span><span data-lang="vi">Giao diện theo quy ước</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Strip the three backends down to what they share and you get this shape. Each backend’s <code>JobSystem</code> is a lazily created singleton that owns the threads; a <code>JobGraph</code> is a short-lived object that describes one batch of work.</p>
+      </div><div data-lang="ja" >
+        <p>三つのバックエンドを共通部分だけに削ぎ落とすと、こういう形になる。各バックエンドの <code>JobSystem</code> はスレッドを所有する遅延生成のシングルトンで、<code>JobGraph</code> は仕事のバッチ一つを記述する短命なオブジェクトである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Lột ba backend xuống phần chung của chúng, bạn được hình dạng này. <code>JobSystem</code> của mỗi backend là một singleton được tạo lười, sở hữu các luồng; còn <code>JobGraph</code> là một đối tượng sống ngắn mô tả một mẻ công việc.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>class JobSystem {                      // one per process
+    static JobSystem *getInstance();   // created on first call
+    static void destroyInstance();     // never called by the engine
+    uint32_t threadCount();
+};
+
+class JobGraph {                       // one per batch of work
+    explicit JobGraph(JobSystem *system);
+    template &lt;typename Function&gt;
+    uint32_t createJob(Function &amp;&amp;func);           // returns job id
+    template &lt;typename Function&gt;
+    uint32_t createForEachIndexJob(uint32_t begin, uint32_t end,
+                                   uint32_t step, Function &amp;&amp;func);
+    void makeEdge(uint32_t j1, uint32_t j2);   // j1 before j2
+    void run();                                // start, don't wait
+    void waitForAll();                         // block until done
+};</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>class JobSystem {                      // プロセスに一つ
+    static JobSystem *getInstance();   // 最初の呼び出しで生成
+    static void destroyInstance();     // エンジンは呼ばない
+    uint32_t threadCount();
+};
+
+class JobGraph {                       // 仕事のバッチごとに一つ
+    explicit JobGraph(JobSystem *system);
+    template &lt;typename Function&gt;
+    uint32_t createJob(Function &amp;&amp;func);           // ジョブ id を返す
+    template &lt;typename Function&gt;
+    uint32_t createForEachIndexJob(uint32_t begin, uint32_t end,
+                                   uint32_t step, Function &amp;&amp;func);
+    void makeEdge(uint32_t j1, uint32_t j2);   // j1 が j2 より先
+    void run();                                // 開始、待たない
+    void waitForAll();                         // 終わるまでブロック
+};</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>class JobSystem {                      // mỗi tiến trình một cái
+    static JobSystem *getInstance();   // tạo ở lần gọi đầu
+    static void destroyInstance();     // engine không bao giờ gọi
+    uint32_t threadCount();
+};
+
+class JobGraph {                       // mỗi mẻ việc một cái
+    explicit JobGraph(JobSystem *system);
+    template &lt;typename Function&gt;
+    uint32_t createJob(Function &amp;&amp;func);           // trả về id job
+    template &lt;typename Function&gt;
+    uint32_t createForEachIndexJob(uint32_t begin, uint32_t end,
+                                   uint32_t step, Function &amp;&amp;func);
+    void makeEdge(uint32_t j1, uint32_t j2);   // j1 trước j2
+    void run();                                // khởi động, không chờ
+    void waitForAll();                         // chặn đến khi xong
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.B.2: The shape all three backends share (a summary, not a real header)</span><span data-lang="ja" >リスト 1.B.2:三つのバックエンドに共通する形(要約であり、実在のヘッダではない)</span><span data-lang="vi">Listing 1.B.2: Hình dạng chung của cả ba backend (bản tóm tắt, không phải header thật)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">uint32_t createJob(Function &amp;&amp;func)</p>
+          <p class="fn-ctx">Adds one node to the graph. Nothing runs yet.</p>
+          <dl>
+            <dt>func</dt><dd>A callable taking no arguments. Each backend stores it differently, and that difference matters (§1.B.4).</dd>
+            <dt>returns</dt><dd>An id to pass to <code>makeEdge</code>. Its meaning is backend-specific: a position in a container, possibly with a flag bit set.</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">uint32_t createForEachIndexJob(uint32_t begin, uint32_t end, uint32_t step, Function &amp;&amp;func)</p>
+          <p class="fn-ctx">One logical job that calls <code>func(i)</code> for <code>i = begin, begin + step, …</code> while <code>i &lt; end</code>. How many threads share those calls is up to the backend.</p>
+          <dl>
+            <dt>begin, end, step</dt><dd>A half-open range, as in a <code>for</code> loop. In §1.7.2: <code>workForThisThread</code>, <code>count</code>, <code>1</code>.</dd>
+            <dt>func</dt><dd>A callable taking one <code>uint32_t</code>.</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">void makeEdge(uint32_t j1, uint32_t j2)</p>
+          <p class="fn-ctx">Job <code>j2</code> may not start until job <code>j1</code> has finished. Without edges, all jobs may run in any order, at the same time.</p>
+          <p class="fn-sig" style="margin-top:.6rem">void run() · void waitForAll()</p>
+          <p class="fn-ctx"><code>run()</code> hands the graph to the worker threads and returns at once, so the calling thread can do useful work. <code>waitForAll()</code> blocks until every job has finished. A graph is meant to run once.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <div class="fn-card">
+          <p class="fn-sig">uint32_t createJob(Function &amp;&amp;func)</p>
+          <p class="fn-ctx">グラフにノードを一つ加える。まだ何も実行されない。</p>
+          <dl>
+            <dt>func</dt><dd>引数を取らない呼び出し可能オブジェクト。バックエンドごとに保存の仕方が違い、その違いが重要になる(§1.B.4)。</dd>
+            <dt>returns</dt><dd><code>makeEdge</code> に渡す id。意味はバックエンド依存で、コンテナ内の位置であり、フラグビットが立っていることもある。</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">uint32_t createForEachIndexJob(uint32_t begin, uint32_t end, uint32_t step, Function &amp;&amp;func)</p>
+          <p class="fn-ctx"><code>i &lt; end</code> のあいだ <code>i = begin, begin + step, …</code> について <code>func(i)</code> を呼ぶ、論理的には一つのジョブ。それらの呼び出しを何本のスレッドで分け合うかはバックエンド次第。</p>
+          <dl>
+            <dt>begin, end, step</dt><dd><code>for</code> ループと同じ半開区間。§1.7.2 では <code>workForThisThread</code>、<code>count</code>、<code>1</code>。</dd>
+            <dt>func</dt><dd><code>uint32_t</code> を一つ取る呼び出し可能オブジェクト。</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">void makeEdge(uint32_t j1, uint32_t j2)</p>
+          <p class="fn-ctx">ジョブ <code>j1</code> が終わるまで、ジョブ <code>j2</code> は始められない。エッジがなければ、すべてのジョブは任意の順序で、同時に実行されうる。</p>
+          <p class="fn-sig" style="margin-top:.6rem">void run() · void waitForAll()</p>
+          <p class="fn-ctx"><code>run()</code> はグラフをワーカースレッドに渡してすぐに戻るので、呼び出したスレッドは有用な仕事ができる。<code>waitForAll()</code> はすべてのジョブが終わるまでブロックする。グラフは一度だけ実行することを想定している。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">uint32_t createJob(Function &amp;&amp;func)</p>
+          <p class="fn-ctx">Thêm một nút vào graph. Chưa có gì chạy.</p>
+          <dl>
+            <dt>func</dt><dd>Một callable không nhận đối số. Mỗi backend lưu nó theo một cách khác nhau, và sự khác biệt đó quan trọng (§1.B.4).</dd>
+            <dt>trả về</dt><dd>Một id để truyền cho <code>makeEdge</code>. Ý nghĩa của nó tùy backend: một vị trí trong container, có thể kèm một bit cờ.</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">uint32_t createForEachIndexJob(uint32_t begin, uint32_t end, uint32_t step, Function &amp;&amp;func)</p>
+          <p class="fn-ctx">Một job logic gọi <code>func(i)</code> với <code>i = begin, begin + step, …</code> chừng nào <code>i &lt; end</code>. Bao nhiêu luồng chia nhau các lời gọi đó là do backend quyết định.</p>
+          <dl>
+            <dt>begin, end, step</dt><dd>Một khoảng nửa mở, như trong vòng <code>for</code>. Ở §1.7.2: <code>workForThisThread</code>, <code>count</code>, <code>1</code>.</dd>
+            <dt>func</dt><dd>Một callable nhận một <code>uint32_t</code>.</dd>
+          </dl>
+          <p class="fn-sig" style="margin-top:.6rem">void makeEdge(uint32_t j1, uint32_t j2)</p>
+          <p class="fn-ctx">Job <code>j2</code> không được bắt đầu cho đến khi job <code>j1</code> đã xong. Không có cạnh nào thì mọi job có thể chạy theo thứ tự bất kỳ, cùng một lúc.</p>
+          <p class="fn-sig" style="margin-top:.6rem">void run() · void waitForAll()</p>
+          <p class="fn-ctx"><code>run()</code> giao graph cho các luồng worker rồi trả về ngay, để luồng gọi có thể làm việc có ích. <code>waitForAll()</code> chặn đến khi mọi job đã xong. Mỗi graph được thiết kế để chạy một lần.</p>
+        </div>
+      </div>
+
+      <h2 id="b-taskflow"><span class="sec-num">1.B.3</span><span data-lang="en" class="lang-active">The Taskflow backend</span><span data-lang="ja" >Taskflow バックエンド</span><span data-lang="vi">Backend Taskflow</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p><a href="https://taskflow.github.io/" target="_blank" rel="noopener">Taskflow</a> is a header-only C++17 library for task graphs with a work-stealing executor. The Cocos wrapper is almost a one-to-one mapping:</p>
+      </div><div data-lang="ja" >
+        <p><a href="https://taskflow.github.io/" target="_blank" rel="noopener">Taskflow</a> は、ワークスティーリング(work-stealing)型のエグゼキュータを備えた、タスクグラフのためのヘッダオンリーの C++17 ライブラリである。Cocos のラッパーはほぼ一対一の対応になっている:</p>
+</div>
+      <div data-lang="vi">
+        <p><a href="https://taskflow.github.io/" target="_blank" rel="noopener">Taskflow</a> là một thư viện C++17 chỉ gồm header, dành cho task graph, với một executor kiểu work-stealing. Lớp bọc của Cocos gần như ánh xạ một-một:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (TFJobGraph.h)
+tf::Executor *_executor = nullptr;  // owned by TFJobSystem
+tf::Taskflow _flow;                 // the graph description
+// "existing tasks cannot be invalidated"
+ccstd::deque&lt;tf::Task&gt; _tasks;      // job id = index in here
+std::future&lt;void&gt; _future;          // completion of one run
+bool _pending = false;              // run() called, not waited</code></pre>
+<pre><code>// TFJobSystem.h: worker count for the default constructor
+TFJobSystem() noexcept
+: TFJobSystem(std::max(2u,
+      std::thread::hardware_concurrency() - 2u)) {}
+
+template &lt;typename Function&gt;
+uint32_t TFJobGraph::createForEachIndexJob(uint32_t begin,
+        uint32_t end, uint32_t step, Function &amp;&amp;func) noexcept {
+    _tasks.emplace_back(_flow.for_each_index(begin, end, step,
+                                             func));
+    return static_cast&lt;uint32_t&gt;(_tasks.size() - 1u);
+}
+
+void TFJobGraph::run() noexcept {
+    if (_pending) return;
+    _future = _executor-&gt;run(_flow);
+    _pending = true;
+}
+
+inline void TFJobGraph::waitForAll() {
+    if (_pending) {
+        _future.wait();
+        _pending = false;
+    }
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(TFJobGraph.h)
+tf::Executor *_executor = nullptr;  // TFJobSystem が所有
+tf::Taskflow _flow;                 // グラフの記述
+// "existing tasks cannot be invalidated"
+ccstd::deque&lt;tf::Task&gt; _tasks;      // ジョブ id = ここでの位置
+std::future&lt;void&gt; _future;          // 一回の実行の完了
+bool _pending = false;              // run() 済み、未 wait</code></pre>
+<pre><code>// TFJobSystem.h: デフォルトコンストラクタのワーカー数
+TFJobSystem() noexcept
+: TFJobSystem(std::max(2u,
+      std::thread::hardware_concurrency() - 2u)) {}
+
+template &lt;typename Function&gt;
+uint32_t TFJobGraph::createForEachIndexJob(uint32_t begin,
+        uint32_t end, uint32_t step, Function &amp;&amp;func) noexcept {
+    _tasks.emplace_back(_flow.for_each_index(begin, end, step,
+                                             func));
+    return static_cast&lt;uint32_t&gt;(_tasks.size() - 1u);
+}
+
+void TFJobGraph::run() noexcept {
+    if (_pending) return;
+    _future = _executor-&gt;run(_flow);
+    _pending = true;
+}
+
+inline void TFJobGraph::waitForAll() {
+    if (_pending) {
+        _future.wait();
+        _pending = false;
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (TFJobGraph.h)
+tf::Executor *_executor = nullptr;  // TFJobSystem sở hữu
+tf::Taskflow _flow;                 // bản mô tả graph
+// "existing tasks cannot be invalidated"
+ccstd::deque&lt;tf::Task&gt; _tasks;      // id job = chỉ số trong này
+std::future&lt;void&gt; _future;          // hoàn tất của một lần chạy
+bool _pending = false;              // đã run(), chưa chờ</code></pre>
+<pre><code>// TFJobSystem.h: số worker cho constructor mặc định
+TFJobSystem() noexcept
+: TFJobSystem(std::max(2u,
+      std::thread::hardware_concurrency() - 2u)) {}
+
+template &lt;typename Function&gt;
+uint32_t TFJobGraph::createForEachIndexJob(uint32_t begin,
+        uint32_t end, uint32_t step, Function &amp;&amp;func) noexcept {
+    _tasks.emplace_back(_flow.for_each_index(begin, end, step,
+                                             func));
+    return static_cast&lt;uint32_t&gt;(_tasks.size() - 1u);
+}
+
+void TFJobGraph::run() noexcept {
+    if (_pending) return;
+    _future = _executor-&gt;run(_flow);
+    _pending = true;
+}
+
+inline void TFJobGraph::waitForAll() {
+    if (_pending) {
+        _future.wait();
+        _pending = false;
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.B.3: The Taskflow wrapper (createJob and makeEdge are one line each)</span><span data-lang="ja" >リスト 1.B.3:Taskflow のラッパー(createJob と makeEdge はそれぞれ一行)</span><span data-lang="vi">Listing 1.B.3: Lớp bọc Taskflow (createJob và makeEdge mỗi hàm một dòng)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Three details. First, <code>func</code> is passed to Taskflow as an lvalue, so Taskflow stores its own <em>copy</em>: the caller’s lambda can die right after <code>createForEachIndexJob</code> returns, and nothing breaks. Remember this; the TBB backend gets it wrong. Second, <code>for_each_index</code> is a single task in Taskflow’s graph that, when it runs, splits its range into pieces and lets the executor’s workers steal them. So in the worked example of §1.7.2 it is Taskflow, not Cocos, that decides that worker 4 gets one buffer and the others two. Third, <code>_future.wait()</code> simply blocks: the device thread sleeps while the workers finish, rather than helping.</p>
+        <p>The comment on <code>_tasks</code> is copied from the TBB backend, where it really matters (§1.B.4). A <code>tf::Task</code> is only a small handle, so a vector would have worked here too.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: how many workers?</p>
+          <p>The default constructor computes <code>max(2u, hardware_concurrency() − 2u)</code>, the same formula as the TBB backend. All values are <code>unsigned</code>:</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>hardware_concurrency()</code></th><th><code>hw − 2u</code></th><th>Workers</th><th>Comment</th></tr></thead>
+              <tbody>
+                <tr><td>12 (desktop)</td><td>10</td><td>10</td><td>Leaves two cores for the main and device threads.</td></tr>
+                <tr><td>8 (phone)</td><td>6</td><td>6</td><td>The case in §1.7.2’s table.</td></tr>
+                <tr><td>4</td><td>2</td><td>2</td><td></td></tr>
+                <tr><td>2</td><td>0</td><td>2</td><td>The <code>max</code> does its job.</td></tr>
+                <tr><td>1</td><td><strong>4 294 967 295</strong></td><td><strong>4 294 967 295</strong></td><td>Unsigned wraparound: 1 − 2 does not go negative, it wraps to 2³² − 1, and <code>max</code> keeps the huge value.</td></tr>
+                <tr><td>0 (“not computable”, allowed by the standard)</td><td><strong>4 294 967 294</strong></td><td><strong>4 294 967 294</strong></td><td>Same, one less.</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>The <code>max(2u, …)</code> was clearly meant to protect small machines, but it cannot, because the subtraction has already wrapped. On a single-core device with Taskflow enabled, <code>tf::Executor</code> would try to create four billion threads. The fix is to do the comparison before subtracting: <code>hw &gt; 4 ? hw - 2 : 2</code>. Appendix 1.D.3 has more on unsigned arithmetic, the very property the message queue’s counters <em>rely</em> on (§1.3.3).</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p>細部が三つある。一つ目、<code>func</code> は左辺値として Taskflow に渡されるので、Taskflow は自分用の<em>コピー</em>を保存する。呼び出し側のラムダは <code>createForEachIndexJob</code> が戻った直後に死んでもよく、何も壊れない。これを覚えておいてほしい。TBB バックエンドはここを間違えている。二つ目、<code>for_each_index</code> は Taskflow のグラフの中の一つのタスクで、実行されると範囲を断片に分け、エグゼキュータのワーカーにそれを盗ませる。だから §1.7.2 の具体例で、ワーカー 4 がバッファを一つ、他が二つずつ受け取ると決めるのは、Cocos ではなく Taskflow なのだ。三つ目、<code>_future.wait()</code> は単にブロックする。デバイススレッドはワーカーが終えるまで手伝わずに眠る。</p>
+        <p><code>_tasks</code> のコメントは TBB バックエンドからのコピーで、そちらでは本当に重要である(§1.B.4)。<code>tf::Task</code> は小さなハンドルにすぎないので、ここでは vector でも問題なかった。</p>
+        <div class="worked">
+          <p class="worked-title">具体例:ワーカーは何本?</p>
+          <p>デフォルトコンストラクタは <code>max(2u, hardware_concurrency() − 2u)</code> を計算する。TBB バックエンドと同じ式だ。値はすべて <code>unsigned</code> である:</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>hardware_concurrency()</code></th><th><code>hw − 2u</code></th><th>ワーカー</th><th>コメント</th></tr></thead>
+              <tbody>
+                <tr><td>12(デスクトップ)</td><td>10</td><td>10</td><td>メインスレッドとデバイススレッドのためにコアを二つ残す。</td></tr>
+                <tr><td>8(スマートフォン)</td><td>6</td><td>6</td><td>§1.7.2 の表のケース。</td></tr>
+                <tr><td>4</td><td>2</td><td>2</td><td></td></tr>
+                <tr><td>2</td><td>0</td><td>2</td><td><code>max</code> が役目を果たす。</td></tr>
+                <tr><td>1</td><td><strong>4 294 967 295</strong></td><td><strong>4 294 967 295</strong></td><td>符号なしのラップアラウンド。1 − 2 は負にならず 2³² − 1 に一周し、<code>max</code> はその巨大な値を残す。</td></tr>
+                <tr><td>0(「計算不能」。標準が許している)</td><td><strong>4 294 967 294</strong></td><td><strong>4 294 967 294</strong></td><td>同じく、一つ少ない。</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p><code>max(2u, …)</code> は明らかに小さなマシンを守るためのものだったが、守れない。減算がすでに一周してしまっているからだ。Taskflow を有効にしたシングルコアのデバイスでは、<code>tf::Executor</code> は 40 億本のスレッドを作ろうとする。直し方は、減算の前に比較することである:<code>hw &gt; 4 ? hw - 2 : 2</code>。符号なし算術については付録 1.D.3 にもっと詳しくある。メッセージキューのカウンタが<em>頼りにしている</em>(§1.3.3)のも、まさにこの性質なのだ。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Ba chi tiết. Thứ nhất, <code>func</code> được truyền cho Taskflow dưới dạng lvalue, nên Taskflow lưu một <em>bản sao</em> của riêng nó: lambda của người gọi có thể chết ngay sau khi <code>createForEachIndexJob</code> trả về mà chẳng có gì hỏng. Hãy nhớ điều này; backend TBB làm sai chỗ này. Thứ hai, <code>for_each_index</code> là một task duy nhất trong graph của Taskflow; khi chạy, nó chia khoảng của mình thành các mẩu và để các worker của executor lấy trộm chúng. Nên trong ví dụ cụ thể ở §1.7.2, chính Taskflow, không phải Cocos, quyết định worker 4 nhận một buffer còn các worker khác nhận hai. Thứ ba, <code>_future.wait()</code> chỉ đơn giản là chặn: luồng thiết bị ngủ trong lúc các worker làm nốt, thay vì phụ một tay.</p>
+        <p>Dòng chú thích trên <code>_tasks</code> được chép từ backend TBB, nơi nó thật sự quan trọng (§1.B.4). <code>tf::Task</code> chỉ là một handle nhỏ, nên ở đây dùng vector cũng được.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: bao nhiêu worker?</p>
+          <p>Constructor mặc định tính <code>max(2u, hardware_concurrency() − 2u)</code>, cùng công thức với backend TBB. Mọi giá trị đều là <code>unsigned</code>:</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th><code>hardware_concurrency()</code></th><th><code>hw − 2u</code></th><th>Số worker</th><th>Ghi chú</th></tr></thead>
+              <tbody>
+                <tr><td>12 (máy bàn)</td><td>10</td><td>10</td><td>Chừa hai lõi cho luồng chính và luồng thiết bị.</td></tr>
+                <tr><td>8 (điện thoại)</td><td>6</td><td>6</td><td>Trường hợp trong bảng ở §1.7.2.</td></tr>
+                <tr><td>4</td><td>2</td><td>2</td><td></td></tr>
+                <tr><td>2</td><td>0</td><td>2</td><td><code>max</code> làm đúng việc của nó.</td></tr>
+                <tr><td>1</td><td><strong>4 294 967 295</strong></td><td><strong>4 294 967 295</strong></td><td>Tràn vòng số không dấu: 1 − 2 không thành số âm, mà quay vòng thành 2³² − 1, và <code>max</code> giữ lại giá trị khổng lồ đó.</td></tr>
+                <tr><td>0 (“không tính được”, chuẩn cho phép)</td><td><strong>4 294 967 294</strong></td><td><strong>4 294 967 294</strong></td><td>Tương tự, bớt một.</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p><code>max(2u, …)</code> rõ ràng được viết để bảo vệ các máy nhỏ, nhưng nó không thể, vì phép trừ đã quay vòng từ trước. Trên một thiết bị một lõi có bật Taskflow, <code>tf::Executor</code> sẽ cố tạo bốn tỷ luồng. Cách sửa là so sánh trước khi trừ: <code>hw &gt; 4 ? hw - 2 : 2</code>. Phụ lục 1.D.3 nói thêm về số học không dấu, chính là tính chất mà các bộ đếm của hàng đợi thông điệp <em>dựa vào</em> (§1.3.3).</p>
+        </div>
+      </div>
+
+      <h2 id="b-tbb"><span class="sec-num">1.B.4</span><span data-lang="en" class="lang-active">The TBB backend, and a dangling reference</span><span data-lang="ja" >TBB バックエンドと、宙ぶらりんの参照</span><span data-lang="vi">Backend TBB, và một tham chiếu treo</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Intel’s oneTBB offers a <em>flow graph</em>: nodes that run a body when every predecessor has signalled them. TBB has no built-in “for each index” node, so the wrapper builds one out of plain nodes. It is the most interesting code in the job system, and it contains a bug.</p>
+      </div><div data-lang="ja" >
+        <p>Intel の oneTBB は<em>フローグラフ</em>(flow graph)を提供している。すべての先行ノードから合図を受けると本体を実行するノード群である。TBB には「インデックスごとの for-each」ノードが組み込まれていないので、ラッパーは普通のノードからそれを組み立てる。ジョブシステムの中で最も興味深いコードであり、そしてバグを含んでいる。</p>
+</div>
+      <div data-lang="vi">
+        <p>oneTBB của Intel cung cấp một <em>flow graph</em>: các nút chạy phần thân của mình khi mọi nút đứng trước đã báo hiệu cho nó. TBB không có sẵn nút “for each index”, nên lớp bọc tự dựng một cái từ các nút thường. Đây là đoạn mã thú vị nhất trong job system, và nó chứa một lỗi.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (TBBJobGraph.h)
+using TBBJobNode =
+    tbb::flow::continue_node&lt;tbb::flow::continue_msg&gt;;
+tbb::flow::graph _graph;
+// "existing nodes cannot be invalidated"
+ccstd::deque&lt;TBBJobNode&gt; _nodes;   // _nodes[0]: the start node
+struct TBBParallelJob { uint32_t predecessor, successor; };
+ccstd::vector&lt;TBBParallelJob&gt; _parallelJobs;
+static constexpr uint32_t PARALLEL_JOB_FLAG = 1u &lt;&lt; 20;
+static constexpr uint32_t PARALLEL_JOB_MASK = ~PARALLEL_JOB_FLAG;</code></pre>
+<pre><code>template &lt;typename Function&gt;
+uint32_t TBBJobGraph::createForEachIndexJob(uint32_t begin,
+        uint32_t end, uint32_t step, Function &amp;&amp;func) noexcept {
+    _nodes.emplace_back(_graph, [](TBBJobToken t) {});
+    auto predecessorIdx = static_cast&lt;uint32_t&gt;(_nodes.size() - 1u);
+    TBBJobNode &amp;predecessor = _nodes.back();
+    tbb::flow::make_edge(_nodes.front(), predecessor);
+
+    _nodes.emplace_back(_graph, [](TBBJobToken t) {});
+    auto successorIdx = static_cast&lt;uint32_t&gt;(_nodes.size() - 1u);
+    TBBJobNode &amp;successor = _nodes.back();
+
+    for (uint32_t i = begin; i &lt; end; i += step) {
+        // BUG: &amp;func refers to the caller's argument
+        _nodes.emplace_back(_graph,
+            [i, &amp;func](TBBJobToken t) { func(i); });
+        tbb::flow::make_edge(predecessor, _nodes.back());
+        tbb::flow::make_edge(_nodes.back(), successor);
+    }
+
+    _parallelJobs.push_back({predecessorIdx, successorIdx});
+    return static_cast&lt;uint32_t&gt;(_parallelJobs.size() - 1u)
+           | PARALLEL_JOB_FLAG;
+}
+
+void TBBJobGraph::makeEdge(uint32_t j1, uint32_t j2) noexcept {
+    if (j1 &amp; PARALLEL_JOB_FLAG)   // leaving a group: its exit
+        j1 = _parallelJobs[j1 &amp; PARALLEL_JOB_MASK].successor;
+    if (j2 &amp; PARALLEL_JOB_FLAG)   // entering a group: its entry
+        j2 = _parallelJobs[j2 &amp; PARALLEL_JOB_MASK].predecessor;
+    tbb::flow::make_edge(_nodes[j1], _nodes[j2]);
+}</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(TBBJobGraph.h)
+using TBBJobNode =
+    tbb::flow::continue_node&lt;tbb::flow::continue_msg&gt;;
+tbb::flow::graph _graph;
+// "existing nodes cannot be invalidated"
+ccstd::deque&lt;TBBJobNode&gt; _nodes;   // _nodes[0]: 開始ノード
+struct TBBParallelJob { uint32_t predecessor, successor; };
+ccstd::vector&lt;TBBParallelJob&gt; _parallelJobs;
+static constexpr uint32_t PARALLEL_JOB_FLAG = 1u &lt;&lt; 20;
+static constexpr uint32_t PARALLEL_JOB_MASK = ~PARALLEL_JOB_FLAG;</code></pre>
+<pre><code>template &lt;typename Function&gt;
+uint32_t TBBJobGraph::createForEachIndexJob(uint32_t begin,
+        uint32_t end, uint32_t step, Function &amp;&amp;func) noexcept {
+    _nodes.emplace_back(_graph, [](TBBJobToken t) {});
+    auto predecessorIdx = static_cast&lt;uint32_t&gt;(_nodes.size() - 1u);
+    TBBJobNode &amp;predecessor = _nodes.back();
+    tbb::flow::make_edge(_nodes.front(), predecessor);
+
+    _nodes.emplace_back(_graph, [](TBBJobToken t) {});
+    auto successorIdx = static_cast&lt;uint32_t&gt;(_nodes.size() - 1u);
+    TBBJobNode &amp;successor = _nodes.back();
+
+    for (uint32_t i = begin; i &lt; end; i += step) {
+        // バグ: &amp;func は呼び出し側の引数を参照している
+        _nodes.emplace_back(_graph,
+            [i, &amp;func](TBBJobToken t) { func(i); });
+        tbb::flow::make_edge(predecessor, _nodes.back());
+        tbb::flow::make_edge(_nodes.back(), successor);
+    }
+
+    _parallelJobs.push_back({predecessorIdx, successorIdx});
+    return static_cast&lt;uint32_t&gt;(_parallelJobs.size() - 1u)
+           | PARALLEL_JOB_FLAG;
+}
+
+void TBBJobGraph::makeEdge(uint32_t j1, uint32_t j2) noexcept {
+    if (j1 &amp; PARALLEL_JOB_FLAG)   // グループから出る: その出口
+        j1 = _parallelJobs[j1 &amp; PARALLEL_JOB_MASK].successor;
+    if (j2 &amp; PARALLEL_JOB_FLAG)   // グループに入る: その入口
+        j2 = _parallelJobs[j2 &amp; PARALLEL_JOB_MASK].predecessor;
+    tbb::flow::make_edge(_nodes[j1], _nodes[j2]);
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (TBBJobGraph.h)
+using TBBJobNode =
+    tbb::flow::continue_node&lt;tbb::flow::continue_msg&gt;;
+tbb::flow::graph _graph;
+// "existing nodes cannot be invalidated"
+ccstd::deque&lt;TBBJobNode&gt; _nodes;   // _nodes[0]: nút khởi đầu
+struct TBBParallelJob { uint32_t predecessor, successor; };
+ccstd::vector&lt;TBBParallelJob&gt; _parallelJobs;
+static constexpr uint32_t PARALLEL_JOB_FLAG = 1u &lt;&lt; 20;
+static constexpr uint32_t PARALLEL_JOB_MASK = ~PARALLEL_JOB_FLAG;</code></pre>
+<pre><code>template &lt;typename Function&gt;
+uint32_t TBBJobGraph::createForEachIndexJob(uint32_t begin,
+        uint32_t end, uint32_t step, Function &amp;&amp;func) noexcept {
+    _nodes.emplace_back(_graph, [](TBBJobToken t) {});
+    auto predecessorIdx = static_cast&lt;uint32_t&gt;(_nodes.size() - 1u);
+    TBBJobNode &amp;predecessor = _nodes.back();
+    tbb::flow::make_edge(_nodes.front(), predecessor);
+
+    _nodes.emplace_back(_graph, [](TBBJobToken t) {});
+    auto successorIdx = static_cast&lt;uint32_t&gt;(_nodes.size() - 1u);
+    TBBJobNode &amp;successor = _nodes.back();
+
+    for (uint32_t i = begin; i &lt; end; i += step) {
+        // LỖI: &amp;func tham chiếu tới đối số của người gọi
+        _nodes.emplace_back(_graph,
+            [i, &amp;func](TBBJobToken t) { func(i); });
+        tbb::flow::make_edge(predecessor, _nodes.back());
+        tbb::flow::make_edge(_nodes.back(), successor);
+    }
+
+    _parallelJobs.push_back({predecessorIdx, successorIdx});
+    return static_cast&lt;uint32_t&gt;(_parallelJobs.size() - 1u)
+           | PARALLEL_JOB_FLAG;
+}
+
+void TBBJobGraph::makeEdge(uint32_t j1, uint32_t j2) noexcept {
+    if (j1 &amp; PARALLEL_JOB_FLAG)   // rời một nhóm: lối ra của nó
+        j1 = _parallelJobs[j1 &amp; PARALLEL_JOB_MASK].successor;
+    if (j2 &amp; PARALLEL_JOB_FLAG)   // vào một nhóm: lối vào của nó
+        j2 = _parallelJobs[j2 &amp; PARALLEL_JOB_MASK].predecessor;
+    tbb::flow::make_edge(_nodes[j1], _nodes[j2]);
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.B.4: A for-each built from plain flow-graph nodes (the BUG comment is mine)</span><span data-lang="ja" >リスト 1.B.4:普通のフローグラフノードで組み立てた for-each(「バグ」のコメントは筆者による)</span><span data-lang="vi">Listing 1.B.4: Một for-each dựng từ các nút flow graph thường (chú thích LỖI là của tôi)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>The structure is a diamond. An empty <em>predecessor</em> node fans out to one node per index, and all of those fan back in to an empty <em>successor</em> node. Other jobs connect to the group through those two empty nodes, never to the per-index nodes directly. To tell group ids from plain node ids, the function returns the group’s position in <code>_parallelJobs</code> with bit 20 set, and <code>makeEdge</code> checks that bit to pick the group’s exit or entry. Here the comment on the deque is essential: TBB nodes register themselves with their graph and with each other by address, so they must never move, and <code>push_back</code> on a deque never moves existing elements.</p>
+      </div><div data-lang="ja" >
+        <p>構造はひし形である。空の<em>前段</em>(predecessor)ノードがインデックスごとのノードへ扇状に広がり、それらすべてが空の<em>後段</em>(successor)ノードへ集まる。他のジョブはこの二つの空ノードを通じてグループにつながり、インデックスごとのノードに直接つながることはない。グループの id と普通のノードの id を見分けるため、関数は <code>_parallelJobs</code> 内のグループの位置にビット 20 を立てて返し、<code>makeEdge</code> はそのビットを確認してグループの出口か入口を選ぶ。ここで deque についてのコメントが不可欠になる。TBB のノードはアドレスによってグラフや互いに登録し合うので、決して動いてはならない。そして deque の <code>push_back</code> は既存の要素を決して動かさない。</p>
+</div>
+      <div data-lang="vi">
+        <p>Cấu trúc là một hình thoi. Một nút <em>predecessor</em> rỗng tỏa ra thành mỗi chỉ số một nút, và tất cả các nút đó hội tụ về một nút <em>successor</em> rỗng. Các job khác nối vào nhóm qua hai nút rỗng này, không bao giờ nối thẳng vào các nút theo chỉ số. Để phân biệt id của nhóm với id của nút thường, hàm trả về vị trí của nhóm trong <code>_parallelJobs</code> với bit 20 được bật, và <code>makeEdge</code> kiểm tra bit đó để chọn lối ra hay lối vào của nhóm. Ở đây dòng chú thích trên deque là thiết yếu: các nút TBB đăng ký với graph và với nhau bằng địa chỉ, nên chúng không bao giờ được di chuyển, và <code>push_back</code> trên deque không bao giờ di chuyển các phần tử đã có.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 252" role="img" aria-label="TBB node layout for a for-each job">
+          <defs>
+            <marker id="ah-b-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-off" x="10" y="104" width="76" height="34" rx="6"/>
+          <rect class="c-main" x="118" y="40" width="76" height="34" rx="6"/>
+          <rect class="c-off" x="118" y="168" width="76" height="34" rx="6"/>
+          <g>
+            <rect class="c-wrk" x="262" y="18" width="96" height="26" rx="4"/>
+            <rect class="c-wrk" x="262" y="48" width="96" height="26" rx="4"/>
+            <rect class="c-wrk" x="262" y="80" width="96" height="26" rx="4"/>
+            <rect class="c-wrk" x="262" y="112" width="96" height="26" rx="4"/>
+            <rect class="c-wrk" x="262" y="144" width="96" height="26" rx="4"/>
+            <rect class="c-wrk" x="262" y="176" width="96" height="26" rx="4"/>
+            <rect class="c-wrk" x="262" y="208" width="96" height="26" rx="4"/>
+          </g>
+          <rect class="c-off" x="420" y="168" width="76" height="34" rx="6"/>
+          <rect class="c-main" x="560" y="104" width="76" height="34" rx="6"/>
+          <path class="ln" d="M86,114 L116,64" marker-end="url(#ah-b-3)"/>
+          <path class="ln" d="M86,128 L116,178" marker-end="url(#ah-b-3)"/>
+          <path class="ln-acc" d="M156,76 V160" marker-end="url(#ah-b-3)"/>
+          <g class="ln">
+            <path d="M196,185 L260,29" marker-end="url(#ah-b-3)"/><path d="M196,185 L260,61" marker-end="url(#ah-b-3)"/><path d="M196,185 L260,93" marker-end="url(#ah-b-3)"/><path d="M196,185 L260,125" marker-end="url(#ah-b-3)"/><path d="M196,185 L260,157" marker-end="url(#ah-b-3)"/><path d="M196,185 L260,189" marker-end="url(#ah-b-3)"/><path d="M196,185 L260,221" marker-end="url(#ah-b-3)"/>
+            <path d="M358,29 L418,183" marker-end="url(#ah-b-3)"/><path d="M358,61 L418,183" marker-end="url(#ah-b-3)"/><path d="M358,93 L418,183" marker-end="url(#ah-b-3)"/><path d="M358,125 L418,183" marker-end="url(#ah-b-3)"/><path d="M358,157 L418,185" marker-end="url(#ah-b-3)"/><path d="M358,189 L418,185" marker-end="url(#ah-b-3)"/><path d="M358,221 L418,187" marker-end="url(#ah-b-3)"/>
+          </g>
+          <path class="ln-acc" d="M498,180 L558,130" marker-end="url(#ah-b-3)"/>
+          <path class="ln" d="M48,140 V244 H598 V142" marker-end="url(#ah-b-3)" style="opacity:.45"/>
+          <text class="t-mono t-s" x="48" y="125" text-anchor="middle">[0] start</text>
+          <text class="t-mono t-s" x="156" y="61" text-anchor="middle">[1] A</text>
+          <text class="t-mono t-s" x="156" y="189" text-anchor="middle">[2] pred</text>
+          <text class="t-mono t-s" x="310" y="33" text-anchor="middle">[4] func(3)</text><text class="t-mono t-s" x="310" y="65" text-anchor="middle">[5] func(4)</text><text class="t-mono t-s" x="310" y="97" text-anchor="middle">[6] func(5)</text><text class="t-mono t-s" x="310" y="129" text-anchor="middle">[7] func(6)</text><text class="t-mono t-s" x="310" y="161" text-anchor="middle">[8] func(7)</text><text class="t-mono t-s" x="310" y="193" text-anchor="middle">[9] func(8)</text><text class="t-mono t-s" x="310" y="225" text-anchor="middle">[10] func(9)</text>
+          <text class="t-mono t-s" x="458" y="189" text-anchor="middle">[3] succ</text>
+          <text class="t-mono t-s" x="598" y="125" text-anchor="middle">[11] B</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s t-acc" x="162" y="116">makeEdge</text><text class="t-s t-acc" x="162" y="130">(1, G)</text>
+            <text class="t-s t-acc" x="510" y="170">makeEdge(G, 11)</text>
+            <text class="t-s t-muted" x="672" y="12" text-anchor="end">[n] = position in _nodes · G = 0 | (1 &lt;&lt; 20) = 1 048 576</text>
+          </g><g data-lang="ja" >
+            <text class="t-s t-acc" x="162" y="116">makeEdge</text><text class="t-s t-acc" x="162" y="130">(1, G)</text>
+            <text class="t-s t-acc" x="510" y="170">makeEdge(G, 11)</text>
+            <text class="t-s t-muted" x="672" y="12" text-anchor="end">[n] = _nodes 内の位置 · G = 0 | (1 &lt;&lt; 20) = 1 048 576</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s t-acc" x="162" y="116">makeEdge</text><text class="t-s t-acc" x="162" y="130">(1, G)</text>
+            <text class="t-s t-acc" x="510" y="170">makeEdge(G, 11)</text>
+            <text class="t-s t-muted" x="672" y="12" text-anchor="end">[n] = vị trí trong _nodes · G = 0 | (1 &lt;&lt; 20) = 1 048 576</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.B.2: A → for-each(3 … 9) → B in the TBB backend. Accent edges come from makeEdge; the faint one from the start node, which every createJob adds.</span><span data-lang="ja" >図 1.B.2:TBB バックエンドでの A → for-each(3 … 9) → B。アクセント色のエッジは makeEdge によるもの、薄いエッジは createJob のたびに加わる開始ノードからのもの。</span><span data-lang="vi">Hình 1.B.2: A → for-each(3 … 9) → B trong backend TBB. Các cạnh màu nhấn đến từ makeEdge; cạnh mờ là từ nút khởi đầu, cạnh mà mọi createJob đều thêm vào.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: building A → for-each → B</p>
+          <ol>
+            <li>The constructor creates the empty start node, <code>_nodes[0]</code>.</li>
+            <li><code>createJob(A)</code> appends node 1, adds the edge 0 → 1, returns <code>1</code>.</li>
+            <li><code>createForEachIndexJob(3, 10, 1, f)</code> appends pred (2, with edge 0 → 2), succ (3), and seven index nodes 4 … 10, each wired pred → node → succ. It pushes <code>{2, 3}</code> as <code>_parallelJobs[0]</code> and returns <code>0 | 1 &lt;&lt; 20</code> = 1 048 576.</li>
+            <li><code>createJob(B)</code> appends node 11 with edge 0 → 11 and returns <code>11</code>.</li>
+            <li><code>makeEdge(1, 1048576)</code>: <code>j2</code> has the flag, so it becomes the group’s predecessor, 2. Edge 1 → 2.</li>
+            <li><code>makeEdge(1048576, 11)</code>: <code>j1</code> has the flag, so it becomes the successor, 3. Edge 3 → 11.</li>
+            <li><code>run()</code> sends one message into node 0. A <code>continue_node</code> fires once it has heard from <em>all</em> its predecessors, so pred waits for both start and A, and B waits for both start and succ. The seven <code>func</code> nodes run in parallel on TBB’s threads.</li>
+          </ol>
+          <p>One limit hides in the flag: ordinary node ids must stay below 2²⁰, about a million nodes per graph. That is generous for a graph built every frame, but it is a limit nobody wrote down.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <div class="worked">
+          <p class="worked-title">具体例:A → for-each → B を組み立てる</p>
+          <ol>
+            <li>コンストラクタが空の開始ノード <code>_nodes[0]</code> を作る。</li>
+            <li><code>createJob(A)</code> がノード 1 を追加し、エッジ 0 → 1 を加えて <code>1</code> を返す。</li>
+            <li><code>createForEachIndexJob(3, 10, 1, f)</code> が前段(2、エッジ 0 → 2 付き)、後段(3)、そしてインデックスノード 4 … 10 の七つを追加し、それぞれを前段 → ノード → 後段とつなぐ。<code>{2, 3}</code> を <code>_parallelJobs[0]</code> として積み、<code>0 | 1 &lt;&lt; 20</code> = 1 048 576 を返す。</li>
+            <li><code>createJob(B)</code> がエッジ 0 → 11 付きでノード 11 を追加し、<code>11</code> を返す。</li>
+            <li><code>makeEdge(1, 1048576)</code>:<code>j2</code> にフラグがあるので、グループの前段 2 になる。エッジ 1 → 2。</li>
+            <li><code>makeEdge(1048576, 11)</code>:<code>j1</code> にフラグがあるので、後段 3 になる。エッジ 3 → 11。</li>
+            <li><code>run()</code> がノード 0 にメッセージを一つ送る。<code>continue_node</code> は<em>すべての</em>先行ノードから連絡を受けると発火するので、前段は開始ノードと A の両方を待ち、B は開始ノードと後段の両方を待つ。七つの <code>func</code> ノードは TBB のスレッドで並列に実行される。</li>
+          </ol>
+          <p>フラグには一つの限界が潜んでいる。普通のノード id は 2²⁰ 未満、つまりグラフあたり約百万ノードに収まらなければならない。毎フレーム作るグラフとしては十分すぎるが、誰も書き留めていない限界である。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: dựng A → for-each → B</p>
+          <ol>
+            <li>Constructor tạo nút khởi đầu rỗng, <code>_nodes[0]</code>.</li>
+            <li><code>createJob(A)</code> thêm nút 1, thêm cạnh 0 → 1, trả về <code>1</code>.</li>
+            <li><code>createForEachIndexJob(3, 10, 1, f)</code> thêm pred (2, kèm cạnh 0 → 2), succ (3), và bảy nút chỉ số 4 … 10, mỗi nút được nối pred → nút → succ. Nó đẩy <code>{2, 3}</code> vào làm <code>_parallelJobs[0]</code> và trả về <code>0 | 1 &lt;&lt; 20</code> = 1 048 576.</li>
+            <li><code>createJob(B)</code> thêm nút 11 với cạnh 0 → 11 và trả về <code>11</code>.</li>
+            <li><code>makeEdge(1, 1048576)</code>: <code>j2</code> có cờ, nên nó được thay bằng predecessor của nhóm, tức 2. Cạnh 1 → 2.</li>
+            <li><code>makeEdge(1048576, 11)</code>: <code>j1</code> có cờ, nên nó được thay bằng successor, tức 3. Cạnh 3 → 11.</li>
+            <li><code>run()</code> gửi một thông điệp vào nút 0. Một <code>continue_node</code> kích hoạt khi đã nhận tín hiệu từ <em>tất cả</em> các nút đứng trước, nên pred chờ cả start lẫn A, và B chờ cả start lẫn succ. Bảy nút <code>func</code> chạy song song trên các luồng của TBB.</li>
+          </ol>
+          <p>Một giới hạn ẩn trong cái cờ: id của nút thường phải nhỏ hơn 2²⁰, khoảng một triệu nút mỗi graph. Rộng rãi với một graph dựng mỗi khung, nhưng đó là một giới hạn không ai ghi lại.</p>
+        </div>
+      </div>
+      <div class="callout lang-active" data-lang="en">
+        <p class="callout-title">Crack in the wall: <code>[i, &amp;func]</code></p>
+        <p><code>func</code> is a forwarding reference. In §1.7.2 the caller passes a lambda written inline, a temporary that is destroyed at the end of the statement <code>g.createForEachIndexJob(…);</code>. Every index node captured a <em>reference</em> to it. The nodes run later, after <code>g.run()</code>, and by then they call a dead object. That is undefined behaviour. It probably “works”, because the lambda captures only one pointer and its stack slot is likely still intact, which is the worst kind of bug: invisible until an optimiser or a bigger capture makes it real. It has stayed hidden because TBB is off by default and the parallel branch is rarely taken (§1.7.3).</p>
+        <p>The other two backends do it right: Taskflow copies <code>func</code>, and the dummy backend moves it into its node with an init-capture. A fix that copies it once rather than once per index:</p>
+<pre><code>auto shared = std::make_shared&lt;std::decay_t&lt;Function&gt;&gt;(
+    std::forward&lt;Function&gt;(func));
+for (uint32_t i = begin; i &lt; end; i += step) {
+    _nodes.emplace_back(_graph,
+        [i, shared](TBBJobToken) { (*shared)(i); });
+    // ... edges as before ...
+}</code></pre>
+      </div><div class="callout" data-lang="ja">
+        <p class="callout-title">壁のひび:<code>[i, &amp;func]</code></p>
+        <p><code>func</code> は転送参照である。§1.7.2 では、呼び出し側はインラインで書いたラムダを渡しており、それは <code>g.createForEachIndexJob(…);</code> という文の終わりで破棄される一時オブジェクトである。すべてのインデックスノードは、それへの<em>参照</em>をキャプチャした。ノードは後で、<code>g.run()</code> の後に実行され、その時点では死んだオブジェクトを呼ぶことになる。これは未定義動作である。おそらく「動く」だろう。ラムダがキャプチャしているのはポインタ一つだけで、そのスタック領域はたぶんまだ無傷だからだ。それこそが最悪の種類のバグである。最適化や、より大きなキャプチャが現実のものにするまで見えない。TBB は既定でオフで、並列の分岐もめったに通らない(§1.7.3)ので、隠れたままになっていた。</p>
+        <p>他の二つのバックエンドは正しくやっている。Taskflow は <code>func</code> をコピーし、ダミーのバックエンドは初期化キャプチャでそれをノードにムーブする。インデックスごとではなく一度だけコピーする修正案:</p>
+<pre><code>auto shared = std::make_shared&lt;std::decay_t&lt;Function&gt;&gt;(
+    std::forward&lt;Function&gt;(func));
+for (uint32_t i = begin; i &lt; end; i += step) {
+    _nodes.emplace_back(_graph,
+        [i, shared](TBBJobToken) { (*shared)(i); });
+    // ... エッジは前と同じ ...
+}</code></pre>
+</div>
+      <div class="callout" data-lang="vi">
+        <p class="callout-title">Vết nứt trên tường: <code>[i, &amp;func]</code></p>
+        <p><code>func</code> là một forwarding reference. Ở §1.7.2, người gọi truyền một lambda viết tại chỗ, một đối tượng tạm bị hủy ở cuối câu lệnh <code>g.createForEachIndexJob(…);</code>. Mỗi nút chỉ số đều bắt một <em>tham chiếu</em> tới nó. Các nút chạy sau đó, sau <code>g.run()</code>, và lúc ấy chúng gọi một đối tượng đã chết. Đó là hành vi không xác định. Nó có lẽ vẫn “chạy được”, vì lambda chỉ bắt một con trỏ và ô stack của nó nhiều khả năng còn nguyên, và đó là loại lỗi tệ nhất: vô hình cho đến khi một trình tối ưu hay một capture lớn hơn biến nó thành thật. Nó vẫn ẩn mình vì TBB mặc định tắt và nhánh song song hiếm khi được đi qua (§1.7.3).</p>
+        <p>Hai backend còn lại làm đúng: Taskflow sao chép <code>func</code>, còn backend dummy dời nó vào nút bằng init-capture. Một cách sửa chỉ sao chép một lần thay vì mỗi chỉ số một lần:</p>
+<pre><code>auto shared = std::make_shared&lt;std::decay_t&lt;Function&gt;&gt;(
+    std::forward&lt;Function&gt;(func));
+for (uint32_t i = begin; i &lt; end; i += step) {
+    _nodes.emplace_back(_graph,
+        [i, shared](TBBJobToken) { (*shared)(i); });
+    // ... các cạnh như cũ ...
+}</code></pre>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <p>One more TBB difference is worth knowing. The job system configures TBB with <code>tbb::global_control(max_allowed_parallelism, threadCount)</code>, a cap on how many threads may work at once, and <code>waitForAll()</code> calls <code>graph::wait_for_all()</code>, during which the calling thread may itself pick up waiting nodes. So with TBB the device thread can help finish the jobs after its own share, while with Taskflow it just sleeps on a future.</p>
+      </div><div data-lang="ja" >
+        <p>TBB の違いをもう一つ知っておく価値がある。ジョブシステムは TBB を <code>tbb::global_control(max_allowed_parallelism, threadCount)</code> で設定する。同時に働けるスレッド数の上限である。そして <code>waitForAll()</code> は <code>graph::wait_for_all()</code> を呼び、そのあいだ呼び出したスレッド自身も待機中のノードを拾うことがある。つまり TBB では、デバイススレッドは自分の取り分の後にジョブの仕上げを手伝えるが、Taskflow では future の上で眠るだけである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Còn một khác biệt của TBB đáng biết. Job system cấu hình TBB bằng <code>tbb::global_control(max_allowed_parallelism, threadCount)</code>, một mức trần cho số luồng được làm việc cùng lúc, và <code>waitForAll()</code> gọi <code>graph::wait_for_all()</code>, trong lúc đó chính luồng gọi có thể nhặt các nút đang chờ để chạy. Nên với TBB, luồng thiết bị có thể phụ làm nốt các job sau khi xong phần của mình, còn với Taskflow nó chỉ ngủ trên một future.</p>
+      </div>
+
+      <h2 id="b-dummy"><span class="sec-num">1.B.5</span><span data-lang="en" class="lang-active">The dummy backend: a real graph on one thread</span><span data-lang="ja" >ダミーバックエンド:一つのスレッド上の本物のグラフ</span><span data-lang="vi">Backend dummy: một graph thật trên một luồng</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>You might expect the dummy backend to be ten lines of “just call the function”. It is in fact the largest of the three, about 400 lines: a complete dependency graph with a node pool, executed depth-first on the calling thread. It has to honour edges, because code written against the interface may depend on ordering.</p>
+      </div><div data-lang="ja" >
+        <p>ダミーのバックエンドは「関数を呼ぶだけ」の十行だろうと思うかもしれない。実際には三つの中で最も大きく、約 400 行ある。ノードプールを持つ完全な依存グラフで、呼び出したスレッド上で深さ優先に実行される。インターフェースに対して書かれたコードが順序に依存しているかもしれないので、エッジを尊重しなければならないのだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Bạn có thể nghĩ backend dummy chỉ là mười dòng “cứ gọi hàm là xong”. Thực ra nó lớn nhất trong ba backend, khoảng 400 dòng: một graph phụ thuộc hoàn chỉnh với pool các nút, thực thi theo chiều sâu trên luồng gọi. Nó phải tôn trọng các cạnh, vì mã viết theo giao diện có thể phụ thuộc vào thứ tự.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (DummyJobGraph.h)
+class DummyGraph {
+    int _generation{0};
+    ccstd::vector&lt;DummyGraphNode *&gt; _nodes;
+};
+class DummyGraphNode {
+    DummyGraphNodeTaskItf *_callback{nullptr}; // heap, virtual
+    ccstd::unordered_set&lt;DummyGraphNode *&gt; _successors{};
+    ccstd::unordered_set&lt;DummyGraphNode *&gt; _predecessors{};
+    DummyGraphNode *_next{nullptr};   // free-list link
+    int _generation{0};
+};</code></pre>
+<pre><code>bool DummyGraph::excuted(DummyGraphNode *n) const {  // [sic]
+    return n-&gt;_generation != _generation;
+}
+
+void DummyGraph::run() {
+    for (auto *node : _nodes)
+        if (!excuted(node)) walk(node);
+    _generation++;
+}
+
+void DummyGraph::walk(DummyGraphNode *node) {
+    for (DummyGraphNode *n : node-&gt;_predecessors)
+        if (!excuted(n)) walk(n);      // dependencies first
+    if (!excuted(node)) {
+        node-&gt;_callback-&gt;execute();
+        node-&gt;_generation++;           // mark as done
+    }
+    for (DummyGraphNode *n : node-&gt;_successors)
+        if (!excuted(n)) walk(n);      // then what we unblocked
+}
+
+void DummyJobGraph::run() noexcept {
+    _dummyGraph.run();
+    _dummyGraph.clear();               // nodes back to the pool
+}
+inline void DummyJobGraph::waitForAll() { run(); } // now empty</code></pre>
+        </div><div data-lang="ja" >
+<pre class="decl"><code>// 以下で使う宣言(DummyJobGraph.h)
+class DummyGraph {
+    int _generation{0};
+    ccstd::vector&lt;DummyGraphNode *&gt; _nodes;
+};
+class DummyGraphNode {
+    DummyGraphNodeTaskItf *_callback{nullptr}; // ヒープ、仮想
+    ccstd::unordered_set&lt;DummyGraphNode *&gt; _successors{};
+    ccstd::unordered_set&lt;DummyGraphNode *&gt; _predecessors{};
+    DummyGraphNode *_next{nullptr};   // フリーリストのリンク
+    int _generation{0};
+};</code></pre>
+<pre><code>bool DummyGraph::excuted(DummyGraphNode *n) const {  // [原文ママ]
+    return n-&gt;_generation != _generation;
+}
+
+void DummyGraph::run() {
+    for (auto *node : _nodes)
+        if (!excuted(node)) walk(node);
+    _generation++;
+}
+
+void DummyGraph::walk(DummyGraphNode *node) {
+    for (DummyGraphNode *n : node-&gt;_predecessors)
+        if (!excuted(n)) walk(n);      // 依存先が先
+    if (!excuted(node)) {
+        node-&gt;_callback-&gt;execute();
+        node-&gt;_generation++;           // 完了の印
+    }
+    for (DummyGraphNode *n : node-&gt;_successors)
+        if (!excuted(n)) walk(n);      // 次に解放したもの
+}
+
+void DummyJobGraph::run() noexcept {
+    _dummyGraph.run();
+    _dummyGraph.clear();               // ノードをプールに戻す
+}
+inline void DummyJobGraph::waitForAll() { run(); } // もう空</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (DummyJobGraph.h)
+class DummyGraph {
+    int _generation{0};
+    ccstd::vector&lt;DummyGraphNode *&gt; _nodes;
+};
+class DummyGraphNode {
+    DummyGraphNodeTaskItf *_callback{nullptr}; // heap, hàm ảo
+    ccstd::unordered_set&lt;DummyGraphNode *&gt; _successors{};
+    ccstd::unordered_set&lt;DummyGraphNode *&gt; _predecessors{};
+    DummyGraphNode *_next{nullptr};   // liên kết free-list
+    int _generation{0};
+};</code></pre>
+<pre><code>bool DummyGraph::excuted(DummyGraphNode *n) const {  // [sic]
+    return n-&gt;_generation != _generation;
+}
+
+void DummyGraph::run() {
+    for (auto *node : _nodes)
+        if (!excuted(node)) walk(node);
+    _generation++;
+}
+
+void DummyGraph::walk(DummyGraphNode *node) {
+    for (DummyGraphNode *n : node-&gt;_predecessors)
+        if (!excuted(n)) walk(n);      // phụ thuộc trước
+    if (!excuted(node)) {
+        node-&gt;_callback-&gt;execute();
+        node-&gt;_generation++;           // đánh dấu đã xong
+    }
+    for (DummyGraphNode *n : node-&gt;_successors)
+        if (!excuted(n)) walk(n);      // rồi những gì vừa mở khóa
+}
+
+void DummyJobGraph::run() noexcept {
+    _dummyGraph.run();
+    _dummyGraph.clear();               // trả nút về pool
+}
+inline void DummyJobGraph::waitForAll() { run(); } // giờ đã rỗng</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.B.5: Depth-first execution with generation counters (braces trimmed)</span><span data-lang="ja" >リスト 1.B.5:世代カウンタを使った深さ優先の実行(波括弧は省略)</span><span data-lang="vi">Listing 1.B.5: Thực thi theo chiều sâu với bộ đếm thế hệ (bớt ngoặc nhọn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>The interesting idea is how “has this node run?” is stored. There is no <code>bool done</code> to reset. A node counts as done when its generation <em>differs</em> from the graph’s. Running a node bumps its own counter; finishing a run bumps the graph’s counter. After a complete run every node is one ahead of where it started, and so is the graph, so every node reads as “not done” again without anyone touching it.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: three nodes, one edge</p>
+          <p>Nodes A, B, C are added in that order, with an edge A → B. The graph starts at generation 0, and so does each new node.</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Step</th><th>Graph</th><th>A</th><th>B</th><th>C</th><th>What happened</th></tr></thead>
+              <tbody>
+                <tr><td>start</td><td>0</td><td>0</td><td>0</td><td>0</td><td>All equal to the graph: none done.</td></tr>
+                <tr><td><code>walk(A)</code></td><td>0</td><td><strong>1</strong></td><td>0</td><td>0</td><td>A has no predecessors, so it runs.</td></tr>
+                <tr><td>→ <code>walk(B)</code></td><td>0</td><td>1</td><td><strong>1</strong></td><td>0</td><td>Reached as A’s successor. Its predecessor A reads 1 ≠ 0, done, so B runs.</td></tr>
+                <tr><td>loop: B</td><td>0</td><td>1</td><td>1</td><td>0</td><td>Already done, skipped.</td></tr>
+                <tr><td><code>walk(C)</code></td><td>0</td><td>1</td><td>1</td><td><strong>1</strong></td><td>No edges; runs last.</td></tr>
+                <tr><td><code>_generation++</code></td><td><strong>1</strong></td><td>1</td><td>1</td><td>1</td><td>All equal again: the whole graph is “not done” and could run again.</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>An elegant trick, and then unused: <code>DummyJobGraph::run()</code> clears the graph right after running it, so no graph is ever run twice. <code>waitForAll()</code> calls <code>run()</code> on an empty graph, which does nothing. In other words, in the dummy backend all the work happens inside <code>run()</code>. In Listing 1.18 that would mean the “jobs” (indices <code>workForThisThread … count − 1</code>) run <em>before</em> the device thread’s own share, the reverse of the intended order. It does not matter only because, with <code>threadCount() == 1</code>, that branch is never taken.</p>
+        </div>
+        <p>The rest is housekeeping that says something about the code’s age and priorities. Nodes come from a global free list refilled in chunks of 64, which is not thread-safe, and that is fine because only one thread could ever use it. Every node owns two <code>unordered_set</code>s and a heap-allocated callback, which is heavy, but the graph is never built. And <code>freeAll()</code>, which would return the chunks, is never called. A backend that is never exercised drifts: nobody notices its costs, its typos or its reversed order.</p>
+      </div><div data-lang="ja" >
+        <p>興味深いのは「このノードは実行済みか?」の保存の仕方である。リセットすべき <code>bool done</code> はない。ノードは、その世代がグラフの世代と<em>異なる</em>とき完了とみなされる。ノードを実行するとそのノードのカウンタが増え、一回の実行を終えるとグラフのカウンタが増える。完全な実行の後、どのノードも開始時より一つ進んでおり、グラフも同じなので、誰も触らなくてもすべてのノードが再び「未完了」と読めるのだ。</p>
+        <div class="worked">
+          <p class="worked-title">具体例:三つのノード、一つのエッジ</p>
+          <p>ノード A、B、C をこの順に追加し、エッジ A → B を張る。グラフは世代 0 から始まり、新しいノードもそれぞれ 0 から始まる。</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>ステップ</th><th>グラフ</th><th>A</th><th>B</th><th>C</th><th>何が起きたか</th></tr></thead>
+              <tbody>
+                <tr><td>開始</td><td>0</td><td>0</td><td>0</td><td>0</td><td>すべてグラフと等しい:どれも未完了。</td></tr>
+                <tr><td><code>walk(A)</code></td><td>0</td><td><strong>1</strong></td><td>0</td><td>0</td><td>A には先行ノードがないので実行される。</td></tr>
+                <tr><td>→ <code>walk(B)</code></td><td>0</td><td>1</td><td><strong>1</strong></td><td>0</td><td>A の後続として到達。先行ノード A は 1 ≠ 0 で完了なので、B が実行される。</td></tr>
+                <tr><td>ループ:B</td><td>0</td><td>1</td><td>1</td><td>0</td><td>すでに完了、スキップ。</td></tr>
+                <tr><td><code>walk(C)</code></td><td>0</td><td>1</td><td>1</td><td><strong>1</strong></td><td>エッジなし。最後に実行される。</td></tr>
+                <tr><td><code>_generation++</code></td><td><strong>1</strong></td><td>1</td><td>1</td><td>1</td><td>再びすべて等しい:グラフ全体が「未完了」になり、もう一度実行できる。</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>エレガントな手口だが、使われていない。<code>DummyJobGraph::run()</code> は実行した直後にグラフをクリアするので、どのグラフも二度実行されることはない。<code>waitForAll()</code> は空のグラフに対して <code>run()</code> を呼び、何もしない。言い換えれば、ダミーのバックエンドではすべての仕事が <code>run()</code> の中で起こる。リスト 1.18 で言えば、「ジョブ」(インデックス <code>workForThisThread … count − 1</code>)がデバイススレッド自身の取り分より<em>前に</em>実行されることになり、意図した順序の逆になる。問題にならないのは、<code>threadCount() == 1</code> のためにその分岐が決して通らないからにすぎない。</p>
+        </div>
+        <p>残りは、コードの年齢と優先順位を物語る後始末である。ノードは 64 個ずつ補充されるグローバルなフリーリストから来る。スレッドセーフではないが、それを使えるスレッドは一つだけなので問題ない。各ノードは二つの <code>unordered_set</code> とヒープに確保されたコールバックを所有していて重いが、グラフが組まれることはない。そしてチャンクを返却するはずの <code>freeAll()</code> は一度も呼ばれない。動かされることのないバックエンドは漂流する。そのコストにも、タイプミスにも、逆転した順序にも、誰も気づかない。</p>
+</div>
+      <div data-lang="vi">
+        <p>Ý tưởng thú vị là cách lưu “nút này đã chạy chưa?”. Không có <code>bool done</code> nào để đặt lại. Một nút được coi là đã xong khi thế hệ của nó <em>khác</em> thế hệ của graph. Chạy một nút thì tăng bộ đếm của chính nó; chạy xong cả graph thì tăng bộ đếm của graph. Sau một lần chạy trọn vẹn, mọi nút đều đi trước điểm xuất phát một bước, graph cũng vậy, nên mọi nút lại đọc là “chưa xong” mà không ai phải chạm vào chúng.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ba nút, một cạnh</p>
+          <p>Các nút A, B, C được thêm theo thứ tự đó, với cạnh A → B. Graph bắt đầu ở thế hệ 0, mỗi nút mới cũng vậy.</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Bước</th><th>Graph</th><th>A</th><th>B</th><th>C</th><th>Chuyện gì xảy ra</th></tr></thead>
+              <tbody>
+                <tr><td>bắt đầu</td><td>0</td><td>0</td><td>0</td><td>0</td><td>Tất cả bằng graph: chưa nút nào xong.</td></tr>
+                <tr><td><code>walk(A)</code></td><td>0</td><td><strong>1</strong></td><td>0</td><td>0</td><td>A không có nút đứng trước, nên nó chạy.</td></tr>
+                <tr><td>→ <code>walk(B)</code></td><td>0</td><td>1</td><td><strong>1</strong></td><td>0</td><td>Được tới qua vai trò successor của A. Nút đứng trước là A đọc ra 1 ≠ 0, đã xong, nên B chạy.</td></tr>
+                <tr><td>vòng lặp: B</td><td>0</td><td>1</td><td>1</td><td>0</td><td>Đã xong, bỏ qua.</td></tr>
+                <tr><td><code>walk(C)</code></td><td>0</td><td>1</td><td>1</td><td><strong>1</strong></td><td>Không có cạnh; chạy sau cùng.</td></tr>
+                <tr><td><code>_generation++</code></td><td><strong>1</strong></td><td>1</td><td>1</td><td>1</td><td>Tất cả lại bằng nhau: cả graph “chưa xong” và có thể chạy lại.</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>Một mẹo thanh lịch, rồi không được dùng: <code>DummyJobGraph::run()</code> xóa graph ngay sau khi chạy, nên không graph nào được chạy hai lần. <code>waitForAll()</code> gọi <code>run()</code> trên một graph rỗng, không làm gì cả. Nói cách khác, ở backend dummy mọi công việc xảy ra bên trong <code>run()</code>. Ở Listing 1.18, điều đó có nghĩa là các “job” (chỉ số <code>workForThisThread … count − 1</code>) chạy <em>trước</em> phần của luồng thiết bị, ngược với thứ tự dự định. Nó không thành vấn đề chỉ vì, với <code>threadCount() == 1</code>, nhánh đó không bao giờ được đi qua.</p>
+        </div>
+        <p>Phần còn lại là việc dọn dẹp nói lên đôi điều về tuổi tác và thứ tự ưu tiên của đoạn mã. Các nút đến từ một free list toàn cục được nạp thêm theo từng khối 64, không an toàn luồng, và điều đó ổn vì chỉ một luồng có thể dùng nó. Mỗi nút sở hữu hai <code>unordered_set</code> và một callback cấp phát trên heap, khá nặng, nhưng graph không bao giờ được dựng. Còn <code>freeAll()</code>, hàm lẽ ra trả các khối nhớ về, không bao giờ được gọi. Một backend không bao giờ được chạy thử sẽ trôi dạt: không ai để ý chi phí, lỗi chính tả hay thứ tự bị đảo của nó.</p>
+      </div>
+
+      <h2 id="b-balance"><span class="sec-num">1.B.6</span><span data-lang="en" class="lang-active">Static shares versus stealing</span><span data-lang="ja" >固定の取り分か、盗み合いか</span><span data-lang="vi">Chia phần cố định hay để worker lấy trộm việc</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Back to the one caller. Listing 1.18 mixes two scheduling strategies: the device thread takes a <em>fixed</em> share computed up front, while the rest goes to a work-stealing scheduler that balances <em>dynamically</em>. The table in §1.7.2 assumed equal-cost buffers. Real command buffers are not equal: one may hold the opaque pass of the whole scene, another a few UI quads.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: one heavy buffer</p>
+          <p>Ten buffers, four workers, as in Figure 1.12, but CB 0 takes 5 ms to drain and the others 1 ms each.</p>
+          <ul>
+            <li><strong>As written:</strong> the device thread takes CB 0, 1, 2, that is 5 + 1 + 1 = <strong>7 ms</strong>. The workers share seven 1 ms buffers and are done after about 2 ms, then idle for 5 ms. The barrier opens at 7 ms.</li>
+            <li><strong>Device thread takes only CB 0</strong> (share of 1): 5 ms on the device thread; nine buffers over four workers take about 3 ms. The barrier opens at <strong>5 ms</strong>.</li>
+            <li><strong>Everything stealable</strong>, with the device thread joining in as a fifth worker: the heavy buffer still takes 5 ms on whoever picks it up, but the other four threads absorb the nine light ones in about 2.25 ms. Again <strong>5 ms</strong>, and it no longer depends on where the heavy buffer sits in the array.</li>
+          </ul>
+          <p>Five milliseconds is the floor: no split can beat the single largest item. But the fixed share can push the result well above that floor, and by how much depends on the order of the array, which the pipeline does not control.</p>
+        </div>
+      </div><div data-lang="ja" >
+        <p>唯一の呼び出し元に戻ろう。リスト 1.18 は二つのスケジューリング戦略を混ぜている。デバイススレッドは前もって計算された<em>固定の</em>取り分を取り、残りは<em>動的に</em>負荷を分散するワークスティーリングのスケジューラに渡される。§1.7.2 の表は、コストの等しいバッファを前提にしていた。現実のコマンドバッファは等しくない。シーン全体の不透明パスを抱えるものもあれば、UI の四角形が数枚だけのものもある。</p>
+        <div class="worked">
+          <p class="worked-title">具体例:重いバッファが一つ</p>
+          <p>図 1.12 と同じくバッファ 10 個、ワーカー 4 本だが、CB 0 を空にするのに 5 ms、他はそれぞれ 1 ms かかるとする。</p>
+          <ul>
+            <li><strong>書かれたとおり:</strong>デバイススレッドが CB 0, 1, 2 を取るので 5 + 1 + 1 = <strong>7 ms</strong>。ワーカーは 1 ms のバッファ七つを分け合って約 2 ms で終わり、その後 5 ms 遊ぶ。バリアが開くのは 7 ms。</li>
+            <li><strong>デバイススレッドは CB 0 だけを取る</strong>(取り分 1):デバイススレッドで 5 ms。九つのバッファを四つのワーカーでこなすと約 3 ms。バリアが開くのは <strong>5 ms</strong>。</li>
+            <li><strong>すべて盗み合い可能</strong>で、デバイススレッドも五人目のワーカーとして加わる:重いバッファは拾った者のところでやはり 5 ms かかるが、残り四つのスレッドが軽い九つを約 2.25 ms で吸収する。やはり <strong>5 ms</strong> で、しかも重いバッファが配列のどこにあるかに左右されなくなる。</li>
+          </ul>
+          <p>5 ミリ秒が下限である。どんな分け方も、最大の一項目には勝てない。しかし固定の取り分は結果をその下限よりかなり上に押し上げうるし、どれだけ押し上げるかは配列の順序次第で、それはパイプラインが制御していない。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Quay về nơi gọi duy nhất. Listing 1.18 trộn hai chiến lược lập lịch: luồng thiết bị nhận một phần <em>cố định</em> được tính từ đầu, còn phần còn lại giao cho một bộ lập lịch work-stealing cân bằng <em>động</em>. Bảng ở §1.7.2 giả sử các buffer tốn công như nhau. Command buffer thật thì không: một cái có thể chứa pass opaque của cả scene, cái khác chỉ vài quad giao diện.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một buffer nặng</p>
+          <p>Mười buffer, bốn worker, như ở Hình 1.12, nhưng CB 0 tốn 5 ms để xả và mỗi cái còn lại 1 ms.</p>
+          <ul>
+            <li><strong>Như mã hiện tại:</strong> luồng thiết bị nhận CB 0, 1, 2, tức 5 + 1 + 1 = <strong>7 ms</strong>. Các worker chia nhau bảy buffer 1 ms và xong sau khoảng 2 ms, rồi ngồi không 5 ms. Rào chắn mở ở 7 ms.</li>
+            <li><strong>Luồng thiết bị chỉ nhận CB 0</strong> (phần bằng 1): 5 ms trên luồng thiết bị; chín buffer chia cho bốn worker mất khoảng 3 ms. Rào chắn mở ở <strong>5 ms</strong>.</li>
+            <li><strong>Mọi thứ đều lấy trộm được</strong>, với luồng thiết bị tham gia như worker thứ năm: buffer nặng vẫn tốn 5 ms trên luồng nào nhặt được nó, nhưng bốn luồng kia hấp thụ chín buffer nhẹ trong khoảng 2,25 ms. Vẫn <strong>5 ms</strong>, và giờ không còn phụ thuộc vào vị trí của buffer nặng trong mảng.</li>
+          </ul>
+          <p>Năm mili giây là mức sàn: không cách chia nào thắng được món việc lớn nhất. Nhưng phần cố định có thể đẩy kết quả lên cao hơn mức sàn khá nhiều, và cao bao nhiêu thì phụ thuộc vào thứ tự của mảng, thứ mà pipeline không kiểm soát.</p>
+        </div>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 262" role="img" aria-label="Fixed share versus stealing with one heavy buffer">
+          <g class="t-mono t-s t-muted">
+            <text x="130" y="20" text-anchor="middle">0</text><text x="205" y="20" text-anchor="middle">1</text><text x="280" y="20" text-anchor="middle">2</text><text x="355" y="20" text-anchor="middle">3</text><text x="430" y="20" text-anchor="middle">4</text><text x="505" y="20" text-anchor="middle">5</text><text x="580" y="20" text-anchor="middle">6</text><text x="655" y="20" text-anchor="middle">7 ms</text>
+          </g>
+          <rect class="c-dev" x="130" y="34" width="375" height="20" rx="3"/><rect class="c-dev" x="505" y="34" width="75" height="20" rx="3"/><rect class="c-dev" x="580" y="34" width="75" height="20" rx="3"/>
+          <rect class="c-wrk" x="130" y="58" width="75" height="14" rx="2"/><rect class="c-wrk" x="205" y="58" width="75" height="14" rx="2"/>
+          <rect class="c-wrk" x="130" y="76" width="75" height="14" rx="2"/><rect class="c-wrk" x="205" y="76" width="75" height="14" rx="2"/>
+          <rect class="c-wrk" x="130" y="94" width="75" height="14" rx="2"/><rect class="c-wrk" x="205" y="94" width="75" height="14" rx="2"/>
+          <rect class="c-wrk" x="130" y="112" width="75" height="14" rx="2"/>
+          <path class="ln-warn" d="M655,28 V130"/>
+          <text class="t-mono t-s" x="317.5" y="48" text-anchor="middle">CB 0 (5 ms)</text><text class="t-mono t-s" x="542.5" y="48" text-anchor="middle">CB 1</text><text class="t-mono t-s" x="617.5" y="48" text-anchor="middle">CB 2</text>
+          <rect class="c-dev" x="130" y="156" width="375" height="20" rx="3"/>
+          <rect class="c-wrk" x="130" y="180" width="75" height="14" rx="2"/><rect class="c-wrk" x="205" y="180" width="75" height="14" rx="2"/><rect class="c-wrk" x="280" y="180" width="75" height="14" rx="2"/>
+          <rect class="c-wrk" x="130" y="198" width="75" height="14" rx="2"/><rect class="c-wrk" x="205" y="198" width="75" height="14" rx="2"/>
+          <rect class="c-wrk" x="130" y="216" width="75" height="14" rx="2"/><rect class="c-wrk" x="205" y="216" width="75" height="14" rx="2"/>
+          <rect class="c-wrk" x="130" y="234" width="75" height="14" rx="2"/><rect class="c-wrk" x="205" y="234" width="75" height="14" rx="2"/>
+          <path class="ln-acc" d="M505,150 V252"/>
+          <text class="t-mono t-s" x="317.5" y="170" text-anchor="middle">CB 0 (5 ms)</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="10" y="48">as written</text>
+            <text class="t-s t-muted" x="10" y="92">4 workers</text>
+            <text class="t-s t-muted" x="298.75" y="100">idle for 5 ms</text>
+            <text class="t-b t-s" x="10" y="146">device takes 1</text>
+            <text class="t-b t-s" x="10" y="170">device</text>
+            <text class="t-s t-muted" x="10" y="214">4 workers</text>
+            <text class="t-s t-acc" x="512.5" y="214">barrier at 5 ms</text>
+            <text class="t-s t-warn" x="542.5" y="120" text-anchor="middle">barrier at 7 ms</text>
+          </g><g data-lang="ja" >
+            <text class="t-b t-s" x="10" y="48">書かれたとおり</text>
+            <text class="t-s t-muted" x="10" y="92">ワーカー ×4</text>
+            <text class="t-s t-muted" x="298.75" y="100">5 ms アイドル</text>
+            <text class="t-b t-s" x="10" y="146">デバイスは 1 つ</text>
+            <text class="t-b t-s" x="10" y="170">デバイス</text>
+            <text class="t-s t-muted" x="10" y="214">ワーカー ×4</text>
+            <text class="t-s t-acc" x="512.5" y="214">バリア 5 ms</text>
+            <text class="t-s t-warn" x="542.5" y="120" text-anchor="middle">バリア 7 ms</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="10" y="48">như mã hiện tại</text>
+            <text class="t-s t-muted" x="10" y="92">4 worker</text>
+            <text class="t-s t-muted" x="298.75" y="100">rảnh 5 ms</text>
+            <text class="t-b t-s" x="10" y="146">thiết bị nhận 1</text>
+            <text class="t-b t-s" x="10" y="170">thiết bị</text>
+            <text class="t-s t-muted" x="10" y="214">4 worker</text>
+            <text class="t-s t-acc" x="512.5" y="214">rào chắn ở 5 ms</text>
+            <text class="t-s t-warn" x="542.5" y="120" text-anchor="middle">rào chắn ở 7 ms</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.B.3: The same ten buffers with one heavy one. A fixed share of 3 for the device thread costs 2 ms of pure waiting.</span><span data-lang="ja" >図 1.B.3:重いものが一つ混じった同じ十個のバッファ。デバイススレッドの固定の取り分 3 は、純粋な待ち時間 2 ms を生む。</span><span data-lang="vi">Hình 1.B.3: Cùng mười buffer, có một cái nặng. Phần cố định bằng 3 cho luồng thiết bị tốn 2 ms chờ đợi thuần túy.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>If you build a job system for your own engine, the lessons from this one are short:</p>
+        <ul>
+          <li><strong>Compile-time selection is fine; check the convention.</strong> A <code>static_assert</code> or a C++20 concept stating the required members would catch drift in backends nobody builds.</li>
+          <li><strong>Decide ownership of callables once, in the interface.</strong> “The graph stores a copy of every function it is given” is one sentence of documentation that would have prevented the TBB bug.</li>
+          <li><strong>Let the caller join the pool instead of taking a fixed share.</strong> Most schedulers offer this (Taskflow’s <code>corun</code>, TBB’s <code>wait_for_all</code>), and it removes the guesswork about who counts as a thread.</li>
+          <li><strong>Do the arithmetic in signed or check before subtracting</strong> when a count can be small.</li>
+          <li><strong>Run every backend in CI.</strong> Code that ships but never runs is where the reversed order and the dangling reference live.</li>
+        </ul>
+      </div><div data-lang="ja" >
+        <p>自分のエンジンのためにジョブシステムを作るなら、このジョブシステムからの教訓は短い:</p>
+        <ul>
+          <li><strong>コンパイル時の選択はよい。ただし慣習を検査せよ。</strong>必要なメンバを述べる <code>static_assert</code> や C++20 のコンセプトがあれば、誰もビルドしないバックエンドの漂流を捕まえられる。</li>
+          <li><strong>呼び出し可能オブジェクトの所有権は、インターフェースで一度だけ決めよ。</strong>「グラフは渡されたすべての関数のコピーを保存する」という一文のドキュメントがあれば、TBB のバグは防げた。</li>
+          <li><strong>呼び出し側には、固定の取り分を取らせるのではなくプールに加わらせよ。</strong>ほとんどのスケジューラはこれを提供している(Taskflow の <code>corun</code>、TBB の <code>wait_for_all</code>)。誰をスレッドとして数えるかという当て推量がなくなる。</li>
+          <li><strong>個数が小さくなりうるときは、符号付きで計算するか、減算の前に確認せよ。</strong></li>
+          <li><strong>すべてのバックエンドを CI で動かせ。</strong>出荷されるのに一度も動かないコードこそ、逆転した順序や宙ぶらりんの参照が住みつく場所である。</li>
+        </ul>
+</div>
+      <div data-lang="vi">
+        <p>Nếu bạn dựng job system cho engine của mình, bài học từ cái này khá ngắn:</p>
+        <ul>
+          <li><strong>Chọn lúc biên dịch là ổn; hãy kiểm tra quy ước.</strong> Một <code>static_assert</code> hoặc một concept C++20 nêu rõ các thành viên bắt buộc sẽ bắt được sự trôi dạt ở những backend không ai build.</li>
+          <li><strong>Quyết định quyền sở hữu callable một lần, ngay trong giao diện.</strong> “Graph lưu một bản sao của mọi hàm được đưa cho nó” là một câu tài liệu đủ để ngăn lỗi của TBB.</li>
+          <li><strong>Để luồng gọi tham gia pool thay vì nhận một phần cố định.</strong> Phần lớn bộ lập lịch đều có tính năng này (<code>corun</code> của Taskflow, <code>wait_for_all</code> của TBB), và nó xóa bỏ việc đoán xem ai được tính là một luồng.</li>
+          <li><strong>Tính bằng số có dấu, hoặc kiểm tra trước khi trừ</strong>, khi một số đếm có thể nhỏ.</li>
+          <li><strong>Chạy mọi backend trong CI.</strong> Mã được phát hành nhưng không bao giờ chạy là nơi thứ tự bị đảo và tham chiếu treo trú ngụ.</li>
+        </ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="01a-message-macros.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span data-lang="en" class="lang-active">1.A · The Message Macros, Up Close</span><span data-lang="ja">1.A · メッセージマクロを詳しく</span><span data-lang="vi">1.A · Cận Cảnh Các Macro Thông Điệp</span>
+        </a>
+        <a href="01c-thread-pools.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span data-lang="en" class="lang-active">1.C · Thread Pools</span><span data-lang="ja">1.C · スレッドプール</span><span data-lang="vi">1.C · Thread Pool</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Original writing based on reading the open-source Cocos Engine (v3.8.8, MIT licence). Code excerpts are shortened for teaching; refer to the engine source for the exact wording.</p>
+<p data-lang="ja">オープンソースの Cocos Engine(v3.8.8、MIT ライセンス)のソースを読んで書き下ろした文章です。コードの抜粋は説明のために短縮しています。正確な内容はエンジンのソースを参照してください。</p>
+<p data-lang="vi">Nội dung viết mới, dựa trên việc đọc mã nguồn mở của Cocos Engine (v3.8.8, giấy phép MIT). Các đoạn mã trích dẫn đã được rút gọn để giảng giải; hãy đối chiếu với mã nguồn engine để có nội dung chính xác.</p>
+    <p>
+      <a href="https://github.com/cocos/cocos-engine" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Cocos Engine on GitHub</span><span data-lang="ja">GitHub の Cocos Engine</span><span data-lang="vi">Cocos Engine trên GitHub</span></a>
+      &nbsp;·&nbsp;
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

@@ -58,52 +58,52 @@
       <h1>A quick look at Tracy Profiler</h1>
 
       <div lang="en">
-<p>Tracy is a real-time, nanosecond resolution <em>hybrid frame and sampling profiler</em> that you can use for remote or embedded telemetry of games and other applications. It can profile CPU<sup><a class="footnote-ref" id="ref-fn-9-1" href="#fn-9-1">1</a></sup>, GPU<sup><a class="footnote-ref" id="ref-fn-9-2" href="#fn-9-2">2</a></sup>, memory allocations, locks, context switches, automatically attribute screenshots to captured frames, and much more.</p>
-<p>While Tracy can perform statistical analysis of sampled call stack data, just like other <em>statistical profilers</em> (such as VTune, perf, or Very Sleepy), it mainly focuses on manual markup of the source code. Such markup allows frame-by-frame inspection of the program execution. For example, you will be able to see exactly which functions are called, how much time they require, and how they interact with each other in a multi-threaded environment. In contrast, the statistical analysis may show you the hot spots in your code, but it cannot accurately pinpoint the underlying cause for semi-random frame stutter that may occur every couple of seconds.</p>
-<p>Even though Tracy targets <em>frame</em> profiling, with the emphasis on analysis of <em>frame time</em> in real-time applications (i.e. games), it does work with utilities that do not employ the concept of a frame. There’s nothing that would prohibit the profiling of, for example, a compression tool or an event-driven UI application.</p>
-<p>You may think of Tracy as the RAD Telemetry plus Intel VTune, on overdrive.</p>
-<h2 id="1-1-real-time">1.1 Real-time</h2>
-<p>The concept of Tracy being a real-time profiler may be explained in a couple of different ways:</p>
+<p data-page="9">Tracy is a real-time, nanosecond resolution <em>hybrid frame and sampling profiler</em> that you can use for remote or embedded telemetry of games and other applications. It can profile CPU<sup><a class="footnote-ref" id="ref-fn-9-1" href="#fn-9-1">1</a></sup>, GPU<sup><a class="footnote-ref" id="ref-fn-9-2" href="#fn-9-2">2</a></sup>, memory allocations, locks, context switches, automatically attribute screenshots to captured frames, and much more.</p>
+<p data-page="9">While Tracy can perform statistical analysis of sampled call stack data, just like other <em>statistical profilers</em> (such as VTune, perf, or Very Sleepy), it mainly focuses on manual markup of the source code. Such markup allows frame-by-frame inspection of the program execution. For example, you will be able to see exactly which functions are called, how much time they require, and how they interact with each other in a multi-threaded environment. In contrast, the statistical analysis may show you the hot spots in your code, but it cannot accurately pinpoint the underlying cause for semi-random frame stutter that may occur every couple of seconds.</p>
+<p data-page="9">Even though Tracy targets <em>frame</em> profiling, with the emphasis on analysis of <em>frame time</em> in real-time applications (i.e. games), it does work with utilities that do not employ the concept of a frame. There’s nothing that would prohibit the profiling of, for example, a compression tool or an event-driven UI application.</p>
+<p data-page="9">You may think of Tracy as the RAD Telemetry plus Intel VTune, on overdrive.</p>
+<h2 id="1-1-real-time" data-page="9">1.1 Real-time</h2>
+<p data-page="9">The concept of Tracy being a real-time profiler may be explained in a couple of different ways:</p>
 <ol>
   <li>The profiled application is not slowed down by profiling<sup><a class="footnote-ref" id="ref-fn-9-3" href="#fn-9-3">3</a></sup>. The act of recording a profiling event has virtually zero cost – it only takes a few nanoseconds. Even on low-power mobile devices, execution speed has no noticeable impact.</li>
   <li>The profiler itself works in real-time, without the need to process collected data in a complex way. Actually, it is pretty inefficient in how it works because it recalculates the data it presents each frame anew. And yet, it can run at 60 frames per second.</li>
   <li>The profiler has full functionality when the profiled application runs and the data is still collected. You may interact with your application and immediately switch to the profiler when a performance drop occurs.</li>
 </ol>
-<h2 id="1-2-nanosecond-resolution">1.2 Nanosecond resolution</h2>
-<p>It is hard to imagine how long a nanosecond is. One good analogy is to compare it with a measure of length. Let’s say that one second is one meter (the average doorknob is at the height of one meter).</p>
-<p>One millisecond (1/1000 of a second) would be then the length of a millimeter. The average size of a red ant or the width of a pencil is 5 or 6 mm. A modern game running at 60 frames per second has only 16 ms to update the game world and render the entire scene.</p>
-<p>One microsecond (1/1000 of a millisecond) in our comparison equals one micron. The diameter of a typical bacterium ranges from 1 to 10 microns. The diameter of a red blood cell or width of a strand of spider web silk is about 7 μm.</p>
-<p>And finally, one nanosecond (1/1000 of a microsecond) would be one nanometer. The modern microprocessor transistor gate, the width of the DNA helix, or the thickness of a cell membrane are in the range of 5 nm. In one ns the light can travel only 30 cm.</p>
-<p>Tracy can achieve single-digit nanosecond measurement resolution due to usage of hardware timing mechanisms on the x86 and ARM architectures<sup><a class="footnote-ref" id="ref-fn-10-4" href="#fn-10-4">4</a></sup>. Other profilers may rely on the timers provided by the operating system, which do have significantly reduced resolution (about 300 ns – 1 μs). This is enough to hide the subtle impact of cache access optimization, etc.</p>
-<h4 id="1-2-1-timer-accuracy">1.2.1 Timer accuracy</h4>
-<p>You may wonder why it is vital to have a genuinely high resolution timer<sup><a class="footnote-ref" id="ref-fn-10-5" href="#fn-10-5">5</a></sup>. After all, you only want to profile functions with long execution times and not some short-lived procedures that have no impact on the application’s run time.</p>
-<p>It is wrong to think so. Optimizing a function to execute in 430 ns, instead of 535 ns (note that there is only a 100 ns difference) results in 14 ms savings if the function is executed 18000 times<sup><a class="footnote-ref" id="ref-fn-10-6" href="#fn-10-6">6</a></sup>. It may not seem like a big number, but this is how much time there is to render a complete frame in a 60 FPS game. Imagine that this is your particle processing loop.</p>
-<p>You also need to understand how timer precision is reflected in measurement errors. Take a look at figure 1. There you can see three discrete timer tick events, which increase the value reported by the timer by 300 ns. You can also see four readings of time ranges, marked <em>𝐴</em><sub>1</sub>, <em>𝐴</em><sub>2</sub>; <em>𝐵</em><sub>1</sub>, <em>𝐵</em><sub>2</sub>; <em>𝐶</em><sub>1</sub>, <em>𝐶</em><sub>2</sub> and <em>𝐷</em><sub>1</sub>, <em>𝐷</em><sub>2</sub>.</p>
-<figure class="table-wrap figure-img">
+<h2 id="1-2-nanosecond-resolution" data-page="9">1.2 Nanosecond resolution</h2>
+<p data-page="9">It is hard to imagine how long a nanosecond is. One good analogy is to compare it with a measure of length. Let’s say that one second is one meter (the average doorknob is at the height of one meter).</p>
+<p data-page="9">One millisecond (1/1000 of a second) would be then the length of a millimeter. The average size of a red ant or the width of a pencil is 5 or 6 mm. A modern game running at 60 frames per second has only 16 ms to update the game world and render the entire scene.</p>
+<p data-page="9">One microsecond (1/1000 of a millisecond) in our comparison equals one micron. The diameter of a typical bacterium ranges from 1 to 10 microns. The diameter of a red blood cell or width of a strand of spider web silk is about 7 μm.</p>
+<p data-page="9">And finally, one nanosecond (1/1000 of a microsecond) would be one nanometer. The modern microprocessor transistor gate, the width of the DNA helix, or the thickness of a cell membrane are in the range of 5 nm. In one ns the light can travel only 30 cm.</p>
+<p data-page="10">Tracy can achieve single-digit nanosecond measurement resolution due to usage of hardware timing mechanisms on the x86 and ARM architectures<sup><a class="footnote-ref" id="ref-fn-10-4" href="#fn-10-4">4</a></sup>. Other profilers may rely on the timers provided by the operating system, which do have significantly reduced resolution (about 300 ns – 1 μs). This is enough to hide the subtle impact of cache access optimization, etc.</p>
+<h4 id="1-2-1-timer-accuracy" data-page="10">1.2.1 Timer accuracy</h4>
+<p data-page="10">You may wonder why it is vital to have a genuinely high resolution timer<sup><a class="footnote-ref" id="ref-fn-10-5" href="#fn-10-5">5</a></sup>. After all, you only want to profile functions with long execution times and not some short-lived procedures that have no impact on the application’s run time.</p>
+<p data-page="10">It is wrong to think so. Optimizing a function to execute in 430 ns, instead of 535 ns (note that there is only a 100 ns difference) results in 14 ms savings if the function is executed 18000 times<sup><a class="footnote-ref" id="ref-fn-10-6" href="#fn-10-6">6</a></sup>. It may not seem like a big number, but this is how much time there is to render a complete frame in a 60 FPS game. Imagine that this is your particle processing loop.</p>
+<p data-page="10">You also need to understand how timer precision is reflected in measurement errors. Take a look at figure 1. There you can see three discrete timer tick events, which increase the value reported by the timer by 300 ns. You can also see four readings of time ranges, marked <em>𝐴</em><sub>1</sub>, <em>𝐴</em><sub>2</sub>; <em>𝐵</em><sub>1</sub>, <em>𝐵</em><sub>2</sub>; <em>𝐶</em><sub>1</sub>, <em>𝐶</em><sub>2</sub> and <em>𝐷</em><sub>1</sub>, <em>𝐷</em><sub>2</sub>.</p>
+<figure class="table-wrap figure-img" data-page="10" data-pos="450,537">
   <img src="../images/p010-2.png" alt="Figure 1: Low precision (300 ns) timer. Discrete timer ticks are indicated by the icon." width="570" height="131" loading="lazy">
   <figcaption class="figure-caption"><strong>Figure 1:</strong> <em>Low precision (300 ns) timer. Discrete timer ticks are indicated by the</em> <img class="inline-icon" src="../images/p010-4.png" alt=""> <em>icon.</em></figcaption>
 </figure>
-<p>Now let’s take a look at the timer readings.</p>
+<p data-page="10">Now let’s take a look at the timer readings.</p>
 <ul>
   <li>The <em>𝐴</em> and <em>𝐷</em> ranges both take a very short amount of time (10 ns), but the <em>𝐴</em> range is reported as 300 ns, and the <em>𝐷</em> range is reported as 0 ns.</li>
   <li>The <em>𝐵</em> range takes a considerable amount of time (590 ns), but according to the timer readings, it took the same time (300 ns) as the short lived <em>𝐴</em> range.</li>
   <li>The <em>𝐶</em> range (610 ns) is only 20 ns longer than the <em>𝐵</em> range, but it is reported as 900 ns, a 600 ns difference!</li>
 </ul>
-<p>Here, you can see why using a high-precision timer is essential. While there is no escape from the measurement errors, a profiler can reduce their impact by increasing the timer accuracy.</p>
-<h2 id="1-3-frame-profiler">1.3 Frame profiler</h2>
-<p>Tracy aims to give you an understanding of the inner workings of a tight loop of a game (or any other kind of interactive application). That’s why it slices the execution time of a program using the <em>frame</em><sup><a class="footnote-ref" id="ref-fn-10-7" href="#fn-10-7">7</a></sup> as a basic work-unit<sup><a class="footnote-ref" id="ref-fn-10-8" href="#fn-10-8">8</a></sup>. The most interesting frames are the ones that took longer than the allocated time, producing visible hitches in the on-screen animation. Tracy allows inspection of such misbehavior.</p>
-<h2 id="1-4-sampling-profiler">1.4 Sampling profiler</h2>
-<p>Tracy can periodically sample what the profiled application is doing, which provides detailed performance information at the source line/assembly instruction level. This can give you a deep understanding of how the processor executes the program. Using this information, you can get a coarse view at the call stacks, fine-tune your algorithms, or even “steal” an optimization performed by one compiler and make it available for the others.</p>
-<p>On some platforms, it is possible to sample the hardware performance counters, which will give you information not only <em>where</em> your program is running slowly, but also <em>why</em>.</p>
-<h2 id="1-5-remote-or-embedded-telemetry">1.5 Remote or embedded telemetry</h2>
-<p>Tracy uses the client-server model to enable a wide range of use-cases (see figure 2). For example, you may profile a game on a mobile phone over the wireless connection, with the profiler running on a desktop computer. Or you can run the client and server on the same machine, using a localhost connection. It is also possible to embed the visualization front-end in the profiled application, making the profiling self-contained<sup><a class="footnote-ref" id="ref-fn-11-9" href="#fn-11-9">9</a></sup>.</p>
-<figure class="table-wrap figure-img">
+<p data-page="10">Here, you can see why using a high-precision timer is essential. While there is no escape from the measurement errors, a profiler can reduce their impact by increasing the timer accuracy.</p>
+<h2 id="1-3-frame-profiler" data-page="10">1.3 Frame profiler</h2>
+<p data-page="10">Tracy aims to give you an understanding of the inner workings of a tight loop of a game (or any other kind of interactive application). That’s why it slices the execution time of a program using the <em>frame</em><sup><a class="footnote-ref" id="ref-fn-10-7" href="#fn-10-7">7</a></sup> as a basic work-unit<sup><a class="footnote-ref" id="ref-fn-10-8" href="#fn-10-8">8</a></sup>. The most interesting frames are the ones that took longer than the allocated time, producing visible hitches in the on-screen animation. Tracy allows inspection of such misbehavior.</p>
+<h2 id="1-4-sampling-profiler" data-page="11">1.4 Sampling profiler</h2>
+<p data-page="11">Tracy can periodically sample what the profiled application is doing, which provides detailed performance information at the source line/assembly instruction level. This can give you a deep understanding of how the processor executes the program. Using this information, you can get a coarse view at the call stacks, fine-tune your algorithms, or even “steal” an optimization performed by one compiler and make it available for the others.</p>
+<p data-page="11">On some platforms, it is possible to sample the hardware performance counters, which will give you information not only <em>where</em> your program is running slowly, but also <em>why</em>.</p>
+<h2 id="1-5-remote-or-embedded-telemetry" data-page="11">1.5 Remote or embedded telemetry</h2>
+<p data-page="11">Tracy uses the client-server model to enable a wide range of use-cases (see figure 2). For example, you may profile a game on a mobile phone over the wireless connection, with the profiler running on a desktop computer. Or you can run the client and server on the same machine, using a localhost connection. It is also possible to embed the visualization front-end in the profiled application, making the profiling self-contained<sup><a class="footnote-ref" id="ref-fn-11-9" href="#fn-11-9">9</a></sup>.</p>
+<figure class="table-wrap figure-img" data-page="11" data-pos="429,550">
   <img src="../images/p011-3.png" alt="Figure 2: Client-server model." width="621" height="182" loading="lazy">
   <figcaption class="figure-caption"><strong>Figure 2:</strong> <em>Client-server model.</em></figcaption>
 </figure>
-<p>In Tracy terminology, the profiled application is a <em>client</em>, and the profiler itself is a <em>server</em>. It was named this way because the client is a thin layer that just collects events and sends them for processing and long-term storage on the server. The fact that the server needs to connect to the client to begin the profiling session may be a bit confusing at first.</p>
-<h2 id="1-6-why-tracy">1.6 Why Tracy?</h2>
-<p>You may wonder why you should use Tracy when so many other profilers are available. Here are some arguments:</p>
+<p data-page="11">In Tracy terminology, the profiled application is a <em>client</em>, and the profiler itself is a <em>server</em>. It was named this way because the client is a thin layer that just collects events and sends them for processing and long-term storage on the server. The fact that the server needs to connect to the client to begin the profiling session may be a bit confusing at first.</p>
+<h2 id="1-6-why-tracy" data-page="11">1.6 Why Tracy?</h2>
+<p data-page="11">You may wonder why you should use Tracy when so many other profilers are available. Here are some arguments:</p>
 <ul>
   <li>Tracy is free and open-source (BSD license), while RAD Telemetry costs about $8000 per year.</li>
   <li>Tracy provides out-of-the-box Lua bindings. It has been successfully integrated with other native and interpreted languages (Rust, Arma scripting language) using the C API (see chapter 3.14 for reference).</li>
@@ -116,13 +116,13 @@
   <li>Tracy doesn’t require manual markup of interesting areas in your code to start profiling. Instead, you may rely on automated call stack sampling and add instrumentation later when you know where it’s needed.</li>
   <li>Tracy provides a mapping of source code to the assembly, with detailed information about the cost of executing each instruction on the CPU.</li>
 </ul>
-<h2 id="1-7-performance-impact">1.7 Performance impact</h2>
-<p>Let’s profile an example application to check how much slowdown is introduced by using Tracy. For this purpose we have used etcpak<sup><a class="footnote-ref" id="ref-fn-12-10" href="#fn-12-10">10</a></sup>. The input data was a 16384 × 16384 pixels test image, and the 4 × 4 pixel block compression function was selected to be instrumented. The image was compressed on 12 parallel threads, and the timing data represents a mean compression time of a single image.</p>
-<p>The results are presented in table 1. Dividing the average of run time differences (37.7 ms) by the count of captured zones per single image (16<em>,</em>777<em>,</em>216) shows us that the impact of profiling is only 2.25 ns per zone (this includes two events: start and end of a zone).</p>
-<div class="table-wrap"><table class="data-table"><caption><strong>Table 1:</strong> <em>Zone capture time cost.</em></caption><thead><tr><th><strong>Mode</strong></th><th><strong>Zones (total)</strong></th><th><strong>Zones (single image)</strong></th><th><strong>Clean run</strong></th><th><strong>Profiling run</strong></th><th><strong>Difference</strong></th></tr></thead><tbody><tr><td>ETC1</td><td>201<em>,</em>326<em>,</em>592</td><td>16<em>,</em>777<em>,</em>216</td><td>110.9 ms</td><td>148.2 ms</td><td>+37.3 ms</td></tr><tr><td>ETC2</td><td>201<em>,</em>326<em>,</em>592</td><td>16<em>,</em>777<em>,</em>216</td><td>212.4 ms</td><td>250.5 ms</td><td>+38.1 ms</td></tr></tbody></table></div>
-<h4 id="1-7-1-assembly-analysis">1.7.1 Assembly analysis</h4>
-<p>To see how Tracy achieves such small overhead (only 2.25 ns), let’s take a look at the assembly. The following x64 code is responsible for logging the start of a zone. Do note that it is generated by compiling fully portable C++.</p>
-<pre><code>mov          byte ptr [rsp+0C0h],1            ; store zone activity information
+<h2 id="1-7-performance-impact" data-page="12">1.7 Performance impact</h2>
+<p data-page="12">Let’s profile an example application to check how much slowdown is introduced by using Tracy. For this purpose we have used etcpak<sup><a class="footnote-ref" id="ref-fn-12-10" href="#fn-12-10">10</a></sup>. The input data was a 16384 × 16384 pixels test image, and the 4 × 4 pixel block compression function was selected to be instrumented. The image was compressed on 12 parallel threads, and the timing data represents a mean compression time of a single image.</p>
+<p data-page="12">The results are presented in table 1. Dividing the average of run time differences (37.7 ms) by the count of captured zones per single image (16<em>,</em>777<em>,</em>216) shows us that the impact of profiling is only 2.25 ns per zone (this includes two events: start and end of a zone).</p>
+<div class="table-wrap" data-page="12" data-pos="382,446"><table class="data-table math-table"><caption><strong>Table 1:</strong> <em>Zone capture time cost.</em></caption><thead><tr><th><strong>Mode</strong></th><th class="num"><strong>Zones (total)</strong></th><th class="num"><strong>Zones (single image)</strong></th><th><strong>Clean run</strong></th><th><strong>Profiling run</strong></th><th><strong>Difference</strong></th></tr></thead><tbody><tr><td>ETC1</td><td class="num">201<em>,</em>326<em>,</em>592</td><td class="num">16<em>,</em>777<em>,</em>216</td><td>110.9 ms</td><td>148.2 ms</td><td>+37.3 ms</td></tr><tr><td>ETC2</td><td class="num">201<em>,</em>326<em>,</em>592</td><td class="num">16<em>,</em>777<em>,</em>216</td><td>212.4 ms</td><td>250.5 ms</td><td>+38.1 ms</td></tr></tbody></table></div>
+<h4 id="1-7-1-assembly-analysis" data-page="12">1.7.1 Assembly analysis</h4>
+<p data-page="12">To see how Tracy achieves such small overhead (only 2.25 ns), let’s take a look at the assembly. The following x64 code is responsible for logging the start of a zone. Do note that it is generated by compiling fully portable C++.</p>
+<pre data-page="12"><code>mov          byte ptr [rsp+0C0h],1            ; store zone activity information
 mov          r15d,28h
 mov          rax,qword ptr gs:[58h]           ; TLS
 mov          r14,qword ptr [rax]              ; queue address
@@ -145,11 +145,11 @@ lea          rax,[__tracy_source_location]   ; static struct address
 mov          qword ptr [rbx+9],rax            ; write source location data
 lea          rax,[rbp+1]                       ; increment buffer counter
 mov          qword ptr [rdi+28h],rax          ; write buffer counter</code></pre>
-<p>The second code block, responsible for ending a zone, is similar but smaller, as it can reuse some variables retrieved in the above code.</p>
-<h2 id="1-8-examples">1.8 Examples</h2>
-<p>To see how to integrate Tracy into your application, you may look at example programs in the <code>examples</code> directory. Looking at the commit history might be the best way to do that.</p>
-<h2 id="1-9-on-the-web">1.9 On the web</h2>
-<p>Tracy can be found at the following web addresses:</p>
+<p data-page="13">The second code block, responsible for ending a zone, is similar but smaller, as it can reuse some variables retrieved in the above code.</p>
+<h2 id="1-8-examples" data-page="13">1.8 Examples</h2>
+<p data-page="13">To see how to integrate Tracy into your application, you may look at example programs in the <code>examples</code> directory. Looking at the commit history might be the best way to do that.</p>
+<h2 id="1-9-on-the-web" data-page="13">1.9 On the web</h2>
+<p data-page="13">Tracy can be found at the following web addresses:</p>
 <ul>
   <li>Homepage – <code>https://github.com/wolfpld/tracy</code></li>
   <li>Bug tracker – <code>https://github.com/wolfpld/tracy/issues</code></li>
@@ -157,18 +157,18 @@ mov          qword ptr [rdi+28h],rax          ; write buffer counter</code></pre
   <li>Sponsoring development – <code>https://github.com/sponsors/wolfpld/</code></li>
   <li>Interactive demo – <code>https://tracy.nereid.pl/</code></li>
 </ul>
-<h4 id="1-9-1-binary-distribution">1.9.1 Binary distribution</h4>
-<p>Prebuilt binary releases of the profiler and the user manual can be found at <code>https://github.com/wolfpld/tracy/releases</code>. The following platforms are supported:</p>
+<h4 id="1-9-1-binary-distribution" data-page="13">1.9.1 Binary distribution</h4>
+<p data-page="13">Prebuilt binary releases of the profiler and the user manual can be found at <code>https://github.com/wolfpld/tracy/releases</code>. The following platforms are supported:</p>
 <ul>
   <li><strong>Windows</strong> – Requires the latest Visual C++ redistributable package to be installed.</li>
   <li><strong>macOS</strong> – Needs manual quarantine handling before any provided binary can be executed, e.g.:</li>
 </ul>
-<pre><code>xattr -d com.apple.quarantine tracy-profiler.app</code></pre>
-<p>Thanks, Tim Apple!</p>
+<pre data-page="13"><code>xattr -d com.apple.quarantine tracy-profiler.app</code></pre>
+<p data-page="13">Thanks, Tim Apple!</p>
 <ul>
   <li><strong>Linux</strong> – AppImage with Ubuntu 24.04 used as a baseline. Requires Wayland and an implementation of an XDG desktop portal to be installed.</li>
 </ul>
-<p>Development builds of binaries and the user manual are available as artifacts created by the automated continuous integration system on GitHub.</p>
+<p data-page="13">Development builds of binaries and the user manual are available as artifacts created by the automated continuous integration system on GitHub.</p>
 <div class="footnotes">
   <p id="fn-9-1"><sup>1</sup> Direct support is provided for C, C++, Lua, Python and Fortran integration. At the same time, third-party bindings to many other languages exist on the internet, such as Rust, Zig, C#, OCaml, Odin, etc. <a class="footnote-back" href="#ref-fn-9-1" aria-label="Back to text">↩</a></p>
   <p id="fn-9-2"><sup>2</sup> All major graphics/compute APIs: OpenGL, Vulkan, Direct3D 11/12, Metal, OpenCL, CUDA, WebGPU. <a class="footnote-back" href="#ref-fn-9-2" aria-label="Back to text">↩</a></p>

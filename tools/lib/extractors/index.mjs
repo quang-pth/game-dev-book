@@ -47,9 +47,9 @@ export function extractorFor(file) {
 // Post-processing shared by every format
 // ---------------------------------------------------------------------------
 
-// "Figure 1.2: …", "Fig. 3 – …", "Listing 4.1 …", "Hình 2: …", "図1.1 …", "表 2：…"
+// "Figure 1.2: …", "Fig. 3 – …", "Listing 4.1 …", "Hình 2: …", "図1.1 …", "表 2：…", appendix "Figure A.3 …"
 const CAPTION_RE =
-  /^\s*(?:figure|fig\.?|listing|diagram|chart|illustration|table|hình(?:\s+ảnh)?|bảng|sơ\s+đồ|biểu\s+đồ|図|表|图|圖)\s*[0-9IVX]+(?:[.\-–][0-9A-Za-z]+)*(?:\s*[:：.\-–—)]\s*|\s*$|[\s　])/i;
+  /^\s*(?:figure|fig\.?|listing|diagram|chart|illustration|table|hình(?:\s+ảnh)?|bảng|sơ\s+đồ|biểu\s+đồ|図|表|图|圖)\s*(?:[0-9IVX]+|[A-Z](?=[.\-–]\d))(?:[.\-–][0-9A-Za-z]+)*(?:\s*[:：.\-–—)]\s*|\s*$|[\s　])/i;
 
 const textOf = (html) =>
   html
@@ -140,7 +140,9 @@ export function attachCaptions(blocks) {
     const letters = textOf(cap.html).match(/\(([a-g])\)/g);
     if (after?.type === 'list' && after.ordered && after.items.length <= 3 && letters?.length) {
       let c = letters[letters.length - 1].charCodeAt(1);
-      if (after.items.every((it) => !/\([a-h]\)/.test(textOf(it)))) {
+      // (an item may hold the next labels itself, in order: "… y-axis. (c) A … x-axis.")
+      const inner = after.items.flatMap((it) => (textOf(it).match(/\(([a-h])\)/g) || []).map((m) => m.charCodeAt(1)));
+      if (inner.every((x, k) => x === c + 1 + after.items.length + k)) {
         b.caption += after.items.map((it) => ` (${String.fromCharCode(++c)}) ${it}`).join('');
         drop.add(after);
       }
@@ -180,14 +182,37 @@ export function attachCaptions(blocks) {
       if (group.slice(0, -1).some((g) => g.label)) return;
       group.forEach((g, i) => (g.label = parts[i]));
     });
+    // a lone "(a)" read under the last picture (whose own "(b)" is inside its image) belongs to
+    // the panel with that letter
+    const lone = /^\(([a-h])\)$/.exec(b.label || '');
+    const at = lone ? lone[1].charCodeAt(0) - 97 : -1;
+    if (at >= 0 && at < panels.length && panels.every((p) => !p.label)) {
+      panels[at].label = b.label;
+      delete b.label;
+    }
     const newRow = (p, k) => k > 0 && !!p.pos && !!all[k - 1].pos && (p.pos.page !== all[k - 1].pos.page || p.pos.y1 < all[k - 1].pos.y0 || p.pos.y0 > all[k - 1].pos.y1);
     b.panels = panels.map((p, k) => ({ file: p.file, width: p.width, height: p.height, alt: p.alt || textOf(b.caption), label: p.label, ...(newRow(p, k) ? { newRow: true } : {}) }));
     if (newRow(b, all.length - 1)) b.newRow = true;
+    // (the group covers its panels on the page of the first: kept for comparing with the original)
+    const on = all.filter((p) => p.pos && p.pos.page === all[0].pos?.page).map((p) => p.pos);
+    if (on.length) b.pos = { page: on[0].page, y0: Math.min(...on.map((p) => p.y0)), y1: Math.max(...on.map((p) => p.y1)) };
     panels.forEach((p) => drop.add(p));
   });
   for (const b of blocks) {
     delete b.captionBelow;
-    delete b.pos;
   }
-  return blocks.filter((b) => !drop.has(b));
+  blocks = blocks.filter((b) => !drop.has(b));
+  // a figure set in the middle of a sentence: "… using the" | figure | "formula for c leads to"
+  // — the lowercase rest goes back to its paragraph
+  for (let i = 0; i < blocks.length; i++) {
+    const a = blocks[i];
+    if (a.type !== 'paragraph' || /[.!?:;]["”’)]?$/.test(textOf(a.html).trim())) continue;
+    let j = i + 1;
+    while (blocks[j]?.type === 'image') j++;
+    const b = blocks[j];
+    if (j === i + 1 || b?.type !== 'paragraph' || !/^[a-z]/.test(textOf(b.html).trim())) continue;
+    a.html += ' ' + b.html;
+    blocks.splice(j, 1);
+  }
+  return blocks;
 }

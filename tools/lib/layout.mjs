@@ -296,6 +296,11 @@ export function renderBlocks(blocks) {
   const rewrite = (html) => html.replace(/(["'])asset:/g, '$1../images/');
   let inNote = false;
   const out = blocks.map((b) => {
+    // the source page (PDF books), so a block can be compared with the original
+    const src = b.page || (b.pos?.page != null ? b.pos.page + 1 : null);
+    // (and for formulas, tables and figures where on that page: PDF user space, bottom,top)
+    const at = b.pos && b.type !== 'paragraph' ? ` data-pos="${Math.round(b.pos.y0)},${Math.round(b.pos.y1)}"` : '';
+    const dp = src ? ` data-page="${src}"${at}` : '';
     switch (b.type) {
       // a boxed note ("Important", "Warning"): an aside around the blocks between the markers
       case 'callout-start': {
@@ -312,16 +317,16 @@ export function renderBlocks(blocks) {
       case 'heading': {
         const id = uniqueId(slugify(b.text, 'section'), ids);
         if (b.level <= 3) toc.push({ level: b.level, id, text: b.text });
-        return `<h${b.level} id="${id}">${esc(b.text)}</h${b.level}>`;
+        return `<h${b.level} id="${id}"${dp}>${esc(b.text)}</h${b.level}>`;
       }
       case 'paragraph':
-        return `<p>${rewrite(b.html)}</p>`;
+        return `<p${dp}>${rewrite(b.html)}</p>`;
       case 'list': {
         const tag = b.ordered ? 'ol' : 'ul';
         return `<${tag}>\n${b.items.map((i) => `  <li>${rewrite(i)}</li>`).join('\n')}\n</${tag}>`;
       }
       case 'code':
-        return `<pre><code>${esc(b.text)}</code></pre>`;
+        return `<pre${dp}><code>${esc(b.text)}</code></pre>`;
       case 'image': {
         const dims = b.width && b.height ? ` width="${b.width}" height="${b.height}"` : '';
         const cap = b.caption ? `\n  <figcaption class="figure-caption">${rewrite(b.caption)}</figcaption>` : '';
@@ -334,14 +339,14 @@ export function renderBlocks(blocks) {
             // (panels share the row in proportion to their own widths: a two-graph panel stays twice as wide)
             return `${p.newRow ? '\n    <div class="figure-row-break"></div>' : ''}\n    <div class="figure-panel"${p.width ? ` style="flex-grow:${p.width}"` : ''}><img src="../images/${esc(p.file)}" alt="${esc(p.alt || b.alt || '')}"${d} loading="lazy">${p.label ? `<div class="figure-label">${esc(p.label)}</div>` : ''}</div>`;
           };
-          return `<figure class="${cls} figure-group">\n  <div class="figure-panels">${[...b.panels, b].map(panel).join('')}\n  </div>${cap}\n</figure>`;
+          return `<figure class="${cls} figure-group"${dp}>\n  <div class="figure-panels">${[...b.panels, b].map(panel).join('')}\n  </div>${cap}\n</figure>`;
         }
-        return `<figure class="${cls}">\n  <img src="../images/${esc(b.file)}" alt="${esc(b.alt || '')}"${dims} loading="lazy">${label}${cap}\n</figure>`;
+        return `<figure class="${cls}"${dp}>\n  <img src="../images/${esc(b.file)}" alt="${esc(b.alt || '')}"${dims} loading="lazy">${label}${cap}\n</figure>`;
       }
       case 'html':
-        return `<div class="table-wrap">${rewrite(b.html)}</div>`;
+        return `<div class="table-wrap"${dp}>${rewrite(b.html)}</div>`;
       case 'math':
-        return `<div class="math-display" role="math" aria-label="${esc(b.alt || '')}">${b.html}</div>`;
+        return `<div class="math-display"${dp} role="math" aria-label="${esc(b.alt || '')}">${b.html}</div>`;
       case 'toc':
         return `<ul class="toc-list">\n${b.entries.map((e) => `  <li class="toc-l${e.level || 1}">${e.href ? `<a href="${esc(e.href)}">${esc(e.text)}</a>` : esc(e.text)}</li>`).join('\n')}\n</ul>`;
       case 'footnotes':

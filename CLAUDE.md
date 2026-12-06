@@ -54,6 +54,18 @@ Site chrome (header, footer labels, pager labels, library/book page text) uses `
 
 Use the `/translate-chapter` skill (`.claude/skills/translate-chapter/SKILL.md`). It encodes the full workflow (paragraph-preserving translation, table reconstruction, image wiring, incremental-edit discipline, HTML balance checks, navigation wiring) learned from translating Chapters 2–12. Point it at `books/data-oriented-design/original/ChapterN.*.html` or a chapter number.
 
+## Writing an original chapter (Inside Cocos Engine and similar)
+
+Use the `/write-engine-chapter` skill (`.claude/skills/write-engine-chapter/SKILL.md`). It holds the book owner's house rules:
+
+- EN + VI by default, with a JA fallback to English; Japanese is added only on request (procedure in the skill, §1.1);
+- hierarchical 1 / 1.1 / 1.1.1 numbering and a nested sidebar TOC, plus appendices 1.A…;
+- function cards (parameters, thread, caller);
+- member declarations above each implementation listing;
+- mandatory worked examples for long or arithmetic code;
+- inline SVG diagrams styled by `books/cocos-engine-internals/book.css`;
+- `<pre>` lines of at most 72 characters.
+
 ## Known quirks of the DOD source material
 
 - The `original/` files are LaTeX2HTML output and openly disclaim "expect some odd formatting and some broken images and listings." Two recurring issues:

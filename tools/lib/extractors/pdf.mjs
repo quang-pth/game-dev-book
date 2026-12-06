@@ -97,6 +97,7 @@ function fontInfoFor(page, fontName, style) {
   }
   const math = MATH_FONT_RE.test(name);
   return {
+    script: /(^|\+)(EUSM|EUSB|RSFS)/.test(name),
     icon: /FontAwesome|Font-?Awesome|MaterialIcons|Material-?Symbols|Glyphicons|Octicons|IcoMoon|Ionicons/i.test(name),
     mono: !math && (MONO_RE.test(name) || style?.fontFamily === 'monospace' || fallback === 'monospace'),
     bold: bold || BOLD_RE.test(name),
@@ -106,6 +107,9 @@ function fontInfoFor(page, fontName, style) {
     hang: math && !!bbox && bbox[1] < -1000 && (bbox[3] < 150 || (ascent != null && ascent < 0.2) || /(EX|exs?|exa)$/.test(name)),
   };
 }
+// Script capitals (Euler Script, RSFS) are coded as plain A–Z: 𝒜 … 𝒵
+const SCRIPT_HOLES = { B: 'ℬ', E: 'ℰ', F: 'ℱ', H: 'ℋ', I: 'ℐ', L: 'ℒ', M: 'ℳ', R: 'ℛ' };
+const toScript = (s) => s.replace(/[A-Z]/g, (c) => SCRIPT_HOLES[c] || String.fromCodePoint(0x1d49c + c.charCodeAt(0) - 65));
 // TeX / MathTime / other math fonts (subset prefix "ABCDEF+" allowed)
 const MATH_FONT_RE = /(^|\+)(MT(MI|SY|EX)|CM(MI|SY|EX|BSY)|MSAM|MSBM|EUFM|EUSM|LMMath|LatinModernMath|STIX\w*Math|CambriaMath|Cambria-Math|EuclidMath|Mathematical\w*Pi|RMTMI|TeXGyre\w*Math|(px|tx|zx|nx)(sys?|mia?X?|exs?|exa)\b|NewP?TXMI|NewPXMI|lmmi|lmsy|lmex|esint)/i;
 const MATH_ITALIC_RE = /(^|\+)(MTMI|CMMI|RMTMI|EuclidMathOne|(px|tx|zx|nx)mia?X?\b|NewP?TXMI|NewPXMI|lmmi)/i;
@@ -123,10 +127,13 @@ function fixMonoFromOps(page, ops, items, isMono) {
   const O = pdfjs.OPS;
   const truth = new Map(); // fontName -> string ('\u0000' between runs)
   let font = null;
+  let fontSize = 1;
+  let charSpacing = 0;
   for (let i = 0; i < ops.fnArray.length; i++) {
     const fn = ops.fnArray[i];
     const a = ops.argsArray[i];
-    if (fn === O.setFont) font = a[0];
+    if (fn === O.setFont) [font, fontSize] = [a[0], a[1] || 1];
+    else if (fn === O.setCharSpacing) charSpacing = a[0];
     else if ((fn === O.showText || fn === O.showSpacedText) && font && isMono(font)) {
       const glyphs = a[0];
       const extras = [];
@@ -144,6 +151,9 @@ function fixMonoFromOps(page, ops, items, isMono) {
       let out = '';
       pending = 0;
       seen = false;
+      // a space made by widening the glyph before it with character spacing (Tc of about half
+      // an em on that one glyph: "for (int r = d - 1;" set as "for"+Tc "(int"+Tc "r"+Tc …)
+      const tcSpace = (charSpacing / fontSize) * 1000 >= 300;
       for (const g of glyphs) {
         if (typeof g === 'number') pending += -g;
         else if (g) {
@@ -152,6 +162,7 @@ function fixMonoFromOps(page, ops, items, isMono) {
           else {
             if (seen && pending >= base + 350) out += ' ';
             out += u;
+            if (tcSpace) out += ' ';
           }
           pending = 0;
           seen = true;
@@ -193,6 +204,156 @@ function fixMonoFromOps(page, ops, items, isMono) {
     fixed.add(fontName);
   }
   return fixed;
+}
+
+/**
+ * pdf.js keeps glyphs of one font in one text item even when the text matrix shrinks and lowers
+ * them: a subscript set in the same italic font as its base ("t" + "ᵢ", "t < t" + "ᵢ") arrives
+ * as "ti" at the base size, and the script is lost. From the content stream, each glyph's size
+ * and baseline are known: such items are split into runs of one size and baseline, which the
+ * line builder then reads as super/subscripts like any other small raised/lowered fragment.
+ * Offsets are taken relative to the item's first glyph (scaled by the item's own size), so a
+ * page transform does not matter.
+ */
+function splitScriptRuns(ops, items) {
+  if (!ops) return items;
+  const O = pdfjs.OPS;
+  const glyphs = new Map(); // fontName -> [{c, x, y, size, adv}]
+  let font = null;
+  let fontSize = 1;
+  let tm = [1, 0, 0, 1, 0, 0];
+  let tlm = [1, 0, 0, 1, 0, 0];
+  let leading = 0;
+  let rise = 0;
+  let charSpacing = 0;
+  let wordSpacing = 0;
+  let hScale = 1;
+  const move = (tx, ty) => {
+    tlm = [tlm[0], tlm[1], tlm[2], tlm[3], tlm[4] + tx * tlm[0] + ty * tlm[2], tlm[5] + tx * tlm[1] + ty * tlm[3]];
+    tm = tlm.slice();
+  };
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i];
+    const a = ops.argsArray[i];
+    if (fn === O.beginText) tm = tlm = [1, 0, 0, 1, 0, 0];
+    else if (fn === O.setFont) [font, fontSize] = [a[0], a[1]];
+    else if (fn === O.setTextMatrix) {
+      const m = a.length === 6 ? a : a[0];
+      tlm = [m[0], m[1], m[2], m[3], m[4], m[5]];
+      tm = tlm.slice();
+    } else if (fn === O.moveText) move(a[0], a[1]);
+    else if (fn === O.setLeadingMoveText) {
+      leading = -a[1];
+      move(a[0], a[1]);
+    } else if (fn === O.setLeading) leading = a[0];
+    else if (fn === O.nextLine) move(0, -leading);
+    else if (fn === O.setTextRise) rise = a[0];
+    else if (fn === O.setCharSpacing) charSpacing = a[0];
+    else if (fn === O.setWordSpacing) wordSpacing = a[0];
+    else if (fn === O.setHScale) hScale = a[0] / 100;
+    else if ((fn === O.showText || fn === O.showSpacedText) && font) {
+      const scale = Math.hypot(tm[2], tm[3]) || 1;
+      const list = glyphs.get(font) || [];
+      for (const g of a[0]) {
+        if (typeof g === 'number') {
+          const tx = (-g / 1000) * fontSize * hScale;
+          tm = [tm[0], tm[1], tm[2], tm[3], tm[4] + tx * tm[0], tm[5] + tx * tm[1]];
+          continue;
+        }
+        if (!g) continue;
+        const adv = ((g.width || 0) / 1000) * fontSize + charSpacing + (g.isSpace ? wordSpacing : 0);
+        const x = tm[4];
+        const y = tm[5] + rise * tm[3];
+        // (a ligature glyph "ff" stands for several letters: spread them over its width, so they
+        // do not look like copies printed on top of each other)
+        const us = [...(g.unicode || '')];
+        us.forEach((c, k) => list.push({ c, x: x + ((adv * hScale * (tm[0] || 1)) / us.length) * k, y, size: fontSize * scale }));
+        const tx = adv * hScale;
+        tm = [tm[0], tm[1], tm[2], tm[3], tm[4] + tx * tm[0], tm[5] + tx * tm[1]];
+      }
+      glyphs.set(font, list);
+    }
+  }
+
+  const out = [];
+  const ptr = new Map();
+  for (const it of items) {
+    const list = it.str && it.str.trim() && it.transform ? glyphs.get(it.fontName) : null;
+    if (!list) {
+      out.push(it);
+      continue;
+    }
+    // align the item's characters with the font's glyphs (spaces may be pdf.js's own)
+    const chars = [...it.str];
+    let p = ptr.get(it.fontName) || 0;
+    const find = (from) => {
+      const hit = [];
+      let k = from;
+      for (const c of chars) {
+        if (c === ' ') {
+          hit.push(null);
+          if (list[k]?.c === ' ') k++;
+          continue;
+        }
+        while (k < list.length && list[k].c === ' ') k++;
+        if (list[k]?.c !== c) return null;
+        hit.push(list[k++]);
+      }
+      return { hit, next: k };
+    };
+    let m = find(p);
+    for (let s = 1; !m && s <= 40 && p + s < list.length; s++) m = find(p + s);
+    if (!m) {
+      out.push(it);
+      continue;
+    }
+    ptr.set(it.fontName, m.next);
+    const real = m.hit.filter(Boolean);
+    const big = Math.max(...real.map((g) => g.size));
+    // a bold symbol faked by printing the glyph two or three times a hair apart ("θθθ" for a
+    // bold θ): keep one copy, in bold
+    const drop = new Set();
+    const bold = new Set();
+    let prevK = -1;
+    chars.forEach((c, k) => {
+      const g = m.hit[k];
+      if (!g) return;
+      const pg = prevK >= 0 ? m.hit[prevK] : null;
+      if (pg && pg.c === g.c && Math.abs(g.x - pg.x) < 0.08 * g.size && Math.abs(g.y - pg.y) < 0.08 * g.size) {
+        drop.add(k);
+        bold.add(prevK);
+        return;
+      }
+      prevK = k;
+    });
+    if (!drop.size && !real.some((g) => g.size < big * 0.9)) {
+      out.push(it);
+      continue;
+    }
+    // runs of one size, baseline and weight
+    const runs = [];
+    chars.forEach((c, k) => {
+      if (drop.has(k)) return;
+      const g = m.hit[k];
+      const b = bold.has(k);
+      const last = runs[runs.length - 1];
+      if (last && (!g || (Math.abs(g.size - last.g.size) < 0.05 * big && Math.abs(g.y - last.g.y) < 0.05 * big && last.bold === b))) last.str += c;
+      else if (g) runs.push({ str: c, g, bold: b });
+      else if (last) last.str += c;
+      else runs.push({ str: c, g: real[0], bold: false });
+    });
+    const t = it.transform;
+    const itemSize = Math.hypot(t[2], t[3]) || 1;
+    const f = itemSize / (m.hit.find(Boolean).size || 1); // text space -> item units
+    const g0 = real[0];
+    runs.forEach((r, k) => {
+      const s = r.g.size * f;
+      const x = t[4] + (r.g.x - g0.x) * f;
+      const nx = k + 1 < runs.length ? t[4] + (runs[k + 1].g.x - g0.x) * f : t[4] + it.width;
+      out.push({ ...it, str: r.str, transform: [s, 0, 0, s, x, t[5] + (r.g.y - g0.y) * f], width: Math.max(0, nx - x), height: s, ...(r.bold ? { overprinted: true } : {}) });
+    });
+  }
+  return out;
 }
 
 /**
@@ -402,6 +563,23 @@ function mergeDotEquals(frags) {
   return drop.size ? frags.filter((f) => !drop.has(f)) : frags;
 }
 
+/**
+ * The dot product "D · E" is set as a text-font "." raised to the middle of the line: a
+ * full-size "." whose baseline sits 0.12–0.35 em above the letters on both sides of it.
+ */
+function raisedDots(frags) {
+  for (const d of frags) {
+    if (d.str.trim() !== '.' || d.mono) continue;
+    const near = (f) => f !== d && f.str.trim() && !f.mono && Math.abs(f.size - d.size) < 0.15 * d.size && d.y - f.y > 0.12 * d.size && d.y - f.y < 0.35 * d.size;
+    const left = frags.find((f) => near(f) && f.x + f.w <= d.x + 0.5 && d.x - (f.x + f.w) < 1.2 * d.size);
+    const right = frags.find((f) => near(f) && f.x >= d.x + d.w - 0.5 && f.x - (d.x + d.w) < 1.2 * d.size);
+    if (!left || !right || Math.abs(left.y - right.y) > 0.05 * d.size) continue;
+    d.str = d.str.replace('.', '·');
+    d.y = left.y;
+  }
+  return frags;
+}
+
 /** Text overprinted a hair apart to fake bold (a bold Δ or τ set three times): one bold copy. */
 function mergeOverprints(frags) {
   const out = [];
@@ -413,7 +591,76 @@ function mergeOverprints(frags) {
     if (twin) twin.bold = true;
     else out.push(f);
   }
-  return out.length === frags.length ? frags : frags.filter((f) => out.includes(f));
+  return mergePartialOverprints(out.length === frags.length ? frags : frags.filter((f) => out.includes(f)));
+}
+
+/**
+ * Math accents set as glyphs of their own above a letter (TeX's \hat Q, \bar s, \dot x): the
+ * spacing "ˆ" lands after the letter in reading order ("Qˆ", "E(Q)ˆ", "s <ˆ 0"). Put each on the
+ * letter it sits over, as a combining mark: Q̂, s̄, ẋ.
+ */
+const TEXT_ACCENTS = { 'ˆ': '̂', '¯': '̄', '˙': '̇', '˜': '̃', 'ˇ': '̌' };
+function attachAccents(frags) {
+  const gone = new Set();
+  for (const a of frags) {
+    const ch = a.str.trim();
+    if (!TEXT_ACCENTS[ch] || a.mono) continue;
+    const cx = a.x + a.w / 2;
+    // the letter under it: same line (the accent's baseline at or a little above the letter's)
+    const t = frags.find((f) => f !== a && !gone.has(f) && !f.mono && f.str.trim() && cx >= f.x - 0.5 && cx <= f.x + f.w + 0.5 && a.y - f.y > -0.15 * f.size && a.y - f.y < 0.8 * f.size && !TEXT_ACCENTS[f.str.trim()]);
+    if (!t) continue;
+    const chars = [...t.str];
+    let k = Math.min(chars.length - 1, Math.max(0, Math.floor(((cx - t.x) / (t.w || 1)) * chars.length)));
+    // (onto the nearest letter or digit, not a space or bracket)
+    const ok = (i) => i >= 0 && i < chars.length && /[\p{L}\p{N}]/u.test(chars[i]);
+    for (let d = 0; !ok(k) && d < chars.length; d++) {
+      if (ok(k - d)) k -= d;
+      else if (ok(k + d)) k += d;
+    }
+    if (!ok(k)) continue;
+    chars[k] += TEXT_ACCENTS[ch];
+    t.str = chars.join('');
+    gone.add(a);
+  }
+  return gone.size ? frags.filter((f) => !gone.has(f)) : frags;
+}
+
+/**
+ * The same fake bold where the copies were set as parts of different runs: "(θ" + "θ" + "θ)"
+ * a hair apart reads "(θθθ)". A run that starts with the letter the run before it ends with,
+ * on top of it, loses that letter, and the letter left becomes bold.
+ */
+function mergePartialOverprints(frags) {
+  const sorted = [...frags].sort((a, b) => a.x - b.x);
+  const recent = [];
+  const removed = new Set();
+  const replaced = new Map(); // original frag -> [head, bold letter]
+  for (const f of sorted) {
+    for (const g of recent.slice(-6).reverse()) {
+      if (g.fontName !== f.fontName || Math.abs(g.y - f.y) >= 0.15 * f.size) continue;
+      const gs = [...g.str.trimEnd()];
+      const c = gs[gs.length - 1];
+      if (!c || !/\p{L}/u.test(c) || f.str[0] !== c) continue;
+      const cw = g.w / gs.length;
+      // (right on top of that letter: a kerned "f" + "f" only overlaps the end of the first f)
+      if (Math.abs(f.x - (g.x + g.w - cw)) > 0.3 * cw) continue;
+      const fw = f.w / [...f.str].length;
+      f.str = f.str.slice(c.length);
+      f.x += fw;
+      f.w -= fw;
+      if (gs.length > 1 && !g.bold) {
+        const head = { ...g, str: gs.slice(0, -1).join(''), w: g.w - cw };
+        const letter = { ...g, str: c, x: g.x + g.w - cw, w: cw, bold: true };
+        replaced.set(g, [head, letter]);
+        recent.splice(recent.indexOf(g), 1, head, letter);
+      } else g.bold = true;
+      break;
+    }
+    if (f.str.trim()) recent.push(f);
+    else removed.add(f);
+  }
+  if (!removed.size && !replaced.size) return frags;
+  return frags.flatMap((f) => (removed.has(f) ? [] : replaced.get(f) || [f]));
 }
 
 /**
@@ -718,6 +965,8 @@ async function readPage(page, pageIndex, ctx) {
   // exact code spacing from the glyph runs (before pdf.js's guessed spaces are used)
   const monoFixed = fixMonoFromOps(page, ops, tc.items, (name) => fontOf(name).mono);
   fixMathTimeCodes(page, ops, tc.items);
+  // subscripts set in the base letter's own font ("t" + "i" read as "ti")
+  tc.items = splitScriptRuns(ops, tc.items);
   let frags = [];
   const rotated = []; // boxes of rotated text (axis titles of plots): kept out of the flow
   for (let ii = 0; ii < tc.items.length; ii++) {
@@ -751,13 +1000,14 @@ async function readPage(page, pageIndex, ctx) {
     if (!fontCache.has(it.fontName)) fontCache.set(it.fontName, fontInfoFor(page, it.fontName, tc.styles[it.fontName]));
     const info = fontCache.get(it.fontName);
     frags.push({
-      str: foldLigatures(it.str).replace(/ /g, ' ').replace(/[\uFE00-\uFE0F]/g, ''),
+      str: (info.script ? toScript : (x) => x)(foldLigatures(it.str)).replace(/ /g, ' ').replace(/[\uFE00-\uFE0F]/g, ''),
       x: t[4] - view[0],
       y: t[5] - view[1],
       w: it.width,
       size,
       fontName: it.fontName,
       ...info,
+      ...(it.overprinted ? { bold: true } : {}),
       ...(it.drawnIcon ? { icon: true, padded: true } : {}),
     });
   }
@@ -765,7 +1015,9 @@ async function readPage(page, pageIndex, ctx) {
   fixMonoSpacing(frags.filter((f) => !monoFixed.has(f.fontName)));
   frags = mergeDropCaps(frags);
   frags = mergeOverprints(frags);
+  frags = attachAccents(frags);
   frags = mergeDotEquals(frags);
+  frags = raisedDots(frags);
   if (ops) fixInlineRadicals(frags, collectPathBoxes(ops, view));
 
   // Columns
@@ -1026,6 +1278,28 @@ function liftMarginLabels(lines, left, pageIndex) {
  * cell starts that line up); a line with nothing in the first column continues the cells of
  * the row above (wrapped descriptions); a lone bold first cell is a group row.
  */
+/**
+ * A table of numbers or formulas (short cells, at least one holding a number or math) is set
+ * like the book's: class "math-table"; columns of plain numbers are marked "num" (right-aligned).
+ */
+function bookTable(html) {
+  const cells = (row) => [...row.matchAll(/<t([dh])([^>]*)>([\s\S]*?)<\/t\1>/g)];
+  const text = (s) => s.replace(/<[^>]+>/g, '').replace(/&[a-z]+;/g, '&').trim();
+  const body = [...(html.match(/<tbody>([\s\S]*)<\/tbody>/)?.[1] || '').matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => cells(m[1]));
+  const all = body.flat();
+  if (!all.length || all.some((c) => text(c[3]).length > 40)) return html;
+  const isNum = (s) => /^[−-]?\d[\d.,]*%?$/.test(text(s));
+  // (a number, a formula, a bold vector "D × U = R" or an equation number "(2.7)")
+  if (!all.some((c) => isNum(c[3]) || /<su[bp]>|<em>|<b>|<strong>/.test(c[3]) || /^\(\d+(?:\.\d+)*\)$/.test(text(c[3])))) return html;
+  const n = Math.max(...body.map((r) => r.length));
+  const num = Array.from({ length: n }, (_, k) => body.every((r) => !r[k] || !text(r[k][3]) || isNum(r[k][3])) && body.some((r) => r[k] && isNum(r[k][3])));
+  const mark = (row) => {
+    let k = 0;
+    return row.replace(/<t([dh])>/g, (m, t) => (num[k++] ? `<t${t} class="num">` : m));
+  };
+  return html.replace('<table class="data-table">', '<table class="data-table math-table">').replace(/<tr>[\s\S]*?<\/tr>/g, mark);
+}
+
 /** A caption line plus the lines that continue it (same size, one line step apart). */
 function captionLines(cap, lines) {
   if (!cap) return [];
@@ -1115,8 +1389,12 @@ function findTables(lines, boxes, pageIndex, occupied) {
       if (last && c.x0 < last.x1 - 1) last.x1 = Math.max(last.x1, c.x1);
       else headCells.push({ x0: c.x0, x1: c.x1 });
     }
-    if (headCells.length >= 2) edges = headCells.map((c) => c.x0);
-    else {
+    if (headCells.length >= 2) {
+      // a column of row labels with no header ("V₀ … V₅" across the top, "V₀ … V₅" down the side)
+      const side = bodyLines.flatMap(cellsOf).filter((c) => c.x1 < headCells[0].x0 - 2);
+      if (side.length >= 2) headCells.unshift({ x0: Math.min(...side.map((c) => c.x0)), x1: Math.max(...side.map((c) => c.x1)) });
+      edges = headCells.map((c) => c.x0);
+    } else {
       const starts = bodyLines.flatMap(cellsOf).map((c) => c.x0).sort((a, b) => a - b);
       const clusters = [];
       for (const x of starts) {
@@ -1130,13 +1408,16 @@ function findTables(lines, boxes, pageIndex, occupied) {
     // boundary before column i: halfway from the header before; but a header centred over its
     // column ("Coefficients" over "a₀ = …  a₁ = …  a₂ = …") starts right of its first cells —
     // those start past the end of the header before it, and belong to it
-    const bodyStarts = bodyLines.flatMap(cellsOf).map((c) => c.x0);
+    // (cells that end before the header starts are right-aligned under the header before:
+    // "  4" under "n" stays in the "n" column)
+    const bodyCells = bodyLines.flatMap(cellsOf);
+    const bodyStarts = bodyCells.map((c) => c.x0);
     const bound = edges.map((x, i) => {
       if (i === 0) return -Infinity;
       if (headCells.length < 2) return x - 4;
       const prev = headCells[i - 1];
       const aligned = bodyStarts.some((s) => Math.abs(s - x) < 4);
-      const early = bodyStarts.filter((s) => s > prev.x1 + 2 && s < x - 4);
+      const early = bodyCells.filter((c) => c.x0 > prev.x1 + 2 && c.x0 < x - 4 && c.x1 > x).map((c) => c.x0);
       return !aligned && early.length >= 2 ? Math.min(...early) - 2 : (prev.x1 + x) / 2;
     });
     const colOf = (c) => {
@@ -1166,6 +1447,9 @@ function findTables(lines, boxes, pageIndex, occupied) {
     // caption printed just above the top rule ("Table 2: …")
     // (a caption of several lines above the table: its last line is the one near the rule)
     const cap = lines.find((l) => /^\s*(table|bảng|表)\s*\d/i.test(l.text) && ((l.y > top && (l.y - top < 30 || (l.y - top < 80 && captionLines(l, lines).at(-1).y - top < 30))) || (l.y < bottom && bottom - l.y < 40)));
+    // (a contents page framed by rules: "5.1  Keyframe Animation  317" rows, no "Table N" — not a table)
+    const tocRow = (l) => /^\d+(?:\.\d+)*\s+\S.*\s(?:\d{1,4}|[ivxlcdm]{1,7})$/i.test(l.text.trim());
+    if (!cap && bodyLines.length >= 3 && bodyLines.filter(tocRow).length >= 0.5 * bodyLines.length) continue;
     const capLines = captionLines(cap, lines);
     if (cap) html += '<caption>' + inlineHtml(capLines) + '</caption>';
     if (headLines.length) {
@@ -1180,7 +1464,7 @@ function findTables(lines, boxes, pageIndex, occupied) {
       else html += '<tr>' + Array.from({ length: n }, (_, k) => '<td>' + cellOut(r.cols.get(k)) + '</td>').join('') + '</tr>';
     }
     html += '</tbody></table>';
-    tables.push({ kind: 'table', page: pageIndex, y: top, top, x0: g.x0, html, lines: [...inside, ...capLines] });
+    tables.push({ kind: 'table', page: pageIndex, y: top, top, x0: g.x0, html: bookTable(html), lines: [...inside, ...capLines] });
   }
 
   // Tables ruled between their columns (vertical rules, a rule under the header): the rules
@@ -1232,7 +1516,7 @@ function findTables(lines, boxes, pageIndex, occupied) {
     const head = headRule ? inside.filter((l) => l.y > headRule.y0) : inside.slice(0, 1);
     if (head.length) html += '<thead><tr>' + cellsHtml(head).map((c) => `<th>${c}</th>`).join('') + '</tr></thead>';
     html += '<tbody>' + inside.filter((l) => !head.includes(l)).map((l) => '<tr>' + cellsHtml([l]).map((c) => `<td>${c}</td>`).join('') + '</tr>').join('') + '</tbody></table>';
-    tables.push({ kind: 'table', page: pageIndex, y: g.y1, top: g.y1, x0: left, html, lines: [...inside, ...capLines] });
+    tables.push({ kind: 'table', page: pageIndex, y: g.y1, top: g.y1, x0: left, html: bookTable(html), lines: [...inside, ...capLines] });
   }
   return tables;
 }
@@ -1674,14 +1958,16 @@ function rowsHtml(units, med) {
     for (const it of items) {
       // (wide gaps are columns: "R   U   D | 0" over "−RᵀE  −UᵀE  −DᵀE | 1")
       if (prev && it.u.x0 - prev.u.x1 > 1.2 * med && !it.role) html += ' <span class="mgap"></span> ';
-      else if (prev && it.u.x0 - prev.u.x1 > 0.2 * med && !it.role) html += ' ';
+      // (the gap around an operator is narrower: "y₀z₁ − z₀y₁", "1 + b₀")
+      else if (prev && it.u.x0 - prev.u.x1 > (/^[−+=×<>≤≥]/.test(it.u.text.trim()) || /[−+=×<>≤≥]$/.test(prev.u.text.trim()) ? 0.08 : 0.2) * med && !it.role) html += ' ';
       const h = it.role ? '<' + it.role + '>' + it.u.html.trim() + '</' + it.role + '>' : it.u.html;
       // merge consecutive scripts of the same kind
       if (it.role && prev?.role === it.role && it.u.x0 - prev.u.x1 < 0.3 * med) html = html.replace(new RegExp('</' + it.role + '>$'), '') + it.u.html.trim() + '</' + it.role + '>';
       else html += h;
       prev = it;
     }
-    return html.replace(/\s+/g, ' ').trim();
+    // (a binary operator spaced after but not before it: "Bst+ Ct²", "z<sub>1</sub>− z")
+    return fixPrimes(html.replace(/\s+/g, ' ').replace(/([^\s([{])([+−=×]) /g, '$1 $2 ').trim());
   };
   return rows.map((r) => {
     const items = r.items.sort((a, b) => a.u.x0 - b.u.x0);
@@ -1699,7 +1985,7 @@ function rowsHtml(units, med) {
     }
     let eqno = r.eqnoU ? escMath(r.eqnoU.text.trim()) : '';
     const last = items[items.length - 1];
-    if (!eqno && items.length > 1 && EQNO.test(last.u.text.trim()) && last.u.x0 - items[items.length - 2].u.x1 > 2 * med) {
+    if (!eqno && items.length > 1 && EQNO.test(last.u.text.trim()) && last.u.x0 - items[items.length - 2].u.x1 > (/^\(\d+\.\d+[a-z]?\)$/.test(last.u.text.trim()) ? 1.2 : 2) * med) {
       eqno = escMath(last.u.text.trim());
       items.pop();
     }
@@ -3280,7 +3566,11 @@ function inlineHtml(lines, fn = null, opts = {}) {
       const lastSeg = segs[segs.length - 1];
       if (/[A-Za-zÀ-ɏ]-$/.test(prevText) && /^[a-zà-ɏ]/.test(first.text) && !lastSeg.sup && !(lastSeg.mono && first.mono)) {
         segs[segs.length - 1].text = segs[segs.length - 1].text.replace(/-$/, '');
-      } else if (lastSeg?.mono && first?.mono && /[/._\-:]$/.test(prevText)) {
+      } else if (lastSeg?.mono && first?.mono && /(?:^|\s)(?=[\w:]*[A-Z_])[A-Za-z_][\w:]*-$/.test(lastSeg.text) && /^[A-Za-z]/.test(first.text)) {
+        // a CamelCase / snake_case identifier hyphenated at the line end ("Tex-" + "ture.cg",
+        // "Soft-" + "Sampler1"): C-like names hold no "-" (all-lowercase "tracy-capture" keeps it)
+        segs[segs.length - 1].text = segs[segs.length - 1].text.replace(/-$/, '');
+      } else if (lastSeg?.mono && first?.mono && (/[/._\-:]$/.test(prevText) || /^(?:[,;:)\]]|\.(?!\.))/.test(first.text))) {
         // a path / URL / identifier broken at the line end ("wolfpld/" + "tracy/releases"): no space
       } else if (!/\s$/.test(prevText)) {
         push(' ', { mono: false, bold: false, italic: false });
@@ -3311,7 +3601,36 @@ function inlineHtml(lines, fn = null, opts = {}) {
       return lead + h + trail;
     })
     .join('')
-    .trim();
+    // (an italic letter's correction reads as a space before the hyphen: "y -axis", "t -values")
+    .replace(/(<\/(?:em|strong|sub)>) -(?=\p{Ll}{2,})/gu, '$1-')
+    .trim()
+    .replace(/[\s\S]*/, fixPrimes);
+}
+
+/**
+ * Primes are glyphs set raised already: "F <sup>′′</sup>(s)", "r ′" → "F″(s)", "r′" (a raised prime
+ * floats over the letter; two primes in a row overlap in most math fonts).
+ */
+function fixPrimes(html) {
+  return stackScripts(
+    html
+      .replace(/\s*<sup>(′{1,3})<\/sup>/g, '$1')
+      .replace(/(<\/(?:em|i|strong|b)>|\p{L}) (′+)/gu, '$1$2')
+      .replace(/′′′/g, '‴')
+      .replace(/′′/g, '″'),
+  );
+}
+
+/**
+ * A subscript and a superscript on one letter are set one over the other ("Tᵢ⁰", "a₀²",
+ * "J_body⁻¹"), not one after the other: <span class="ss"><sup>…</sup><sub>…</sub></span>.
+ */
+function stackScripts(html) {
+  const SUB = '<sub>((?:(?!</?sub>).)*)</sub>';
+  const SUP = '<sup>((?:(?!</?sup>).)*)</sup>';
+  return html
+    .replace(new RegExp(SUB + SUP, 'g'), '<span class="ss"><sup>$2</sup><sub>$1</sub></span>')
+    .replace(new RegExp('(?<!<span class="ss">)' + SUP + SUB, 'g'), '<span class="ss"><sup>$1</sup><sub>$2</sub></span>');
 }
 
 const footnoteId = (page, n) => `fn-${page + 1}-${String(n).replace(/[^0-9A-Za-z]/g, 'x')}`;
@@ -3459,7 +3778,7 @@ function buildBlocks(items, body, ctx) {
   const headingSizes = [];
 
   const flushPara = () => {
-    if (para) blocks.push({ type: 'paragraph', html: inlineHtml(para.lines, ctx.fn) });
+    if (para) blocks.push({ type: 'paragraph', html: inlineHtml(para.lines, ctx.fn), page: para.lines[0].page + 1 });
     para = null;
   };
   const flushList = () => {
@@ -3490,14 +3809,14 @@ function buildBlocks(items, body, ctx) {
     list = null;
   };
   const flushCode = () => {
-    if (code) blocks.push({ type: 'code', text: codeText(code.lines, body) });
+    if (code) blocks.push({ type: 'code', text: codeText(code.lines, body), page: code.lines[0].page + 1 });
     code = null;
   };
   const flushHeading = () => {
     if (heading) {
       const text = plainText(heading.lines).replace(/\s+/g, ' ').trim();
       if (text) {
-        blocks.push({ type: 'heading', size: heading.size, text, weak: heading.weak });
+        blocks.push({ type: 'heading', size: heading.size, text, weak: heading.weak, page: heading.lines[0].page + 1 });
         headingSizes.push(round(heading.size));
       }
     }
@@ -3541,13 +3860,16 @@ function buildBlocks(items, body, ctx) {
     }
     if (it.kind === 'math') {
       flushAll();
-      blocks.push({ type: 'math', html: it.html, alt: it.alt });
+      blocks.push({ type: 'math', html: it.html, alt: it.alt, page: it.page + 1, ...(it.region ? { pos: { page: it.page, y0: it.region.y0, y1: it.region.y1 } } : {}) });
       prev = null;
       continue;
     }
     if (it.kind === 'table') {
       flushAll();
-      blocks.push({ type: 'html', html: it.html });
+      // (where it sat on the page, from its lines' baselines: for comparing with the original)
+      const ys = (it.lines || []).filter((l) => l.page == null || l.page === it.page).map((l) => l.y);
+      const pos = ys.length ? { page: it.page, y0: Math.min(...ys) - body.size * 0.5, y1: Math.max(it.top ?? -Infinity, Math.max(...ys) + body.size * 1.2) } : null;
+      blocks.push({ type: 'html', html: it.html, page: it.page + 1, ...(pos ? { pos } : {}) });
       prev = null;
       continue;
     }
@@ -3567,9 +3889,23 @@ function buildBlocks(items, body, ctx) {
     let weakHeading = false;
     // a mostly-`code` line that simply continues the running paragraph ("…by using the
     // TracySetProgramName(name) macro.") is still prose, not a code block
-    if (h === 'code' && (para || list) && gap != null && gap <= body.step * 1.3 && Math.abs(it.size - body.size) < 0.6) {
-      const left = Math.min(...(para ? para.lines : list.items[list.items.length - 1].lines).map((l) => l.x0));
-      if (it.segs.some((s) => !s.mono && /\w/.test(s.text)) || Math.abs(it.x0 - left) < 3 || (list && !para && it.x0 > left && it.x0 - left < 3 * it.size)) h = 'text';
+    if (h === 'code' && (para || list) && gap != null && gap <= body.step * 1.3) {
+      const lines = para ? para.lines : list.items[list.items.length - 1].lines;
+      const left = Math.min(...lines.map((l) => l.x0));
+      const prose = it.segs.some((s) => !s.mono && /\w/.test(s.text));
+      const aligned = Math.abs(it.x0 - left) < 3;
+      // (a paragraph that so far is only its indented first line: the next line starts left of it)
+      const backFromIndent = para && para.lines.length === 1 && it.x0 < left && left - it.x0 <= 2.5 * body.size;
+      if (Math.abs(it.size - body.size) < 0.6 && (prose || aligned || (list && !para && it.x0 > left && it.x0 - left < 3 * it.size))) h = 'text';
+      else if (aligned || backFromIndent) {
+        // inline code set a size smaller than the text ("…restored (via" / "SetPlaneState).",
+        // "…in the file Tex-" / "ture.cg."), or a URL / name that fills the line after an indented
+        // first line: the line before runs to the margin mid-sentence and this one carries prose
+        // words or ends the sentence the way prose does (no ";" or "{")
+        const last = lines[lines.length - 1];
+        const unfinished = last.x1 >= m.right - body.size * 3 && (/-$/.test(last.text.trim()) || !SENTENCE_END_RE.test(last.text.trim()));
+        if (unfinished && (prose || /[\w)\]][.,]$/.test(it.text.trim()))) h = 'text';
+      }
     }
 
     // a number that merely starts the next line of an unfinished sentence ("… already known to be" /
@@ -3646,6 +3982,9 @@ function buildBlocks(items, body, ctx) {
             // (a float's caption at the top of the page is no continuation: "… need to be" /
             // "Table 11.1 Recursive dependencies …" / table / "searched. The search …")
             if (/^\s*(figure|fig\.|table|listing)\s*\d+(\.\d+)*\s+\p{Lu}/iu.test(it.text)) startNew = true;
+            // (nor is the next page's text the rest of a caption that closed the page: "Figure 2.6
+            // Scaling … a vector Y." / "Some algebra will show that")
+            if (/^\s*(figure|fig\.|table|listing)\s*\d+(\.\d+)*\s+\p{Lu}/iu.test(para.lines[0].text) && SENTENCE_END_RE.test(lastText)) startNew = true;
           }
         }
         if (startNew) {
@@ -3717,6 +4056,21 @@ function dropTitleHeadings(blocks, title) {
 // ---------------------------------------------------------------------------
 // entry point
 // ---------------------------------------------------------------------------
+
+/** Open a PDF the way the extractor does (for tools that render its pages, e.g. compare.mjs). */
+export function openDocument(file) {
+  return pdfjs.getDocument({
+    data: new Uint8Array(fs.readFileSync(file)),
+    standardFontDataUrl: dirUrl('standard_fonts'),
+    cMapUrl: dirUrl('cmaps'),
+    cMapPacked: true,
+    wasmUrl: dirUrl('wasm'),
+    iccUrl: dirUrl('iccs'),
+    isEvalSupported: false,
+    useSystemFonts: false,
+    verbosity: 0,
+  }).promise;
+}
 
 export async function extract(file, opts = {}) {
   const log = opts.log || (() => {});
