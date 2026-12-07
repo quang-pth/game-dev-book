@@ -75,7 +75,7 @@ nodeProto.setPosition = function setPosition(
         <p>Notice two things before we cross to C++. The number of arguments travels in slot 0, <em>as a float</em>; small integers are exact in a float, so <code>3</code> stays <code>3</code>. And every number is written twice: once into the mailbox, once into <code>this._lpos</code>, a <code>Vec3</code> that lives on the JavaScript object. That second copy is deliberate. <code>getPosition</code> simply returns <code>this._lpos</code>, so the most common read of a transform never crosses the border at all.</p>
         <div class="fn-card">
           <p class="fn-sig">static bool js_scene_Node_setPosition(void *s)</p>
-          <p class="fn-ctx"><b>File:</b> <code>bindings/manual/jsb_scene_manual.cpp</code> · <b>Thread:</b> main (the only JavaScript thread) · <b>Called by:</b> V8, through the wrapper that <code>SE_BIND_FUNC_FAST</code> generates, each time TypeScript calls <code>this._setPosition()</code> at the end of Listing 2.1.</p>
+          <p class="fn-ctx"><b>File:</b> <code>bindings/manual/jsb_scene_manual.cpp</code><br><b>Thread:</b> main (the only JavaScript thread)<br><b>Called by:</b> V8, through the wrapper that <code>SE_BIND_FUNC_FAST</code> generates, each time TypeScript calls <code>this._setPosition()</code> at the end of Listing 2.1.</p>
           <dl>
             <dt>s</dt><dd>The native object, a <code>cc::Node *</code> passed as <code>void *</code>. The generated wrapper (<code>bindings/jswrapper/v8/HelperMacros.h:142</code>) reads it from internal field 0 of the JavaScript <code>this</code>, takes the <code>se::Object</code> stored there and asks for its private data. No JavaScript argument is read, converted or even counted.</dd>
           </dl>
@@ -85,7 +85,7 @@ nodeProto.setPosition = function setPosition(
         <p>Hãy để ý hai điều trước khi sang phía C++. Số lượng tham số đi trong ô 0, <em>dưới dạng float</em>; số nguyên nhỏ được biểu diễn chính xác trong float, nên <code>3</code> vẫn là <code>3</code>. Và mỗi con số được ghi hai lần: một lần vào hộp thư, một lần vào <code>this._lpos</code>, một <code>Vec3</code> sống trên đối tượng JavaScript. Bản thứ hai là có chủ ý. <code>getPosition</code> chỉ việc trả về <code>this._lpos</code>, nên lần đọc transform phổ biến nhất không bao giờ phải băng qua biên giới.</p>
         <div class="fn-card">
           <p class="fn-sig">static bool js_scene_Node_setPosition(void *s)</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/manual/jsb_scene_manual.cpp</code> · <b>Luồng:</b> luồng chính (luồng JavaScript duy nhất) · <b>Được gọi bởi:</b> V8, qua hàm bọc do <code>SE_BIND_FUNC_FAST</code> sinh ra, mỗi khi TypeScript gọi <code>this._setPosition()</code> ở cuối Listing 2.1.</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/manual/jsb_scene_manual.cpp</code><br><b>Luồng:</b> luồng chính (luồng JavaScript duy nhất)<br><b>Được gọi bởi:</b> V8, qua hàm bọc do <code>SE_BIND_FUNC_FAST</code> sinh ra, mỗi khi TypeScript gọi <code>this._setPosition()</code> ở cuối Listing 2.1.</p>
           <dl>
             <dt>s</dt><dd>Đối tượng native, một <code>cc::Node *</code> được truyền dưới dạng <code>void *</code>. Hàm bọc được sinh ra (<code>bindings/jswrapper/v8/HelperMacros.h:142</code>) đọc nó từ trường nội bộ số 0 của <code>this</code> phía JavaScript, lấy <code>se::Object</code> cất ở đó và hỏi dữ liệu riêng của nó. Không tham số JavaScript nào bị đọc, chuyển đổi hay thậm chí đếm.</dd>
           </dl>
@@ -349,24 +349,26 @@ this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
       <div data-lang="en" class="lang-active ja-fallback">
         <div class="fn-card">
           <p class="fn-sig">void NativeMemorySharedToScriptActor::initialize(void *ptr, uint32_t byteLength)</p>
-          <p class="fn-ctx"><b>File:</b> <code>bindings/utils/BindingUtils.cpp</code> · <b>Thread:</b> main · <b>Called by:</b> the <code>cc::Node</code> constructor, once per node; also by <code>RenderEntity</code> and <code>RenderDrawInfo</code> in the 2D renderer, which share their own blocks the same way.</p>
+          <p class="fn-ctx"><b>File:</b> <code>bindings/utils/BindingUtils.cpp</code><br><b>Thread:</b> main<br><b>Called by:</b> the <code>cc::Node</code> constructor, once per node; also by <code>RenderEntity</code> and <code>RenderDrawInfo</code> in the 2D renderer, which share their own blocks the same way.</p>
           <dl>
             <dt>ptr</dt><dd>The first shared byte: the address of <code>_eventMask</code> <em>inside</em> the node object. The memory is not allocated for sharing; it is simply part of the node, and lives exactly as long as the node does.</dd>
             <dt>byteLength</dt><dd>36 for a node. The JavaScript <code>ArrayBuffer</code> is exactly this long, so a view that reaches past it throws in JavaScript instead of reading the next C++ member.</dd>
           </dl>
         </div>
         <p>Figure 2.3 lays the 36 bytes out with the four views on top. Each view covers only members of its own type, which is why the C++ declaration order is carefully grouped: three <code>uint32_t</code>, one <code>int32_t</code>, four bytes, four floats. A typed array must also start at a multiple of its element size, so the <code>Float32Array</code> can begin at byte 20 but not at byte 18; the two padding bytes exist to make that true.</p>
+        <p>The “four bytes” come from eight <code>uint8_t</code> declarations, and the <code>: 1</code> after a name explains the difference. It makes the member a <em>bit-field</em>: a member that is only that many bits wide. Bit-fields of the same type that follow each other share one storage unit of that type, here one byte, as long as their widths fit. <code>_activeInHierarchy</code>, <code>_active</code>, <code>_isStatic</code> and <code>_colorDirty</code> take one bit each, and <code>_boolBitPaddings : 4</code> fills the other four. That is 1 + 1 + 1 + 1 + 4 = 8 bits, so the five members together use byte 16. <code>_skewType</code> is an ordinary <code>uint8_t</code> and takes byte 17. <code>_u8Paddings[2]</code> is an array of two bytes, 18 and 19. So eight declarations, four bytes. A bit-field has no address of its own: C++ cannot take <code>&amp;_active</code>, and JavaScript cannot see a single bit either. Both read the whole byte and mask the bit they want, as the list below shows.</p>
       </div>
       <div data-lang="vi">
         <div class="fn-card">
           <p class="fn-sig">void NativeMemorySharedToScriptActor::initialize(void *ptr, uint32_t byteLength)</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/utils/BindingUtils.cpp</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> hàm dựng của <code>cc::Node</code>, một lần cho mỗi nút; ngoài ra <code>RenderEntity</code> và <code>RenderDrawInfo</code> của bộ vẽ 2D cũng chia sẻ khối của riêng chúng theo cùng cách.</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/utils/BindingUtils.cpp</code><br><b>Luồng:</b> luồng chính<br><b>Được gọi bởi:</b> hàm dựng của <code>cc::Node</code>, một lần cho mỗi nút; ngoài ra <code>RenderEntity</code> và <code>RenderDrawInfo</code> của bộ vẽ 2D cũng chia sẻ khối của riêng chúng theo cùng cách.</p>
           <dl>
             <dt>ptr</dt><dd>Byte dùng chung đầu tiên: địa chỉ của <code>_eventMask</code> <em>bên trong</em> đối tượng nút. Vùng nhớ này không được cấp phát riêng để chia sẻ; nó đơn giản là một phần của nút, và sống đúng bằng thời gian nút sống.</dd>
             <dt>byteLength</dt><dd>36 đối với một nút. <code>ArrayBuffer</code> phía JavaScript dài đúng chừng ấy, nên một view vươn quá giới hạn sẽ ném lỗi trong JavaScript thay vì đọc sang thành viên C++ kế tiếp.</dd>
           </dl>
         </div>
         <p>Hình 2.3 trải 36 byte ra, với bốn view đặt phía trên. Mỗi view chỉ phủ các thành viên cùng kiểu với nó, vì thế thứ tự khai báo phía C++ được gom nhóm cẩn thận: ba <code>uint32_t</code>, một <code>int32_t</code>, bốn byte, bốn float. Một typed array còn phải bắt đầu ở bội số của kích thước phần tử, nên <code>Float32Array</code> có thể bắt đầu ở byte 20 chứ không thể ở byte 18; hai byte đệm tồn tại để điều đó đúng.</p>
+        <p>“Bốn byte” ấy đến từ tám khai báo <code>uint8_t</code>, và phần <code>: 1</code> sau tên biến giải thích chỗ chênh lệch. Nó biến thành viên đó thành một <em>bit-field</em>: một thành viên chỉ rộng đúng chừng ấy bit. Các bit-field cùng kiểu đứng liền nhau dùng chung một đơn vị lưu trữ của kiểu đó, ở đây là một byte, miễn là tổng độ rộng còn vừa. <code>_activeInHierarchy</code>, <code>_active</code>, <code>_isStatic</code> và <code>_colorDirty</code> mỗi cái chiếm một bit, còn <code>_boolBitPaddings : 4</code> lấp bốn bit còn lại. Tổng là 1 + 1 + 1 + 1 + 4 = 8 bit, nên cả năm thành viên chỉ dùng byte 16. <code>_skewType</code> là một <code>uint8_t</code> bình thường và chiếm byte 17. <code>_u8Paddings[2]</code> là mảng hai byte, 18 và 19. Vậy là tám khai báo, bốn byte. Bit-field không có địa chỉ riêng: C++ không lấy được <code>&amp;_active</code>, và JavaScript cũng không nhìn thấy từng bit lẻ. Cả hai đều đọc nguyên byte rồi lọc ra bit mình cần bằng mặt nạ, như danh sách bên dưới cho thấy.</p>
       </div>
       <figure class="diagram">
         <svg class="dg" viewBox="0 0 680 300" role="img" aria-label="Layout of the 36 shared bytes of a node">
