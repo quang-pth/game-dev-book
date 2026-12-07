@@ -330,7 +330,7 @@ nodeProto.setPosition = function setPosition(
         <p>Notice two things before we cross to C++. The number of arguments travels in slot 0, <em>as a float</em>; small integers are exact in a float, so <code>3</code> stays <code>3</code>. And every number is written twice: once into the mailbox, once into <code>this._lpos</code>, a <code>Vec3</code> that lives on the JavaScript object. That second copy is deliberate. <code>getPosition</code> simply returns <code>this._lpos</code>, so the most common read of a transform never crosses the border at all.</p>
         <div class="fn-card">
           <p class="fn-sig">static bool js_scene_Node_setPosition(void *s)</p>
-          <p class="fn-ctx"><b>File:</b> <code>bindings/manual/jsb_scene_manual.cpp</code> · <b>Thread:</b> main (the only JavaScript thread) · <b>Called by:</b> V8, through the wrapper that <code>SE_BIND_FUNC_FAST</code> generates, each time TypeScript calls <code>this._setPosition()</code> at the end of Listing 2.1.</p>
+          <p class="fn-ctx"><b>File:</b> <code>bindings/manual/jsb_scene_manual.cpp</code><br><b>Thread:</b> main (the only JavaScript thread)<br><b>Called by:</b> V8, through the wrapper that <code>SE_BIND_FUNC_FAST</code> generates, each time TypeScript calls <code>this._setPosition()</code> at the end of Listing 2.1.</p>
           <dl>
             <dt>s</dt><dd>The native object, a <code>cc::Node *</code> passed as <code>void *</code>. The generated wrapper (<code>bindings/jswrapper/v8/HelperMacros.h:142</code>) reads it from internal field 0 of the JavaScript <code>this</code>, takes the <code>se::Object</code> stored there and asks for its private data. No JavaScript argument is read, converted or even counted.</dd>
           </dl>
@@ -340,7 +340,7 @@ nodeProto.setPosition = function setPosition(
         <p>Hãy để ý hai điều trước khi sang phía C++. Số lượng tham số đi trong ô 0, <em>dưới dạng float</em>; số nguyên nhỏ được biểu diễn chính xác trong float, nên <code>3</code> vẫn là <code>3</code>. Và mỗi con số được ghi hai lần: một lần vào hộp thư, một lần vào <code>this._lpos</code>, một <code>Vec3</code> sống trên đối tượng JavaScript. Bản thứ hai là có chủ ý. <code>getPosition</code> chỉ việc trả về <code>this._lpos</code>, nên lần đọc transform phổ biến nhất không bao giờ phải băng qua biên giới.</p>
         <div class="fn-card">
           <p class="fn-sig">static bool js_scene_Node_setPosition(void *s)</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/manual/jsb_scene_manual.cpp</code> · <b>Luồng:</b> luồng chính (luồng JavaScript duy nhất) · <b>Được gọi bởi:</b> V8, qua hàm bọc do <code>SE_BIND_FUNC_FAST</code> sinh ra, mỗi khi TypeScript gọi <code>this._setPosition()</code> ở cuối Listing 2.1.</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/manual/jsb_scene_manual.cpp</code><br><b>Luồng:</b> luồng chính (luồng JavaScript duy nhất)<br><b>Được gọi bởi:</b> V8, qua hàm bọc do <code>SE_BIND_FUNC_FAST</code> sinh ra, mỗi khi TypeScript gọi <code>this._setPosition()</code> ở cuối Listing 2.1.</p>
           <dl>
             <dt>s</dt><dd>Đối tượng native, một <code>cc::Node *</code> được truyền dưới dạng <code>void *</code>. Hàm bọc được sinh ra (<code>bindings/jswrapper/v8/HelperMacros.h:142</code>) đọc nó từ trường nội bộ số 0 của <code>this</code> phía JavaScript, lấy <code>se::Object</code> cất ở đó và hỏi dữ liệu riêng của nó. Không tham số JavaScript nào bị đọc, chuyển đổi hay thậm chí đếm.</dd>
           </dl>
@@ -604,24 +604,26 @@ this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
       <div data-lang="en" class="lang-active ja-fallback">
         <div class="fn-card">
           <p class="fn-sig">void NativeMemorySharedToScriptActor::initialize(void *ptr, uint32_t byteLength)</p>
-          <p class="fn-ctx"><b>File:</b> <code>bindings/utils/BindingUtils.cpp</code> · <b>Thread:</b> main · <b>Called by:</b> the <code>cc::Node</code> constructor, once per node; also by <code>RenderEntity</code> and <code>RenderDrawInfo</code> in the 2D renderer, which share their own blocks the same way.</p>
+          <p class="fn-ctx"><b>File:</b> <code>bindings/utils/BindingUtils.cpp</code><br><b>Thread:</b> main<br><b>Called by:</b> the <code>cc::Node</code> constructor, once per node; also by <code>RenderEntity</code> and <code>RenderDrawInfo</code> in the 2D renderer, which share their own blocks the same way.</p>
           <dl>
             <dt>ptr</dt><dd>The first shared byte: the address of <code>_eventMask</code> <em>inside</em> the node object. The memory is not allocated for sharing; it is simply part of the node, and lives exactly as long as the node does.</dd>
             <dt>byteLength</dt><dd>36 for a node. The JavaScript <code>ArrayBuffer</code> is exactly this long, so a view that reaches past it throws in JavaScript instead of reading the next C++ member.</dd>
           </dl>
         </div>
         <p>Figure 2.3 lays the 36 bytes out with the four views on top. Each view covers only members of its own type, which is why the C++ declaration order is carefully grouped: three <code>uint32_t</code>, one <code>int32_t</code>, four bytes, four floats. A typed array must also start at a multiple of its element size, so the <code>Float32Array</code> can begin at byte 20 but not at byte 18; the two padding bytes exist to make that true.</p>
+        <p>The “four bytes” come from eight <code>uint8_t</code> declarations, and the <code>: 1</code> after a name explains the difference. It makes the member a <em>bit-field</em>: a member that is only that many bits wide. Bit-fields of the same type that follow each other share one storage unit of that type, here one byte, as long as their widths fit. <code>_activeInHierarchy</code>, <code>_active</code>, <code>_isStatic</code> and <code>_colorDirty</code> take one bit each, and <code>_boolBitPaddings : 4</code> fills the other four. That is 1 + 1 + 1 + 1 + 4 = 8 bits, so the five members together use byte 16. <code>_skewType</code> is an ordinary <code>uint8_t</code> and takes byte 17. <code>_u8Paddings[2]</code> is an array of two bytes, 18 and 19. So eight declarations, four bytes. A bit-field has no address of its own: C++ cannot take <code>&amp;_active</code>, and JavaScript cannot see a single bit either. Both read the whole byte and mask the bit they want, as the list below shows.</p>
       </div>
       <div data-lang="vi">
         <div class="fn-card">
           <p class="fn-sig">void NativeMemorySharedToScriptActor::initialize(void *ptr, uint32_t byteLength)</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/utils/BindingUtils.cpp</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> hàm dựng của <code>cc::Node</code>, một lần cho mỗi nút; ngoài ra <code>RenderEntity</code> và <code>RenderDrawInfo</code> của bộ vẽ 2D cũng chia sẻ khối của riêng chúng theo cùng cách.</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>bindings/utils/BindingUtils.cpp</code><br><b>Luồng:</b> luồng chính<br><b>Được gọi bởi:</b> hàm dựng của <code>cc::Node</code>, một lần cho mỗi nút; ngoài ra <code>RenderEntity</code> và <code>RenderDrawInfo</code> của bộ vẽ 2D cũng chia sẻ khối của riêng chúng theo cùng cách.</p>
           <dl>
             <dt>ptr</dt><dd>Byte dùng chung đầu tiên: địa chỉ của <code>_eventMask</code> <em>bên trong</em> đối tượng nút. Vùng nhớ này không được cấp phát riêng để chia sẻ; nó đơn giản là một phần của nút, và sống đúng bằng thời gian nút sống.</dd>
             <dt>byteLength</dt><dd>36 đối với một nút. <code>ArrayBuffer</code> phía JavaScript dài đúng chừng ấy, nên một view vươn quá giới hạn sẽ ném lỗi trong JavaScript thay vì đọc sang thành viên C++ kế tiếp.</dd>
           </dl>
         </div>
         <p>Hình 2.3 trải 36 byte ra, với bốn view đặt phía trên. Mỗi view chỉ phủ các thành viên cùng kiểu với nó, vì thế thứ tự khai báo phía C++ được gom nhóm cẩn thận: ba <code>uint32_t</code>, một <code>int32_t</code>, bốn byte, bốn float. Một typed array còn phải bắt đầu ở bội số của kích thước phần tử, nên <code>Float32Array</code> có thể bắt đầu ở byte 20 chứ không thể ở byte 18; hai byte đệm tồn tại để điều đó đúng.</p>
+        <p>“Bốn byte” ấy đến từ tám khai báo <code>uint8_t</code>, và phần <code>: 1</code> sau tên biến giải thích chỗ chênh lệch. Nó biến thành viên đó thành một <em>bit-field</em>: một thành viên chỉ rộng đúng chừng ấy bit. Các bit-field cùng kiểu đứng liền nhau dùng chung một đơn vị lưu trữ của kiểu đó, ở đây là một byte, miễn là tổng độ rộng còn vừa. <code>_activeInHierarchy</code>, <code>_active</code>, <code>_isStatic</code> và <code>_colorDirty</code> mỗi cái chiếm một bit, còn <code>_boolBitPaddings : 4</code> lấp bốn bit còn lại. Tổng là 1 + 1 + 1 + 1 + 4 = 8 bit, nên cả năm thành viên chỉ dùng byte 16. <code>_skewType</code> là một <code>uint8_t</code> bình thường và chiếm byte 17. <code>_u8Paddings[2]</code> là mảng hai byte, 18 và 19. Vậy là tám khai báo, bốn byte. Bit-field không có địa chỉ riêng: C++ không lấy được <code>&amp;_active</code>, và JavaScript cũng không nhìn thấy từng bit lẻ. Cả hai đều đọc nguyên byte rồi lọc ra bit mình cần bằng mặt nạ, như danh sách bên dưới cho thấy.</p>
       </div>
       <figure class="diagram">
         <svg class="dg" viewBox="0 0 680 300" role="img" aria-label="Layout of the 36 shared bytes of a node">
@@ -744,7 +746,7 @@ this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
       <div data-lang="en" class="lang-active ja-fallback">
         <div class="fn-card">
           <p class="fn-sig">void Node::setPositionInternal(float x, float y, float z, bool calledFromJS)</p>
-          <p class="fn-ctx"><b>File:</b> <code>core/scene-graph/Node.cpp</code> · <b>Thread:</b> main · <b>Called by:</b> the fast binding of Listing 2.2 with <code>calledFromJS = true</code>, and by C++ callers through <code>setPosition</code> with <code>false</code>.</p>
+          <p class="fn-ctx"><b>File:</b> <code>core/scene-graph/Node.cpp</code><br><b>Thread:</b> main<br><b>Called by:</b> the fast binding of Listing 2.2 with <code>calledFromJS = true</code>, and by C++ callers through <code>setPosition</code> with <code>false</code>.</p>
           <dl>
             <dt>x, y, z</dt><dd>The new local position, in the parent’s space, read from mailbox slots 1–3.</dd>
             <dt>calledFromJS</dt><dd><code>true</code> when the JavaScript copy <code>_lpos</code> is already up to date (§2.2.3). When <code>false</code>, the node calls <code>notifyLocalPositionUpdated()</code> so that the script side refreshes its copy.</dd>
@@ -754,7 +756,7 @@ this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
       <div data-lang="vi">
         <div class="fn-card">
           <p class="fn-sig">void Node::setPositionInternal(float x, float y, float z, bool calledFromJS)</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>core/scene-graph/Node.cpp</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> binding nhanh ở Listing 2.2 với <code>calledFromJS = true</code>, và bởi các nơi gọi C++ qua <code>setPosition</code> với <code>false</code>.</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>core/scene-graph/Node.cpp</code><br><b>Luồng:</b> luồng chính<br><b>Được gọi bởi:</b> binding nhanh ở Listing 2.2 với <code>calledFromJS = true</code>, và bởi các nơi gọi C++ qua <code>setPosition</code> với <code>false</code>.</p>
           <dl>
             <dt>x, y, z</dt><dd>Vị trí cục bộ mới, trong không gian của nút cha, đọc từ ô 1–3 của hộp thư.</dd>
             <dt>calledFromJS</dt><dd><code>true</code> khi bản sao JavaScript <code>_lpos</code> đã được cập nhật rồi (§2.2.3). Khi <code>false</code>, nút gọi <code>notifyLocalPositionUpdated()</code> để phía script làm mới bản sao của nó.</dd>
@@ -884,7 +886,7 @@ void Node::invalidateChildren(TransformBit dirtyBit) {
         <p>A shader cannot read <code>cc::Node</code>. What it reads is a uniform block, <code>CCLocal</code>, whose first member is <code>cc_matWorld</code>. Each model owns one such block on the GPU and one CPU-side image of it. <code>Model::updateUBOs</code> fills the image and asks for an upload.</p>
         <div class="fn-card">
           <p class="fn-sig">void Buffer::write(const uint8_t *value, uint32_t offset, uint32_t size) const</p>
-          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-base/GFXBuffer.cpp</code> · <b>Thread:</b> main · <b>Called by:</b> <code>Model::updateUBOs</code> and other owners of buffers created with <code>ENABLE_STAGING_WRITE</code>, usually through the template <code>write(const T &amp;value, uint32_t offset)</code>, which passes <code>sizeof(T)</code>.</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-base/GFXBuffer.cpp</code><br><b>Thread:</b> main<br><b>Called by:</b> <code>Model::updateUBOs</code> and other owners of buffers created with <code>ENABLE_STAGING_WRITE</code>, usually through the template <code>write(const T &amp;value, uint32_t offset)</code>, which passes <code>sizeof(T)</code>.</p>
           <dl>
             <dt>value</dt><dd>The bytes to store, for example a <code>Mat4</code> on the caller’s stack.</dd>
             <dt>offset</dt><dd>Byte offset inside the buffer. Model code computes it as <code>sizeof(float) × UBOLocal::…_OFFSET</code>, because the constants count floats, not bytes.</dd>
@@ -896,7 +898,7 @@ void Node::invalidateChildren(TransformBit dirtyBit) {
         <p>Shader không đọc được <code>cc::Node</code>. Thứ nó đọc là một khối uniform, <code>CCLocal</code>, có thành viên đầu tiên là <code>cc_matWorld</code>. Mỗi model sở hữu một khối như vậy trên GPU và một bản ảnh của nó phía CPU. <code>Model::updateUBOs</code> điền vào bản ảnh rồi yêu cầu tải lên.</p>
         <div class="fn-card">
           <p class="fn-sig">void Buffer::write(const uint8_t *value, uint32_t offset, uint32_t size) const</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-base/GFXBuffer.cpp</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>Model::updateUBOs</code> và những nơi khác sở hữu buffer tạo với <code>ENABLE_STAGING_WRITE</code>, thường qua bản template <code>write(const T &amp;value, uint32_t offset)</code>, bản này truyền <code>sizeof(T)</code>.</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-base/GFXBuffer.cpp</code><br><b>Luồng:</b> luồng chính<br><b>Được gọi bởi:</b> <code>Model::updateUBOs</code> và những nơi khác sở hữu buffer tạo với <code>ENABLE_STAGING_WRITE</code>, thường qua bản template <code>write(const T &amp;value, uint32_t offset)</code>, bản này truyền <code>sizeof(T)</code>.</p>
           <dl>
             <dt>value</dt><dd>Các byte cần cất, ví dụ một <code>Mat4</code> nằm trên stack của nơi gọi.</dd>
             <dt>offset</dt><dd>Vị trí byte bên trong buffer. Mã của model tính nó bằng <code>sizeof(float) × UBOLocal::…_OFFSET</code>, vì các hằng số đếm theo float chứ không theo byte.</dd>
@@ -1136,7 +1138,7 @@ void BufferAgent::flush(const uint8_t *buffer) {
         <p>On the device thread, <code>CCVKBuffer::update</code> calls <code>cmdFuncCCVKUpdateBuffer</code>. What happens next depends on the kind of memory the buffer was created in, and that was decided once, at creation, from the buffer’s <code>MemoryUsage</code>.</p>
         <div class="fn-card">
           <p class="fn-sig">void cmdFuncCCVKCreateBuffer(CCVKDevice *device, CCVKGPUBuffer *gpuBuffer)</p>
-          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-vulkan/VKCommands.cpp</code> · <b>Thread:</b> device thread when the agent is on, main otherwise · <b>Called by:</b> <code>CCVKGPUBuffer::init</code>, when a <code>gfx::Buffer</code> is created or resized, and by the staging pool for its own chunks.</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-vulkan/VKCommands.cpp</code><br><b>Thread:</b> device thread when the agent is on, main otherwise<br><b>Called by:</b> <code>CCVKGPUBuffer::init</code>, when a <code>gfx::Buffer</code> is created or resized, and by the staging pool for its own chunks.</p>
           <dl>
             <dt>device</dt><dd>The Vulkan device; supplies the VMA allocator, the back-buffer count and the device limits.</dd>
             <dt>gpuBuffer</dt><dd>In: <code>size</code>, <code>usage</code> and <code>memUsage</code> copied from the <code>gfx::BufferInfo</code>. Out: <code>vkBuffer</code>, <code>vmaAllocation</code>, <code>mappedData</code> (null for GPU-only memory) and <code>instanceSize</code> (non-zero only for per-frame rings).</dd>
@@ -1147,7 +1149,7 @@ void BufferAgent::flush(const uint8_t *buffer) {
         <p>Trên luồng thiết bị, <code>CCVKBuffer::update</code> gọi <code>cmdFuncCCVKUpdateBuffer</code>. Chuyện gì xảy ra tiếp theo tùy loại bộ nhớ mà buffer được tạo trong đó, và điều ấy đã được quyết định một lần, lúc tạo, từ <code>MemoryUsage</code> của buffer.</p>
         <div class="fn-card">
           <p class="fn-sig">void cmdFuncCCVKCreateBuffer(CCVKDevice *device, CCVKGPUBuffer *gpuBuffer)</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-vulkan/VKCommands.cpp</code> · <b>Luồng:</b> luồng thiết bị khi agent bật, luồng chính nếu không · <b>Được gọi bởi:</b> <code>CCVKGPUBuffer::init</code>, khi một <code>gfx::Buffer</code> được tạo hay đổi kích thước, và bởi pool staging cho các khối của chính nó.</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-vulkan/VKCommands.cpp</code><br><b>Luồng:</b> luồng thiết bị khi agent bật, luồng chính nếu không<br><b>Được gọi bởi:</b> <code>CCVKGPUBuffer::init</code>, khi một <code>gfx::Buffer</code> được tạo hay đổi kích thước, và bởi pool staging cho các khối của chính nó.</p>
           <dl>
             <dt>device</dt><dd>Thiết bị Vulkan; cung cấp bộ cấp phát VMA, số back buffer và các giới hạn của thiết bị.</dd>
             <dt>gpuBuffer</dt><dd>Vào: <code>size</code>, <code>usage</code> và <code>memUsage</code> chép từ <code>gfx::BufferInfo</code>. Ra: <code>vkBuffer</code>, <code>vmaAllocation</code>, <code>mappedData</code> (null với bộ nhớ chỉ GPU thấy) và <code>instanceSize</code> (khác 0 chỉ với các vòng theo khung).</dd>
@@ -1165,7 +1167,9 @@ struct CCVKGPUBuffer {
     VkBuffer vkBuffer;  VmaAllocation vmaAllocation;
     // ...
 };
-uint32_t CCVKGPUDevice::backBufferCount{3U};   // swapchain images
+// frame slots in flight; raised to the swapchain image
+// count when that is larger (Appendix 2.F)
+uint32_t CCVKGPUDevice::backBufferCount{3U};
 uint32_t CCVKGPUDevice::curBackBufferIndex;    // 0, 1, 2, 0 ...
 // device-&gt;getCapabilities().uboOffsetAlignment
 //   = VkPhysicalDeviceLimits::minUniformBufferOffsetAlignment</code></pre>
@@ -1224,7 +1228,9 @@ struct CCVKGPUBuffer {
     VkBuffer vkBuffer;  VmaAllocation vmaAllocation;
     // ...
 };
-uint32_t CCVKGPUDevice::backBufferCount{3U};   // số ảnh swapchain
+// số ô khung đang bay; tăng lên bằng số ảnh swapchain
+// nếu số đó lớn hơn (Phụ lục 2.F)
+uint32_t CCVKGPUDevice::backBufferCount{3U};
 uint32_t CCVKGPUDevice::curBackBufferIndex;    // 0, 1, 2, 0 ...
 // device-&gt;getCapabilities().uboOffsetAlignment
 //   = VkPhysicalDeviceLimits::minUniformBufferOffsetAlignment</code></pre>
@@ -1458,7 +1464,7 @@ while (sizeToUpload) {
         <p>Sixty-four classes in the native tree derive from <code>cc::RefCounted</code>, among them every gfx object, <code>Node</code> (through <code>CCObject</code>), <code>Image</code> and <code>ArrayBuffer</code>. C++ owners hold them through <code>IntrusivePtr</code>, a smart pointer whose comment says it was taken from WebRTC’s <code>scoped_refptr</code>.</p>
         <div class="fn-card">
           <p class="fn-sig">void RefCounted::release()</p>
-          <p class="fn-ctx"><b>File:</b> <code>base/RefCounted.cpp</code> · <b>Thread:</b> the thread that owns the object, in practice main · <b>Called by:</b> <code>~IntrusivePtr</code>, <code>IntrusivePtr</code> assignment, <code>CC_SAFE_RELEASE</code>, <code>DeferredReleasePool::clear</code> (§2.4.3) and the private-object destructors of the bindings (§2.4.2).</p>
+          <p class="fn-ctx"><b>File:</b> <code>base/RefCounted.cpp</code><br><b>Thread:</b> the thread that owns the object, in practice main<br><b>Called by:</b> <code>~IntrusivePtr</code>, <code>IntrusivePtr</code> assignment, <code>CC_SAFE_RELEASE</code>, <code>DeferredReleasePool::clear</code> (§2.4.3) and the private-object destructors of the bindings (§2.4.2).</p>
           <dl>
             <dt>(none)</dt><dd>Drops one reference. When the count reaches zero, the object deletes itself, so the caller must not touch it afterwards.</dd>
           </dl>
@@ -1468,7 +1474,7 @@ while (sizeToUpload) {
         <p>Sáu mươi tư lớp trong cây mã native kế thừa <code>cc::RefCounted</code>, trong đó có mọi đối tượng gfx, <code>Node</code> (thông qua <code>CCObject</code>), <code>Image</code> và <code>ArrayBuffer</code>. Các chủ sở hữu C++ giữ chúng qua <code>IntrusivePtr</code>, một con trỏ thông minh mà chú thích của nó nói là lấy từ <code>scoped_refptr</code> của WebRTC.</p>
         <div class="fn-card">
           <p class="fn-sig">void RefCounted::release()</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>base/RefCounted.cpp</code> · <b>Luồng:</b> luồng sở hữu đối tượng, trên thực tế là luồng chính · <b>Được gọi bởi:</b> <code>~IntrusivePtr</code>, phép gán của <code>IntrusivePtr</code>, <code>CC_SAFE_RELEASE</code>, <code>DeferredReleasePool::clear</code> (§2.4.3) và các hàm hủy private object của binding (§2.4.2).</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>base/RefCounted.cpp</code><br><b>Luồng:</b> luồng sở hữu đối tượng, trên thực tế là luồng chính<br><b>Được gọi bởi:</b> <code>~IntrusivePtr</code>, phép gán của <code>IntrusivePtr</code>, <code>CC_SAFE_RELEASE</code>, <code>DeferredReleasePool::clear</code> (§2.4.3) và các hàm hủy private object của binding (§2.4.2).</p>
           <dl>
             <dt>(không có)</dt><dd>Bỏ một tham chiếu. Khi bộ đếm về 0, đối tượng tự xóa mình, nên nơi gọi không được chạm vào nó nữa.</dd>
           </dl>
@@ -1624,7 +1630,7 @@ private:
         <p>There is a gap between the two owners. A binding sometimes has to create a native object just to pass an argument, for example a <code>cc::ArrayBuffer</code> that wraps a JavaScript <code>ArrayBuffer</code> handed to a native function. Nobody owns that temporary yet. If the binding releases it right after the call, a callee that wanted to keep it must have taken its own reference; if the callee did not, the object is gone. Cocos solves the gap with the oldest trick from cocos2d-x: an autorelease pool, here called <code>DeferredReleasePool</code>.</p>
         <div class="fn-card">
           <p class="fn-sig">static void DeferredReleasePool::clear()</p>
-          <p class="fn-ctx"><b>File:</b> <code>base/DeferredReleasePool.cpp</code> · <b>Thread:</b> main · <b>Called by:</b> <code>Engine::tick</code> once per frame, right after the script main-loop update (<code>engine/Engine.cpp:320</code>), and at engine shutdown and restart.</p>
+          <p class="fn-ctx"><b>File:</b> <code>base/DeferredReleasePool.cpp</code><br><b>Thread:</b> main<br><b>Called by:</b> <code>Engine::tick</code> once per frame, right after the script main-loop update (<code>engine/Engine.cpp:320</code>), and at engine shutdown and restart.</p>
           <dl>
             <dt>(none)</dt><dd>Calls <code>release()</code> once on every object added since the last clear, then empties the list. Objects whose count reaches zero are deleted inside this call.</dd>
           </dl>
@@ -1634,7 +1640,7 @@ private:
         <p>Giữa hai loại chủ sở hữu có một khoảng hở. Đôi khi một binding phải tạo một đối tượng native chỉ để truyền một tham số, ví dụ một <code>cc::ArrayBuffer</code> bọc một <code>ArrayBuffer</code> JavaScript được trao cho một hàm native. Chưa ai sở hữu đối tượng tạm ấy. Nếu binding giải phóng nó ngay sau lời gọi, hàm được gọi nào muốn giữ nó phải tự lấy tham chiếu của mình; nếu hàm được gọi không làm vậy, đối tượng mất. Cocos lấp khoảng hở bằng mẹo lâu đời nhất từ cocos2d-x: một autorelease pool, ở đây gọi là <code>DeferredReleasePool</code>.</p>
         <div class="fn-card">
           <p class="fn-sig">static void DeferredReleasePool::clear()</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>base/DeferredReleasePool.cpp</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>Engine::tick</code> mỗi khung một lần, ngay sau bước cập nhật vòng lặp chính của script (<code>engine/Engine.cpp:320</code>), và lúc engine tắt hay khởi động lại.</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>base/DeferredReleasePool.cpp</code><br><b>Luồng:</b> luồng chính<br><b>Được gọi bởi:</b> <code>Engine::tick</code> mỗi khung một lần, ngay sau bước cập nhật vòng lặp chính của script (<code>engine/Engine.cpp:320</code>), và lúc engine tắt hay khởi động lại.</p>
           <dl>
             <dt>(không có)</dt><dd>Gọi <code>release()</code> một lần trên mỗi đối tượng được thêm vào từ lần xả trước, rồi làm rỗng danh sách. Đối tượng nào có bộ đếm về 0 sẽ bị xóa ngay trong lời gọi này.</dd>
           </dl>
@@ -1763,7 +1769,7 @@ bool sevalue_to_native(const se::Value &amp;from,
         <p>The third owner cannot take or drop references at all. When the CPU destroys a texture in frame <em>n</em>, the GPU may not even have started frame <em>n</em> yet; the command buffers already submitted still point at that memory. Freeing it immediately would let VMA hand the same bytes to the next allocation while the GPU reads them. The Vulkan backend therefore never frees GPU memory on the spot. <code>shutdown()</code> drops the object into a <em>recycle bin</em>, and each back-buffer index has its own bin.</p>
         <div class="fn-card">
           <p class="fn-sig">void CCVKDevice::present()</p>
-          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-vulkan/VKDevice.cpp</code> · <b>Thread:</b> device thread when the agent is on, main otherwise · <b>Called by:</b> the end of every frame, after the last queue submit (through <code>DeviceAgent::present</code> when multithreaded).</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/gfx-vulkan/VKDevice.cpp</code><br><b>Thread:</b> device thread when the agent is on, main otherwise<br><b>Called by:</b> the end of every frame, after the last queue submit (through <code>DeviceAgent::present</code> when multithreaded).</p>
           <dl>
             <dt>(none)</dt><dd>Presents the swapchain images, advances <code>curBackBufferIndex</code>, waits for the GPU to finish the frame that last used the new index, and only then frees what that frame threw away and resets its staging chunks.</dd>
           </dl>
@@ -1773,7 +1779,7 @@ bool sevalue_to_native(const se::Value &amp;from,
         <p>Chủ sở hữu thứ ba hoàn toàn không thể lấy hay bỏ tham chiếu. Khi CPU hủy một texture ở khung <em>n</em>, GPU có thể còn chưa bắt đầu khung <em>n</em>; những command buffer đã nộp vẫn trỏ vào vùng nhớ đó. Giải phóng ngay sẽ để VMA trao chính những byte ấy cho lần cấp phát kế tiếp trong khi GPU vẫn đang đọc chúng. Vì vậy backend Vulkan không bao giờ giải phóng bộ nhớ GPU tại chỗ. <code>shutdown()</code> thả đối tượng vào một <em>thùng tái chế</em> (recycle bin), và mỗi chỉ số back buffer có thùng riêng.</p>
         <div class="fn-card">
           <p class="fn-sig">void CCVKDevice::present()</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-vulkan/VKDevice.cpp</code> · <b>Luồng:</b> luồng thiết bị khi agent bật, luồng chính nếu không · <b>Được gọi bởi:</b> cuối mỗi khung, sau lần nộp hàng đợi cuối cùng (qua <code>DeviceAgent::present</code> khi đa luồng).</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/gfx-vulkan/VKDevice.cpp</code><br><b>Luồng:</b> luồng thiết bị khi agent bật, luồng chính nếu không<br><b>Được gọi bởi:</b> cuối mỗi khung, sau lần nộp hàng đợi cuối cùng (qua <code>DeviceAgent::present</code> khi đa luồng).</p>
           <dl>
             <dt>(không có)</dt><dd>Trình chiếu các ảnh swapchain, tăng <code>curBackBufferIndex</code>, chờ GPU làm xong khung gần nhất đã dùng chỉ số mới, và chỉ khi đó mới giải phóng những gì khung ấy đã vứt đi và đặt lại các khối staging của nó.</dd>
           </dl>
@@ -2286,7 +2292,7 @@ uint32_t formatSize(Format format, uint32_t width,
         <p>Cocos can pack a whole compressed mip chain into one file, a header followed by one chunk per level. <code>Image::initWithCompressedMipsData</code> decodes each chunk by reusing the ordinary single-image loader, which writes its result into the member <code>_data</code>.</p>
         <div class="fn-card">
           <p class="fn-sig">bool Image::initWithCompressedMipsData(const unsigned char *data, uint32_t dataLen)</p>
-          <p class="fn-ctx"><b>File:</b> <code>platform/Image.cpp:886</code> · <b>Thread:</b> the image decoding thread of the asset loader · <b>Called by:</b> <code>Image::initWithImageData</code> when <code>detectFormat</code> recognises the compressed-mips header.</p>
+          <p class="fn-ctx"><b>File:</b> <code>platform/Image.cpp:886</code><br><b>Thread:</b> the image decoding thread of the asset loader<br><b>Called by:</b> <code>Image::initWithImageData</code> when <code>detectFormat</code> recognises the compressed-mips header.</p>
           <dl>
             <dt>data</dt><dd>The whole file: a header that gives the chunk count and the size of each chunk, then the chunks.</dd>
             <dt>dataLen</dt><dd>Ignored; the chunk sizes in the header are trusted.</dd>
@@ -2297,7 +2303,7 @@ uint32_t formatSize(Format format, uint32_t width,
         <p>Cocos có thể đóng gói trọn một chuỗi mip đã nén vào một tệp, gồm một header rồi mỗi mức một chunk. <code>Image::initWithCompressedMipsData</code> giải mã từng chunk bằng cách dùng lại bộ nạp ảnh đơn bình thường, thứ ghi kết quả vào thành viên <code>_data</code>.</p>
         <div class="fn-card">
           <p class="fn-sig">bool Image::initWithCompressedMipsData(const unsigned char *data, uint32_t dataLen)</p>
-          <p class="fn-ctx"><b>Tệp:</b> <code>platform/Image.cpp:886</code> · <b>Luồng:</b> luồng giải mã ảnh của bộ nạp asset · <b>Được gọi bởi:</b> <code>Image::initWithImageData</code> khi <code>detectFormat</code> nhận ra header compressed-mips.</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>platform/Image.cpp:886</code><br><b>Luồng:</b> luồng giải mã ảnh của bộ nạp asset<br><b>Được gọi bởi:</b> <code>Image::initWithImageData</code> khi <code>detectFormat</code> nhận ra header compressed-mips.</p>
           <dl>
             <dt>data</dt><dd>Toàn bộ tệp: một header cho biết số chunk và kích thước từng chunk, rồi tới các chunk.</dd>
             <dt>dataLen</dt><dd>Bị bỏ qua; kích thước chunk trong header được tin tuyệt đối.</dd>
@@ -2486,6 +2492,7 @@ if (iter != _records.end()) {
         <li><a href="02c-hardware.html"><span data-lang="en" class="lang-active ja-fallback">2.C The Hardware Under the Allocator: unified memory, memory types, alignment, tiles and bandwidth</span><span data-lang="vi">2.C Phần cứng bên dưới bộ cấp phát: bộ nhớ hợp nhất, các kiểu bộ nhớ, căn lề, ô và băng thông</span></a></li>
         <li><a href="02d-cryengine-comparison.html"><span data-lang="en" class="lang-active ja-fallback">2.D CRYENGINE: Memory on a Console Budget: bucket allocator, texture pool banks, ESRAM</span><span data-lang="vi">2.D CRYENGINE: Bộ nhớ trong ngân sách console: bucket allocator, các bank của pool texture, ESRAM</span></a></li>
         <li><a href="02e-godot-comparison.html"><span data-lang="en" class="lang-active ja-fallback">2.E Godot: Headers, Pages and Handles: the prepad header, PagedAllocator, RID_Alloc, Vulkan pools</span><span data-lang="vi">2.E Godot: Header, trang và handle: header prepad, PagedAllocator, RID_Alloc, các pool Vulkan</span></a></li>
+        <li><a href="02f-dx12-glossary.html"><span data-lang="en" class="lang-active ja-fallback">2.F Cocos gfx for Direct3D 12 Readers: frames in flight, back buffers, staging and heap types</span><span data-lang="vi">2.F Cocos gfx dưới góc nhìn Direct3D 12: khung đang bay, back buffer, staging và loại heap</span></a></li>
       </ul>
 
       <nav class="chapter-pager">

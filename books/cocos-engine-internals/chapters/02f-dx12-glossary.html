@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.F Cocos gfx for Direct3D 12 Readers — Inside Cocos Engine</title>
+<meta name="description" content="Why the main thread runs one frame ahead while the Vulkan backend keeps three frame slots, what &quot;staging buffer&quot; means at each layer (plain CPU memory or an upload heap), and a term-by-term map from Cocos gfx and Vulkan to Direct3D 12: heap types, fences, back buffers and frame resources.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<link rel="stylesheet" href="../book.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html"><span data-lang="en" class="lang-active">Inside Cocos Engine</span><span data-lang="ja">Cocos Engine の内側</span><span data-lang="vi">Bên Trong Cocos Engine</span></a>
+    <a class="toc-chapter-label" href="#top">2.F · <span data-lang="en" class="lang-active">Cocos gfx for Direct3D 12 Readers</span><span data-lang="ja">Direct3D 12 の読者のための Cocos gfx</span><span data-lang="vi">Cocos gfx Dưới Góc Nhìn Direct3D 12</span></a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+        <li><a href="#dx-three-counts"><span class="toc-num">2.F.1</span><span data-lang="en" class="lang-active">Three counts for three borders</span><span data-lang="ja">三つの境界に三つの数</span><span data-lang="vi">Ba con số cho ba đường biên</span></a>
+            <ul>
+            <li><a href="#dx-main-device"><span class="toc-num">2.F.1.1</span><span data-lang="en" class="lang-active">Main thread to device thread: one frame, one semaphore</span><span data-lang="ja">メインスレッドからデバイススレッドへ: 1 フレーム、セマフォ一つ</span><span data-lang="vi">Luồng chính sang luồng thiết bị: một khung, một semaphore</span></a></li>
+            <li><a href="#dx-device-gpu"><span class="toc-num">2.F.1.2</span><span data-lang="en" class="lang-active">Device thread to GPU: three slots, one fence pool each</span><span data-lang="ja">デバイススレッドから GPU へ: スロット三つ、それぞれにフェンスプール</span><span data-lang="vi">Luồng thiết bị sang GPU: ba ô, mỗi ô một fence pool</span></a></li>
+            <li><a href="#dx-gpu-screen"><span class="toc-num">2.F.1.3</span><span data-lang="en" class="lang-active">GPU to screen: the swapchain images</span><span data-lang="ja">GPU から画面へ: スワップチェーンの画像</span><span data-lang="vi">GPU ra màn hình: các ảnh swapchain</span></a></li>
+            <li><a href="#dx-luna"><span class="toc-num">2.F.1.4</span><span data-lang="en" class="lang-active">The same shape in a DX12 sample</span><span data-lang="ja">DX12 のサンプルにも同じ形がある</span><span data-lang="vi">Cùng hình dạng đó trong một mẫu DX12</span></a></li>
+            </ul></li>
+        <li><a href="#dx-staging"><span class="toc-num">2.F.2</span><span data-lang="en" class="lang-active">Four things called “staging”</span><span data-lang="ja">「ステージング」と呼ばれる四つのもの</span><span data-lang="vi">Bốn thứ cùng mang tên “staging”</span></a>
+            <ul>
+            <li><a href="#dx-cpu-staging"><span class="toc-num">2.F.2.1</span><span data-lang="en" class="lang-active">Two that live in plain CPU memory</span><span data-lang="ja">ただの CPU メモリに住む二つ</span><span data-lang="vi">Hai thứ sống trong vùng nhớ CPU bình thường</span></a></li>
+            <li><a href="#dx-upload-staging"><span class="toc-num">2.F.2.2</span><span data-lang="en" class="lang-active">One that is an upload heap</span><span data-lang="ja">アップロードヒープである一つ</span><span data-lang="vi">Một thứ đúng là upload heap</span></a></li>
+            <li><a href="#dx-one-matrix"><span class="toc-num">2.F.2.3</span><span data-lang="en" class="lang-active">Following one model’s matrix</span><span data-lang="ja">一つのモデルの行列を追う</span><span data-lang="vi">Đi theo ma trận của một model</span></a></li>
+            </ul></li>
+        <li><a href="#dx-heaps"><span class="toc-num">2.F.3</span><span data-lang="en" class="lang-active">MemoryUsage and heap types</span><span data-lang="ja">MemoryUsage とヒープタイプ</span><span data-lang="vi">MemoryUsage và các loại heap</span></a></li>
+        <li><a href="#dx-glossary"><span class="toc-num">2.F.4</span><span data-lang="en" class="lang-active">A glossary</span><span data-lang="ja">用語集</span><span data-lang="vi">Bảng thuật ngữ</span></a></li>
+        <li><a href="#dx-takeaways"><span class="toc-num">2.F.5</span><span data-lang="en" class="lang-active">What to take home</span><span data-lang="ja">持ち帰るべきこと</span><span data-lang="vi">Điều nên mang về</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none"><span data-lang="en" class="lang-active">Chapter 2 · Appendix F</span><span data-lang="ja">第2章 · 付録 F</span><span data-lang="vi">Chương 2 · Phụ lục F</span></a></p>
+      <h1><span class="sec-num">2.F</span><span data-lang="en" class="lang-active">Cocos gfx for Direct3D 12 Readers</span><span data-lang="ja">Direct3D 12 の読者のための Cocos gfx</span><span data-lang="vi">Cocos gfx Dưới Góc Nhìn Direct3D 12</span></h1>
+
+<div data-lang="en" class="lang-active">
+        <p>A reader who knows Direct3D 12 sent me three questions after reading this chapter. If the main thread may run only one frame ahead of the device thread, held back by a semaphore, why does the Vulkan backend keep <em>three</em> back buffers? When Cocos says “staging buffer”, does it mean CPU memory that the GPU can map, or memory in a <code>D3D12_HEAP_TYPE_UPLOAD</code> heap? And, more generally, which Cocos word means which DX12 word?</p>
+        <p>The questions are fair, because the words collide. Cocos has no Direct3D 12 backend at all: the folders under <code>renderer/</code> are <code>gfx-gles2</code>, <code>gfx-gles3</code>, <code>gfx-metal</code>, <code>gfx-vulkan</code> and <code>gfx-wgpu</code>, plus the agent, validator and empty layers. So its vocabulary comes from its own abstraction layer and from Vulkan, and a few common words mean something narrower, or broader, than they do in DX12. This appendix sorts them out. It sticks to the Vulkan backend, the one whose memory model is closest to DX12, and checks every DX12 statement against real DX12 code: Frank Luna’s <em>Introduction to 3D Game Programming with DirectX 12</em> samples (<code>d3d12book</code>) and the <code>d3d12.h</code> header of Windows SDK 10.0.26100.</p>
+      </div><div data-lang="ja">
+        <p>Direct3D 12 に詳しい読者から、この章を読んだあとで三つの質問が届いた。メインスレッドがデバイススレッドより 1 フレームしか先行できず、セマフォで引き止められているのなら、なぜ Vulkan バックエンドはバックバッファを<em>三つ</em>持つのか。Cocos が「ステージングバッファ」と言うとき、それは GPU がマップできる CPU メモリのことか、それとも <code>D3D12_HEAP_TYPE_UPLOAD</code> ヒープ上のメモリのことか。そしてもっと一般に、Cocos のどの用語が DX12 のどの用語に当たるのか。</p>
+        <p>もっともな質問である。言葉がぶつかっているからだ。Cocos には Direct3D 12 バックエンドがそもそも存在しない。<code>renderer/</code> の下にあるフォルダは <code>gfx-gles2</code>、<code>gfx-gles3</code>、<code>gfx-metal</code>、<code>gfx-vulkan</code>、<code>gfx-wgpu</code> と、エージェント層、バリデーター層、空の層だけである。そのため Cocos の語彙は独自の抽象化層と Vulkan に由来し、よく使われる言葉のいくつかは DX12 での意味より狭かったり広かったりする。この付録はそれを整理する。扱うのは DX12 に最も近いメモリモデルを持つ Vulkan バックエンドに限り、DX12 についての記述はすべて実際の DX12 コードと照らし合わせた。Frank Luna の <em>Introduction to 3D Game Programming with DirectX 12</em> のサンプル (<code>d3d12book</code>) と、Windows SDK 10.0.26100 の <code>d3d12.h</code> ヘッダーである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một bạn đọc đã quen Direct3D 12 gửi cho tôi ba câu hỏi sau khi đọc chương này. Nếu luồng chính chỉ được chạy trước luồng thiết bị một khung, bị một semaphore giữ lại, thì vì sao backend Vulkan lại giữ <em>ba</em> back buffer? Khi Cocos nói “staging buffer”, nó muốn nói vùng nhớ CPU mà GPU có thể map, hay vùng nhớ nằm trong một heap <code>D3D12_HEAP_TYPE_UPLOAD</code>? Và rộng hơn, từ nào của Cocos ứng với từ nào của DX12?</p>
+        <p>Những câu hỏi này rất chính đáng, vì các từ ngữ va vào nhau. Cocos hoàn toàn không có backend Direct3D 12: các thư mục trong <code>renderer/</code> là <code>gfx-gles2</code>, <code>gfx-gles3</code>, <code>gfx-metal</code>, <code>gfx-vulkan</code> và <code>gfx-wgpu</code>, cộng thêm các lớp agent, validator và empty. Vì vậy vốn từ của nó đến từ lớp trừu tượng riêng và từ Vulkan, và vài từ quen thuộc mang nghĩa hẹp hơn, hoặc rộng hơn, so với trong DX12. Phụ lục này gỡ rối chúng. Nó chỉ xét backend Vulkan, backend có mô hình bộ nhớ gần DX12 nhất, và đối chiếu mọi khẳng định về DX12 với mã DX12 thật: các mẫu đi kèm cuốn <em>Introduction to 3D Game Programming with DirectX 12</em> của Frank Luna (<code>d3d12book</code>) và header <code>d3d12.h</code> của Windows SDK 10.0.26100.</p>
+      </div>
+
+      <h2 id="dx-three-counts"><span class="sec-num">2.F.1</span><span data-lang="en" class="lang-active">Three counts for three borders</span><span data-lang="ja">三つの境界に三つの数</span><span data-lang="vi">Ba con số cho ba đường biên</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The “1” and the “3” are not two answers to the same question. A frame crosses three borders on its way to the screen, and each border has its own limit, its own kind of wait and its own resources to protect:</p>
+        <ul>
+          <li>from the <strong>main thread</strong> to the <strong>device thread</strong>: at most one frame ahead, enforced by a CPU semaphore;</li>
+          <li>from the <strong>device thread</strong> to the <strong>GPU</strong>: three frame slots, enforced by Vulkan fences;</li>
+          <li>from the <strong>GPU</strong> to the <strong>screen</strong>: the swapchain images, handed out by <code>vkAcquireNextImageKHR</code>.</li>
+        </ul>
+        <p>Figure 2.F.1 shows one moment of a busy frame with all three borders at work.</p>
+      </div><div data-lang="ja">
+        <p>「1」と「3」は同じ問いへの二つの答えではない。フレームは画面にたどり着くまでに三つの境界を越え、境界ごとに独自の上限、独自の待ち方、独自に守るべきリソースがある。</p>
+        <ul>
+          <li><strong>メインスレッド</strong>から<strong>デバイススレッド</strong>へ: 先行は最大 1 フレーム。CPU のセマフォで強制される。</li>
+          <li><strong>デバイススレッド</strong>から <strong>GPU</strong> へ: フレームスロット(frame slot)が三つ。Vulkan のフェンスで強制される。</li>
+          <li><strong>GPU</strong> から<strong>画面</strong>へ: スワップチェーンの画像。<code>vkAcquireNextImageKHR</code> が割り当てる。</li>
+        </ul>
+        <p>図 2.F.1 は、三つの境界がすべて働いている、忙しいフレームの一瞬を示す。</p>
+</div>
+      <div data-lang="vi">
+        <p>Con số “1” và con số “3” không phải hai câu trả lời cho cùng một câu hỏi. Trên đường tới màn hình, một khung đi qua ba đường biên, và mỗi đường biên có giới hạn riêng, kiểu chờ riêng và những tài nguyên riêng cần bảo vệ:</p>
+        <ul>
+          <li>từ <strong>luồng chính</strong> sang <strong>luồng thiết bị</strong>: chạy trước tối đa một khung, do một semaphore phía CPU canh giữ;</li>
+          <li>từ <strong>luồng thiết bị</strong> sang <strong>GPU</strong>: ba ô khung (frame slot), do các fence của Vulkan canh giữ;</li>
+          <li>từ <strong>GPU</strong> ra <strong>màn hình</strong>: các ảnh swapchain, do <code>vkAcquireNextImageKHR</code> phát ra.</li>
+        </ul>
+        <p>Hình 2.F.1 chụp một khoảnh khắc của một khung bận rộn, khi cả ba đường biên cùng làm việc.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 300" role="img" aria-label="Which frame each stage is working on, and what limits each border">
+          <rect class="lane" x="130" y="16" width="534" height="40" rx="6"/>
+          <rect class="lane" x="130" y="96" width="534" height="40" rx="6"/>
+          <rect class="lane" x="130" y="176" width="534" height="40" rx="6"/>
+          <rect class="lane" x="130" y="256" width="534" height="36" rx="6"/>
+          <rect class="c-main" x="520" y="22" width="132" height="28" rx="6"/>
+          <rect class="c-dev" x="380" y="102" width="132" height="28" rx="6"/>
+          <rect class="c-wrk" x="144" y="182" width="112" height="28" rx="6"/>
+          <rect class="c-wrk" x="264" y="182" width="112" height="28" rx="6"/>
+          <rect class="c-data" x="144" y="261" width="70" height="26" rx="5"/>
+          <rect class="c-free" x="222" y="261" width="70" height="26" rx="5"/>
+          <rect class="c-free" x="300" y="261" width="70" height="26" rx="5"/>
+          <text class="t-mono t-s" x="179" y="278" text-anchor="middle">img 0</text>
+          <text class="t-mono t-s" x="257" y="278" text-anchor="middle">img 1</text>
+          <text class="t-mono t-s" x="335" y="278" text-anchor="middle">img 2</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b" x="16" y="41">Main thread</text>
+            <text class="t-b" x="16" y="121">Device thread</text>
+            <text class="t-b" x="16" y="201">GPU queue</text>
+            <text class="t-b" x="16" y="279">Swapchain</text>
+            <text x="586" y="41" text-anchor="middle">frame n+2</text>
+            <text x="446" y="121" text-anchor="middle">frame n+1</text>
+            <text x="200" y="201" text-anchor="middle">frame n−1</text>
+            <text x="320" y="201" text-anchor="middle">frame n</text>
+            <text class="t-s t-muted" x="388" y="201">submitted, maybe unfinished</text>
+            <text class="t-s t-muted" x="380" y="279">max(backBufferCount, minImageCount)</text>
+            <text class="t-s" x="140" y="74">cc::Semaphore, count 1: main waits at the end of n+2</text>
+            <text class="t-s t-muted" x="140" y="88">until the device thread has presented n+1 (§1.5)</text>
+            <text class="t-s" x="140" y="154">VkFence per slot, 3 slots: before n+2 the device thread</text>
+            <text class="t-s t-muted" x="140" y="168">waits for frame n−1, the last user of slot (n+2) mod 3</text>
+            <text class="t-s" x="140" y="234">acquire VkSemaphore: the GPU draws only into an image</text>
+            <text class="t-s t-muted" x="140" y="248">that the presentation engine has given back</text>
+          </g><g data-lang="ja">
+            <text class="t-b" x="16" y="41">メインスレッド</text>
+            <text class="t-b" x="16" y="121">デバイススレッド</text>
+            <text class="t-b" x="16" y="201">GPU キュー</text>
+            <text class="t-b" x="16" y="279">スワップチェーン</text>
+            <text x="586" y="41" text-anchor="middle">フレーム n+2</text>
+            <text x="446" y="121" text-anchor="middle">フレーム n+1</text>
+            <text x="200" y="201" text-anchor="middle">フレーム n−1</text>
+            <text x="320" y="201" text-anchor="middle">フレーム n</text>
+            <text class="t-s t-muted" x="388" y="201">投入済み、未完了かもしれない</text>
+            <text class="t-s t-muted" x="380" y="279">max(backBufferCount, minImageCount)</text>
+            <text class="t-s" x="140" y="74">cc::Semaphore、カウント 1: メインは n+2 の終わりで</text>
+            <text class="t-s t-muted" x="140" y="88">デバイススレッドが n+1 を提示し終えるまで待つ (§1.5)</text>
+            <text class="t-s" x="140" y="154">スロットごとに VkFence、3 スロット: n+2 の前に</text>
+            <text class="t-s t-muted" x="140" y="168">デバイススレッドは (n+2) mod 3 の前回の使用者 n−1 を待つ</text>
+            <text class="t-s" x="140" y="234">acquire の VkSemaphore: GPU が描くのは、表示エンジンが</text>
+            <text class="t-s t-muted" x="140" y="248">返却済みの画像だけ</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b" x="16" y="41">Luồng chính</text>
+            <text class="t-b" x="16" y="121">Luồng thiết bị</text>
+            <text class="t-b" x="16" y="201">Hàng đợi GPU</text>
+            <text class="t-b" x="16" y="279">Swapchain</text>
+            <text x="586" y="41" text-anchor="middle">khung n+2</text>
+            <text x="446" y="121" text-anchor="middle">khung n+1</text>
+            <text x="200" y="201" text-anchor="middle">khung n−1</text>
+            <text x="320" y="201" text-anchor="middle">khung n</text>
+            <text class="t-s t-muted" x="388" y="201">đã nộp, có thể chưa xong</text>
+            <text class="t-s t-muted" x="380" y="279">max(backBufferCount, minImageCount)</text>
+            <text class="t-s" x="140" y="74">cc::Semaphore, giá trị 1: cuối khung n+2 luồng chính chờ</text>
+            <text class="t-s t-muted" x="140" y="88">đến khi luồng thiết bị trình chiếu xong n+1 (§1.5)</text>
+            <text class="t-s" x="140" y="154">Mỗi ô một VkFence, 3 ô: trước n+2 luồng thiết bị chờ</text>
+            <text class="t-s t-muted" x="140" y="168">khung n−1, khung cuối cùng dùng ô (n+2) mod 3</text>
+            <text class="t-s" x="140" y="234">VkSemaphore của acquire: GPU chỉ vẽ vào ảnh mà</text>
+            <text class="t-s t-muted" x="140" y="248">bộ máy trình chiếu đã trả lại</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 2.F.1: One moment of a busy frame. Four frames are in the system at once, and each border has its own limit.</span><span data-lang="ja">図 2.F.1: 忙しいフレームの一瞬。四つのフレームが同時にシステム内にあり、境界ごとに独自の上限がある。</span><span data-lang="vi">Hình 2.F.1: Một khoảnh khắc của một khung bận rộn. Bốn khung cùng nằm trong hệ thống, và mỗi đường biên có giới hạn riêng.</span></figcaption>
+      </figure>
+
+      <h3 id="dx-main-device"><span class="sec-num">2.F.1.1</span><span data-lang="en" class="lang-active">Main thread to device thread: one frame, one semaphore</span><span data-lang="ja">メインスレッドからデバイススレッドへ: 1 フレーム、セマフォ一つ</span><span data-lang="vi">Luồng chính sang luồng thiết bị: một khung, một semaphore</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>§1.5 walked through this border in detail; here is just what matters for the comparison. The semaphore is a plain CPU object, <code>cc::Semaphore</code>, created with a count of <code>MAX_CPU_FRAME_AHEAD</code>, which is 1. At the end of every frame the main thread appends a <code>DevicePresent</code> message to the queue and then waits on the semaphore. The device thread signals it from inside that message, <em>after</em> <code>actor-&gt;present()</code> has returned.</p>
+      </div><div data-lang="ja">
+        <p>この境界は §1.5 で詳しく見たので、ここでは比較に必要なことだけを述べる。セマフォはただの CPU オブジェクト <code>cc::Semaphore</code> で、カウント <code>MAX_CPU_FRAME_AHEAD</code>、つまり 1 で作られる。毎フレームの終わりに、メインスレッドはキューに <code>DevicePresent</code> メッセージを追加してからセマフォを待つ。デバイススレッドはそのメッセージの中で、<code>actor-&gt;present()</code> が戻った<em>あとで</em>セマフォをシグナルする。</p>
+</div>
+      <div data-lang="vi">
+        <p>§1.5 đã đi qua đường biên này rất kỹ; ở đây chỉ nhắc lại phần cần cho việc so sánh. Semaphore là một đối tượng CPU bình thường, <code>cc::Semaphore</code>, được tạo với giá trị <code>MAX_CPU_FRAME_AHEAD</code>, tức là 1. Cuối mỗi khung, luồng chính nối một thông điệp <code>DevicePresent</code> vào hàng đợi rồi chờ semaphore. Luồng thiết bị signal nó từ bên trong chính thông điệp ấy, <em>sau khi</em> <code>actor-&gt;present()</code> đã trả về.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// gfx-agent/DeviceAgent.h:44 and :128
+static constexpr uint32_t MAX_CPU_FRAME_AHEAD = 1;
+static constexpr uint32_t MAX_FRAME_INDEX = MAX_CPU_FRAME_AHEAD + 1;
+Semaphore _frameBoundarySemaphore{MAX_CPU_FRAME_AHEAD};
+
+// gfx-agent/DeviceAgent.cpp:148, main thread (the non-XR branch)
+void DeviceAgent::present() {
+    ENQUEUE_MESSAGE_2(
+        _mainMessageQueue, DevicePresent,
+        actor, _actor,
+        frameBoundarySemaphore, &amp;_frameBoundarySemaphore,
+        {
+            actor-&gt;present();                 // CCVKDevice::present
+            frameBoundarySemaphore-&gt;signal(); // after its fence wait
+        });
+    // ...
+    _mainMessageQueue-&gt;finishWriting();
+    _currentIndex = (_currentIndex + 1) % MAX_FRAME_INDEX;
+    _frameBoundarySemaphore.wait();
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>// gfx-agent/DeviceAgent.h:44 と :128
+static constexpr uint32_t MAX_CPU_FRAME_AHEAD = 1;
+static constexpr uint32_t MAX_FRAME_INDEX = MAX_CPU_FRAME_AHEAD + 1;
+Semaphore _frameBoundarySemaphore{MAX_CPU_FRAME_AHEAD};
+
+// gfx-agent/DeviceAgent.cpp:148、メインスレッド(非 XR の分岐)
+void DeviceAgent::present() {
+    ENQUEUE_MESSAGE_2(
+        _mainMessageQueue, DevicePresent,
+        actor, _actor,
+        frameBoundarySemaphore, &amp;_frameBoundarySemaphore,
+        {
+            actor-&gt;present();                 // CCVKDevice::present
+            frameBoundarySemaphore-&gt;signal(); // フェンス待ちの後
+        });
+    // ...
+    _mainMessageQueue-&gt;finishWriting();
+    _currentIndex = (_currentIndex + 1) % MAX_FRAME_INDEX;
+    _frameBoundarySemaphore.wait();
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// gfx-agent/DeviceAgent.h:44 và :128
+static constexpr uint32_t MAX_CPU_FRAME_AHEAD = 1;
+static constexpr uint32_t MAX_FRAME_INDEX = MAX_CPU_FRAME_AHEAD + 1;
+Semaphore _frameBoundarySemaphore{MAX_CPU_FRAME_AHEAD};
+
+// gfx-agent/DeviceAgent.cpp:148, luồng chính (nhánh không XR)
+void DeviceAgent::present() {
+    ENQUEUE_MESSAGE_2(
+        _mainMessageQueue, DevicePresent,
+        actor, _actor,
+        frameBoundarySemaphore, &amp;_frameBoundarySemaphore,
+        {
+            actor-&gt;present();                 // CCVKDevice::present
+            frameBoundarySemaphore-&gt;signal(); // sau khi chờ fence
+        });
+    // ...
+    _mainMessageQueue-&gt;finishWriting();
+    _currentIndex = (_currentIndex + 1) % MAX_FRAME_INDEX;
+    _frameBoundarySemaphore.wait();
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.F.1: The first border. The card for <code>DeviceAgent::present</code> is in §1.5.1.</span><span data-lang="ja">リスト 2.F.1: 第一の境界。<code>DeviceAgent::present</code> のカードは §1.5.1 にある。</span><span data-lang="vi">Listing 2.F.1: Đường biên thứ nhất. Thẻ hàm của <code>DeviceAgent::present</code> nằm ở §1.5.1.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>What does this border protect? Only memory that the GPU never sees: the message queue’s chunks and each <code>BufferAgent</code>’s <code>_stagingBuffer</code>, whose two halves alternate on <code>_currentIndex</code> (§1.4.2). Two halves are enough because the main thread is never more than one frame ahead of the thread that reads them. The waiting is CPU against CPU. No Vulkan object is involved.</p>
+      </div><div data-lang="ja">
+        <p>この境界は何を守っているのか。GPU が決して見ないメモリだけである。メッセージキューのチャンクと、各 <code>BufferAgent</code> の <code>_stagingBuffer</code> で、後者の二つの半分は <code>_currentIndex</code> に従って交互に使われる (§1.4.2)。半分が二つで足りるのは、メインスレッドがそれを読むスレッドより 1 フレーム以上先へ進むことがないからだ。待ちは CPU 対 CPU であり、Vulkan のオブジェクトは一つも関わらない。</p>
+</div>
+      <div data-lang="vi">
+        <p>Đường biên này bảo vệ cái gì? Chỉ những vùng nhớ mà GPU không bao giờ nhìn thấy: các khối nhớ của hàng đợi thông điệp và <code>_stagingBuffer</code> của mỗi <code>BufferAgent</code>, với hai nửa luân phiên theo <code>_currentIndex</code> (§1.4.2). Hai nửa là đủ vì luồng chính không bao giờ chạy trước luồng đọc chúng quá một khung. Ở đây là CPU chờ CPU. Không có đối tượng Vulkan nào dính vào.</p>
+      </div>
+
+      <h3 id="dx-device-gpu"><span class="sec-num">2.F.1.2</span><span data-lang="en" class="lang-active">Device thread to GPU: three slots, one fence pool each</span><span data-lang="ja">デバイススレッドから GPU へ: スロット三つ、それぞれにフェンスプール</span><span data-lang="vi">Luồng thiết bị sang GPU: ba ô, mỗi ô một fence pool</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>On the device thread the Vulkan backend keeps its own counter, <code>curBackBufferIndex</code>, which runs 0, 1, 2, 0… modulo <code>backBufferCount</code>, which starts at 3. Despite its name, this counter does not pick a swapchain image. It picks a <em>frame slot</em>: one fence pool, one recycle bin and one staging buffer pool, created together at start-up (<code>VKDevice.cpp:406</code>), plus one slice of every per-frame ring buffer and one instance of every descriptor set. Every <code>vkQueueSubmit</code> takes its fence from the current slot’s pool.</p>
+      </div><div data-lang="ja">
+        <p>デバイススレッドでは、Vulkan バックエンドが独自のカウンタ <code>curBackBufferIndex</code> を持つ。これは 0, 1, 2, 0… と、初期値 3 の <code>backBufferCount</code> を法として進む。名前に反して、このカウンタはスワップチェーンの画像を選ばない。選ぶのは<em>フレームスロット</em>である。起動時にまとめて作られるフェンスプール、リサイクルビン、ステージングバッファプールを一つずつ (<code>VKDevice.cpp:406</code>)、さらにフレームごとのリングバッファそれぞれのスライス一つと、ディスクリプタセットそれぞれのインスタンス一つ。どの <code>vkQueueSubmit</code> も、現在のスロットのプールからフェンスを取る。</p>
+</div>
+      <div data-lang="vi">
+        <p>Trên luồng thiết bị, backend Vulkan giữ một bộ đếm riêng, <code>curBackBufferIndex</code>, chạy 0, 1, 2, 0… theo modulo <code>backBufferCount</code>, giá trị khởi đầu là 3. Dù mang tên như vậy, bộ đếm này không chọn ảnh swapchain. Nó chọn một <em>ô khung</em>: một fence pool, một thùng tái chế (recycle bin) và một staging buffer pool, cả ba được tạo cùng lúc khi khởi động (<code>VKDevice.cpp:406</code>), cộng thêm một lát của mỗi ring buffer theo khung và một bản của mỗi descriptor set. Mỗi lần <code>vkQueueSubmit</code> đều lấy fence từ pool của ô hiện tại.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (gfx-vulkan/VKGPUObjects.h, VKDevice.h)
+uint32_t CCVKGPUDevice::backBufferCount{3U};  // frame slots
+uint32_t CCVKGPUDevice::curBackBufferIndex;   // 0, 1, 2, 0 ...
+uint32_t CCVKGPUSwapchain::curImageIndex = 0U; // set by acquire
+// in CCVKDevice, one entry per slot:
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUFencePool&gt;&gt; _gpuFencePools;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPURecycleBin&gt;&gt; _gpuRecycleBins;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUStagingBufferPool&gt;&gt;
+    _gpuStagingBufferPools;
+// gpuFencePool() returns _gpuFencePools[curBackBufferIndex]</code></pre>
+<pre><code>// gfx-vulkan/VKQueue.cpp:95, in submit(): a fence from this slot
+VkFence vkFence = device-&gt;gpuFencePool()-&gt;alloc();
+VK_CHECK(vkQueueSubmit(_gpuQueue-&gt;vkQueue, 1, &amp;submitInfo, vkFence));
+
+// gfx-vulkan/VKDevice.cpp:712, the end of present(), device thread
+_gpuDevice-&gt;curBackBufferIndex =
+    (_gpuDevice-&gt;curBackBufferIndex + 1) % _gpuDevice-&gt;backBufferCount;
+uint32_t fenceCount = gpuFencePool()-&gt;size();  // the new slot's
+if (fenceCount) {
+    VK_CHECK(vkWaitForFences(_gpuDevice-&gt;vkDevice, fenceCount,
+                             gpuFencePool()-&gt;data(), VK_TRUE,
+                             DEFAULT_TIMEOUT));
+}
+gpuFencePool()-&gt;reset();
+gpuRecycleBin()-&gt;clear();           // frees what that frame dropped
+gpuStagingBufferPool()-&gt;reset();    // its staging bytes are free
+gpuStagingBufferPool()-&gt;shrinkSize();</code></pre>
+        </div><div data-lang="ja">
+<pre class="decl"><code>// 以下で使う宣言(gfx-vulkan/VKGPUObjects.h, VKDevice.h)
+uint32_t CCVKGPUDevice::backBufferCount{3U};  // フレームスロット数
+uint32_t CCVKGPUDevice::curBackBufferIndex;   // 0, 1, 2, 0 ...
+uint32_t CCVKGPUSwapchain::curImageIndex = 0U; // acquire が設定
+// CCVKDevice 内、スロットごとに 1 要素:
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUFencePool&gt;&gt; _gpuFencePools;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPURecycleBin&gt;&gt; _gpuRecycleBins;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUStagingBufferPool&gt;&gt;
+    _gpuStagingBufferPools;
+// gpuFencePool() は _gpuFencePools[curBackBufferIndex] を返す</code></pre>
+<pre><code>// gfx-vulkan/VKQueue.cpp:95、submit() 内: このスロットのフェンス
+VkFence vkFence = device-&gt;gpuFencePool()-&gt;alloc();
+VK_CHECK(vkQueueSubmit(_gpuQueue-&gt;vkQueue, 1, &amp;submitInfo, vkFence));
+
+// gfx-vulkan/VKDevice.cpp:712、present() の末尾、デバイススレッド
+_gpuDevice-&gt;curBackBufferIndex =
+    (_gpuDevice-&gt;curBackBufferIndex + 1) % _gpuDevice-&gt;backBufferCount;
+uint32_t fenceCount = gpuFencePool()-&gt;size();  // 新しいスロットの
+if (fenceCount) {
+    VK_CHECK(vkWaitForFences(_gpuDevice-&gt;vkDevice, fenceCount,
+                             gpuFencePool()-&gt;data(), VK_TRUE,
+                             DEFAULT_TIMEOUT));
+}
+gpuFencePool()-&gt;reset();
+gpuRecycleBin()-&gt;clear();           // その回の破棄分を解放
+gpuStagingBufferPool()-&gt;reset();    // ステージングを再利用可
+gpuStagingBufferPool()-&gt;shrinkSize();</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Khai báo dùng bên dưới (gfx-vulkan/VKGPUObjects.h, VKDevice.h)
+uint32_t CCVKGPUDevice::backBufferCount{3U};  // số ô khung
+uint32_t CCVKGPUDevice::curBackBufferIndex;   // 0, 1, 2, 0 ...
+uint32_t CCVKGPUSwapchain::curImageIndex = 0U; // do acquire đặt
+// trong CCVKDevice, mỗi ô một phần tử:
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUFencePool&gt;&gt; _gpuFencePools;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPURecycleBin&gt;&gt; _gpuRecycleBins;
+ccstd::vector&lt;std::unique_ptr&lt;CCVKGPUStagingBufferPool&gt;&gt;
+    _gpuStagingBufferPools;
+// gpuFencePool() trả về _gpuFencePools[curBackBufferIndex]</code></pre>
+<pre><code>// gfx-vulkan/VKQueue.cpp:95, trong submit(): fence của ô này
+VkFence vkFence = device-&gt;gpuFencePool()-&gt;alloc();
+VK_CHECK(vkQueueSubmit(_gpuQueue-&gt;vkQueue, 1, &amp;submitInfo, vkFence));
+
+// gfx-vulkan/VKDevice.cpp:712, cuối present(), luồng thiết bị
+_gpuDevice-&gt;curBackBufferIndex =
+    (_gpuDevice-&gt;curBackBufferIndex + 1) % _gpuDevice-&gt;backBufferCount;
+uint32_t fenceCount = gpuFencePool()-&gt;size();  // fence của ô mới
+if (fenceCount) {
+    VK_CHECK(vkWaitForFences(_gpuDevice-&gt;vkDevice, fenceCount,
+                             gpuFencePool()-&gt;data(), VK_TRUE,
+                             DEFAULT_TIMEOUT));
+}
+gpuFencePool()-&gt;reset();
+gpuRecycleBin()-&gt;clear();           // giải phóng thứ khung đó bỏ
+gpuStagingBufferPool()-&gt;reset();    // byte staging của nó rảnh
+gpuStagingBufferPool()-&gt;shrinkSize();</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.F.2: The second border: a fence goes into the current slot at submit time and is waited for when the slot comes round again. The card for <code>CCVKDevice::present</code> is in §2.4.4.</span><span data-lang="ja">リスト 2.F.2: 第二の境界。フェンスは投入時に現在のスロットに入り、そのスロットが再び巡ってきたときに待たれる。<code>CCVKDevice::present</code> のカードは §2.4.4 にある。</span><span data-lang="vi">Listing 2.F.2: Đường biên thứ hai: fence được bỏ vào ô hiện tại lúc nộp, và được chờ khi vòng quay trở lại ô đó. Thẻ hàm của <code>CCVKDevice::present</code> nằm ở §2.4.4.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Follow the indices. Frame <var>n</var> submits with fences from slot <var>n</var> mod 3. At the end of frame <var>n</var> the index moves to slot (<var>n</var> + 1) mod 3, and the fences waited for are the ones frame <var>n</var> − 2 put there. So when the device thread starts translating frame <var>n</var> + 1, frames <var>n</var> − 1 and <var>n</var> may still be on the GPU. The device thread can be up to two frames ahead of the GPU, and everything the GPU might still read stays untouched for those two frames: ring slices, staging chunks, and objects waiting in the recycle bin.</p>
+        <p>This border protects memory that the GPU <em>does</em> see, and the waiting is CPU against GPU. That is why the count is different. Three slots buy the GPU two frames of queued work, so it does not idle while the CPU prepares the next frame. The main thread’s one frame of lead is a separate allowance, stacked on top. And because the device thread signals the semaphore only after its own fence wait, a slow GPU stalls the device thread, which in turn stalls the main thread: the back-pressure runs all the way up. The code does not say why the authors picked 1 and 3. §1.5.2 discusses what a larger CPU lead would cost in memory and input latency.</p>
+      </div><div data-lang="ja">
+        <p>インデックスを追ってみよう。フレーム <var>n</var> はスロット <var>n</var> mod 3 のフェンスで投入する。フレーム <var>n</var> の終わりにインデックスはスロット (<var>n</var> + 1) mod 3 へ移り、待つのはフレーム <var>n</var> − 2 がそこに置いたフェンスである。したがってデバイススレッドがフレーム <var>n</var> + 1 の変換を始める時点で、フレーム <var>n</var> − 1 と <var>n</var> はまだ GPU 上にあり得る。デバイススレッドは GPU より最大 2 フレーム先行でき、GPU がまだ読むかもしれないものはすべて、その 2 フレームの間手つかずのまま残る。リングのスライス、ステージングのチャンク、リサイクルビンで待つオブジェクトである。</p>
+        <p>この境界が守るのは GPU が<em>見る</em>メモリであり、待ちは CPU 対 GPU である。数が違うのはそのためだ。スロット三つで GPU には 2 フレーム分の作業がキューに積まれ、CPU が次のフレームを準備している間も GPU は遊ばない。メインスレッドの 1 フレームの先行はそれとは別の余裕で、その上に積み重なる。しかもデバイススレッドは自分のフェンス待ちが終わってからセマフォをシグナルするので、遅い GPU はデバイススレッドを止め、それがさらにメインスレッドを止める。背圧(back-pressure)が上流まで伝わるのだ。作者がなぜ 1 と 3 を選んだのかはコードには書かれていない。CPU の先行を大きくするとメモリと入力遅延がどれだけ増えるかは §1.5.2 で論じた。</p>
+</div>
+      <div data-lang="vi">
+        <p>Hãy lần theo các chỉ số. Khung <var>n</var> nộp việc với fence lấy từ ô <var>n</var> mod 3. Cuối khung <var>n</var>, chỉ số chuyển sang ô (<var>n</var> + 1) mod 3, và các fence được chờ là những fence mà khung <var>n</var> − 2 đã đặt vào đó. Vậy khi luồng thiết bị bắt đầu dịch khung <var>n</var> + 1, các khung <var>n</var> − 1 và <var>n</var> có thể vẫn còn trên GPU. Luồng thiết bị có thể chạy trước GPU tới hai khung, và mọi thứ GPU có thể còn đọc đều được giữ nguyên trong hai khung đó: các lát của ring buffer, các khối staging, và những đối tượng đang nằm chờ trong thùng tái chế.</p>
+        <p>Đường biên này bảo vệ vùng nhớ mà GPU <em>có</em> nhìn thấy, và ở đây là CPU chờ GPU. Đó là lý do con số khác đi. Ba ô cho GPU hai khung việc xếp sẵn, để nó không ngồi không trong lúc CPU chuẩn bị khung kế tiếp. Một khung chạy trước của luồng chính là một khoản dư riêng, xếp chồng lên trên. Và vì luồng thiết bị chỉ signal semaphore sau khi chính nó đã chờ fence xong, một GPU chậm sẽ chặn luồng thiết bị, rồi luồng thiết bị lại chặn luồng chính: áp lực ngược truyền lên tận đầu. Mã nguồn không nói vì sao các tác giả chọn 1 và 3. §1.5.2 bàn về cái giá mà một khoảng chạy trước lớn hơn phía CPU sẽ phải trả, về bộ nhớ và về độ trễ đầu vào.</p>
+      </div>
+
+      <h3 id="dx-gpu-screen"><span class="sec-num">2.F.1.3</span><span data-lang="en" class="lang-active">GPU to screen: the swapchain images</span><span data-lang="ja">GPU から画面へ: スワップチェーンの画像</span><span data-lang="vi">GPU ra màn hình: các ảnh swapchain</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The swapchain is the third border, and the only place where “back buffer” means what it means in DXGI: an image the presentation engine shows. Which image to draw into is decided by the driver, not by Cocos. <code>vkAcquireNextImageKHR</code> returns an index, stored in <code>curImageIndex</code>, together with a <code>VkSemaphore</code> that the first submit of the frame waits on before it writes colour. That index need not equal <code>curBackBufferIndex</code>: the two counters live side by side and nothing in the code ties them together.</p>
+        <p>The two counts are tied, though. The swapchain asks for <code>max(backBufferCount, minImageCount)</code> images (<code>VKSwapchain.cpp:170</code>). If the driver hands back more, <code>updateBackBufferCount</code> raises the number of slots to match.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CCVKDevice::updateBackBufferCount(uint32_t backBufferCount)</p>
+          <p class="fn-ctx"><b>File:</b> <code>gfx-vulkan/VKDevice.cpp:753</code><br><b>Thread:</b> the thread that runs the Vulkan backend: the device thread when the agent layer is on<br><b>Called by:</b> <code>CCVKSwapchain::checkSwapchainStatus</code>, right after <code>vkGetSwapchainImagesKHR</code> (<code>VKSwapchain.cpp:345</code>), and in the XR branch with the image count of both eyes (<code>:293</code>). It runs when a swapchain is created and on every resize.</p>
+          <dl>
+            <dt>backBufferCount</dt><dd>The number of images the swapchain really has. If it is not larger than the current slot count, the function returns at once: the slot count only ever grows. Otherwise it adds fence pools, recycle bins and staging pools for the new slots, and resizes the buffer hub and descriptor-set hub.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <p>スワップチェーンは第三の境界であり、「バックバッファ」が DXGI と同じ意味、つまり表示エンジンが映す画像を指す唯一の場所である。どの画像に描くかを決めるのは Cocos ではなくドライバだ。<code>vkAcquireNextImageKHR</code> はインデックスを返し、それは <code>curImageIndex</code> に格納される。あわせて <code>VkSemaphore</code> も返り、フレームの最初の投入はカラーを書く前にそれを待つ。このインデックスは <code>curBackBufferIndex</code> と一致するとは限らない。二つのカウンタは並んで存在し、コードの中に両者を結びつけるものはない。</p>
+        <p>ただし二つの数は結びついている。スワップチェーンは <code>max(backBufferCount, minImageCount)</code> 枚の画像を要求する (<code>VKSwapchain.cpp:170</code>)。ドライバがそれより多く返せば、<code>updateBackBufferCount</code> がスロット数をそれに合わせて引き上げる。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CCVKDevice::updateBackBufferCount(uint32_t backBufferCount)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>gfx-vulkan/VKDevice.cpp:753</code><br><b>スレッド:</b> Vulkan バックエンドを動かすスレッド。エージェント層が有効ならデバイススレッド<br><b>呼び出し元:</b> <code>CCVKSwapchain::checkSwapchainStatus</code>。<code>vkGetSwapchainImagesKHR</code> の直後 (<code>VKSwapchain.cpp:345</code>)、および XR の分岐で両眼の画像数とともに (<code>:293</code>)。スワップチェーンの作成時と、リサイズのたびに実行される。</p>
+          <dl>
+            <dt>backBufferCount</dt><dd>スワップチェーンが実際に持つ画像の数。現在のスロット数より大きくなければ関数はすぐに戻る。スロット数は増えるだけである。大きければ新しいスロットの分のフェンスプール、リサイクルビン、ステージングプールを追加し、バッファハブとディスクリプタセットハブのサイズを変える。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Swapchain là đường biên thứ ba, và là nơi duy nhất mà “back buffer” mang đúng nghĩa của nó trong DXGI: một ảnh mà bộ máy trình chiếu (presentation engine) hiển thị. Vẽ vào ảnh nào là do driver quyết định, không phải Cocos. <code>vkAcquireNextImageKHR</code> trả về một chỉ số, cất vào <code>curImageIndex</code>, kèm một <code>VkSemaphore</code> mà lần nộp đầu tiên của khung phải chờ trước khi ghi màu. Chỉ số ấy không nhất thiết bằng <code>curBackBufferIndex</code>: hai bộ đếm sống cạnh nhau và không chỗ nào trong mã buộc chúng với nhau.</p>
+        <p>Tuy vậy, hai con số đếm thì có buộc với nhau. Swapchain xin <code>max(backBufferCount, minImageCount)</code> ảnh (<code>VKSwapchain.cpp:170</code>). Nếu driver trả về nhiều hơn, <code>updateBackBufferCount</code> nâng số ô lên cho khớp.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CCVKDevice::updateBackBufferCount(uint32_t backBufferCount)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>gfx-vulkan/VKDevice.cpp:753</code><br><b>Luồng:</b> luồng chạy backend Vulkan: là luồng thiết bị khi lớp agent được bật<br><b>Được gọi bởi:</b> <code>CCVKSwapchain::checkSwapchainStatus</code>, ngay sau <code>vkGetSwapchainImagesKHR</code> (<code>VKSwapchain.cpp:345</code>), và trong nhánh XR với số ảnh của cả hai mắt (<code>:293</code>). Nó chạy khi swapchain được tạo và mỗi lần đổi kích thước.</p>
+          <dl>
+            <dt>backBufferCount</dt><dd>Số ảnh mà swapchain thực sự có. Nếu không lớn hơn số ô hiện tại, hàm trả về ngay: số ô chỉ có tăng chứ không giảm. Ngược lại, nó thêm fence pool, thùng tái chế và staging pool cho các ô mới, rồi đổi kích thước buffer hub và descriptor-set hub.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: five frames through the three borders</p>
+          <p>Start-up: the semaphore count is 1, <code>curBackBufferIndex</code> is 0, every fence pool is empty. “Waits for” means the call blocks until that frame’s work is done.</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Frame</th><th>Main thread at its end</th><th>Device thread: submit fences into slot</th><th>Device thread at present: new slot, waits for</th></tr></thead>
+              <tbody>
+                <tr><td>0</td><td>count 1 → 0, goes on at once</td><td>0</td><td>1, empty: no wait</td></tr>
+                <tr><td>1</td><td>waits for the device thread to present 0</td><td>1</td><td>2, empty: no wait</td></tr>
+                <tr><td>2</td><td>waits for present of 1</td><td>2</td><td>0: waits for GPU frame 0</td></tr>
+                <tr><td>3</td><td>waits for present of 2</td><td>0</td><td>1: waits for GPU frame 1</td></tr>
+                <tr><td>4</td><td>waits for present of 3</td><td>1</td><td>2: waits for GPU frame 2</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <ul>
+            <li><strong>Steady state</strong>: while the main thread builds frame 4, the device thread is on frame 3 and the GPU may still hold frames 1 and 2. That is Figure 2.F.1 with <var>n</var> = 2.</li>
+            <li><strong>GPU-bound</strong>: if the GPU takes 30 ms per frame, the fence wait at present takes the slack, the semaphore signal comes late, and the main thread waits too. All three run at the GPU’s pace.</li>
+            <li><strong>A driver with <code>minImageCount</code> = 4</strong>: the swapchain is created with 4 or more images, <code>updateBackBufferCount</code> raises the slot count to match, and every ring buffer created after that point has as many slices.</li>
+            <li><strong>Single-threaded</strong> (the agent layer off): there is no first border at all. The engine’s thread calls <code>CCVKDevice::present</code> itself, and the fences are the only limit.</li>
+          </ul>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">具体例:三つの境界を通る五つのフレーム</p>
+          <p>起動時: セマフォのカウントは 1、<code>curBackBufferIndex</code> は 0、フェンスプールはすべて空。「待つ」とは、そのフレームの作業が終わるまで呼び出しがブロックすることを指す。</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>フレーム</th><th>終わりのメインスレッド</th><th>デバイススレッド: フェンスを投入するスロット</th><th>present 時のデバイススレッド: 新スロット、待つ対象</th></tr></thead>
+              <tbody>
+                <tr><td>0</td><td>カウント 1 → 0、すぐに進む</td><td>0</td><td>1、空: 待たない</td></tr>
+                <tr><td>1</td><td>デバイススレッドが 0 を提示するのを待つ</td><td>1</td><td>2、空: 待たない</td></tr>
+                <tr><td>2</td><td>1 の提示を待つ</td><td>2</td><td>0: GPU のフレーム 0 を待つ</td></tr>
+                <tr><td>3</td><td>2 の提示を待つ</td><td>0</td><td>1: GPU のフレーム 1 を待つ</td></tr>
+                <tr><td>4</td><td>3 の提示を待つ</td><td>1</td><td>2: GPU のフレーム 2 を待つ</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <ul>
+            <li><strong>定常状態</strong>: メインスレッドがフレーム 4 を組み立てている間、デバイススレッドはフレーム 3 にあり、GPU はまだフレーム 1 と 2 を抱えているかもしれない。これが <var>n</var> = 2 のときの図 2.F.1 である。</li>
+            <li><strong>GPU ボトルネック</strong>: GPU が 1 フレームに 30 ms かかると、present でのフェンス待ちがその差を吸収し、セマフォのシグナルが遅れ、メインスレッドも待つ。三者とも GPU のペースで動く。</li>
+            <li><strong><code>minImageCount</code> = 4 のドライバ</strong>: スワップチェーンは 4 枚以上の画像で作られ、<code>updateBackBufferCount</code> がスロット数をそれに合わせて引き上げ、それ以降に作られるリングバッファはすべてその数だけスライスを持つ。</li>
+            <li><strong>シングルスレッド</strong>(エージェント層が無効): 第一の境界はそもそもない。エンジンのスレッドが <code>CCVKDevice::present</code> を自分で呼び、フェンスだけが唯一の上限になる。</li>
+          </ul>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: năm khung đi qua ba đường biên</p>
+          <p>Khởi động: semaphore có giá trị 1, <code>curBackBufferIndex</code> là 0, mọi fence pool đều rỗng. “Chờ” nghĩa là lời gọi bị chặn cho đến khi việc của khung đó xong.</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Khung</th><th>Luồng chính, cuối khung</th><th>Luồng thiết bị: bỏ fence vào ô</th><th>Luồng thiết bị khi present: ô mới, chờ gì</th></tr></thead>
+              <tbody>
+                <tr><td>0</td><td>giá trị 1 → 0, đi tiếp ngay</td><td>0</td><td>1, rỗng: không chờ</td></tr>
+                <tr><td>1</td><td>chờ luồng thiết bị present xong 0</td><td>1</td><td>2, rỗng: không chờ</td></tr>
+                <tr><td>2</td><td>chờ present của 1</td><td>2</td><td>0: chờ GPU xong khung 0</td></tr>
+                <tr><td>3</td><td>chờ present của 2</td><td>0</td><td>1: chờ GPU xong khung 1</td></tr>
+                <tr><td>4</td><td>chờ present của 3</td><td>1</td><td>2: chờ GPU xong khung 2</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <ul>
+            <li><strong>Trạng thái ổn định</strong>: trong lúc luồng chính dựng khung 4, luồng thiết bị đang ở khung 3 và GPU có thể vẫn giữ khung 1 và 2. Đó chính là Hình 2.F.1 với <var>n</var> = 2.</li>
+            <li><strong>Nghẽn ở GPU</strong>: nếu GPU mất 30 ms cho mỗi khung, lần chờ fence lúc present sẽ gánh phần chênh, tín hiệu semaphore đến muộn, và luồng chính cũng phải chờ. Cả ba chạy theo nhịp của GPU.</li>
+            <li><strong>Một driver có <code>minImageCount</code> = 4</strong>: swapchain được tạo với 4 ảnh trở lên, <code>updateBackBufferCount</code> nâng số ô lên cho khớp, và mọi ring buffer tạo sau thời điểm đó có từng ấy lát.</li>
+            <li><strong>Đơn luồng</strong> (tắt lớp agent): đường biên thứ nhất không tồn tại. Luồng của engine tự gọi <code>CCVKDevice::present</code>, và fence là giới hạn duy nhất.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="dx-luna"><span class="sec-num">2.F.1.4</span><span data-lang="en" class="lang-active">The same shape in a DX12 sample</span><span data-lang="ja">DX12 のサンプルにも同じ形がある</span><span data-lang="vi">Cùng hình dạng đó trong một mẫu DX12</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Luna’s samples make the distinction plainly, because they choose two different numbers. The swap chain has <code>SwapChainBufferCount = 2</code> buffers (<code>Common/d3dApp.h:105</code>), but the samples from Chapter 7 on keep <code>gNumFrameResources = 3</code> <em>frame resources</em>: per-frame constant buffers, a command allocator and a fence value. Two counters advance side by side, <code>mCurrBackBuffer</code> modulo 2 and <code>mCurrFrameResourceIndex</code> modulo 3, exactly like <code>curImageIndex</code> and <code>curBackBufferIndex</code> in Cocos.</p>
+      </div><div data-lang="ja">
+        <p>Luna のサンプルはこの区別をはっきり示している。二つの異なる数を選んでいるからだ。スワップチェーンのバッファは <code>SwapChainBufferCount = 2</code> 個 (<code>Common/d3dApp.h:105</code>) だが、第 7 章以降のサンプルは <code>gNumFrameResources = 3</code> 個の<em>フレームリソース</em>(frame resource)を持つ。フレームごとの定数バッファ、コマンドアロケーター、フェンス値の組である。二つのカウンタ、2 を法とする <code>mCurrBackBuffer</code> と 3 を法とする <code>mCurrFrameResourceIndex</code> が並んで進む。Cocos の <code>curImageIndex</code> と <code>curBackBufferIndex</code> とまったく同じである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Các mẫu của Luna cho thấy sự phân biệt này rất rõ, vì chúng chọn hai con số khác nhau. Swap chain có <code>SwapChainBufferCount = 2</code> buffer (<code>Common/d3dApp.h:105</code>), nhưng mọi mẫu từ Chương 7 trở đi giữ <code>gNumFrameResources = 3</code> <em>frame resource</em>: các constant buffer theo khung, một command allocator và một giá trị fence. Hai bộ đếm cùng tiến song song, <code>mCurrBackBuffer</code> theo modulo 2 và <code>mCurrFrameResourceIndex</code> theo modulo 3, giống hệt <code>curImageIndex</code> và <code>curBackBufferIndex</code> trong Cocos.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// d3d12book, Chapter 7 Shapes/ShapesApp.cpp:17, :201 and :275
+const int gNumFrameResources = 3;
+
+// Update(): take the next frame resource; wait if the GPU still
+// works on the frame that used it last
+mCurrFrameResourceIndex =
+    (mCurrFrameResourceIndex + 1) % gNumFrameResources;
+mCurrFrameResource = mFrameResources[mCurrFrameResourceIndex].get();
+if (mCurrFrameResource-&gt;Fence != 0 &amp;&amp;
+    mFence-&gt;GetCompletedValue() &lt; mCurrFrameResource-&gt;Fence) {
+    // ... SetEventOnCompletion, WaitForSingleObject
+}
+
+// Draw(): present, then mark this frame resource with a fence value
+ThrowIfFailed(mSwapChain-&gt;Present(0, 0));
+mCurrBackBuffer = (mCurrBackBuffer + 1) % SwapChainBufferCount;
+mCurrFrameResource-&gt;Fence = ++mCurrentFence;
+mCommandQueue-&gt;Signal(mFence.Get(), mCurrentFence);</code></pre>
+        </div><div data-lang="ja">
+<pre><code>// d3d12book、第 7 章 Shapes/ShapesApp.cpp:17, :201, :275
+const int gNumFrameResources = 3;
+
+// Update(): 次のフレームリソースを取る。前回それを使った
+// フレームを GPU がまだ処理中なら待つ
+mCurrFrameResourceIndex =
+    (mCurrFrameResourceIndex + 1) % gNumFrameResources;
+mCurrFrameResource = mFrameResources[mCurrFrameResourceIndex].get();
+if (mCurrFrameResource-&gt;Fence != 0 &amp;&amp;
+    mFence-&gt;GetCompletedValue() &lt; mCurrFrameResource-&gt;Fence) {
+    // ... SetEventOnCompletion, WaitForSingleObject
+}
+
+// Draw(): Present の後、このフレームリソースにフェンス値を記録
+ThrowIfFailed(mSwapChain-&gt;Present(0, 0));
+mCurrBackBuffer = (mCurrBackBuffer + 1) % SwapChainBufferCount;
+mCurrFrameResource-&gt;Fence = ++mCurrentFence;
+mCommandQueue-&gt;Signal(mFence.Get(), mCurrentFence);</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// d3d12book, Chapter 7 Shapes/ShapesApp.cpp:17, :201 và :275
+const int gNumFrameResources = 3;
+
+// Update(): lấy frame resource kế tiếp; chờ nếu GPU vẫn đang làm
+// khung cuối cùng đã dùng nó
+mCurrFrameResourceIndex =
+    (mCurrFrameResourceIndex + 1) % gNumFrameResources;
+mCurrFrameResource = mFrameResources[mCurrFrameResourceIndex].get();
+if (mCurrFrameResource-&gt;Fence != 0 &amp;&amp;
+    mFence-&gt;GetCompletedValue() &lt; mCurrFrameResource-&gt;Fence) {
+    // ... SetEventOnCompletion, WaitForSingleObject
+}
+
+// Draw(): present, rồi đánh dấu frame resource này bằng giá trị fence
+ThrowIfFailed(mSwapChain-&gt;Present(0, 0));
+mCurrBackBuffer = (mCurrBackBuffer + 1) % SwapChainBufferCount;
+mCurrFrameResource-&gt;Fence = ++mCurrentFence;
+mCommandQueue-&gt;Signal(mFence.Get(), mCurrentFence);</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.F.3: Frame resources in a DX12 sample: one fence object with a rising value, instead of a pool of fences per slot</span><span data-lang="ja">リスト 2.F.3: DX12 サンプルのフレームリソース。スロットごとのフェンスプールではなく、値が増え続けるフェンスオブジェクトが一つ</span><span data-lang="vi">Listing 2.F.3: Frame resource trong một mẫu DX12: một đối tượng fence với giá trị tăng dần, thay cho một pool fence ở mỗi ô</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Two differences are worth noting. DX12 uses one <code>ID3D12Fence</code> whose value climbs by one per frame, and a slot remembers the value it needs; Cocos keeps a pool of binary <code>VkFence</code> objects per slot and waits on all of them. And the Luna sample is single-threaded, so it has no first border: its CPU lead over the GPU is the frame-resource count minus one, which is the same two frames as Cocos’s device thread. So when you read “back buffer” in the Cocos Vulkan backend, translate it as <em>frame resource</em>. Only <code>curImageIndex</code> is a back buffer in the DXGI sense.</p>
+      </div><div data-lang="ja">
+        <p>違いが二つある。DX12 は値が 1 フレームに 1 ずつ増える <code>ID3D12Fence</code> を一つ使い、スロットは自分に必要な値を覚えておく。Cocos はスロットごとにバイナリの <code>VkFence</code> オブジェクトのプールを持ち、そのすべてを待つ。また Luna のサンプルはシングルスレッドなので、第一の境界がない。GPU に対する CPU の先行はフレームリソース数から 1 を引いた数で、Cocos のデバイススレッドと同じ 2 フレームである。だから Cocos の Vulkan バックエンドで「バックバッファ」と読んだら、<em>フレームリソース</em>と訳せばよい。DXGI の意味でのバックバッファは <code>curImageIndex</code> だけである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Có hai khác biệt đáng để ý. DX12 dùng một <code>ID3D12Fence</code> có giá trị tăng thêm một sau mỗi khung, và mỗi ô nhớ giá trị mà nó cần; Cocos giữ ở mỗi ô một pool các <code>VkFence</code> nhị phân và chờ tất cả chúng. Và mẫu của Luna chạy đơn luồng, nên không có đường biên thứ nhất: khoảng CPU chạy trước GPU bằng số frame resource trừ một, tức là cũng hai khung như luồng thiết bị của Cocos. Vậy khi đọc “back buffer” trong backend Vulkan của Cocos, hãy dịch nó thành <em>frame resource</em>. Chỉ <code>curImageIndex</code> mới là back buffer theo nghĩa của DXGI.</p>
+      </div>
+
+      <h2 id="dx-staging"><span class="sec-num">2.F.2</span><span data-lang="en" class="lang-active">Four things called “staging”</span><span data-lang="ja">「ステージング」と呼ばれる四つのもの</span><span data-lang="vi">Bốn thứ cùng mang tên “staging”</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The short answer to the second question is: both, depending on the layer. In the API layer and the agent layer, “staging” means plain CPU memory that the GPU cannot see. In the Vulkan backend it means exactly the DX12 upload heap. Listing 2.F.4 puts the four allocations side by side.</p>
+      </div><div data-lang="ja">
+        <p>第二の質問への短い答えは「層によってどちらも」である。API 層とエージェント層では、「ステージング」は GPU から見えないただの CPU メモリを指す。Vulkan バックエンドでは、まさに DX12 のアップロードヒープ(upload heap)を指す。リスト 2.F.4 は四つの確保を並べて示す。</p>
+</div>
+      <div data-lang="vi">
+        <p>Câu trả lời ngắn cho câu hỏi thứ hai là: cả hai, tùy theo lớp. Ở lớp API và lớp agent, “staging” nghĩa là vùng nhớ CPU bình thường mà GPU không nhìn thấy. Ở backend Vulkan, nó đúng là upload heap của DX12. Listing 2.F.4 đặt bốn lần cấp phát ấy cạnh nhau.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// 1. gfx-agent/BufferAgent.cpp:51, main thread: CPU heap, 2 copies
+if (hasFlag(info.flags, BufferFlagBit::ENABLE_STAGING_WRITE) ||
+    (size &gt; STAGING_BUFFER_THRESHOLD &amp;&amp;
+     hasFlag(_memUsage, MemoryUsageBit::HOST))) {
+    _stagingBuffer = std::make_unique&lt;uint8_t[]&gt;(
+        size * DeviceAgent::MAX_FRAME_INDEX);
+}
+
+// 2. gfx-base/GFXBuffer.cpp:51: CPU heap, 1 copy, only if the
+//    object has no staging address of its own
+if (hasFlag(info.flags, BufferFlagBit::ENABLE_STAGING_WRITE) &amp;&amp;
+    getStagingAddress() == nullptr) {
+    _data = std::make_unique&lt;uint8_t[]&gt;(_size);
+}
+
+// 3. gfx-vulkan/VKGPUObjects.h:819, device thread: a 16 MB chunk
+buffer-&gt;gpuBuffer = new CCVKGPUBuffer();
+buffer-&gt;gpuBuffer-&gt;size = CHUNK_SIZE;          // 16 * 1024 * 1024
+buffer-&gt;gpuBuffer-&gt;usage =
+    BufferUsage::TRANSFER_SRC | BufferUsage::TRANSFER_DST;
+buffer-&gt;gpuBuffer-&gt;memUsage = MemoryUsage::HOST;
+buffer-&gt;gpuBuffer-&gt;init();
+
+// 4. gfx-vulkan/VKCommands.cpp:276: what MemoryUsage::HOST becomes
+if (gpuBuffer-&gt;memUsage == MemoryUsage::HOST) {
+    bufferInfo.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    allocInfo.usage = VMA_MEMORY_USAGE_CPU_ONLY;
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>// 1. gfx-agent/BufferAgent.cpp:51、メインスレッド: CPU ヒープ 2 個
+if (hasFlag(info.flags, BufferFlagBit::ENABLE_STAGING_WRITE) ||
+    (size &gt; STAGING_BUFFER_THRESHOLD &amp;&amp;
+     hasFlag(_memUsage, MemoryUsageBit::HOST))) {
+    _stagingBuffer = std::make_unique&lt;uint8_t[]&gt;(
+        size * DeviceAgent::MAX_FRAME_INDEX);
+}
+
+// 2. gfx-base/GFXBuffer.cpp:51: CPU ヒープ 1 個。オブジェクトが
+//    自前のステージングアドレスを持たない場合のみ
+if (hasFlag(info.flags, BufferFlagBit::ENABLE_STAGING_WRITE) &amp;&amp;
+    getStagingAddress() == nullptr) {
+    _data = std::make_unique&lt;uint8_t[]&gt;(_size);
+}
+
+// 3. gfx-vulkan/VKGPUObjects.h:819、デバイス: 16 MB チャンク
+buffer-&gt;gpuBuffer = new CCVKGPUBuffer();
+buffer-&gt;gpuBuffer-&gt;size = CHUNK_SIZE;          // 16 * 1024 * 1024
+buffer-&gt;gpuBuffer-&gt;usage =
+    BufferUsage::TRANSFER_SRC | BufferUsage::TRANSFER_DST;
+buffer-&gt;gpuBuffer-&gt;memUsage = MemoryUsage::HOST;
+buffer-&gt;gpuBuffer-&gt;init();
+
+// 4. gfx-vulkan/VKCommands.cpp:276: MemoryUsage::HOST の行き先
+if (gpuBuffer-&gt;memUsage == MemoryUsage::HOST) {
+    bufferInfo.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    allocInfo.usage = VMA_MEMORY_USAGE_CPU_ONLY;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// 1. gfx-agent/BufferAgent.cpp:51, luồng chính: heap CPU, 2 bản
+if (hasFlag(info.flags, BufferFlagBit::ENABLE_STAGING_WRITE) ||
+    (size &gt; STAGING_BUFFER_THRESHOLD &amp;&amp;
+     hasFlag(_memUsage, MemoryUsageBit::HOST))) {
+    _stagingBuffer = std::make_unique&lt;uint8_t[]&gt;(
+        size * DeviceAgent::MAX_FRAME_INDEX);
+}
+
+// 2. gfx-base/GFXBuffer.cpp:51: heap CPU, 1 bản, chỉ khi đối tượng
+//    chưa có địa chỉ staging riêng
+if (hasFlag(info.flags, BufferFlagBit::ENABLE_STAGING_WRITE) &amp;&amp;
+    getStagingAddress() == nullptr) {
+    _data = std::make_unique&lt;uint8_t[]&gt;(_size);
+}
+
+// 3. gfx-vulkan/VKGPUObjects.h:819, luồng thiết bị: khối 16 MB
+buffer-&gt;gpuBuffer = new CCVKGPUBuffer();
+buffer-&gt;gpuBuffer-&gt;size = CHUNK_SIZE;          // 16 * 1024 * 1024
+buffer-&gt;gpuBuffer-&gt;usage =
+    BufferUsage::TRANSFER_SRC | BufferUsage::TRANSFER_DST;
+buffer-&gt;gpuBuffer-&gt;memUsage = MemoryUsage::HOST;
+buffer-&gt;gpuBuffer-&gt;init();
+
+// 4. gfx-vulkan/VKCommands.cpp:276: MemoryUsage::HOST biến thành gì
+if (gpuBuffer-&gt;memUsage == MemoryUsage::HOST) {
+    bufferInfo.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    allocInfo.usage = VMA_MEMORY_USAGE_CPU_ONLY;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.F.4: Every allocation that Cocos calls “staging”. Only number 3 ends up in memory the GPU can read, through number 4.</span><span data-lang="ja">リスト 2.F.4: Cocos が「ステージング」と呼ぶすべての確保。GPU が読めるメモリに行き着くのは 3 番だけで、それは 4 番を通る。</span><span data-lang="vi">Listing 2.F.4: Mọi lần cấp phát mà Cocos gọi là “staging”. Chỉ số 3 nằm trong vùng nhớ GPU đọc được, thông qua số 4.</span></figcaption>
+      </figure>
+
+      <h3 id="dx-cpu-staging"><span class="sec-num">2.F.2.1</span><span data-lang="en" class="lang-active">Two that live in plain CPU memory</span><span data-lang="ja">ただの CPU メモリに住む二つ</span><span data-lang="vi">Hai thứ sống trong vùng nhớ CPU bình thường</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Numbers 1 and 2 are <code>std::make_unique&lt;uint8_t[]&gt;</code>: ordinary heap memory, never registered with Vulkan, never mapped, invisible to the GPU. Their job is to let game code write a buffer’s contents piece by piece, with <code>Buffer::write</code> (§2.3.2), and send them on in one go with <code>Buffer::update()</code>. In DX12 terms there is no API object behind them. They correspond to whatever CPU-side copy your own engine keeps before it calls <code>Map</code>.</p>
+        <p>Which of the two exists depends on the threading mode. With the agent layer on, <code>Buffer::initialize</code> calls the agent’s <code>doInit</code> first, which allocates number 1. Then <code>getStagingAddress()</code> returns the current half of it, so number 2 is not allocated on the agent. With the agent layer off, the backend object has no staging address of its own, so it gets number 2.</p>
+        <div class="callout">
+          <p class="callout-title">A small crack</p>
+          <p>With the agent layer on, the device-side object gets number 2 as well. The <code>BufferInit</code> message passes the original <code>BufferInfo</code>, flags included, to <code>CCVKBuffer::initialize</code>. <code>CCVKBuffer</code> does not override <code>getStagingAddress()</code> (grep <code>gfx-vulkan/</code>: no hit), so the check at <code>GFXBuffer.cpp:51</code> finds <code>nullptr</code> and allocates <code>_data</code>. Nothing reads or writes it afterwards: <code>BufferAgent::flush</code> sends the agent’s own half to <code>actor-&gt;update(buffer, size)</code> (<code>BufferAgent.cpp:136</code>). The cost is one buffer size per <code>ENABLE_STAGING_WRITE</code> buffer, for example 224 bytes per model for the local UBO. The waste is small. A likely fix is for the agent to clear the flag in the <code>BufferInfo</code> it forwards, since nothing in <code>gfx-vulkan/</code> reads that flag.</p>
+        </div>
+      </div><div data-lang="ja">
+        <p>1 番と 2 番は <code>std::make_unique&lt;uint8_t[]&gt;</code> である。普通のヒープメモリで、Vulkan に登録されることもマップされることもなく、GPU からは見えない。役目は、ゲームコードがバッファの内容を <code>Buffer::write</code> (§2.3.2) で少しずつ書き、<code>Buffer::update()</code> でまとめて送れるようにすることだ。DX12 の言葉で言えば、背後に API オブジェクトはない。自分のエンジンが <code>Map</code> を呼ぶ前に保持している CPU 側のコピーに相当する。</p>
+        <p>どちらが存在するかはスレッドモードによる。エージェント層が有効なら、<code>Buffer::initialize</code> はまずエージェントの <code>doInit</code> を呼び、それが 1 番を確保する。すると <code>getStagingAddress()</code> がその現在の半分を返すので、エージェントでは 2 番は確保されない。エージェント層が無効なら、バックエンドのオブジェクトは自前のステージングアドレスを持たないので、2 番を得る。</p>
+        <div class="callout">
+          <p class="callout-title">小さなひび</p>
+          <p>エージェント層が有効なとき、デバイス側のオブジェクトも 2 番を得てしまう。<code>BufferInit</code> メッセージは元の <code>BufferInfo</code> をフラグごと <code>CCVKBuffer::initialize</code> に渡す。<code>CCVKBuffer</code> は <code>getStagingAddress()</code> をオーバーライドしていない(<code>gfx-vulkan/</code> を grep しても見つからない)ので、<code>GFXBuffer.cpp:51</code> のチェックは <code>nullptr</code> を見て <code>_data</code> を確保する。その後、誰もそれを読み書きしない。<code>BufferAgent::flush</code> はエージェント自身の半分を <code>actor-&gt;update(buffer, size)</code> に渡すからだ (<code>BufferAgent.cpp:136</code>)。代償は <code>ENABLE_STAGING_WRITE</code> のバッファ一つにつきバッファサイズ一つ分で、たとえばローカル UBO ならモデル一つにつき 224 バイトである。無駄は小さい。考えられる修正は、エージェントが転送する <code>BufferInfo</code> からこのフラグを落とすことだろう。<code>gfx-vulkan/</code> の中にこのフラグを読む箇所はないからだ。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Số 1 và số 2 là <code>std::make_unique&lt;uint8_t[]&gt;</code>: vùng nhớ heap bình thường, không bao giờ đăng ký với Vulkan, không bao giờ được map, GPU không nhìn thấy. Việc của chúng là cho mã game ghi nội dung của buffer từng mẩu một, bằng <code>Buffer::write</code> (§2.3.2), rồi gửi đi một lượt bằng <code>Buffer::update()</code>. Nói theo DX12, không có đối tượng API nào đứng sau chúng. Chúng tương ứng với bản sao phía CPU mà engine của chính bạn giữ trước khi gọi <code>Map</code>.</p>
+        <p>Cái nào tồn tại tùy vào chế độ luồng. Khi lớp agent được bật, <code>Buffer::initialize</code> gọi <code>doInit</code> của agent trước, hàm này cấp phát số 1. Sau đó <code>getStagingAddress()</code> trả về nửa hiện tại của nó, nên số 2 không được cấp phát trên agent. Khi tắt lớp agent, đối tượng backend không có địa chỉ staging riêng, nên nó nhận số 2.</p>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ</p>
+          <p>Khi lớp agent được bật, đối tượng phía luồng thiết bị cũng nhận số 2. Thông điệp <code>BufferInit</code> truyền nguyên <code>BufferInfo</code> ban đầu, gồm cả cờ, cho <code>CCVKBuffer::initialize</code>. <code>CCVKBuffer</code> không override <code>getStagingAddress()</code> (grep trong <code>gfx-vulkan/</code>: không có kết quả), nên phép kiểm tra ở <code>GFXBuffer.cpp:51</code> gặp <code>nullptr</code> và cấp phát <code>_data</code>. Sau đó không ai đọc hay ghi nó: <code>BufferAgent::flush</code> gửi chính nửa của agent cho <code>actor-&gt;update(buffer, size)</code> (<code>BufferAgent.cpp:136</code>). Cái giá là một lần kích thước buffer cho mỗi buffer có <code>ENABLE_STAGING_WRITE</code>, ví dụ 224 byte cho UBO cục bộ của mỗi model. Lãng phí thì nhỏ. Một cách sửa hợp lý là để agent xóa cờ đó trong <code>BufferInfo</code> mà nó chuyển tiếp, vì không chỗ nào trong <code>gfx-vulkan/</code> đọc cờ ấy.</p>
+        </div>
+      </div>
+
+      <h3 id="dx-upload-staging"><span class="sec-num">2.F.2.2</span><span data-lang="en" class="lang-active">One that is an upload heap</span><span data-lang="ja">アップロードヒープである一つ</span><span data-lang="vi">Một thứ đúng là upload heap</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Number 3 is the one a DX12 programmer means. Each chunk is a <code>VkBuffer</code> created with <code>MemoryUsage::HOST</code>, which number 4 turns into <code>VMA_MEMORY_USAGE_CPU_ONLY</code>, mapped at creation and used as a transfer source. VMA’s own header describes that usage as memory that is “mappable on host”, guaranteed <code>HOST_VISIBLE</code> and <code>HOST_COHERENT</code>, and “roughly equivalent of <code>D3D12_HEAP_TYPE_UPLOAD</code>” (<code>vk_mem_alloc.h:2715</code>).</p>
+        <p>On the question of mapping, the direction matters. You do not map CPU memory <em>into</em> the GPU. The driver gives you memory the GPU can read, and <code>Map</code> (or <code>vkMapMemory</code>, which VMA calls for you when you pass <code>VMA_ALLOCATION_CREATE_MAPPED_BIT</code>) gives the CPU an address for it. Cocos maps once at creation and never unmaps, the same as Luna’s <code>UploadBuffer</code>, which calls <code>Map</code> in its constructor and <code>Unmap</code> only in its destructor (<code>Common/UploadBuffer.h:32</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">IntrusivePtr&lt;CCVKGPUBufferView&gt; CCVKGPUStagingBufferPool::alloc(uint32_t size, uint32_t alignment)</p>
+          <p class="fn-ctx"><b>File:</b> <code>gfx-vulkan/VKGPUObjects.h:805</code><br><b>Thread:</b> device thread<br><b>Called by:</b> <code>cmdFuncCCVKUpdateBuffer</code> for every buffer that is not a per-frame ring, <code>cmdFuncCCVKCopyBuffersToTexture</code> for texture uploads, and <code>CCVKDevice::copyTextureToBuffers</code> for readback, always on the pool of the current slot.</p>
+          <dl>
+            <dt>size</dt><dd>Bytes needed, at most <code>CHUNK_SIZE</code> (16 MB), which is asserted. Buffer updates and texture uploads split larger data before they call; readback does not.</dd>
+            <dt>alignment</dt><dd>Start offset alignment inside the chunk: 1 for buffer updates; for texture uploads the least common multiple of the texel size and the device’s optimal row-pitch alignment (<code>VKCommands.cpp:1340</code>); the texel size for readback.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <p>DX12 のプログラマーが思い浮かべるのは 3 番である。各チャンクは <code>MemoryUsage::HOST</code> で作られる <code>VkBuffer</code> で、4 番がそれを <code>VMA_MEMORY_USAGE_CPU_ONLY</code> に変え、作成時にマップされ、転送元として使われる。VMA 自身のヘッダーはこの用途を、「mappable on host」で <code>HOST_VISIBLE</code> と <code>HOST_COHERENT</code> が保証され、「roughly equivalent of <code>D3D12_HEAP_TYPE_UPLOAD</code>」なメモリと説明している (<code>vk_mem_alloc.h:2715</code>)。</p>
+        <p>マップについては向きが大事である。CPU メモリを GPU <em>へ</em>マップするのではない。ドライバが GPU の読めるメモリを渡し、<code>Map</code>(あるいは <code>vkMapMemory</code>。<code>VMA_ALLOCATION_CREATE_MAPPED_BIT</code> を渡せば VMA が代わりに呼ぶ)が CPU にそのアドレスを与える。Cocos は作成時に一度マップし、二度とアンマップしない。Luna の <code>UploadBuffer</code> も同じで、コンストラクタで <code>Map</code> を呼び、<code>Unmap</code> はデストラクタでしか呼ばない (<code>Common/UploadBuffer.h:32</code>)。</p>
+        <div class="fn-card">
+          <p class="fn-sig">IntrusivePtr&lt;CCVKGPUBufferView&gt; CCVKGPUStagingBufferPool::alloc(uint32_t size, uint32_t alignment)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>gfx-vulkan/VKGPUObjects.h:805</code><br><b>スレッド:</b> デバイススレッド<br><b>呼び出し元:</b> フレームごとのリングでないすべてのバッファについて <code>cmdFuncCCVKUpdateBuffer</code>、テクスチャのアップロードで <code>cmdFuncCCVKCopyBuffersToTexture</code>、読み戻しで <code>CCVKDevice::copyTextureToBuffers</code>。いずれも現在のスロットのプールに対して呼ぶ。</p>
+          <dl>
+            <dt>size</dt><dd>必要なバイト数。最大 <code>CHUNK_SIZE</code>(16 MB)で、assert で確かめられる。バッファ更新とテクスチャのアップロードは、それより大きなデータを呼ぶ前に分割する。読み戻しは分割しない。</dd>
+            <dt>alignment</dt><dd>チャンク内の開始オフセットのアライメント。バッファ更新では 1。テクスチャのアップロードではテクセルサイズとデバイスの最適な行ピッチのアライメントの最小公倍数 (<code>VKCommands.cpp:1340</code>)。読み戻しではテクセルサイズ。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Số 3 mới là thứ mà một lập trình viên DX12 muốn nói tới. Mỗi khối là một <code>VkBuffer</code> tạo với <code>MemoryUsage::HOST</code>, mà số 4 biến thành <code>VMA_MEMORY_USAGE_CPU_ONLY</code>, được map ngay lúc tạo và dùng làm nguồn cho lệnh copy. Chính header của VMA mô tả kiểu dùng này là bộ nhớ “map được từ host”, bảo đảm <code>HOST_VISIBLE</code> và <code>HOST_COHERENT</code>, và “gần tương đương <code>D3D12_HEAP_TYPE_UPLOAD</code>” (<code>vk_mem_alloc.h:2715</code>).</p>
+        <p>Về chuyện map, chiều đi rất quan trọng. Bạn không map vùng nhớ CPU <em>vào</em> GPU. Driver cho bạn một vùng nhớ mà GPU đọc được, và <code>Map</code> (hoặc <code>vkMapMemory</code>, mà VMA gọi giúp bạn khi bạn truyền <code>VMA_ALLOCATION_CREATE_MAPPED_BIT</code>) cho CPU một địa chỉ để trỏ vào nó. Cocos map một lần lúc tạo và không bao giờ unmap, giống <code>UploadBuffer</code> của Luna, lớp gọi <code>Map</code> trong hàm dựng và chỉ gọi <code>Unmap</code> trong hàm hủy (<code>Common/UploadBuffer.h:32</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">IntrusivePtr&lt;CCVKGPUBufferView&gt; CCVKGPUStagingBufferPool::alloc(uint32_t size, uint32_t alignment)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>gfx-vulkan/VKGPUObjects.h:805</code><br><b>Luồng:</b> luồng thiết bị<br><b>Được gọi bởi:</b> <code>cmdFuncCCVKUpdateBuffer</code> cho mọi buffer không phải ring theo khung, <code>cmdFuncCCVKCopyBuffersToTexture</code> khi tải texture lên, và <code>CCVKDevice::copyTextureToBuffers</code> khi đọc ngược về, luôn trên pool của ô hiện tại.</p>
+          <dl>
+            <dt>size</dt><dd>Số byte cần, tối đa <code>CHUNK_SIZE</code> (16 MB), có assert kiểm tra. Cập nhật buffer và tải texture tự chia dữ liệu lớn hơn trước khi gọi; đọc ngược về thì không.</dd>
+            <dt>alignment</dt><dd>Căn lề cho vị trí bắt đầu trong khối: 1 khi cập nhật buffer; khi tải texture là bội chung nhỏ nhất của kích thước texel và căn lề row pitch tối ưu của thiết bị (<code>VKCommands.cpp:1340</code>); khi đọc ngược về là kích thước texel.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (gfx-vulkan/VKGPUObjects.h:790)
+static constexpr VkDeviceSize CHUNK_SIZE = 16 * 1024 * 1024;
+struct Buffer {
+    IntrusivePtr&lt;CCVKGPUBuffer&gt; gpuBuffer;  // one HOST chunk
+    VkDeviceSize curOffset = 0U;            // bump pointer
+};
+ccstd::vector&lt;Buffer&gt; _pool;              // this slot's chunks</code></pre>
+<pre><code>// VKGPUObjects.h:808, alloc(): first chunk with room, else a new one
+for (size_t idx = 0U; idx &lt; bufferCount; idx++) {
+    Buffer *cur = &amp;_pool[idx];
+    offset = roundUp(cur-&gt;curOffset, alignment);
+    if (size + offset &lt;= CHUNK_SIZE) { buffer = cur; break; }
+}
+if (!buffer) {
+    // ... new 16 MB HOST chunk (Listing 2.F.4, number 3)
+    offset = 0U;
+}
+// ... a view of [offset, offset + size)
+buffer-&gt;curOffset = offset + size;
+
+// VKGPUObjects.h:836, called from present() on the slot's pool
+void reset() { for (Buffer &amp;b : _pool) b.curOffset = 0U; }
+// shrinkSize(): keep chunks until 16 MB are kept, then drop the
+// empty ones (after reset(), all of them)</code></pre>
+        </div><div data-lang="ja">
+<pre class="decl"><code>// 以下で使う宣言(gfx-vulkan/VKGPUObjects.h:790)
+static constexpr VkDeviceSize CHUNK_SIZE = 16 * 1024 * 1024;
+struct Buffer {
+    IntrusivePtr&lt;CCVKGPUBuffer&gt; gpuBuffer;  // HOST チャンク
+    VkDeviceSize curOffset = 0U;            // バンプポインタ
+};
+ccstd::vector&lt;Buffer&gt; _pool;              // スロットのチャンク</code></pre>
+<pre><code>// VKGPUObjects.h:808、alloc(): 空きのあるチャンク、なければ新規
+for (size_t idx = 0U; idx &lt; bufferCount; idx++) {
+    Buffer *cur = &amp;_pool[idx];
+    offset = roundUp(cur-&gt;curOffset, alignment);
+    if (size + offset &lt;= CHUNK_SIZE) { buffer = cur; break; }
+}
+if (!buffer) {
+    // ... 新しい 16 MB HOST チャンク(リスト 2.F.4 の 3)
+    offset = 0U;
+}
+// ... [offset, offset + size) のビュー
+buffer-&gt;curOffset = offset + size;
+
+// VKGPUObjects.h:836、present() がそのスロットのプールに呼ぶ
+void reset() { for (Buffer &amp;b : _pool) b.curOffset = 0U; }
+// shrinkSize(): 16 MB 分まではチャンクを残し、残りの空き
+// チャンクを捨てる(reset() 後はすべて空き)</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Khai báo dùng bên dưới (gfx-vulkan/VKGPUObjects.h:790)
+static constexpr VkDeviceSize CHUNK_SIZE = 16 * 1024 * 1024;
+struct Buffer {
+    IntrusivePtr&lt;CCVKGPUBuffer&gt; gpuBuffer;  // một khối HOST
+    VkDeviceSize curOffset = 0U;            // con trỏ tăng dần
+};
+ccstd::vector&lt;Buffer&gt; _pool;              // các khối của ô này</code></pre>
+<pre><code>// VKGPUObjects.h:808, alloc(): khối đầu tiên còn chỗ, nếu không có
+// thì tạo khối mới
+for (size_t idx = 0U; idx &lt; bufferCount; idx++) {
+    Buffer *cur = &amp;_pool[idx];
+    offset = roundUp(cur-&gt;curOffset, alignment);
+    if (size + offset &lt;= CHUNK_SIZE) { buffer = cur; break; }
+}
+if (!buffer) {
+    // ... khối HOST 16 MB mới (Listing 2.F.4, số 3)
+    offset = 0U;
+}
+// ... một view của [offset, offset + size)
+buffer-&gt;curOffset = offset + size;
+
+// VKGPUObjects.h:836, present() gọi trên pool của ô
+void reset() { for (Buffer &amp;b : _pool) b.curOffset = 0U; }
+// shrinkSize(): giữ các khối cho đến khi đủ 16 MB, rồi bỏ những
+// khối rỗng (sau reset() thì tất cả đều rỗng)</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.F.5: The staging pool is a per-slot linear allocator over upload-heap chunks</span><span data-lang="ja">リスト 2.F.5: ステージングプールは、アップロードヒープのチャンク上に置かれたスロットごとの線形アロケーターである</span><span data-lang="vi">Listing 2.F.5: Staging pool là một bộ cấp phát tuyến tính theo từng ô, chạy trên các khối upload heap</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>DX12 programmers will recognise the pattern: a linear upload allocator that is reset once the GPU has finished the frame that used it. Luna’s <code>d3dUtil::CreateDefaultBuffer</code> is the one-shot version of it. It creates a <code>DEFAULT</code>-heap buffer and an <code>UPLOAD</code>-heap buffer of the same size, records the copy with <code>UpdateSubresources</code> between two resource barriers, and warns that the upload buffer “has to be kept alive” until the copy has executed (<code>Common/d3dUtil.cpp:38</code>). Cocos keeps it alive by tying the chunk to a slot: the bytes are reused only after that slot’s fences have been waited for.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: how much upload memory?</p>
+          <ul>
+            <li><strong>1,000 models</strong>, each updating its 224-byte local UBO every frame: 1,000 × 224 = 224,000 bytes per frame, far below 16,777,216. One chunk per slot is enough.</li>
+            <li><strong>Steady state</strong>: once each of the three slots has done one upload, each pool keeps one 16 MB chunk through <code>shrinkSize()</code>: 3 × 16 MB = 48 MB of upload memory, even in a frame that uploads nothing.</li>
+            <li><strong>A 40 MB buffer update</strong> in one frame: <code>cmdFuncCCVKUpdateBuffer</code> cuts it into 16 + 16 + 8 MB. None of the three pieces fits beside earlier data in a 16 MB chunk, so the slot’s pool grows to at least three chunks, 48 MB or more in that slot alone. Three frames later the slot comes round again, <code>reset()</code> empties all three, and <code>shrinkSize()</code> keeps the first and frees the other two.</li>
+            <li><strong>A texture larger than 16 MB</strong>: <code>cmdFuncCCVKCopyBuffersToTexture</code> cuts it by rows instead, each piece small enough for one <code>alloc</code>.</li>
+          </ul>
+        </div>
+      </div><div data-lang="ja">
+        <p>DX12 のプログラマーには見覚えのあるパターンだろう。それを使ったフレームを GPU が終えたらリセットされる、線形のアップロードアロケーターである。Luna の <code>d3dUtil::CreateDefaultBuffer</code> はその使い捨て版だ。<code>DEFAULT</code> ヒープのバッファと同じサイズの <code>UPLOAD</code> ヒープのバッファを作り、二つのリソースバリアの間で <code>UpdateSubresources</code> によってコピーを記録し、コピーが実行されるまでアップロードバッファを「has to be kept alive」と注意している (<code>Common/d3dUtil.cpp:38</code>)。Cocos はチャンクをスロットに結びつけることで生かしておく。そのバイトが再利用されるのは、そのスロットのフェンスを待ち終えたあとだけである。</p>
+        <div class="worked">
+          <p class="worked-title">具体例:アップロードメモリはどれだけ要るか</p>
+          <ul>
+            <li><strong>モデル 1,000 個</strong>がそれぞれ 224 バイトのローカル UBO を毎フレーム更新する: 1,000 × 224 = 224,000 バイト/フレームで、16,777,216 よりはるかに小さい。スロットごとにチャンク一つで足りる。</li>
+            <li><strong>定常状態</strong>: 三つのスロットがそれぞれ一度アップロードすると、<code>shrinkSize()</code> によって各プールに 16 MB のチャンクが一つずつ残る。3 × 16 MB = 48 MB のアップロードメモリで、何もアップロードしないフレームでも変わらない。</li>
+            <li><strong>40 MB のバッファ更新</strong>を 1 フレームで行う: <code>cmdFuncCCVKUpdateBuffer</code> はそれを 16 + 16 + 8 MB に切る。どの断片も 16 MB のチャンクの既存データの隣には収まらないので、そのスロットのプールは少なくとも三つのチャンクに膨らみ、そのスロットだけで 48 MB 以上になる。3 フレーム後にスロットが再び巡ってくると、<code>reset()</code> が三つとも空にし、<code>shrinkSize()</code> は最初の一つを残して残り二つを解放する。</li>
+            <li><strong>16 MB より大きなテクスチャ</strong>: <code>cmdFuncCCVKCopyBuffersToTexture</code> は代わりに行単位で切り、各断片を <code>alloc</code> 一回に収まる大きさにする。</li>
+          </ul>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Lập trình viên DX12 sẽ nhận ra khuôn mẫu này: một bộ cấp phát upload tuyến tính, được đặt lại khi GPU đã làm xong khung từng dùng nó. <code>d3dUtil::CreateDefaultBuffer</code> của Luna là phiên bản dùng một lần của nó. Hàm này tạo một buffer trong heap <code>DEFAULT</code> và một buffer cùng kích thước trong heap <code>UPLOAD</code>, ghi lệnh copy bằng <code>UpdateSubresources</code> kẹp giữa hai resource barrier, và cảnh báo rằng upload buffer “phải được giữ sống” cho đến khi lệnh copy đã chạy (<code>Common/d3dUtil.cpp:38</code>). Cocos giữ nó sống bằng cách buộc khối nhớ vào một ô: các byte chỉ được dùng lại sau khi đã chờ xong fence của ô đó.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: cần bao nhiêu bộ nhớ upload?</p>
+          <ul>
+            <li><strong>1.000 model</strong>, mỗi model cập nhật UBO cục bộ 224 byte của nó mỗi khung: 1.000 × 224 = 224.000 byte mỗi khung, nhỏ hơn rất xa 16.777.216. Mỗi ô một khối là đủ.</li>
+            <li><strong>Trạng thái ổn định</strong>: khi cả ba ô đều đã tải lên một lần, mỗi pool giữ lại một khối 16 MB nhờ <code>shrinkSize()</code>: 3 × 16 MB = 48 MB bộ nhớ upload, kể cả trong khung không tải lên gì.</li>
+            <li><strong>Cập nhật một buffer 40 MB</strong> trong một khung: <code>cmdFuncCCVKUpdateBuffer</code> cắt nó thành 16 + 16 + 8 MB. Không mảnh nào vừa chỗ trống cạnh dữ liệu cũ trong một khối 16 MB, nên pool của ô đó phình ra ít nhất ba khối, riêng ô đó đã từ 48 MB trở lên. Ba khung sau, vòng quay trở lại ô đó, <code>reset()</code> làm rỗng cả ba, và <code>shrinkSize()</code> giữ khối đầu, giải phóng hai khối còn lại.</li>
+            <li><strong>Một texture lớn hơn 16 MB</strong>: <code>cmdFuncCCVKCopyBuffersToTexture</code> cắt nó theo hàng, mỗi mảnh đủ nhỏ cho một lần <code>alloc</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="dx-one-matrix"><span class="sec-num">2.F.2.3</span><span data-lang="en" class="lang-active">Following one model’s matrix</span><span data-lang="ja">一つのモデルの行列を追う</span><span data-lang="vi">Đi theo ma trận của một model</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The model’s local UBO is created with <code>MemoryUsageBit::DEVICE</code> and <code>ENABLE_STAGING_WRITE</code> (<code>scene/Model.cpp:545</code>), so its bytes pass through two of the four stagings. §2.3.5 counted the copies; Figure 2.F.2 gives each stop its DX12 name.</p>
+      </div><div data-lang="ja">
+        <p>モデルのローカル UBO は <code>MemoryUsageBit::DEVICE</code> と <code>ENABLE_STAGING_WRITE</code> で作られる (<code>scene/Model.cpp:545</code>) ので、そのバイトは四つのステージングのうち二つを通る。コピーの回数は §2.3.5 で数えた。図 2.F.2 は各停留所に DX12 での名前を付ける。</p>
+</div>
+      <div data-lang="vi">
+        <p>UBO cục bộ của model được tạo với <code>MemoryUsageBit::DEVICE</code> và <code>ENABLE_STAGING_WRITE</code> (<code>scene/Model.cpp:545</code>), nên các byte của nó đi qua hai trong bốn loại staging. §2.3.5 đã đếm số lần chép; Hình 2.F.2 gắn cho mỗi điểm dừng cái tên của nó trong DX12.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 270" role="img" aria-label="The path of a model's local UBO, with the DX12 name of each stop">
+          <defs>
+            <marker id="ah-2f-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="box" x="8" y="40" width="148" height="96" rx="8"/>
+          <rect class="c-main" x="180" y="40" width="148" height="96" rx="8"/>
+          <rect class="c-dev" x="352" y="40" width="148" height="96" rx="8"/>
+          <rect class="c-data" x="524" y="40" width="148" height="96" rx="8"/>
+          <path class="ln" d="M158,88 H176" marker-end="url(#ah-2f-2)"/>
+          <path class="ln" d="M330,88 H348" marker-end="url(#ah-2f-2)"/>
+          <path class="ln" d="M502,88 H520" marker-end="url(#ah-2f-2)"/>
+          <text class="t-b" x="167" y="28" text-anchor="middle">1</text>
+          <text class="t-b" x="339" y="28" text-anchor="middle">2</text>
+          <text class="t-b" x="511" y="28" text-anchor="middle">3</text>
+          <text class="t-mono t-s" x="82" y="66" text-anchor="middle">Mat4</text>
+          <text class="t-mono t-s" x="254" y="66" text-anchor="middle">BufferAgent::</text>
+          <text class="t-mono t-s" x="254" y="81" text-anchor="middle">_stagingBuffer</text>
+          <text class="t-mono t-s" x="426" y="66" text-anchor="middle">staging chunk</text>
+          <text class="t-mono t-s" x="426" y="81" text-anchor="middle">HOST → CPU_ONLY</text>
+          <text class="t-mono t-s" x="598" y="66" text-anchor="middle">_localBuffer</text>
+          <text class="t-mono t-s" x="598" y="81" text-anchor="middle">DEVICE → GPU_ONLY</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="82" y="86" text-anchor="middle">on the caller’s</text>
+            <text class="t-s" x="82" y="101" text-anchor="middle">stack</text>
+            <text class="t-s" x="254" y="104" text-anchor="middle">CPU heap, 2 halves</text>
+            <text class="t-s t-muted" x="254" y="119" text-anchor="middle">the GPU cannot see it</text>
+            <text class="t-s" x="426" y="104" text-anchor="middle">16 MB, mapped</text>
+            <text class="t-s t-muted" x="426" y="119" text-anchor="middle">one pool per slot</text>
+            <text class="t-s" x="598" y="104" text-anchor="middle">224 bytes</text>
+            <text class="t-s t-muted" x="598" y="119" text-anchor="middle">not mapped</text>
+            <text class="t-s t-acc" x="82" y="158" text-anchor="middle">DX12: —</text>
+            <text class="t-s t-acc" x="254" y="158" text-anchor="middle">DX12: your own copy</text>
+            <text class="t-s t-acc" x="426" y="158" text-anchor="middle">DX12: UPLOAD heap</text>
+            <text class="t-s t-acc" x="598" y="158" text-anchor="middle">DX12: DEFAULT heap</text>
+            <text class="t-s" x="16" y="196">1  Buffer::write: memcpy on the main thread</text>
+            <text class="t-s" x="16" y="216">2  CCVKBuffer::update → cmdFuncCCVKUpdateBuffer: memcpy on the device thread</text>
+            <text class="t-s" x="16" y="236">3  vkCmdCopyBuffer, recorded by the transport hub: the GPU copies</text>
+            <text class="t-s t-muted" x="16" y="256">DX12: CopyBufferRegion from the upload heap, between resource barriers</text>
+          </g><g data-lang="ja">
+            <text class="t-s" x="82" y="86" text-anchor="middle">呼び出し元の</text>
+            <text class="t-s" x="82" y="101" text-anchor="middle">スタック上</text>
+            <text class="t-s" x="254" y="104" text-anchor="middle">CPU ヒープ、2 分割</text>
+            <text class="t-s t-muted" x="254" y="119" text-anchor="middle">GPU からは見えない</text>
+            <text class="t-s" x="426" y="104" text-anchor="middle">16 MB、マップ済み</text>
+            <text class="t-s t-muted" x="426" y="119" text-anchor="middle">スロットごとにプール</text>
+            <text class="t-s" x="598" y="104" text-anchor="middle">224 バイト</text>
+            <text class="t-s t-muted" x="598" y="119" text-anchor="middle">マップしない</text>
+            <text class="t-s t-acc" x="82" y="158" text-anchor="middle">DX12: —</text>
+            <text class="t-s t-acc" x="254" y="158" text-anchor="middle">DX12: 自前のコピー</text>
+            <text class="t-s t-acc" x="426" y="158" text-anchor="middle">DX12: UPLOAD ヒープ</text>
+            <text class="t-s t-acc" x="598" y="158" text-anchor="middle">DX12: DEFAULT ヒープ</text>
+            <text class="t-s" x="16" y="196">1  Buffer::write: メインスレッドで memcpy</text>
+            <text class="t-s" x="16" y="216">2  CCVKBuffer::update → cmdFuncCCVKUpdateBuffer: デバイススレッドで memcpy</text>
+            <text class="t-s" x="16" y="236">3  トランスポートハブが記録する vkCmdCopyBuffer: GPU がコピー</text>
+            <text class="t-s t-muted" x="16" y="256">DX12: アップロードヒープからの CopyBufferRegion、リソースバリアで挟む</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="82" y="86" text-anchor="middle">trên stack của</text>
+            <text class="t-s" x="82" y="101" text-anchor="middle">nơi gọi</text>
+            <text class="t-s" x="254" y="104" text-anchor="middle">heap CPU, 2 nửa</text>
+            <text class="t-s t-muted" x="254" y="119" text-anchor="middle">GPU không thấy được</text>
+            <text class="t-s" x="426" y="104" text-anchor="middle">16 MB, đã map</text>
+            <text class="t-s t-muted" x="426" y="119" text-anchor="middle">mỗi ô một pool</text>
+            <text class="t-s" x="598" y="104" text-anchor="middle">224 byte</text>
+            <text class="t-s t-muted" x="598" y="119" text-anchor="middle">không map</text>
+            <text class="t-s t-acc" x="82" y="158" text-anchor="middle">DX12: —</text>
+            <text class="t-s t-acc" x="254" y="158" text-anchor="middle">DX12: bản sao của bạn</text>
+            <text class="t-s t-acc" x="426" y="158" text-anchor="middle">DX12: heap UPLOAD</text>
+            <text class="t-s t-acc" x="598" y="158" text-anchor="middle">DX12: heap DEFAULT</text>
+            <text class="t-s" x="16" y="196">1  Buffer::write: memcpy trên luồng chính</text>
+            <text class="t-s" x="16" y="216">2  CCVKBuffer::update → cmdFuncCCVKUpdateBuffer: memcpy trên luồng thiết bị</text>
+            <text class="t-s" x="16" y="236">3  vkCmdCopyBuffer, do transport hub ghi lại: GPU tự chép</text>
+            <text class="t-s t-muted" x="16" y="256">DX12: CopyBufferRegion từ upload heap, kẹp giữa các resource barrier</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 2.F.2: A model’s matrix on its way to the shader, with the DX12 name of each stop</span><span data-lang="ja">図 2.F.2: シェーダーへ向かうモデルの行列と、各停留所の DX12 での名前</span><span data-lang="vi">Hình 2.F.2: Ma trận của một model trên đường tới shader, kèm tên DX12 của mỗi điểm dừng</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>A DX12 engine would usually skip stop 2 for data like this and write the constants straight into an upload-heap ring, which is what Luna’s <code>FrameResource</code> does with its <code>UploadBuffer&lt;ObjectConstants&gt;</code>. Cocos has that path too, for buffers created with <code>HOST | DEVICE</code>, as the next section shows. The model UBO simply does not use it.</p>
+      </div><div data-lang="ja">
+        <p>DX12 のエンジンなら、このようなデータでは停留所 2 を飛ばし、定数をアップロードヒープのリングへ直接書くのが普通だろう。Luna の <code>FrameResource</code> が <code>UploadBuffer&lt;ObjectConstants&gt;</code> でしているのがそれである。次の節で見るように、Cocos にも <code>HOST | DEVICE</code> で作られたバッファ向けにその経路がある。モデルの UBO が単にそれを使っていないだけだ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Với loại dữ liệu này, một engine DX12 thường bỏ qua điểm dừng 2 và ghi thẳng các hằng số vào một vòng (ring) trong upload heap, đó là điều mà <code>FrameResource</code> của Luna làm với <code>UploadBuffer&lt;ObjectConstants&gt;</code> của nó. Cocos cũng có con đường đó, dành cho các buffer tạo với <code>HOST | DEVICE</code>, như mục sau cho thấy. UBO của model chỉ đơn giản là không dùng nó.</p>
+      </div>
+
+      <h2 id="dx-heaps"><span class="sec-num">2.F.3</span><span data-lang="en" class="lang-active">MemoryUsage and heap types</span><span data-lang="ja">MemoryUsage とヒープタイプ</span><span data-lang="vi">MemoryUsage và các loại heap</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>A Cocos buffer declares its memory with two bits, <code>MemoryUsageBit::DEVICE</code> and <code>MemoryUsageBit::HOST</code>. The header’s own comments say what they are for: <code>DEVICE</code> “for rarely-updated resources”, <code>DEVICE | HOST</code> “for frequently-updated resources” (<code>gfx-base/GFXDef-common.h:450</code>). The Vulkan backend turns each combination into a VMA usage when the buffer is created (<code>VKCommands.cpp:276</code>), and VMA’s documentation names the nearest DX12 heap for two of them. Table 2.F.1 lines them up.</p>
+      </div><div data-lang="ja">
+        <p>Cocos のバッファは二つのビット、<code>MemoryUsageBit::DEVICE</code> と <code>MemoryUsageBit::HOST</code> でメモリを宣言する。用途はヘッダー自身のコメントに書かれている。<code>DEVICE</code> は「for rarely-updated resources」、<code>DEVICE | HOST</code> は「for frequently-updated resources」である (<code>gfx-base/GFXDef-common.h:450</code>)。Vulkan バックエンドはバッファ作成時に各組み合わせを VMA の用途に変え (<code>VKCommands.cpp:276</code>)、そのうち二つについては VMA のドキュメントが最も近い DX12 のヒープを挙げている。表 2.F.1 はそれらを並べる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một buffer của Cocos khai báo bộ nhớ của nó bằng hai bit, <code>MemoryUsageBit::DEVICE</code> và <code>MemoryUsageBit::HOST</code>. Chính chú thích trong header nói chúng dùng để làm gì: <code>DEVICE</code> “cho tài nguyên ít khi cập nhật”, <code>DEVICE | HOST</code> “cho tài nguyên cập nhật thường xuyên” (<code>gfx-base/GFXDef-common.h:450</code>). Backend Vulkan biến mỗi tổ hợp thành một kiểu dùng của VMA khi buffer được tạo (<code>VKCommands.cpp:276</code>), và tài liệu của VMA chỉ ra heap DX12 gần nhất cho hai trong số đó. Bảng 2.F.1 xếp chúng thẳng hàng.</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Cocos <code>MemoryUsage</code></th><th>VMA usage</th><th>Nearest DX12 heap</th><th>Used in Cocos for</th></tr></thead>
+            <tbody>
+              <tr><td><code>DEVICE</code></td><td><code>GPU_ONLY</code>, not mapped</td><td><code>DEFAULT</code></td><td>model UBOs, mesh vertex and index buffers, textures</td></tr>
+              <tr><td><code>HOST</code></td><td><code>CPU_ONLY</code>, mapped</td><td><code>UPLOAD</code> (VMA’s own words)</td><td>staging chunks; readback goes through them as well</td></tr>
+              <tr><td><code>HOST | DEVICE</code></td><td><code>CPU_TO_GPU</code>, mapped, size × slots</td><td><code>UPLOAD</code> used in place; <code>GPU_UPLOAD</code> where the driver offers device-local, host-visible memory</td><td>UI mesh buffers, skinning and morph data: data the CPU rewrites often</td></tr>
+              <tr><td>(not used)</td><td><code>GPU_TO_CPU</code></td><td><code>READBACK</code> (VMA’s own words)</td><td>nothing: §2.C.2 shows what that costs a screenshot</td></tr>
+              <tr><td>texture flag <code>LAZILY_ALLOCATED</code></td><td><code>GPU_LAZILY_ALLOCATED</code></td><td>no heap type</td><td>transient attachments on tile-based GPUs (§2.5.1)</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div><div data-lang="ja">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Cocos の <code>MemoryUsage</code></th><th>VMA の用途</th><th>最も近い DX12 ヒープ</th><th>Cocos での用途</th></tr></thead>
+            <tbody>
+              <tr><td><code>DEVICE</code></td><td><code>GPU_ONLY</code>、マップなし</td><td><code>DEFAULT</code></td><td>モデルの UBO、メッシュの頂点・インデックスバッファ、テクスチャ</td></tr>
+              <tr><td><code>HOST</code></td><td><code>CPU_ONLY</code>、マップ済み</td><td><code>UPLOAD</code>(VMA 自身の言葉)</td><td>ステージングのチャンク。読み戻しもここを通る</td></tr>
+              <tr><td><code>HOST | DEVICE</code></td><td><code>CPU_TO_GPU</code>、マップ済み、サイズ × スロット数</td><td><code>UPLOAD</code> をその場で使う。ドライバがデバイスローカルかつホストから見えるメモリを提供する場合は <code>GPU_UPLOAD</code></td><td>UI のメッシュバッファ、スキニングとモーフのデータ: CPU が頻繁に書き換えるデータ</td></tr>
+              <tr><td>(未使用)</td><td><code>GPU_TO_CPU</code></td><td><code>READBACK</code>(VMA 自身の言葉)</td><td>なし: それがスクリーンショットに何をもたらすかは §2.C.2 を参照</td></tr>
+              <tr><td>テクスチャのフラグ <code>LAZILY_ALLOCATED</code></td><td><code>GPU_LAZILY_ALLOCATED</code></td><td>対応するヒープタイプなし</td><td>タイルベース GPU の一時アタッチメント (§2.5.1)</td></tr>
+            </tbody>
+          </table>
+        </figure>
+</div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th><code>MemoryUsage</code> của Cocos</th><th>Kiểu dùng VMA</th><th>Heap DX12 gần nhất</th><th>Cocos dùng cho</th></tr></thead>
+            <tbody>
+              <tr><td><code>DEVICE</code></td><td><code>GPU_ONLY</code>, không map</td><td><code>DEFAULT</code></td><td>UBO của model, vertex và index buffer của mesh, texture</td></tr>
+              <tr><td><code>HOST</code></td><td><code>CPU_ONLY</code>, đã map</td><td><code>UPLOAD</code> (chính lời của VMA)</td><td>các khối staging; đọc ngược về cũng đi qua chúng</td></tr>
+              <tr><td><code>HOST | DEVICE</code></td><td><code>CPU_TO_GPU</code>, đã map, kích thước × số ô</td><td><code>UPLOAD</code> dùng tại chỗ; <code>GPU_UPLOAD</code> khi driver có bộ nhớ vừa device-local vừa host-visible</td><td>buffer mesh của UI, dữ liệu skinning và morph: dữ liệu CPU ghi lại thường xuyên</td></tr>
+              <tr><td>(không dùng)</td><td><code>GPU_TO_CPU</code></td><td><code>READBACK</code> (chính lời của VMA)</td><td>không gì cả: §2.C.2 cho thấy một lần chụp màn hình phải trả giá ra sao</td></tr>
+              <tr><td>cờ texture <code>LAZILY_ALLOCATED</code></td><td><code>GPU_LAZILY_ALLOCATED</code></td><td>không có loại heap nào</td><td>attachment tạm thời trên GPU kiểu tile (§2.5.1)</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <p>The <code>GPU_UPLOAD</code> entry needs care. <code>D3D12_HEAP_TYPE_GPU_UPLOAD</code> is value 5 in the SDK’s <code>d3d12.h</code>, after <code>DEFAULT</code>, <code>UPLOAD</code>, <code>READBACK</code> and <code>CUSTOM</code>. VMA describes <code>CPU_TO_GPU</code> only as host-visible memory that is “preferably fast to access by GPU”, so whether a Cocos ring lands in plain upload memory or in device-local memory is the driver’s and VMA’s choice, not something Cocos asks for.</p>
+        <p>The third row is where the “3” shows up again. A <code>HOST | DEVICE</code> buffer is allocated <code>backBufferCount</code> times over, one slice per slot. Each slice is rounded up to the device’s uniform-buffer offset alignment. Luna’s <code>UploadBuffer</code> rounds constant-buffer elements to 256 bytes for the same reason, and 256 is <code>D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT</code> in <code>d3d12.h</code>.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a ring of 1,000 bytes</p>
+          <ul>
+            <li>A UI buffer of 1,000 bytes on a device whose <code>minUniformBufferOffsetAlignment</code> is 256: <code>instanceSize = roundUp(1000, 256) = 1024</code>, and the <code>VkBuffer</code> is 1024 × 3 = 3,072 bytes.</li>
+            <li>In frame 7 the slot is 7 mod 3 = 1. <code>cmdFuncCCVKUpdateBuffer</code> copies the 1,000 bytes to <code>mappedData + 1 × 1024</code> and returns. There is no staging and no GPU copy. It also notes in the buffer hub that slots 0 and 2 are now stale.</li>
+            <li>In frame 8, slot 2: if the game does not write the buffer again, the hub copies the 1,000 bytes from slice 1 into slice 2 before the frame is submitted (<code>VKCommands.cpp:1695</code>), so every slice the GPU reads holds the newest data.</li>
+            <li>The same buffer in DX12 with Luna’s helper and three frame resources: three <code>UploadBuffer</code> objects with one 1,024-byte element each, one per frame resource.</li>
+          </ul>
+        </div>
+      </div><div data-lang="ja">
+        <p><code>GPU_UPLOAD</code> の項には注意が要る。<code>D3D12_HEAP_TYPE_GPU_UPLOAD</code> は SDK の <code>d3d12.h</code> で値 5 であり、<code>DEFAULT</code>、<code>UPLOAD</code>、<code>READBACK</code>、<code>CUSTOM</code> の次に来る。VMA は <code>CPU_TO_GPU</code> を、ホストから見えて「preferably fast to access by GPU」なメモリとしか説明していない。だから Cocos のリングが普通のアップロードメモリに置かれるかデバイスローカルメモリに置かれるかは、ドライバと VMA の選択であって、Cocos が要求するものではない。</p>
+        <p>三行目で「3」が再び現れる。<code>HOST | DEVICE</code> のバッファは <code>backBufferCount</code> 倍の大きさで確保され、スロットごとにスライスが一つある。各スライスはデバイスのユニフォームバッファのオフセットアライメントに切り上げられる。Luna の <code>UploadBuffer</code> が定数バッファの要素を 256 バイトに切り上げるのも同じ理由で、256 は <code>d3d12.h</code> の <code>D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT</code> である。</p>
+        <div class="worked">
+          <p class="worked-title">具体例:1,000 バイトのリング</p>
+          <ul>
+            <li><code>minUniformBufferOffsetAlignment</code> が 256 のデバイスで 1,000 バイトの UI バッファ: <code>instanceSize = roundUp(1000, 256) = 1024</code> で、<code>VkBuffer</code> は 1024 × 3 = 3,072 バイトになる。</li>
+            <li>フレーム 7 ではスロットは 7 mod 3 = 1。<code>cmdFuncCCVKUpdateBuffer</code> は 1,000 バイトを <code>mappedData + 1 × 1024</code> にコピーして戻る。ステージングも GPU コピーもない。あわせて、スロット 0 と 2 が古くなったことをバッファハブに記録する。</li>
+            <li>フレーム 8、スロット 2: ゲームがバッファを再び書かなければ、ハブはフレームを投入する前に 1,000 バイトをスライス 1 からスライス 2 へコピーする (<code>VKCommands.cpp:1695</code>)。こうして GPU が読むどのスライスにも最新のデータが入っている。</li>
+            <li>同じバッファを DX12 で Luna のヘルパーとフレームリソース三つで作ると: 1,024 バイトの要素を一つ持つ <code>UploadBuffer</code> オブジェクトが三つ、フレームリソースごとに一つ。</li>
+          </ul>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Dòng <code>GPU_UPLOAD</code> cần thận trọng. <code>D3D12_HEAP_TYPE_GPU_UPLOAD</code> có giá trị 5 trong <code>d3d12.h</code> của SDK, sau <code>DEFAULT</code>, <code>UPLOAD</code>, <code>READBACK</code> và <code>CUSTOM</code>. VMA mô tả <code>CPU_TO_GPU</code> chỉ là bộ nhớ host-visible mà “GPU truy cập nhanh thì càng tốt”, nên một ring của Cocos rơi vào bộ nhớ upload thường hay bộ nhớ device-local là do driver và VMA chọn, không phải điều Cocos yêu cầu.</p>
+        <p>Dòng thứ ba là nơi con số “3” lại xuất hiện. Một buffer <code>HOST | DEVICE</code> được cấp phát gấp <code>backBufferCount</code> lần, mỗi ô một lát. Mỗi lát được làm tròn lên theo căn lề offset của uniform buffer trên thiết bị. <code>UploadBuffer</code> của Luna làm tròn các phần tử constant buffer lên 256 byte vì cùng lý do đó, và 256 chính là <code>D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT</code> trong <code>d3d12.h</code>.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một ring 1.000 byte</p>
+          <ul>
+            <li>Một buffer UI 1.000 byte trên thiết bị có <code>minUniformBufferOffsetAlignment</code> bằng 256: <code>instanceSize = roundUp(1000, 256) = 1024</code>, và <code>VkBuffer</code> dài 1024 × 3 = 3.072 byte.</li>
+            <li>Ở khung 7, ô là 7 mod 3 = 1. <code>cmdFuncCCVKUpdateBuffer</code> chép 1.000 byte vào <code>mappedData + 1 × 1024</code> rồi trả về. Không qua staging, không có lệnh copy trên GPU. Nó còn ghi vào buffer hub rằng ô 0 và ô 2 giờ đã cũ.</li>
+            <li>Ở khung 8, ô 2: nếu game không ghi lại buffer, hub chép 1.000 byte từ lát 1 sang lát 2 trước khi khung được nộp (<code>VKCommands.cpp:1695</code>), để lát nào GPU đọc cũng chứa dữ liệu mới nhất.</li>
+            <li>Cùng buffer đó trong DX12, với hàm tiện ích của Luna và ba frame resource: ba đối tượng <code>UploadBuffer</code>, mỗi cái một phần tử 1.024 byte, mỗi frame resource một cái.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h2 id="dx-glossary"><span class="sec-num">2.F.4</span><span data-lang="en" class="lang-active">A glossary</span><span data-lang="ja">用語集</span><span data-lang="vi">Bảng thuật ngữ</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Table 2.F.2 collects the words that trip people up most, with the place in Cocos where each one lives and the nearest DX12 word. “Nearest” is meant literally: the two APIs do not always draw the same line.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Cocos term</th><th>Where</th><th>What it really is</th><th>Nearest DX12 term</th></tr></thead>
+            <tbody>
+              <tr><td><code>_currentIndex</code>, <code>MAX_FRAME_INDEX</code> (2)</td><td><code>DeviceAgent</code></td><td>which half of the CPU staging copies the main thread writes</td><td>none; app-side double buffering</td></tr>
+              <tr><td><code>_frameBoundarySemaphore</code></td><td><code>DeviceAgent</code></td><td>CPU semaphore between two threads</td><td>none in the API; a Win32 semaphore or event</td></tr>
+              <tr><td><code>backBufferCount</code>, <code>curBackBufferIndex</code></td><td><code>CCVKGPUDevice</code></td><td>frame slots the GPU may still be using</td><td>frame resources, <code>gNumFrameResources</code></td></tr>
+              <tr><td><code>curImageIndex</code></td><td><code>CCVKGPUSwapchain</code></td><td>the image acquired from the swapchain</td><td>back buffer index</td></tr>
+              <tr><td>fence pool</td><td>one per slot</td><td>binary <code>VkFence</code>s, one per submit</td><td>one <code>ID3D12Fence</code> with a rising value</td></tr>
+              <tr><td>acquire <code>VkSemaphore</code></td><td><code>CCVKDevice::acquire</code></td><td>GPU waits until the image is free</td><td>no acquire call; Luna’s sample just advances <code>mCurrBackBuffer</code> after <code>Present</code></td></tr>
+              <tr><td>recycle bin</td><td>one per slot</td><td>objects destroyed in a frame, freed when its slot returns</td><td>deferred release after the fence</td></tr>
+              <tr><td><code>_stagingBuffer</code>, <code>_data</code></td><td><code>BufferAgent</code>, <code>gfx::Buffer</code></td><td>plain CPU heap memory</td><td>your own CPU copy</td></tr>
+              <tr><td>staging buffer pool</td><td>one per slot</td><td>16 MB <code>HOST</code> chunks, mapped</td><td>upload heap with a linear allocator</td></tr>
+              <tr><td><code>mappedData</code></td><td><code>CCVKGPUBuffer</code></td><td>CPU address of mapped memory, mapped once</td><td>pointer from <code>Map</code>, kept mapped</td></tr>
+              <tr><td>transport hub</td><td><code>CCVKGPUTransportHub</code></td><td>command buffer for copies, submitted before the frame’s draws</td><td>copy commands at the start of the command list</td></tr>
+              <tr><td>barrier manager</td><td><code>CCVKGPUBarrierManager</code></td><td>pipeline barriers after uploads</td><td><code>ResourceBarrier</code> transitions</td></tr>
+              <tr><td><code>uboOffsetAlignment</code></td><td>device capabilities</td><td><code>minUniformBufferOffsetAlignment</code></td><td>256, <code>D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div><div data-lang="ja">
+        <p>表 2.F.2 は、最もつまずきやすい言葉を、Cocos でそれが住む場所と最も近い DX12 の言葉とともにまとめたものである。「最も近い」は文字どおりの意味で、二つの API は常に同じところに線を引くわけではない。</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Cocos の用語</th><th>場所</th><th>実際の正体</th><th>最も近い DX12 の用語</th></tr></thead>
+            <tbody>
+              <tr><td><code>_currentIndex</code>、<code>MAX_FRAME_INDEX</code> (2)</td><td><code>DeviceAgent</code></td><td>メインスレッドが CPU ステージングコピーのどちらの半分に書くか</td><td>なし。アプリ側のダブルバッファリング</td></tr>
+              <tr><td><code>_frameBoundarySemaphore</code></td><td><code>DeviceAgent</code></td><td>二つのスレッド間の CPU セマフォ</td><td>API にはない。Win32 のセマフォやイベント</td></tr>
+              <tr><td><code>backBufferCount</code>、<code>curBackBufferIndex</code></td><td><code>CCVKGPUDevice</code></td><td>GPU がまだ使っているかもしれないフレームスロット</td><td>フレームリソース、<code>gNumFrameResources</code></td></tr>
+              <tr><td><code>curImageIndex</code></td><td><code>CCVKGPUSwapchain</code></td><td>スワップチェーンから取得した画像</td><td>バックバッファのインデックス</td></tr>
+              <tr><td>フェンスプール</td><td>スロットごとに一つ</td><td>投入ごとに一つのバイナリ <code>VkFence</code></td><td>値が増え続ける <code>ID3D12Fence</code> 一つ</td></tr>
+              <tr><td>acquire の <code>VkSemaphore</code></td><td><code>CCVKDevice::acquire</code></td><td>画像が空くまで GPU が待つ</td><td>acquire 呼び出しはない。Luna のサンプルは <code>Present</code> の後に <code>mCurrBackBuffer</code> を進めるだけ</td></tr>
+              <tr><td>リサイクルビン</td><td>スロットごとに一つ</td><td>あるフレームで破棄されたオブジェクト。そのスロットが戻ったときに解放</td><td>フェンス後の遅延解放</td></tr>
+              <tr><td><code>_stagingBuffer</code>、<code>_data</code></td><td><code>BufferAgent</code>、<code>gfx::Buffer</code></td><td>ただの CPU ヒープメモリ</td><td>自前の CPU コピー</td></tr>
+              <tr><td>ステージングバッファプール</td><td>スロットごとに一つ</td><td>マップ済みの 16 MB の <code>HOST</code> チャンク</td><td>線形アロケーター付きのアップロードヒープ</td></tr>
+              <tr><td><code>mappedData</code></td><td><code>CCVKGPUBuffer</code></td><td>マップ済みメモリの CPU アドレス。マップは一度だけ</td><td><code>Map</code> で得てマップしたままのポインタ</td></tr>
+              <tr><td>トランスポートハブ</td><td><code>CCVKGPUTransportHub</code></td><td>コピー用のコマンドバッファ。フレームの描画より先に投入</td><td>コマンドリスト先頭のコピーコマンド</td></tr>
+              <tr><td>バリアマネージャー</td><td><code>CCVKGPUBarrierManager</code></td><td>アップロード後のパイプラインバリア</td><td><code>ResourceBarrier</code> による遷移</td></tr>
+              <tr><td><code>uboOffsetAlignment</code></td><td>デバイスの機能情報</td><td><code>minUniformBufferOffsetAlignment</code></td><td>256、<code>D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+</div>
+      <div data-lang="vi">
+        <p>Bảng 2.F.2 gom những từ dễ làm người đọc vấp nhất, kèm nơi chúng sống trong Cocos và từ gần nhất bên DX12. Chữ “gần nhất” mang đúng nghĩa đen: hai API không phải lúc nào cũng vạch ranh giới ở cùng một chỗ.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Thuật ngữ Cocos</th><th>Ở đâu</th><th>Thực chất là gì</th><th>Thuật ngữ DX12 gần nhất</th></tr></thead>
+            <tbody>
+              <tr><td><code>_currentIndex</code>, <code>MAX_FRAME_INDEX</code> (2)</td><td><code>DeviceAgent</code></td><td>luồng chính ghi vào nửa nào của các bản staging phía CPU</td><td>không có; double buffering phía ứng dụng</td></tr>
+              <tr><td><code>_frameBoundarySemaphore</code></td><td><code>DeviceAgent</code></td><td>semaphore CPU giữa hai luồng</td><td>API không có; dùng semaphore hoặc event của Win32</td></tr>
+              <tr><td><code>backBufferCount</code>, <code>curBackBufferIndex</code></td><td><code>CCVKGPUDevice</code></td><td>các ô khung mà GPU có thể vẫn đang dùng</td><td>frame resource, <code>gNumFrameResources</code></td></tr>
+              <tr><td><code>curImageIndex</code></td><td><code>CCVKGPUSwapchain</code></td><td>ảnh đã acquire từ swapchain</td><td>chỉ số back buffer</td></tr>
+              <tr><td>fence pool</td><td>mỗi ô một cái</td><td>các <code>VkFence</code> nhị phân, mỗi lần nộp một cái</td><td>một <code>ID3D12Fence</code> với giá trị tăng dần</td></tr>
+              <tr><td><code>VkSemaphore</code> của acquire</td><td><code>CCVKDevice::acquire</code></td><td>GPU chờ đến khi ảnh rảnh</td><td>không có lời gọi acquire; mẫu của Luna chỉ tăng <code>mCurrBackBuffer</code> sau <code>Present</code></td></tr>
+              <tr><td>thùng tái chế</td><td>mỗi ô một cái</td><td>đối tượng bị hủy trong một khung, được giải phóng khi vòng quay trở lại ô của nó</td><td>giải phóng trễ sau fence</td></tr>
+              <tr><td><code>_stagingBuffer</code>, <code>_data</code></td><td><code>BufferAgent</code>, <code>gfx::Buffer</code></td><td>vùng nhớ heap CPU bình thường</td><td>bản sao CPU của chính bạn</td></tr>
+              <tr><td>staging buffer pool</td><td>mỗi ô một cái</td><td>các khối <code>HOST</code> 16 MB, đã map</td><td>upload heap kèm bộ cấp phát tuyến tính</td></tr>
+              <tr><td><code>mappedData</code></td><td><code>CCVKGPUBuffer</code></td><td>địa chỉ CPU của vùng nhớ đã map, map một lần</td><td>con trỏ từ <code>Map</code>, giữ map luôn</td></tr>
+              <tr><td>transport hub</td><td><code>CCVKGPUTransportHub</code></td><td>command buffer cho các lệnh copy, nộp trước các lệnh vẽ của khung</td><td>các lệnh copy ở đầu command list</td></tr>
+              <tr><td>barrier manager</td><td><code>CCVKGPUBarrierManager</code></td><td>pipeline barrier sau khi tải lên</td><td>các chuyển trạng thái <code>ResourceBarrier</code></td></tr>
+              <tr><td><code>uboOffsetAlignment</code></td><td>khả năng của thiết bị</td><td><code>minUniformBufferOffsetAlignment</code></td><td>256, <code>D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div>
+
+      <h2 id="dx-takeaways"><span class="sec-num">2.F.5</span><span data-lang="en" class="lang-active">What to take home</span><span data-lang="ja">持ち帰るべきこと</span><span data-lang="vi">Điều nên mang về</span></h2>
+      <div data-lang="en" class="lang-active">
+        <ul>
+          <li><strong>Count each border separately.</strong> CPU-to-CPU lead, CPU-to-GPU lead and the number of swapchain images are three different numbers. Cocos uses 1, 3 and at least 3; Luna’s sample uses no thread, 3 and 2.</li>
+          <li><strong>Name the frame slot after what it is.</strong> Cocos’s <code>backBufferCount</code> is DX12’s frame-resource count. Calling it a back buffer is what makes the “1 versus 3” look like a contradiction.</li>
+          <li><strong>Ask which memory a “staging” buffer lives in.</strong> If the GPU cannot read it, it is a CPU copy; if it is mapped and used as a copy source, it is an upload heap.</li>
+          <li><strong>Upload memory is cheap to write and expensive to keep.</strong> One 16 MB chunk per slot means 48 MB that never goes away; a per-frame linear allocator makes that trade on purpose.</li>
+        </ul>
+      </div><div data-lang="ja">
+        <ul>
+          <li><strong>境界ごとに別々に数える。</strong>CPU 対 CPU の先行、CPU 対 GPU の先行、スワップチェーンの画像数は三つの別々の数である。Cocos は 1、3、3 以上を使い、Luna のサンプルはスレッドなし、3、2 を使う。</li>
+          <li><strong>フレームスロットを正体どおりに呼ぶ。</strong>Cocos の <code>backBufferCount</code> は DX12 のフレームリソース数である。それをバックバッファと呼ぶから「1 対 3」が矛盾に見えるのだ。</li>
+          <li><strong>「ステージング」バッファがどのメモリに住むかを問う。</strong>GPU が読めないなら CPU のコピー。マップされてコピー元として使われるなら、アップロードヒープである。</li>
+          <li><strong>アップロードメモリは書くのは安く、持ち続けるのは高い。</strong>スロットごとに 16 MB のチャンク一つは、決して消えない 48 MB を意味する。フレームごとの線形アロケーターは、その取引を意図して行っている。</li>
+        </ul>
+</div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>Đếm riêng từng đường biên.</strong> Khoảng chạy trước CPU so với CPU, CPU so với GPU, và số ảnh swapchain là ba con số khác nhau. Cocos dùng 1, 3 và ít nhất 3; mẫu của Luna không có luồng phụ, dùng 3 và 2.</li>
+          <li><strong>Gọi ô khung đúng tên của nó.</strong> <code>backBufferCount</code> của Cocos chính là số frame resource của DX12. Gọi nó là back buffer mới khiến chuyện “1 so với 3” trông như mâu thuẫn.</li>
+          <li><strong>Hỏi xem một buffer “staging” sống ở vùng nhớ nào.</strong> Nếu GPU không đọc được, đó là bản sao CPU; nếu nó được map và dùng làm nguồn copy, đó là upload heap.</li>
+          <li><strong>Bộ nhớ upload ghi thì rẻ, giữ thì đắt.</strong> Mỗi ô một khối 16 MB nghĩa là 48 MB không bao giờ mất đi; một bộ cấp phát tuyến tính theo khung chấp nhận đánh đổi đó một cách có chủ ý.</li>
+        </ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="02e-godot-comparison.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span data-lang="en" class="lang-active">2.E · Godot: Headers, Pages and Handles</span><span data-lang="ja">2.E · Godot:ヘッダー、ページ、ハンドル</span><span data-lang="vi">2.E · Godot: Phần Đầu, Trang Và Handle</span>
+        </a>
+        <a href="03-v8-scripting.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span data-lang="en" class="lang-active">3 · The V8 Script Engine</span><span data-lang="ja">3 · V8 スクリプトエンジン</span><span data-lang="vi">3 · Script Engine V8</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Original writing based on reading the open-source Cocos Engine (v3.8.8, MIT licence). Code excerpts are shortened for teaching; refer to the engine source for the exact wording.</p>
+    <p data-lang="ja">オープンソースの Cocos Engine(v3.8.8、MIT ライセンス)のソースを読んで書き下ろした文章です。コードの抜粋は説明のために短縮しています。正確な内容はエンジンのソースを参照してください。</p>
+    <p data-lang="vi">Nội dung viết mới, dựa trên việc đọc mã nguồn mở của Cocos Engine (v3.8.8, giấy phép MIT). Các đoạn mã trích dẫn đã được rút gọn để giảng giải; hãy đối chiếu với mã nguồn engine để có nội dung chính xác.</p>
+    <p>
+      <a href="https://github.com/cocos/cocos-engine" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Cocos Engine on GitHub</span><span data-lang="ja">GitHub の Cocos Engine</span><span data-lang="vi">Cocos Engine trên GitHub</span></a>
+      &nbsp;·&nbsp;
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>
