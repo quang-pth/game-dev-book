@@ -1,0 +1,470 @@
+
+      <h2 id="v8-js-to-native"><span class="sec-num">3.5</span><span data-lang="en" class="lang-active ja-fallback">A call from script to C++, traced</span><span data-lang="vi">Một lời gọi từ script xuống C++, theo dấu</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Now the main path. A script writes <code>obj.foo(a, b)</code> where <code>foo</code> is a native method. What runs between the click of that line and the first line of C++? Figure 3.4 shows the answer in nine steps, and the rest of this section opens the boxes in the middle.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Giờ là đường chính. Một script viết <code>obj.foo(a, b)</code> trong đó <code>foo</code> là một phương thức native. Điều gì chạy giữa khoảnh khắc dòng đó được thực thi và dòng C++ đầu tiên? Hình 3.4 trả lời trong chín bước, và phần còn lại của mục này mở các hộp ở giữa.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 372" role="img" aria-label="Sequence of one call from script to C++">
+          <defs>
+            <marker id="ah-3-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="10" width="100" height="30" rx="6"/>
+          <rect class="c-data" x="150" y="10" width="100" height="30" rx="6"/>
+          <rect class="c-dev" x="280" y="10" width="120" height="30" rx="6"/>
+          <rect class="c-dev" x="430" y="10" width="100" height="30" rx="6"/>
+          <rect class="c-wrk" x="560" y="10" width="100" height="30" rx="6"/>
+          <path class="ln dash" d="M70,40 V362"/>
+          <path class="ln dash" d="M200,40 V362"/>
+          <path class="ln dash" d="M340,40 V362"/>
+          <path class="ln dash" d="M480,40 V362"/>
+          <path class="ln dash" d="M610,40 V362"/>
+          <g class="t-mono t-s t-b" text-anchor="middle">
+            <text x="70" y="30">script</text>
+            <text x="200" y="30">V8</text>
+            <text x="340" y="30">jsbFunction</text>
+            <text x="480" y="30">binding fn</text>
+            <text x="610" y="30">C++ object</text>
+          </g>
+          <path class="ln" d="M70,70 H200" marker-end="url(#ah-3-4)"/>
+          <path class="ln" d="M200,98 H340" marker-end="url(#ah-3-4)"/>
+          <rect class="box" x="352" y="120" width="250" height="26" rx="4"/>
+          <path class="ln" d="M340,176 H480" marker-end="url(#ah-3-4)"/>
+          <path class="ln" d="M480,206 H610" marker-end="url(#ah-3-4)"/>
+          <path class="ln dash" d="M610,234 H480" marker-end="url(#ah-3-4)"/>
+          <path class="ln dash" d="M480,262 H340" marker-end="url(#ah-3-4)"/>
+          <path class="ln dash" d="M340,292 H200" marker-end="url(#ah-3-4)"/>
+          <path class="ln dash" d="M200,322 H70" marker-end="url(#ah-3-4)"/>
+          <g class="t-mono t-s">
+            <text x="135" y="62" text-anchor="middle">obj.foo(a, b)</text>
+            <text x="270" y="90" text-anchor="middle">FunctionCallback</text>
+            <text x="410" y="168" text-anchor="middle">func(state)</text>
+            <text x="545" y="198" text-anchor="middle">cobj-&gt;foo()</text>
+            <text x="545" y="226" text-anchor="middle">result</text>
+            <text x="410" y="254" text-anchor="middle">state.rval()</text>
+            <text x="270" y="284" text-anchor="middle">setReturnValue</text>
+            <text x="135" y="314" text-anchor="middle">return</text>
+          </g>
+          <g class="t-b t-s">
+            <text x="58" y="74" text-anchor="end">①</text>
+            <text x="188" y="102" text-anchor="end">②</text>
+            <text x="326" y="136" text-anchor="end">③</text>
+            <text x="326" y="180" text-anchor="end">④</text>
+            <text x="626" y="210">⑤</text>
+          </g>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="360" y="138">scope, pool slot, args → Values, State</text>
+            <text class="t-s t-muted" x="20" y="352">⑥ to ⑨: the same path backwards, each Value converted to a V8 value.</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="360" y="138">scope, ô pool, đối số → Value, State</text>
+            <text class="t-s t-muted" x="20" y="352">⑥ đến ⑨: cùng đường đó đi ngược lại, mỗi Value đổi sang giá trị V8.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.4: One call from script to C++. Solid arrows go down, dashed arrows come back. Orange: the wrapper (<code>jsbFunctionWrapper</code>) and the binding function.</span><span data-lang="vi">Hình 3.4: Một lời gọi từ script xuống C++. Mũi tên liền đi xuống, mũi tên đứt quay về. Cam: lớp bọc (<code>jsbFunctionWrapper</code>) và hàm binding.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Step ②, the <code>FunctionCallback</code>, is the first piece of Cocos code that runs. Its name is the key to everything: a native method is installed on a class as a <code>v8::FunctionTemplate</code> whose callback is one fixed C++ function with the signature <code>void(const v8::FunctionCallbackInfo&lt;v8::Value&gt;&amp;)</code>. A binding author does not write that function. A macro does:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Bước ②, <code>FunctionCallback</code>, là đoạn mã Cocos đầu tiên chạy. Tên của nó là chìa khoá cho mọi thứ: một phương thức native được cài lên một lớp dưới dạng <code>v8::FunctionTemplate</code> mà callback là một hàm C++ cố định có chữ ký <code>void(const v8::FunctionCallbackInfo&lt;v8::Value&gt;&amp;)</code>. Tác giả binding không viết hàm đó. Một macro viết:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// v8/HelperMacros.h:136-140
+#define SE_BIND_FUNC(funcName)                                  \
+    void funcName##Registry(                                    \
+        const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;_v8args) { \
+        JsbInvokeScope(#funcName);                              \
+        jsbFunctionWrapper(_v8args, funcName, #funcName);       \
+    }
+
+// v8/ScriptEngine.cpp:175-180, a real user of it
+bool jsbConsoleLog(State &amp;s) {
+    jsbConsoleFormatLog(s, cc::LogLevel::LEVEL_DEBUG);
+    oldConsoleLog.toObject()->call(s.args(), s.thisObject());
+    return true;
+}
+SE_BIND_FUNC(jsbConsoleLog)</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// v8/HelperMacros.h:136-140
+#define SE_BIND_FUNC(funcName)                                  \
+    void funcName##Registry(                                    \
+        const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;_v8args) { \
+        JsbInvokeScope(#funcName);                              \
+        jsbFunctionWrapper(_v8args, funcName, #funcName);       \
+    }
+
+// v8/ScriptEngine.cpp:175-180, một nơi dùng thật
+bool jsbConsoleLog(State &amp;s) {
+    jsbConsoleFormatLog(s, cc::LogLevel::LEVEL_DEBUG);
+    oldConsoleLog.toObject()->call(s.args(), s.thisObject());
+    return true;
+}
+SE_BIND_FUNC(jsbConsoleLog)</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.7: The macro that turns a <code>bool(State&amp;)</code> function into a V8 callback, and one use (the first listing is the macro body with its first line wrapped to fit)</span><span data-lang="vi">Listing 3.7: Macro biến hàm <code>bool(State&amp;)</code> thành callback của V8, và một chỗ dùng (listing đầu là thân macro, dòng đầu được ngắt cho vừa khổ)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>So <code>jsbConsoleLog</code> is a native function that the engine itself binds: it prints through the engine’s logger and then calls the console function that was there before (the old <code>console.log</code> was saved at <code>ScriptEngine.cpp:383</code>). Everything between the script and a function like that is <code>jsbFunctionWrapper</code>, the real step ③:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Vậy <code>jsbConsoleLog</code> là một hàm native mà chính engine binding: nó in qua logger của engine rồi gọi hàm console có sẵn từ trước (<code>console.log</code> cũ được lưu ở <code>ScriptEngine.cpp:383</code>). Mọi thứ giữa script và một hàm như thế là <code>jsbFunctionWrapper</code>, bước ③ thật sự:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">void jsbFunctionWrapper(const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;v8args, se_function_ptr func, const char *funcName)</p>
+  <p class="fn-ctx"><b>File:</b> <code>v8/HelperMacros.cpp:89-104</code> · <b>Thread:</b> main · <b>Called by:</b> the callback generated by <code>SE_BIND_FUNC</code>, once per JS call of the bound function.</p>
+  <dl>
+    <dt>v8args</dt><dd>V8’s view of the call: <code>Length()</code>, <code>operator[]</code>, <code>This()</code> and the return slot. Lives on V8’s stack frame; valid only during the call.</dd>
+    <dt>func</dt><dd>The binding function, <code>bool(*)(se::State&amp;)</code> (<code>HelperMacros.h:94</code>). Its <code>bool</code> only decides whether an error line is logged.</dd>
+    <dt>funcName</dt><dd>The function’s name as a string, used in that error line.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below
+// jswrapper/ValueArrayPool.h
+extern ValueArrayPool gValueArrayPool;     // one per process
+uint32_t ValueArrayPool::_depth{0};        // nesting of calls
+// jswrapper/State.h
+class State { Object *_thisObject; const ValueArray *_args;
+              Value _retVal; };            // _thisObject is incRef'ed</code></pre>
+<pre><code>SE_HOT void jsbFunctionWrapper(
+        const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;v8args,
+        se_function_ptr func, const char *funcName) {
+    bool ret = false;
+    v8::Isolate *isolate = v8args.GetIsolate();
+    v8::HandleScope scope(isolate);
+    bool needDeleteValueArray{false};
+    se::ValueArray &amp;args = se::gValueArrayPool.get(
+        v8args.Length(), needDeleteValueArray);
+    se::CallbackDepthGuard depthGuard{
+        args, se::gValueArrayPool._depth, needDeleteValueArray};
+    se::internal::jsToSeArgs(v8args, args);
+    se::Object *thisObject =
+        se::internal::getPrivate(isolate, v8args.This());
+    se::State state(thisObject, args);
+    ret = func(state);
+    if (!ret) {
+        SE_LOGE("[ERROR] Failed to invoke %s\n", funcName);
+    }
+    se::internal::setReturnValue(state.rval(), v8args);
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">void jsbFunctionWrapper(const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;v8args, se_function_ptr func, const char *funcName)</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>v8/HelperMacros.cpp:89-104</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> callback do <code>SE_BIND_FUNC</code> sinh ra, một lần cho mỗi lời gọi JS tới hàm đã binding.</p>
+  <dl>
+    <dt>v8args</dt><dd>Góc nhìn của V8 về lời gọi: <code>Length()</code>, <code>operator[]</code>, <code>This()</code> và chỗ để trả kết quả. Nằm trên stack frame của V8; chỉ hợp lệ trong lúc gọi.</dd>
+    <dt>func</dt><dd>Hàm binding, <code>bool(*)(se::State&amp;)</code> (<code>HelperMacros.h:94</code>). <code>bool</code> của nó chỉ quyết định có in dòng lỗi hay không.</dd>
+    <dt>funcName</dt><dd>Tên hàm dưới dạng chuỗi, dùng trong dòng lỗi đó.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới
+// jswrapper/ValueArrayPool.h
+extern ValueArrayPool gValueArrayPool;     // một cái mỗi process
+uint32_t ValueArrayPool::_depth{0};        // độ lồng của các lời gọi
+// jswrapper/State.h
+class State { Object *_thisObject; const ValueArray *_args;
+              Value _retVal; };            // _thisObject được incRef</code></pre>
+<pre><code>SE_HOT void jsbFunctionWrapper(
+        const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;v8args,
+        se_function_ptr func, const char *funcName) {
+    bool ret = false;
+    v8::Isolate *isolate = v8args.GetIsolate();
+    v8::HandleScope scope(isolate);
+    bool needDeleteValueArray{false};
+    se::ValueArray &amp;args = se::gValueArrayPool.get(
+        v8args.Length(), needDeleteValueArray);
+    se::CallbackDepthGuard depthGuard{
+        args, se::gValueArrayPool._depth, needDeleteValueArray};
+    se::internal::jsToSeArgs(v8args, args);
+    se::Object *thisObject =
+        se::internal::getPrivate(isolate, v8args.This());
+    se::State state(thisObject, args);
+    ret = func(state);
+    if (!ret) {
+        SE_LOGE("[ERROR] Failed to invoke %s\n", funcName);
+    }
+    se::internal::setReturnValue(state.rval(), v8args);
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.8: The wrapper around every bound function (<code>v8/HelperMacros.cpp:89-104</code>; long lines wrapped)</span><span data-lang="vi">Listing 3.8: Lớp bọc quanh mọi hàm đã binding (<code>v8/HelperMacros.cpp:89-104</code>; các dòng dài được ngắt)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Read it as a recipe with six ingredients. (1) A <code>HandleScope</code>, so that every <code>v8::Local</code> made while the call runs is freed at the end. (2) A slot from the argument pool. (3) A guard that gives the slot back. (4) <code>jsToSeArgs</code>, which converts each V8 argument into a <code>se::Value</code> (§3.4.1). (5) The twin of <code>this</code>, found through internal field 0. (6) A <code>State</code> that bundles them, whose constructor <code>incRef</code>s the twin and whose destructor <code>decRef</code>s it (<code>State.h:83-98</code>), so the twin cannot die while the native function runs. The return path (⑥ to ⑨) is the mirror image: <code>setReturnValue</code> switches on the <code>Value</code>’s type and writes into V8’s return slot (<code>Utils.cpp:158-198</code>).</p>
+        <p>The macro list has a leaner sibling. <code>SE_BIND_FUNC_FAST</code> reads the twin straight from internal field 0, passes <code>twin-&gt;getPrivateData()</code> and nothing else to the function, and skips the scope, the pool, the arguments and the <code>State</code> (<code>HelperMacros.h:142-148</code>). Its function receives only the native pointer, so it can serve methods that need no arguments. The engine uses it for the transform methods of <code>Node</code>, some <code>Camera</code> methods and some box2d methods (<code>jsb_scene_manual.cpp:449-635</code>). <code>js_scene_Node_setPosition</code> takes no argument at all: the script has already written its numbers into a shared float array, and the native function reads them from there (<code>jsb_scene_manual.cpp:531-542</code>); the macros <code>FAST_GET_VALUE</code> and <code>FAST_GET_CONST_REF</code> do the same in the other direction for the world-space getters (<code>jsb_scene_manual.cpp:495-529</code>). <a href="02-memory.html#counting-copies">§2.3.5</a> counts the copies of that path. The point here is that the wrapper’s cost is a design choice that a binding author can opt out of.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy đọc nó như một công thức có sáu nguyên liệu. (1) Một <code>HandleScope</code>, để mọi <code>v8::Local</code> tạo ra trong lúc gọi được giải phóng ở cuối. (2) Một ô từ pool đối số. (3) Một guard trả ô lại. (4) <code>jsToSeArgs</code>, chuyển từng đối số V8 thành <code>se::Value</code> (§3.4.1). (5) Bản sinh đôi của <code>this</code>, tìm qua internal field 0. (6) Một <code>State</code> gói chúng lại, constructor của nó <code>incRef</code> bản sinh đôi và destructor <code>decRef</code> (<code>State.h:83-98</code>), để bản sinh đôi không chết khi hàm native đang chạy. Đường về (⑥ đến ⑨) là hình ảnh phản chiếu: <code>setReturnValue</code> rẽ nhánh theo kiểu của <code>Value</code> và ghi vào chỗ trả kết quả của V8 (<code>Utils.cpp:158-198</code>).</p>
+        <p>Danh sách macro có một người anh em gọn hơn. <code>SE_BIND_FUNC_FAST</code> đọc bản sinh đôi thẳng từ internal field 0, chỉ truyền <code>twin-&gt;getPrivateData()</code> cho hàm, và bỏ qua scope, pool, đối số và <code>State</code> (<code>HelperMacros.h:142-148</code>). Hàm của nó chỉ nhận con trỏ native, nên nó phục vụ được các phương thức không cần đối số. Engine dùng nó cho các phương thức transform của <code>Node</code>, một số phương thức của <code>Camera</code> và của box2d (<code>jsb_scene_manual.cpp:449-635</code>). <code>js_scene_Node_setPosition</code> hoàn toàn không nhận đối số: script đã ghi sẵn các con số vào một mảng float dùng chung, và hàm native đọc từ đó (<code>jsb_scene_manual.cpp:531-542</code>); các macro <code>FAST_GET_VALUE</code> và <code>FAST_GET_CONST_REF</code> làm điều tương tự theo chiều ngược lại cho các getter không gian thế giới (<code>jsb_scene_manual.cpp:495-529</code>). <a href="02-memory.html#counting-copies">§2.3.5</a> đếm số lần sao chép của đường đó. Điểm cần nhớ ở đây là chi phí của lớp bọc là một lựa chọn thiết kế mà tác giả binding có thể bỏ qua.</p>
+      </div>
+
+      <h3 id="v8-arg-pool"><span class="sec-num">3.5.1</span><span data-lang="en" class="lang-active ja-fallback">The argument pool</span><span data-lang="vi">Pool đối số</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A <code>ValueArray</code> is a <code>std::vector&lt;Value&gt;</code>. Building one per call would mean a heap allocation per call; the engine keeps a table of ready-made arrays instead (the source gives no motive, and allocation is the obvious cost), indexed by <em>nesting depth</em> and by <em>argument count</em>. A call at depth 0 with three arguments takes the array that already has three elements and fills it in place. That is the whole idea, and it fits in 14 lines:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <code>ValueArray</code> là một <code>std::vector&lt;Value&gt;</code>. Dựng một cái cho mỗi lời gọi nghĩa là một lần cấp phát heap cho mỗi lời gọi; engine giữ một bảng mảng làm sẵn thay vào đó (mã nguồn không nêu động cơ, và cấp phát là cái giá hiển nhiên), đánh chỉ số theo <em>độ lồng</em> và theo <em>số đối số</em>. Một lời gọi ở độ sâu 0 với ba đối số lấy mảng đã có sẵn ba phần tử và điền vào tại chỗ. Đó là toàn bộ ý tưởng, và nó vừa trong 14 dòng:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">ValueArray &amp;ValueArrayPool::get(uint32_t argc, bool &amp;outNeedDelete)</p>
+  <p class="fn-ctx"><b>File:</b> <code>jswrapper/ValueArrayPool.cpp:44-57</code> · <b>Thread:</b> main · <b>Called by:</b> <code>jsbFunctionWrapper</code>, <code>jsbConstructorWrapper</code>, the setter wrapper (with 1) and the <code>sebind</code> wrappers, at the start of every JS-to-native call.</p>
+  <dl>
+    <dt>argc</dt><dd>Number of arguments the script passed, <code>v8args.Length()</code>. The table covers 0 to 20 (<code>MAX_ARGS</code>).</dd>
+    <dt>outNeedDelete</dt><dd>Out parameter. <code>true</code> when the array was allocated on the heap because the nesting is too deep, so that <code>CallbackDepthGuard</code> must delete it.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below (jswrapper/ValueArrayPool.h)
+static const uint32_t MAX_ARGS = 20;
+uint32_t _depth{0};     // number of calls in flight, see the guard
+ccstd::vector&lt;ccstd::array&lt;ValueArray, MAX_ARGS + 1&gt;&gt; _pools;
+// the constructor sizes _pools to 5 (SE_DEFAULT_MAX_DEPTH) and
+// initPool() resizes the array at index i to i elements</code></pre>
+<pre><code>ValueArray &amp;ValueArrayPool::get(uint32_t argc,
+                                bool &amp;outNeedDelete) {
+    if (SE_UNLIKELY(_depth &gt;= _pools.size())) {
+        outNeedDelete = true;
+        auto *ret = ccnew ValueArray();
+        ret-&gt;resize(argc);
+        return *ret;
+    }
+
+    outNeedDelete = false;
+    CC_ASSERT_LE(argc, MAX_ARGS);
+    auto &amp;ret = _pools[_depth][argc];
+    CC_ASSERT(ret.size() == argc);
+    return ret;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">ValueArray &amp;ValueArrayPool::get(uint32_t argc, bool &amp;outNeedDelete)</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>jswrapper/ValueArrayPool.cpp:44-57</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>jsbFunctionWrapper</code>, <code>jsbConstructorWrapper</code>, wrapper của setter (với 1) và các wrapper <code>sebind</code>, ở đầu mỗi lời gọi từ JS xuống native.</p>
+  <dl>
+    <dt>argc</dt><dd>Số đối số script truyền vào, <code>v8args.Length()</code>. Bảng phủ từ 0 đến 20 (<code>MAX_ARGS</code>).</dd>
+    <dt>outNeedDelete</dt><dd>Tham số ra. <code>true</code> khi mảng được cấp phát trên heap vì độ lồng quá sâu, để <code>CallbackDepthGuard</code> phải xoá nó.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (jswrapper/ValueArrayPool.h)
+static const uint32_t MAX_ARGS = 20;
+uint32_t _depth{0};     // số lời gọi đang chạy, xem guard
+ccstd::vector&lt;ccstd::array&lt;ValueArray, MAX_ARGS + 1&gt;&gt; _pools;
+// constructor đặt _pools cỡ 5 (SE_DEFAULT_MAX_DEPTH) và
+// initPool() đổi cỡ mảng ở chỉ số i thành i phần tử</code></pre>
+<pre><code>ValueArray &amp;ValueArrayPool::get(uint32_t argc,
+                                bool &amp;outNeedDelete) {
+    if (SE_UNLIKELY(_depth &gt;= _pools.size())) {
+        outNeedDelete = true;
+        auto *ret = ccnew ValueArray();
+        ret-&gt;resize(argc);
+        return *ret;
+    }
+
+    outNeedDelete = false;
+    CC_ASSERT_LE(argc, MAX_ARGS);
+    auto &amp;ret = _pools[_depth][argc];
+    CC_ASSERT(ret.size() == argc);
+    return ret;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.9: A table of ready-made argument arrays (<code>jswrapper/ValueArrayPool.cpp:44-57</code>; the signature is wrapped)</span><span data-lang="vi">Listing 3.9: Một bảng các mảng đối số làm sẵn (<code>jswrapper/ValueArrayPool.cpp:44-57</code>; chữ ký được ngắt dòng)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: the pool with numbers</p>
+          <p>The constants: 5 depths, argument counts 0 to 20, and the array for count <em>i</em> holds exactly <em>i</em> values (<code>ValueArrayPool.cpp:35-66</code>).</p>
+          <ul>
+            <li><strong>Size.</strong> Per depth: 0 + 1 + … + 20 = 210 values. For 5 depths: 5 × 210 = 1,050 values. At 16 bytes each (§3.4.1) that is 16,800 bytes, in 5 × 21 = 105 separate vectors.</li>
+            <li><strong>A plain call.</strong> <code>console.log("hi", 1)</code> from the game loop: depth 0, argc 2, so <code>_pools[0][2]</code>. No allocation. The guard raises the depth to 1 and, when the call ends, sets both values to <code>undefined</code> (§3.4.1, last step) and lowers the depth.</li>
+            <li><strong>A nested call.</strong> While <code>jsbConsoleLog</code> runs it calls the saved JavaScript <code>console.log</code> (<code>Object::call</code>, listing 3.7). If that function were to call another bound function, that call would be at depth 1, using <code>_pools[1][argc]</code>. The two calls never share an array, because the depth is in the index.</li>
+            <li><strong>Too deep.</strong> The sixth nested call has <code>_depth = 5</code>, which is not below <code>_pools.size() = 5</code>, so the function allocates a fresh vector and sets <code>outNeedDelete</code>. It is slower but correct.</li>
+            <li><strong>Too wide.</strong> Twenty arguments is the last count the table covers. Twenty-one is not covered, and the next callout shows what happens.</li>
+          </ul>
+        </div>
+        <div class="callout">
+          <p class="callout-title">A small crack: 21 arguments</p>
+          <p>The bounds check is <code>CC_ASSERT_LE(argc, MAX_ARGS)</code>, and <code>CC_ASSERT</code> is compiled out unless <code>CC_DEBUG &amp;&amp; !NDEBUG</code> (<code>base/Assertf.h:31,166-175</code>). Without it, <code>_pools[_depth][21]</code> indexes one past the end of a 21-element <code>std::array</code>. In practice the elements of the outer vector are packed one after another, so at depth 0 that address is the first array of depth 1, the one with <em>zero</em> elements. <code>jsToSeArgs</code> then writes 21 <code>Value</code>s into an empty vector (<code>Utils.cpp:41-46</code>). At depth 4 the address is past the end of the vector itself.</p>
+          <p>A script triggers it with <code>console.log.apply(console, new Array(21).fill(0))</code>, because <code>console.log</code> is bound with <code>SE_BIND_FUNC</code> (<code>ScriptEngine.cpp:384</code>), so it goes through this very function. A debug build aborts on the assertion; a release build writes to memory it does not own. At depth 0 the aliased array has zero elements and a null data pointer, so the first write most likely crashes at once; at depth 4 the address is past the end of the pool. I traced this by reading, not by running it. The fix is one line: treat <code>argc &gt; MAX_ARGS</code> like “too deep” and allocate.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: pool với con số thật</p>
+          <p>Các hằng số: 5 độ sâu, số đối số từ 0 đến 20, và mảng cho số <em>i</em> chứa đúng <em>i</em> giá trị (<code>ValueArrayPool.cpp:35-66</code>).</p>
+          <ul>
+            <li><strong>Kích thước.</strong> Mỗi độ sâu: 0 + 1 + … + 20 = 210 giá trị. Với 5 độ sâu: 5 × 210 = 1.050 giá trị. Ở 16 byte mỗi cái (§3.4.1) là 16.800 byte, nằm trong 5 × 21 = 105 vector riêng rẽ.</li>
+            <li><strong>Một lời gọi thường.</strong> <code>console.log("hi", 1)</code> từ vòng lặp game: độ sâu 0, argc 2, tức <code>_pools[0][2]</code>. Không cấp phát. Guard tăng độ sâu lên 1 và khi lời gọi kết thúc, đặt cả hai giá trị về <code>undefined</code> (§3.4.1, bước cuối) rồi hạ độ sâu.</li>
+            <li><strong>Một lời gọi lồng.</strong> Trong lúc <code>jsbConsoleLog</code> chạy, nó gọi <code>console.log</code> JavaScript đã lưu (<code>Object::call</code>, listing 3.7). Nếu hàm đó lại gọi một hàm binding khác, lời gọi ấy ở độ sâu 1, dùng <code>_pools[1][argc]</code>. Hai lời gọi không bao giờ chung một mảng, vì độ sâu nằm trong chỉ số.</li>
+            <li><strong>Quá sâu.</strong> Lời gọi lồng thứ sáu có <code>_depth = 5</code>, không nhỏ hơn <code>_pools.size() = 5</code>, nên hàm cấp phát một vector mới và đặt <code>outNeedDelete</code>. Chậm hơn nhưng đúng.</li>
+            <li><strong>Quá rộng.</strong> Hai mươi đối số là số cuối cùng bảng phủ tới. Hai mươi mốt thì không, và callout kế tiếp cho thấy điều gì xảy ra.</li>
+          </ul>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: 21 đối số</p>
+          <p>Phép kiểm tra biên là <code>CC_ASSERT_LE(argc, MAX_ARGS)</code>, và <code>CC_ASSERT</code> bị biên dịch bỏ trừ khi <code>CC_DEBUG &amp;&amp; !NDEBUG</code> (<code>base/Assertf.h:31,166-175</code>). Không có nó, <code>_pools[_depth][21]</code> trỏ vào ô sau cuối của một <code>std::array</code> 21 phần tử. Trên thực tế các phần tử của vector ngoài xếp sát nhau, nên ở độ sâu 0 địa chỉ đó là mảng đầu tiên của độ sâu 1, mảng có <em>không</em> phần tử. <code>jsToSeArgs</code> khi đó ghi 21 <code>Value</code> vào một vector rỗng (<code>Utils.cpp:41-46</code>). Ở độ sâu 4 địa chỉ nằm ngoài chính vector.</p>
+          <p>Một script kích hoạt nó bằng <code>console.log.apply(console, new Array(21).fill(0))</code>, vì <code>console.log</code> được binding bằng <code>SE_BIND_FUNC</code> (<code>ScriptEngine.cpp:384</code>), nên đi qua đúng hàm này. Bản debug abort ở assertion; bản release ghi vào vùng nhớ không thuộc về nó. Ở độ sâu 0 mảng bị chồng địa chỉ có không phần tử và con trỏ dữ liệu null, nên lần ghi đầu nhiều khả năng crash ngay; ở độ sâu 4 địa chỉ nằm ngoài pool. Tôi lần ra điều này bằng cách đọc, không phải bằng cách chạy. Cách sửa một dòng: coi <code>argc &gt; MAX_ARGS</code> như “quá sâu” và cấp phát.</p>
+        </div>
+      </div>
+
+      <h2 id="v8-classes"><span class="sec-num">3.6</span><span data-lang="en" class="lang-active ja-fallback">Classes: how <code>new Node()</code> reaches both worlds</span><span data-lang="vi">Lớp: <code>new Node()</code> chạm tới cả hai thế giới thế nào</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A function is easy. A class is harder, because a JS object must be created by V8, owned by V8’s collector, and also be a C++ object. The wrapper’s answer is <code>se::Class</code>, a thin layer over two V8 templates.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một hàm thì dễ. Một lớp khó hơn, vì một đối tượng JS phải do V8 tạo, do bộ dọn rác của V8 sở hữu, mà đồng thời cũng là một đối tượng C++. Câu trả lời của lớp bọc là <code>se::Class</code>, một lớp mỏng phủ lên hai template của V8.</p>
+      </div>
+      <h3 id="v8-class-install"><span class="sec-num">3.6.1</span><span data-lang="en" class="lang-active ja-fallback">Building the class</span><span data-lang="vi">Dựng lớp</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A <code>se::Class</code> owns a <code>v8::FunctionTemplate</code>. The template’s callback is the constructor, its “prototype template” collects the methods, and its “instance template” says how each new object looks: <code>SetInternalFieldCount(1)</code>, one slot that will hold the <code>se::Object*</code> (<code>v8/Class.cpp:92-118</code>). Methods are added to the prototype template (<code>Class.cpp:204-212</code>) and static ones to the constructor template (<code>Class.cpp:245-252</code>). Only <code>install()</code> turns templates into real functions: it calls <code>Inherit</code> if there is a parent prototype, calls <code>GetFunction</code>, and sets the result as a property of the namespace object, so <code>jsb.Node</code> appears (<code>Class.cpp:160-202</code>). Appendix <a href="03c-v8-toolbox.html#v8t-templates">3.C.4</a> explains templates in V8 terms.</p>
+        <p>You will not find <code>Class::create</code> calls for the engine’s own classes in the repository. They are in generated code (§3.2, last row), which is why the next section matters: it says what that generated code has to do.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <code>se::Class</code> sở hữu một <code>v8::FunctionTemplate</code>. Callback của template là hàm khởi tạo, “prototype template” gom các phương thức, và “instance template” cho biết mỗi đối tượng mới trông thế nào: <code>SetInternalFieldCount(1)</code>, một ô sẽ chứa <code>se::Object*</code> (<code>v8/Class.cpp:92-118</code>). Phương thức được thêm vào prototype template (<code>Class.cpp:204-212</code>) và phương thức tĩnh vào constructor template (<code>Class.cpp:245-252</code>). Chỉ <code>install()</code> mới biến template thành hàm thật: nó gọi <code>Inherit</code> nếu có prototype cha, gọi <code>GetFunction</code>, và đặt kết quả làm thuộc tính của đối tượng namespace, nhờ đó <code>jsb.Node</code> xuất hiện (<code>Class.cpp:160-202</code>). Phụ lục <a href="03c-v8-toolbox.html#v8t-templates">3.C.4</a> giải thích template theo ngôn ngữ V8.</p>
+        <p>Bạn sẽ không tìm thấy lời gọi <code>Class::create</code> cho các lớp của chính engine trong repository. Chúng nằm trong mã sinh tự động (§3.2, hàng cuối), nên mục kế tiếp quan trọng: nó nói mã sinh đó phải làm gì.</p>
+      </div>
+
+      <h3 id="v8-constructor"><span class="sec-num">3.6.2</span><span data-lang="en" class="lang-active ja-fallback">The constructor that calls back: <code>_ctor</code></span><span data-lang="vi">Hàm khởi tạo gọi ngược: <code>_ctor</code></span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>When a script writes <code>new jsb.Node("a")</code>, V8 builds the object from the instance template and then calls the template’s callback. For classes bound by macro that callback is <code>jsbConstructorWrapper</code>:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Khi một script viết <code>new jsb.Node("a")</code>, V8 dựng đối tượng từ instance template rồi gọi callback của template. Với lớp binding bằng macro, callback đó là <code>jsbConstructorWrapper</code>:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">void jsbConstructorWrapper(const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;v8args, se_function_ptr func, se_finalize_ptr finalizeCb, se::Class *cls, const char *funcName)</p>
+  <p class="fn-ctx"><b>File:</b> <code>v8/HelperMacros.cpp:116-151</code> · <b>Thread:</b> main · <b>Called by:</b> the callback generated by <code>SE_BIND_CTOR</code>, on <code>new</code> of a bound class from script.</p>
+  <dl>
+    <dt>v8args</dt><dd>see §3.5. Here <code>This()</code> is the object V8 has just created from the instance template.</dd>
+    <dt>func</dt><dd>The binding’s constructor, <code>bool(State&amp;)</code>: it makes the C++ object and attaches it as private data.</dd>
+    <dt>finalizeCb</dt><dd>The function that runs when V8 collects the object (§3.9).</dd>
+    <dt>cls</dt><dd>The <code>se::Class</code> being constructed. Caches the <code>_ctor</code> function (<code>Class.h</code>, <code>_getCtor()</code>).</dd>
+    <dt>funcName</dt><dd>see §3.5.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below (jswrapper/v8/Class.h)
+std::optional&lt;Object *&gt; _ctor;   // empty: never looked up;
+                                 // nullptr: looked up, absent
+void Class::_setCtor(Object *obj);  // roots it and incRef's it
+Object *Object::_createJSObject(Class *cls,
+                                v8::Local&lt;v8::Object&gt; obj);</code></pre>
+<pre><code>SE_HOT void jsbConstructorWrapper(/* ... */) {
+    // ... scope, args from the pool, jsToSeArgs, as in listing 3.8 ...
+    se::Object *thisObject =
+        se::Object::_createJSObject(cls, v8args.This());
+    thisObject-&gt;_setFinalizeCallback(finalizeCb);
+    se::State state(thisObject, args);
+    ret = func(state);
+    // ... log if !ret ...
+    se::Value property;
+    bool foundCtor = false;
+    if (!cls-&gt;_getCtor().has_value()) {
+        foundCtor = thisObject-&gt;getProperty("_ctor", &amp;property, true);
+        if (foundCtor) {
+            cls-&gt;_setCtor(property.toObject());
+        } else {
+            cls-&gt;_setCtor(nullptr);
+        }
+    } else {
+        auto *ctorObj = cls-&gt;_getCtor().value();
+        if (ctorObj != nullptr) {
+            property.setObject(ctorObj);
+            foundCtor = true;
+        }
+    }
+
+    if (foundCtor) {
+        property.toObject()-&gt;call(args, thisObject);
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">void jsbConstructorWrapper(const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;v8args, se_function_ptr func, se_finalize_ptr finalizeCb, se::Class *cls, const char *funcName)</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>v8/HelperMacros.cpp:116-151</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> callback do <code>SE_BIND_CTOR</code> sinh ra, khi script <code>new</code> một lớp đã binding.</p>
+  <dl>
+    <dt>v8args</dt><dd>xem §3.5. Ở đây <code>This()</code> là đối tượng V8 vừa tạo từ instance template.</dd>
+    <dt>func</dt><dd>Hàm khởi tạo của binding, <code>bool(State&amp;)</code>: nó tạo đối tượng C++ và gắn làm private data.</dd>
+    <dt>finalizeCb</dt><dd>Hàm chạy khi V8 thu dọn đối tượng (§3.9).</dd>
+    <dt>cls</dt><dd><code>se::Class</code> đang được khởi tạo. Lưu sẵn hàm <code>_ctor</code> (<code>Class.h</code>, <code>_getCtor()</code>).</dd>
+    <dt>funcName</dt><dd>xem §3.5.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (jswrapper/v8/Class.h)
+std::optional&lt;Object *&gt; _ctor;   // rỗng: chưa tra bao giờ;
+                                 // nullptr: đã tra, không có
+void Class::_setCtor(Object *obj);  // root và incRef nó
+Object *Object::_createJSObject(Class *cls,
+                                v8::Local&lt;v8::Object&gt; obj);</code></pre>
+<pre><code>SE_HOT void jsbConstructorWrapper(/* ... */) {
+    // ... scope, đối số từ pool, jsToSeArgs, như ở listing 3.8 ...
+    se::Object *thisObject =
+        se::Object::_createJSObject(cls, v8args.This());
+    thisObject-&gt;_setFinalizeCallback(finalizeCb);
+    se::State state(thisObject, args);
+    ret = func(state);
+    // ... ghi log nếu !ret ...
+    se::Value property;
+    bool foundCtor = false;
+    if (!cls-&gt;_getCtor().has_value()) {
+        foundCtor = thisObject-&gt;getProperty("_ctor", &amp;property, true);
+        if (foundCtor) {
+            cls-&gt;_setCtor(property.toObject());
+        } else {
+            cls-&gt;_setCtor(nullptr);
+        }
+    } else {
+        auto *ctorObj = cls-&gt;_getCtor().value();
+        if (ctorObj != nullptr) {
+            property.setObject(ctorObj);
+            foundCtor = true;
+        }
+    }
+
+    if (foundCtor) {
+        property.toObject()-&gt;call(args, thisObject);
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.10: Constructing a bound object and then calling its script-side <code>_ctor</code> (<code>v8/HelperMacros.cpp:116-151</code>)</span><span data-lang="vi">Listing 3.10: Khởi tạo một đối tượng binding rồi gọi <code>_ctor</code> phía script của nó (<code>v8/HelperMacros.cpp:116-151</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The last third of the function is the interesting one. After the C++ half of construction, the wrapper looks for a property named <code>_ctor</code> on the new object and, if there is one, calls it with the same arguments and the new object as <code>this</code>. The lookup happens once per class; the result, even “not found”, is cached in <code>cls</code> (and a found function is rooted so it survives, <code>Class.cpp:120-127</code>). The generic <code>sebind</code> constructor also calls <code>_ctor</code>, but it looks the property up by name on every construction, without the per-class cache (<code>sebind/class_v8.h:92-95</code>).</p>
+        <p>Who defines <code>_ctor</code>? The TypeScript engine does, on the prototype of the native class. For nodes, <code>nodeProto._ctor</code> (<code>cocos/scene-graph/node.jsb.ts:1542-1578</code>) sets up the state that lives on the script side: the list of components, the event processor, the <code>Vec3</code> and <code>Quat</code> objects <code>_lpos</code>, <code>_lrot</code>, <code>_lscale</code>, <code>_euler</code> (script-side copies of values the C++ node also holds, <code>Node.h:691-694</code>), and the typed-array views on the shared buffer. In other words, the engine gets a two-phase constructor for free: C++ first, TypeScript right after, both inside one JS <code>new</code>.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: <code>new Node("a")</code> from script, step by step</p>
+          <ul>
+            <li><strong>1.</strong> V8 allocates an object from the instance template, with one empty internal field, and calls the callback (<code>Class.cpp:108-115</code>).</li>
+            <li><strong>2.</strong> <code>jsbConstructorWrapper</code> (or <code>genericConstructor</code>) takes a pool slot for argc = 1, converts <code>"a"</code> to a <code>se::Value</code>, and wraps <code>This()</code> in a new <code>se::Object</code> with <code>refCount = 1</code> and a weak handle <em>with</em> a callback, because the class is not null (<code>Object.cpp:471-475</code>).</li>
+            <li><strong>3.</strong> The binding’s constructor runs <code>new cc::Node("a")</code> and calls <code>setPrivateData</code> on the twin. Now the internal field holds the twin, and <code>NativePtrToObjectMap</code> has one new entry (<code>Object.cpp:726-751</code>).</li>
+            <li><strong>4.</strong> The first <code>Node</code> ever built pays for the <code>_ctor</code> lookup. Every later one reads the cached <code>Object *</code>.</li>
+            <li><strong>5.</strong> <code>_ctor("a")</code> runs on the new object. Among other lines it calls <code>this._initAndReturnSharedBuffer()</code>, a native function (<code>node.jsb.ts:1553</code>) that returns the shared <code>ArrayBuffer</code> and, as a side effect, registers the node’s C++ event listeners (§3.7, §3.8).</li>
+            <li><strong>6.</strong> The constructor returns the object. One <code>new</code>, at least three crossings: V8 to C++ (step 2), C++ to script (step 5), then script to C++ again (<code>_initAndReturnSharedBuffer</code>).</li>
+          </ul>
+          <p>The other direction matters as well. When <em>C++</em> hands out a node that script has not seen, <code>native_ptr_to_seval</code> creates the twin itself with <code>createObjectWithClass</code>, attaches the native object, and calls <code>_ctor</code> with <em>no</em> arguments (<code>jsb_conversions.h:407-440</code>). This fits <code>nodeProto._ctor</code> declaring its parameter optional (<code>name?: string</code>); the source does not say that this is the reason.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Một phần ba cuối của hàm là phần thú vị. Sau nửa C++ của việc khởi tạo, lớp bọc tìm thuộc tính tên <code>_ctor</code> trên đối tượng mới và nếu có thì gọi nó với cùng đối số và đối tượng mới làm <code>this</code>. Việc tra cứu chỉ xảy ra một lần cho mỗi lớp; kết quả, kể cả “không thấy”, được lưu trong <code>cls</code> (và hàm tìm thấy được root để sống sót, <code>Class.cpp:120-127</code>). Hàm khởi tạo <code>sebind</code> chung cũng gọi <code>_ctor</code>, nhưng tra thuộc tính theo tên ở mỗi lần khởi tạo, không có bộ nhớ đệm theo lớp (<code>sebind/class_v8.h:92-95</code>).</p>
+        <p>Ai định nghĩa <code>_ctor</code>? TypeScript của engine, trên prototype của lớp native. Với node, <code>nodeProto._ctor</code> (<code>cocos/scene-graph/node.jsb.ts:1542-1578</code>) dựng trạng thái sống ở phía script: danh sách component, event processor, các đối tượng <code>Vec3</code> và <code>Quat</code> <code>_lpos</code>, <code>_lrot</code>, <code>_lscale</code>, <code>_euler</code> (bản sao phía script của những giá trị node C++ cũng giữ, <code>Node.h:691-694</code>), và các view typed array trên buffer dùng chung. Nói cách khác, engine có một hàm khởi tạo hai pha miễn phí: C++ trước, TypeScript ngay sau, đều trong một lần <code>new</code> của JS.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: <code>new Node("a")</code> từ script, từng bước</p>
+          <ul>
+            <li><strong>1.</strong> V8 cấp phát một đối tượng từ instance template, với một internal field rỗng, và gọi callback (<code>Class.cpp:108-115</code>).</li>
+            <li><strong>2.</strong> <code>jsbConstructorWrapper</code> (hoặc <code>genericConstructor</code>) lấy một ô pool cho argc = 1, đổi <code>"a"</code> thành <code>se::Value</code>, và bọc <code>This()</code> trong một <code>se::Object</code> mới với <code>refCount = 1</code> và handle yếu <em>có</em> callback, vì lớp khác null (<code>Object.cpp:471-475</code>).</li>
+            <li><strong>3.</strong> Hàm khởi tạo của binding chạy <code>new cc::Node("a")</code> và gọi <code>setPrivateData</code> trên bản sinh đôi. Giờ internal field giữ bản sinh đôi, và <code>NativePtrToObjectMap</code> có thêm một mục (<code>Object.cpp:726-751</code>).</li>
+            <li><strong>4.</strong> <code>Node</code> đầu tiên từng được dựng trả giá cho việc tra <code>_ctor</code>. Mọi cái sau đọc <code>Object *</code> đã lưu.</li>
+            <li><strong>5.</strong> <code>_ctor("a")</code> chạy trên đối tượng mới. Trong số các dòng của nó có <code>this._initAndReturnSharedBuffer()</code>, một hàm native (<code>node.jsb.ts:1553</code>) trả về <code>ArrayBuffer</code> dùng chung và, như một hiệu ứng phụ, đăng ký các listener sự kiện C++ của node (§3.7, §3.8).</li>
+            <li><strong>6.</strong> Hàm khởi tạo trả đối tượng về. Một <code>new</code>, ít nhất ba lần vượt biên giới: V8 sang C++ (bước 2), C++ sang script (bước 5), rồi script sang C++ lần nữa (<code>_initAndReturnSharedBuffer</code>).</li>
+          </ul>
+          <p>Chiều ngược lại cũng quan trọng. Khi <em>C++</em> đưa ra một node mà script chưa thấy, <code>native_ptr_to_seval</code> tự tạo bản sinh đôi bằng <code>createObjectWithClass</code>, gắn đối tượng native, và gọi <code>_ctor</code> với <em>không</em> đối số (<code>jsb_conversions.h:407-440</code>). Điều này khớp với việc <code>nodeProto._ctor</code> khai báo tham số tuỳ chọn (<code>name?: string</code>); mã nguồn không nói đó là lý do.</p>
+        </div>
+      </div>

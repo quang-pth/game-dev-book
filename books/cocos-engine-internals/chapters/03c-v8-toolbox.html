@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3.C The V8 Toolbox — Inside Cocos Engine</title>
+<meta name="description" content="The V8 embedding concepts the chapter relies on, each tied to a line of Cocos: Isolate and Context, HandleScope and Local, Persistent and Global, FunctionTemplate and InstanceTemplate, internal fields, weak callbacks, code cache, and the flags Cocos sets.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<link rel="stylesheet" href="../book.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html"><span data-lang="en" class="lang-active">Inside Cocos Engine</span><span data-lang="ja">Cocos Engine の内側</span><span data-lang="vi">Bên Trong Cocos Engine</span></a>
+    <a class="toc-chapter-label" href="#top">3.C · <span data-lang="en" class="lang-active">The V8 Toolbox</span><span data-lang="ja">V8 の道具箱</span><span data-lang="vi">Hộp Đồ Nghề V8</span></a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+        <li><a href="#v8t-isolate"><span class="toc-num">3.C.1</span><span data-lang="en" class="lang-active ja-fallback">Isolate and Context</span><span data-lang="vi">Isolate và Context</span></a></li>
+        <li><a href="#v8t-handles"><span class="toc-num">3.C.2</span><span data-lang="en" class="lang-active ja-fallback">HandleScope and Local</span><span data-lang="vi">HandleScope và Local</span></a></li>
+        <li><a href="#v8t-persistent"><span class="toc-num">3.C.3</span><span data-lang="en" class="lang-active ja-fallback">Persistent, Global and weak handles</span><span data-lang="vi">Persistent, Global và handle yếu</span></a></li>
+        <li><a href="#v8t-templates"><span class="toc-num">3.C.4</span><span data-lang="en" class="lang-active ja-fallback">FunctionTemplate and InstanceTemplate</span><span data-lang="vi">FunctionTemplate và InstanceTemplate</span></a></li>
+        <li><a href="#v8t-internal"><span class="toc-num">3.C.5</span><span data-lang="en" class="lang-active ja-fallback">Internal fields and wrapper class ids</span><span data-lang="vi">Internal field và class id của wrapper</span></a></li>
+        <li><a href="#v8t-cache"><span class="toc-num">3.C.6</span><span data-lang="en" class="lang-active ja-fallback">Code cache and the flags</span><span data-lang="vi">Code cache và các cờ</span></a></li>
+        <li><a href="#v8t-errors"><span class="toc-num">3.C.7</span><span data-lang="en" class="lang-active ja-fallback">TryCatch, message listeners and promise hooks</span><span data-lang="vi">TryCatch, message listener và hook promise</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none"><span data-lang="en" class="lang-active">Chapter 3 · Appendix C</span><span data-lang="ja">第3章 · 付録 C</span><span data-lang="vi">Chương 3 · Phụ lục C</span></a></p>
+      <h1><span class="sec-num">3.C</span><span data-lang="en" class="lang-active">The V8 Toolbox</span><span data-lang="ja">V8 の道具箱</span><span data-lang="vi">Hộp Đồ Nghề V8</span></h1>
+
+<div data-lang="en" class="lang-active ja-fallback">
+        <p>The chapter used V8 words without stopping to define them. This appendix stops. Each section names one idea of V8’s embedding API, says in two or three sentences what it is, and then points at the line of Cocos where you can watch it work. The definitions are V8’s documented behaviour; the claims about Cocos are tied to lines.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Chương đã dùng các từ của V8 mà không dừng lại định nghĩa. Phụ lục này dừng lại. Mỗi mục nêu tên một ý của API nhúng V8, nói trong hai ba câu nó là gì, rồi chỉ vào dòng mã Cocos nơi bạn xem nó làm việc. Các định nghĩa là hành vi V8 đã được tài liệu hoá; các khẳng định về Cocos đều gắn với dòng mã.</p>
+      </div>
+
+      <h2 id="v8t-isolate"><span class="sec-num">3.C.1</span><span data-lang="en" class="lang-active ja-fallback">Isolate and Context</span><span data-lang="vi">Isolate và Context</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>An <em>isolate</em> is one independent copy of the VM: its own heap, its own garbage collector. A <em>context</em> is one JavaScript world inside an isolate: a global object and the built-ins (<code>Object</code>, <code>Array</code>, <code>Promise</code>). An isolate may be entered by one thread at a time, which is why a V8 embedder either keeps all script work on one thread, as Cocos does, or creates one isolate per thread.</p>
+        <p>Cocos creates one of each per start-up (in an editor build it adopts the host’s isolate instead, <code>ScriptEngine.cpp:447-450</code>) and enters them until <code>cleanup()</code> exits and disposes them (<code>ScriptEngine.cpp:521-531</code>):</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <em>isolate</em> là một bản sao độc lập của VM: heap riêng, bộ dọn rác riêng. Một <em>context</em> là một thế giới JavaScript trong một isolate: một đối tượng global và các built-in (<code>Object</code>, <code>Array</code>, <code>Promise</code>). Một isolate chỉ được một luồng vào tại một thời điểm, vì vậy bên nhúng V8 hoặc giữ mọi việc script trên một luồng, như Cocos, hoặc tạo một isolate cho mỗi luồng.</p>
+        <p>Cocos tạo một cái mỗi loại cho mỗi lần khởi động (ở bản build editor nó nhận isolate của host thay vào đó, <code>ScriptEngine.cpp:447-450</code>) và vào chúng cho tới khi <code>cleanup()</code> thoát và huỷ chúng (<code>ScriptEngine.cpp:521-531</code>):</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// v8/ScriptEngine.cpp:456-461, in ScriptEngine::init()
+v8::Isolate::CreateParams createParams;
+createParams.array_buffer_allocator = arrayBufferAllocator;
+_isolate = v8::Isolate::New(createParams);
+v8::HandleScope const hs(_isolate);
+_context.Reset(_isolate, v8::Context::New(_isolate));
+_context.Get(_isolate)-&gt;Enter();</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// v8/ScriptEngine.cpp:456-461, trong ScriptEngine::init()
+v8::Isolate::CreateParams createParams;
+createParams.array_buffer_allocator = arrayBufferAllocator;
+_isolate = v8::Isolate::New(createParams);
+v8::HandleScope const hs(_isolate);
+_context.Reset(_isolate, v8::Context::New(_isolate));
+_context.Get(_isolate)-&gt;Enter();</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.C.1: The one isolate and the one context (<code>v8/ScriptEngine.cpp:456-461</code>)</span><span data-lang="vi">Listing 3.C.1: Một isolate và một context (<code>v8/ScriptEngine.cpp:456-461</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two details. The <code>ArrayBuffer</code> allocator is a function-local <code>static</code> created once, so it survives restarts (<code>ScriptEngine.cpp:452-455</code>). And <code>postInit</code> calls <code>_isolate-&gt;Enter()</code> as well (<code>ScriptEngine.cpp:364</code>, only when not <code>CC_EDITOR</code>): after that, <code>v8::Isolate::GetCurrent()</code> works from anywhere on this thread, which is how <code>AutoHandleScope</code> and the wrapper functions find the isolate without being handed one (<code>ScriptEngine.cpp:64-69</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hai chi tiết. Bộ cấp phát <code>ArrayBuffer</code> là một <code>static</code> cục bộ hàm tạo một lần, nên nó sống qua các lần restart (<code>ScriptEngine.cpp:452-455</code>). Và <code>postInit</code> cũng gọi <code>_isolate-&gt;Enter()</code> (<code>ScriptEngine.cpp:364</code>, chỉ khi không phải <code>CC_EDITOR</code>): từ đó, <code>v8::Isolate::GetCurrent()</code> dùng được ở mọi nơi trên luồng này, đó là cách <code>AutoHandleScope</code> và các hàm wrapper tìm isolate mà không cần được đưa cho (<code>ScriptEngine.cpp:64-69</code>).</p>
+      </div>
+
+      <h2 id="v8t-handles"><span class="sec-num">3.C.2</span><span data-lang="en" class="lang-active ja-fallback">HandleScope and Local</span><span data-lang="vi">HandleScope và Local</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A <code>v8::Local&lt;T&gt;</code> is a cheap pointer into a table of slots that V8 keeps for the garbage collector. A <code>HandleScope</code> marks a position in that table; when the scope object is destroyed, every <code>Local</code> made since is released at once. So <code>Local</code> is for temporaries, and it must never be stored in a member. Storing is the job of <code>Persistent</code> (§3.C.3).</p>
+        <p>Cocos hides the scope behind <code>se::AutoHandleScope</code>, a class whose only member is a <code>v8::HandleScope</code> (<code>ScriptEngine.h:60-67</code>). The rule of thumb in the code: every entry from JS opens a scope (<code>jsbFunctionWrapper</code>, <code>HelperMacros.cpp:92</code>), and every entry from C++ that will touch V8 must open its own, because nobody above it has. The comment in <code>evalString</code> is blunt: “It is needed, or will crash if invoked from non C++ context, such as invoked from objective-c context” (<code>ScriptEngine.cpp:697-698</code>). The <code>EventDispatcher</code> functions that call V8 open a scope, either directly (<code>dispatchTouchEvent</code>) or through <code>doDispatchJsEvent</code>, which opens its own (<code>EventDispatcher.cpp:478</code>), and so do the listener lambdas of §3.7.3.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <code>v8::Local&lt;T&gt;</code> là một con trỏ rẻ vào một bảng các ô mà V8 giữ cho bộ dọn rác. Một <code>HandleScope</code> đánh dấu một vị trí trong bảng đó; khi đối tượng scope bị huỷ, mọi <code>Local</code> tạo ra từ đó được giải phóng cùng lúc. Vậy <code>Local</code> dành cho đồ tạm, và không bao giờ được lưu trong thành viên. Việc lưu là của <code>Persistent</code> (§3.C.3).</p>
+        <p>Cocos giấu scope sau <code>se::AutoHandleScope</code>, một lớp chỉ có thành viên là một <code>v8::HandleScope</code> (<code>ScriptEngine.h:60-67</code>). Quy tắc ngón tay cái trong mã: mọi lối vào từ JS mở một scope (<code>jsbFunctionWrapper</code>, <code>HelperMacros.cpp:92</code>), và mọi lối vào từ C++ sẽ chạm V8 phải mở scope của riêng nó, vì không ai ở trên nó đã mở. Chú thích trong <code>evalString</code> nói thẳng: “It is needed, or will crash if invoked from non C++ context, such as invoked from objective-c context” (<code>ScriptEngine.cpp:697-698</code>). Các hàm của <code>EventDispatcher</code> gọi V8 đều mở một scope, trực tiếp (<code>dispatchTouchEvent</code>) hoặc qua <code>doDispatchJsEvent</code>, nơi mở scope riêng (<code>EventDispatcher.cpp:478</code>), các lambda listener ở §3.7.3 cũng vậy.</p>
+      </div>
+
+      <h2 id="v8t-persistent"><span class="sec-num">3.C.3</span><span data-lang="en" class="lang-active ja-fallback">Persistent, Global and weak handles</span><span data-lang="vi">Persistent, Global và handle yếu</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A <code>v8::Persistent&lt;T&gt;</code> is a handle that outlives scopes and that <em>you</em> must <code>Reset()</code>. A <code>v8::Global&lt;T&gt;</code> is the same with a destructor that resets it for you. A persistent handle is <em>strong</em> by default: it keeps its target alive. <code>SetWeak</code> turns it weak: V8 may collect the target, and then either clears the handle (no callback) or calls a function you supplied (with a parameter). <code>ClearWeak</code> makes it strong again.</p>
+        <p>Where Cocos uses each:</p>
+        <ul>
+          <li><code>v8::Persistent&lt;v8::Object&gt; _handle</code> in <code>ObjectWrap</code>, flipped between strong and weak by <code>root()</code> and <code>unroot()</code> (§3.A.1). Weak with a callback for class objects, <code>SetWeak(_parent, weakCallback, kParameter)</code>; weak without one for plain objects, <code>SetWeak()</code> (<code>ObjectWrap.cpp:109-113</code>).</li>
+          <li><code>v8::Persistent&lt;v8::Context&gt; _context</code> and <code>v8::Persistent&lt;v8::String&gt;</code> in the string pool, reset by hand in <code>cleanup()</code> (<code>ScriptEngine.cpp:521-522,1070-1076</code>).</li>
+          <li><code>v8::Global&lt;v8::Promise&gt;</code>, <code>Global&lt;Message&gt;</code>, <code>Global&lt;Value&gt;</code> in <code>_unhandledPromises</code>, where the vector’s destructor does the reset (<code>ScriptEngine.h:397-401</code>).</li>
+          <li>The one that is easy to miss: a <code>Persistent&lt;Promise::Resolver&gt;</code> allocated with <code>new</code> and stored in a static map (<code>Object.cpp:206-210</code>; see the open question in §3.11).</li>
+        </ul>
+        <p><code>kParameter</code> versus <code>kFinalizer</code> was explained in §3.9.1: the first passes your pointer to the callback after the object is gone, the second calls earlier and lets the callback resurrect the object. The source comment says <code>kFinalizer</code> caused random crashes in the editor (<code>ObjectWrap.cpp:97-108</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <code>v8::Persistent&lt;T&gt;</code> là một handle sống lâu hơn scope và <em>bạn</em> phải <code>Reset()</code> nó. Một <code>v8::Global&lt;T&gt;</code> giống vậy nhưng có destructor tự reset cho bạn. Handle persistent mặc định là <em>mạnh</em>: nó giữ đích của nó sống. <code>SetWeak</code> làm nó yếu: V8 có thể thu dọn đích, rồi hoặc xoá handle (không callback) hoặc gọi một hàm bạn đưa (kèm một tham số). <code>ClearWeak</code> làm nó mạnh lại.</p>
+        <p>Cocos dùng mỗi loại ở đâu:</p>
+        <ul>
+          <li><code>v8::Persistent&lt;v8::Object&gt; _handle</code> trong <code>ObjectWrap</code>, được <code>root()</code> và <code>unroot()</code> lật qua lại giữa mạnh và yếu (§3.A.1). Yếu có callback cho đối tượng của lớp, <code>SetWeak(_parent, weakCallback, kParameter)</code>; yếu không callback cho đối tượng thường, <code>SetWeak()</code> (<code>ObjectWrap.cpp:109-113</code>).</li>
+          <li><code>v8::Persistent&lt;v8::Context&gt; _context</code> và <code>v8::Persistent&lt;v8::String&gt;</code> trong string pool, được reset bằng tay trong <code>cleanup()</code> (<code>ScriptEngine.cpp:521-522,1070-1076</code>).</li>
+          <li><code>v8::Global&lt;v8::Promise&gt;</code>, <code>Global&lt;Message&gt;</code>, <code>Global&lt;Value&gt;</code> trong <code>_unhandledPromises</code>, nơi destructor của vector làm việc reset (<code>ScriptEngine.h:397-401</code>).</li>
+          <li>Cái dễ bị bỏ sót: một <code>Persistent&lt;Promise::Resolver&gt;</code> cấp phát bằng <code>new</code> và lưu trong một map tĩnh (<code>Object.cpp:206-210</code>; xem câu hỏi mở ở §3.11).</li>
+        </ul>
+        <p><code>kParameter</code> so với <code>kFinalizer</code> đã được giải thích ở §3.9.1: cái đầu truyền con trỏ của bạn cho callback sau khi đối tượng đã mất, cái sau gọi sớm hơn và cho callback hồi sinh đối tượng. Chú thích trong mã nói <code>kFinalizer</code> gây crash ngẫu nhiên trong editor (<code>ObjectWrap.cpp:97-108</code>).</p>
+      </div>
+
+      <h2 id="v8t-templates"><span class="sec-num">3.C.4</span><span data-lang="en" class="lang-active ja-fallback">FunctionTemplate and InstanceTemplate</span><span data-lang="vi">FunctionTemplate và InstanceTemplate</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A <code>FunctionTemplate</code> is a recipe for a JavaScript function, made once and instantiated per context. It has a callback (what runs on call), a <em>prototype template</em> (what goes on <code>Fn.prototype</code>) and an <em>instance template</em> (what each <code>new Fn()</code> object looks like, including how many internal fields it has). Calling <code>GetFunction(context)</code> turns the recipe into a real function. A template can carry one piece of user data, <code>v8::External</code>, which is a raw pointer that V8 passes back to every callback.</p>
+        <p>This is what <code>se::Class</code> wraps. <code>Class::init</code> creates the template with the constructor callback and an <code>External</code> (<code>Class.cpp:39-44,108</code>), names it, and sets one internal field on the instance template (<code>Class.cpp:114-115</code>). <code>defineFunction</code> puts methods on the prototype template with their own <code>External</code> (<code>Class.cpp:210</code>). <code>sebind</code> uses the <code>External</code> to pass its per-class context, or per-method object, so that one generic callback function can serve every method (<code>sebind/class_v8.cpp:29-30</code>, <code>class_v8.h:60</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <code>FunctionTemplate</code> là một công thức cho một hàm JavaScript, làm một lần và khởi tạo cho mỗi context. Nó có một callback (cái chạy khi gọi), một <em>prototype template</em> (cái đặt lên <code>Fn.prototype</code>) và một <em>instance template</em> (mỗi đối tượng <code>new Fn()</code> trông thế nào, gồm số internal field). Gọi <code>GetFunction(context)</code> biến công thức thành hàm thật. Một template có thể mang một mẩu dữ liệu người dùng, <code>v8::External</code>, là một con trỏ thô mà V8 truyền lại cho mọi callback.</p>
+        <p>Đó là thứ <code>se::Class</code> bọc. <code>Class::init</code> tạo template với callback khởi tạo và một <code>External</code> (<code>Class.cpp:39-44,108</code>), đặt tên, và đặt một internal field trên instance template (<code>Class.cpp:114-115</code>). <code>defineFunction</code> đặt phương thức lên prototype template với <code>External</code> riêng (<code>Class.cpp:210</code>). <code>sebind</code> dùng <code>External</code> để truyền context theo lớp, hay đối tượng theo phương thức, để một hàm callback chung phục vụ mọi phương thức (<code>sebind/class_v8.cpp:29-30</code>, <code>class_v8.h:60</code>).</p>
+      </div>
+
+      <h2 id="v8t-internal"><span class="sec-num">3.C.5</span><span data-lang="en" class="lang-active ja-fallback">Internal fields and wrapper class ids</span><span data-lang="vi">Internal field và class id của wrapper</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>An <em>internal field</em> is a slot inside a JS object that script cannot see and that C++ can read in one instruction. “Aligned pointer” variants store a pointer whose lowest bit is zero, which a heap-allocated C++ object satisfies. The wrapper keeps the <code>se::Object*</code> there (<code>SetAlignedPointerInInternalField(0, ...)</code>, <code>ObjectWrap.cpp:73-76</code>) and reads it back with <code>GetAlignedPointerFromInternalField</code> (<code>ObjectWrap.cpp:67-72</code>). The reading side first checks <code>InternalFieldCount() == 1</code> (<code>Utils.cpp:229-233</code>), because an ordinary JS object has none.</p>
+        <p>A <em>wrapper class id</em> is a 16-bit tag on a persistent handle (<code>SetWrapperClassId</code>) that lets an embedder find its handles later with <code>VisitHandlesWithClassIds</code>. Cocos sets <code>0x1234</code> when a native object is attached and <code>0</code> when it is detached (<code>ObjectWrap.h:39</code>, <code>ObjectWrap.cpp:77-81</code>), and uses the visitor once, at shutdown (<code>Object.cpp:57-103,148-152</code>, §3.9.3).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <em>internal field</em> là một ô trong một đối tượng JS mà script không thấy và C++ đọc được bằng một lệnh. Các biến thể “aligned pointer” lưu con trỏ có bit thấp nhất bằng không, điều mà một đối tượng C++ cấp phát trên heap thoả mãn. Lớp bọc giữ <code>se::Object*</code> ở đó (<code>SetAlignedPointerInInternalField(0, ...)</code>, <code>ObjectWrap.cpp:73-76</code>) và đọc lại bằng <code>GetAlignedPointerFromInternalField</code> (<code>ObjectWrap.cpp:67-72</code>). Phía đọc kiểm tra trước <code>InternalFieldCount() == 1</code> (<code>Utils.cpp:229-233</code>), vì một đối tượng JS thường không có field nào.</p>
+        <p>Một <em>wrapper class id</em> là nhãn 16 bit trên một handle persistent (<code>SetWrapperClassId</code>) cho phép bên nhúng sau này tìm lại các handle của mình bằng <code>VisitHandlesWithClassIds</code>. Cocos đặt <code>0x1234</code> khi một đối tượng native được gắn và <code>0</code> khi được gỡ (<code>ObjectWrap.h:39</code>, <code>ObjectWrap.cpp:77-81</code>), và dùng bộ duyệt một lần, lúc tắt máy (<code>Object.cpp:57-103,148-152</code>, §3.9.3).</p>
+      </div>
+
+      <h2 id="v8t-cache"><span class="sec-num">3.C.6</span><span data-lang="en" class="lang-active ja-fallback">Code cache and the flags</span><span data-lang="vi">Code cache và các cờ</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>V8 can serialise the bytecode it compiled for a script, a <em>code cache</em>, and accept it later in place of compiling again. The two halves in Cocos: <code>CompileUnboundScript(..., kEagerCompile)</code> followed by <code>CreateCodeCache</code> writes it (<code>ScriptEngine.cpp:806-809</code>), and <code>CompileUnboundScript(..., kConsumeCodeCache)</code> reads it (<code>ScriptEngine.cpp:889-890</code>), as in Listing 3.17. An <em>unbound</em> script is not yet tied to a context; <code>BindToCurrentContext()</code> ties it so it can run (<code>ScriptEngine.cpp:902</code>).</p>
+        <p>Flags are set once, as a string, before <code>V8::Initialize()</code> (Listing 3.1). Their meaning, from V8’s own flag help and the comments in the Cocos source: <code>--expose-gc-as=NAME</code> publishes <code>gc()</code> under the name given; <code>--no-lazy</code> compiles functions eagerly; <code>--no-flush-bytecode</code> keeps compiled bytecode from being discarded when a function is unused for a while; <code>--jitless</code> disables the JIT compilers, which iOS and OpenHarmony need (the source gives no reason; the pattern of platforms that restrict writable-executable memory is my explanation). <code>--no-turbo-escape</code> is a workaround for an issue the source links (<code>ScriptEngine.cpp:239-241</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>V8 có thể tuần tự hoá bytecode đã biên dịch cho một script, một <em>code cache</em>, và nhận nó về sau thay cho việc biên dịch lại. Hai nửa trong Cocos: <code>CompileUnboundScript(..., kEagerCompile)</code> rồi <code>CreateCodeCache</code> ghi nó (<code>ScriptEngine.cpp:806-809</code>), và <code>CompileUnboundScript(..., kConsumeCodeCache)</code> đọc nó (<code>ScriptEngine.cpp:889-890</code>), như ở Listing 3.17. Một script <em>unbound</em> chưa gắn với context; <code>BindToCurrentContext()</code> gắn nó để chạy được (<code>ScriptEngine.cpp:902</code>).</p>
+        <p>Các cờ được đặt một lần, dưới dạng chuỗi, trước <code>V8::Initialize()</code> (Listing 3.1). Ý nghĩa của chúng, theo phần trợ giúp cờ của chính V8 và các chú thích trong mã Cocos: <code>--expose-gc-as=NAME</code> công bố <code>gc()</code> dưới tên đã cho; <code>--no-lazy</code> biên dịch hàm sớm; <code>--no-flush-bytecode</code> không cho bytecode đã biên dịch bị bỏ khi hàm không dùng một lúc; <code>--jitless</code> tắt các trình biên dịch JIT, thứ iOS và OpenHarmony cần (mã nguồn không nêu lý do; mô thức các nền tảng hạn chế bộ nhớ vừa ghi vừa thực thi là lời giải thích của tôi). <code>--no-turbo-escape</code> là cách lách cho một issue mà mã nguồn có link (<code>ScriptEngine.cpp:239-241</code>).</p>
+      </div>
+
+      <h2 id="v8t-errors"><span class="sec-num">3.C.7</span><span data-lang="en" class="lang-active ja-fallback">TryCatch, message listeners and promise hooks</span><span data-lang="vi">TryCatch, message listener và hook promise</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>V8 reports an uncaught exception in two ways. A <code>v8::TryCatch</code> on the C++ stack catches exceptions thrown by calls made inside it and lets you read the message. A <em>message listener</em>, registered with <code>AddMessageListener</code>, is called for exceptions that nothing caught. Cocos uses both: <code>TryCatch</code> in <code>evalString</code> and, in debug builds, in <code>callFunction</code> (<code>ScriptEngine.cpp:688,1013-1037</code>), and the listener for everything else (<code>ScriptEngine.cpp:368</code>), so a throwing JS callback usually reaches <code>reportException</code> through the listener rather than through the call’s return value (§3.10).</p>
+        <p>Two more hooks complete the set, installed in <code>postInit</code> together with the listener (all of them inside <code>#if !CC_EDITOR</code>, <code>ScriptEngine.cpp:363-370</code>): <code>SetCaptureStackTraceForUncaughtExceptions(true, 20, kOverview)</code> asks V8 to attach up to 20 stack frames to messages, and <code>SetPromiseRejectCallback</code> delivers promise-rejection events, which the wrapper batches per frame (<code>ScriptEngine.cpp:365-369,1221-1253</code>). The fatal-error and out-of-memory handlers are installed beside them (<code>ScriptEngine.cpp:366-367</code>) and have different signatures depending on the V8 version, the reason for the <code>V8_MAJOR_VERSION</code> checks at <code>ScriptEngine.cpp:293-317</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>V8 báo một exception không bắt được theo hai cách. Một <code>v8::TryCatch</code> trên stack C++ bắt các exception ném bởi những lời gọi thực hiện bên trong nó và cho bạn đọc thông điệp. Một <em>message listener</em>, đăng ký bằng <code>AddMessageListener</code>, được gọi cho các exception không ai bắt. Cocos dùng cả hai: <code>TryCatch</code> trong <code>evalString</code> và, ở bản debug, trong <code>callFunction</code> (<code>ScriptEngine.cpp:688,1013-1037</code>), và listener cho mọi thứ còn lại (<code>ScriptEngine.cpp:368</code>), nên một callback JS ném lỗi thường tới <code>reportException</code> qua listener hơn là qua giá trị trả về của lời gọi (§3.10).</p>
+        <p>Hai hook nữa hoàn tất bộ, được cài trong <code>postInit</code> cùng với listener (tất cả nằm trong <code>#if !CC_EDITOR</code>, <code>ScriptEngine.cpp:363-370</code>): <code>SetCaptureStackTraceForUncaughtExceptions(true, 20, kOverview)</code> bảo V8 gắn tối đa 20 stack frame vào thông điệp, và <code>SetPromiseRejectCallback</code> chuyển các sự kiện promise bị từ chối, mà lớp bọc gom theo khung (<code>ScriptEngine.cpp:365-369,1221-1253</code>). Các handler lỗi nghiêm trọng và hết bộ nhớ được cài bên cạnh (<code>ScriptEngine.cpp:366-367</code>) và có chữ ký khác nhau tuỳ phiên bản V8, lý do của các kiểm tra <code>V8_MAJOR_VERSION</code> ở <code>ScriptEngine.cpp:293-317</code>.</p>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="03b-binding-code.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span data-lang="en" class="lang-active">3.B · Writing the Glue: Macros, sebind and SWIG</span><span data-lang="ja">3.B · グルーコードの書き方:マクロ、sebind、SWIG</span><span data-lang="vi">3.B · Viết Lớp Keo: Macro, sebind Và SWIG</span>
+        </a>
+        <a href="04-data-structures.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span data-lang="en" class="lang-active">4 · The Data Structures of a Frame</span><span data-lang="ja">4 · 1フレームのデータ構造</span><span data-lang="vi">4 · Cấu Trúc Dữ Liệu Của Một Khung Hình</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Original writing based on reading the open-source Cocos Engine (v3.8.8, MIT licence). Code excerpts are shortened for teaching; refer to the engine source for the exact wording.</p>
+    <p data-lang="ja">オープンソースの Cocos Engine(v3.8.8、MIT ライセンス)のソースを読んで書き下ろした文章です。コードの抜粋は説明のために短縮しています。正確な内容はエンジンのソースを参照してください。</p>
+    <p data-lang="vi">Nội dung viết mới, dựa trên việc đọc mã nguồn mở của Cocos Engine (v3.8.8, giấy phép MIT). Các đoạn mã trích dẫn đã được rút gọn để giảng giải; hãy đối chiếu với mã nguồn engine để có nội dung chính xác.</p>
+    <p>
+      <a href="https://github.com/cocos/cocos-engine" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">Cocos Engine on GitHub</span><span data-lang="ja">GitHub の Cocos Engine</span><span data-lang="vi">Cocos Engine trên GitHub</span></a>
+      &nbsp;·&nbsp;
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

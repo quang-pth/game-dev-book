@@ -1,0 +1,222 @@
+
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Chapter 3 told the story of a binding object’s life in prose. This appendix takes the same object apart and watches its three clocks. A <code>se::Object</code> is kept alive, or allowed to die, by three independent pieces of state. They change in different places and for different reasons, and most of the leaks and crashes in a binding layer come from forgetting that there are three of them.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Chương 3 kể cuộc đời của một đối tượng binding bằng lời. Phụ lục này tháo chính đối tượng đó ra và quan sát ba chiếc đồng hồ của nó. Một <code>se::Object</code> được giữ sống, hay được phép chết, bởi ba mẩu trạng thái độc lập. Chúng đổi ở những chỗ khác nhau vì những lý do khác nhau, và phần lớn rò rỉ và crash trong một lớp binding đến từ việc quên rằng có ba cái.</p>
+      </div>
+
+      <h2 id="lt-clocks"><span class="sec-num">3.A.1</span><span data-lang="en" class="lang-active ja-fallback">The three clocks</span><span data-lang="vi">Ba chiếc đồng hồ</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><strong>The reference count</strong>, <code>_refCount</code>, inherited from <code>RefCounter</code>. It counts how many C++ pointers may use this <code>se::Object</code>. It starts at 1 and the object deletes itself when it reaches 0 (<code>RefCounter.cpp:30-49</code>). It says nothing about V8.</li>
+          <li><strong>The root count</strong>, <code>_rootCount</code>, in <code>Object</code>. It counts how many holders insist that V8 keep the JS object alive (<code>Object.cpp:1089-1107</code>).</li>
+          <li><strong>The handle’s weak state</strong>, inside <code>ObjectWrap</code>: a <code>v8::Persistent</code> that is either strong or weak, and that V8 empties when it collects the object (<code>ObjectWrap.cpp:53-133</code>).</li>
+        </ul>
+        <p>The first clock is C++-only and the third is V8-only. The root count is the gear between them: it is the only thing that turns the handle strong or weak.</p>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>Bộ đếm tham chiếu</strong>, <code>_refCount</code>, kế thừa từ <code>RefCounter</code>. Nó đếm có bao nhiêu con trỏ C++ có thể dùng <code>se::Object</code> này. Nó bắt đầu từ 1 và đối tượng tự xoá khi về 0 (<code>RefCounter.cpp:30-49</code>). Nó không nói gì về V8.</li>
+          <li><strong>Bộ đếm root</strong>, <code>_rootCount</code>, trong <code>Object</code>. Nó đếm có bao nhiêu bên giữ khăng khăng bắt V8 giữ đối tượng JS sống (<code>Object.cpp:1089-1107</code>).</li>
+          <li><strong>Trạng thái yếu của handle</strong>, trong <code>ObjectWrap</code>: một <code>v8::Persistent</code> hoặc mạnh hoặc yếu, và V8 làm nó rỗng khi thu dọn đối tượng (<code>ObjectWrap.cpp:53-133</code>).</li>
+        </ul>
+        <p>Đồng hồ thứ nhất chỉ thuộc C++ và đồng hồ thứ ba chỉ thuộc V8. Bộ đếm root là bánh răng nối giữa chúng: nó là thứ duy nhất làm handle mạnh hay yếu.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">void Object::root() / void Object::unroot()</p>
+  <p class="fn-ctx"><b>File:</b> <code>v8/Object.cpp:1089-1103</code> · <b>Thread:</b> main · <b>Called by:</b> <code>Value::setObject</code> when <code>autoRootUnroot</code> is set, <code>HandleObject</code>, <code>Class::_setCtor</code>, and binding code that caches an object (for example the touch pool, <code>EventDispatcher.cpp:173-175</code>).</p>
+  <dl>
+    <dt>(none)</dt><dd>The root count is a counter, not a flag: the object must be unrooted as many times as it was rooted.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below (v8/Object.h, v8/ObjectWrap.h)
+uint32_t Object::_rootCount{0};   // holders asking for "keep alive"
+ObjectWrap Object::_obj;          // owns the Persistent handle
+int ObjectWrap::_refs{0};         // see the note below
+void ObjectWrap::ref();    // ClearWeak(); ++_refs
+void ObjectWrap::unref();  // --_refs; at 0: SetWeak again</code></pre>
+<pre><code>void Object::root() {
+    if (_rootCount == 0) {
+        _obj.ref();          // handle becomes strong
+    }
+    ++_rootCount;
+}
+
+void Object::unroot() {
+    if (_rootCount &gt; 0) {
+        --_rootCount;
+        if (_rootCount == 0) {
+            _obj.unref();    // handle becomes weak again
+        }
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">void Object::root() / void Object::unroot()</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>v8/Object.cpp:1089-1103</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>Value::setObject</code> khi <code>autoRootUnroot</code> được đặt, <code>HandleObject</code>, <code>Class::_setCtor</code>, và mã binding lưu sẵn một đối tượng (ví dụ pool điểm chạm, <code>EventDispatcher.cpp:173-175</code>).</p>
+  <dl>
+    <dt>(không có)</dt><dd>Bộ đếm root là một bộ đếm, không phải cờ: đối tượng phải được unroot bấy nhiêu lần như đã được root.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (v8/Object.h, v8/ObjectWrap.h)
+uint32_t Object::_rootCount{0};   // số bên đòi "giữ sống"
+ObjectWrap Object::_obj;          // sở hữu handle Persistent
+int ObjectWrap::_refs{0};         // xem ghi chú bên dưới
+void ObjectWrap::ref();    // ClearWeak(); ++_refs
+void ObjectWrap::unref();  // --_refs; về 0: SetWeak lại</code></pre>
+<pre><code>void Object::root() {
+    if (_rootCount == 0) {
+        _obj.ref();          // handle trở nên mạnh
+    }
+    ++_rootCount;
+}
+
+void Object::unroot() {
+    if (_rootCount &gt; 0) {
+        --_rootCount;
+        if (_rootCount == 0) {
+            _obj.unref();    // handle lại trở nên yếu
+        }
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.A.1: The gear between the root count and the handle (<code>v8/Object.cpp:1089-1103</code>)</span><span data-lang="vi">Listing 3.A.1: Bánh răng giữa bộ đếm root và handle (<code>v8/Object.cpp:1089-1103</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A note on <code>_refs</code>. <code>ObjectWrap::ref()</code> and <code>unref()</code> have their own counter, but I searched the V8 wrapper for callers and found only three: <code>root()</code>, <code>unroot()</code> and <code>~Object()</code> (<code>Object.cpp:113,1091,1100</code>). <code>root()</code> calls <code>ref()</code> only on the 0 → 1 step, and <code>unroot()</code> calls <code>unref()</code> only on 1 → 0, so <code>_refs</code> is always 0 or 1 and carries the same information as <code>_rootCount &gt; 0</code>. That is an observation about redundancy, not a bug.</p>
+        <p>Figure 3.A.1 draws the four states an object can be in. The two at the top are the normal ones; the bottom-left one is the one to watch.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một ghi chú về <code>_refs</code>. <code>ObjectWrap::ref()</code> và <code>unref()</code> có bộ đếm riêng, nhưng tôi đã tìm nơi gọi trong lớp bọc V8 và chỉ thấy ba: <code>root()</code>, <code>unroot()</code> và <code>~Object()</code> (<code>Object.cpp:113,1091,1100</code>). <code>root()</code> chỉ gọi <code>ref()</code> ở bước 0 → 1, và <code>unroot()</code> chỉ gọi <code>unref()</code> ở bước 1 → 0, nên <code>_refs</code> luôn là 0 hoặc 1 và mang cùng thông tin với <code>_rootCount &gt; 0</code>. Đó là một quan sát về sự thừa, không phải lỗi.</p>
+        <p>Hình 3.A.1 vẽ bốn trạng thái mà một đối tượng có thể ở. Hai trạng thái ở trên là bình thường; trạng thái dưới-trái là cái cần để mắt.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 300" role="img" aria-label="States of a se::Object">
+          <defs>
+            <marker id="ah-3a-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+            <marker id="ahw-3a-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+          </defs>
+          <rect class="c-dev" x="20" y="24" width="230" height="86" rx="10"/>
+          <rect class="c-main" x="430" y="24" width="230" height="86" rx="10"/>
+          <rect class="c-warn" x="20" y="184" width="230" height="86" rx="10"/>
+          <rect class="c-off" x="430" y="184" width="230" height="86" rx="10"/>
+          <path class="ln" d="M250,52 H430" marker-end="url(#ah-3a-1)"/>
+          <path class="ln" d="M430,84 H250" marker-end="url(#ah-3a-1)"/>
+          <path class="ln-warn" d="M135,110 V184" marker-end="url(#ahw-3a-1)"/>
+          <path class="ln" d="M250,222 H430" marker-end="url(#ah-3a-1)"/>
+          <path class="ln dash" d="M250,100 L430,200" marker-end="url(#ah-3a-1)"/>
+          <g class="t-mono t-s">
+            <text x="36" y="68">_rootCount == 0</text>
+            <text x="36" y="84">handle: weak</text>
+            <text x="446" y="68">_rootCount &gt; 0</text>
+            <text x="446" y="84">handle: strong</text>
+            <text x="36" y="228">refCount &gt; 0</text>
+            <text x="36" y="244">handle: empty</text>
+            <text x="446" y="228">~Object ran</text>
+            <text x="340" y="44" text-anchor="middle">root()</text>
+            <text x="340" y="76" text-anchor="middle">unroot()</text>
+            <text x="340" y="214" text-anchor="middle">decRef → 0</text>
+          </g>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="36" y="48">Weak</text>
+            <text class="t-s t-muted" x="36" y="103">V8 may collect it</text>
+            <text class="t-b" x="446" y="48">Rooted</text>
+            <text class="t-s t-muted" x="446" y="103">V8 must keep it</text>
+            <text class="t-b" x="36" y="208">Collected, twin alive</text>
+            <text class="t-s t-muted" x="36" y="264">call() returns false</text>
+            <text class="t-b" x="446" y="208">Deleted</text>
+            <text class="t-s t-muted" x="446" y="264">memory is gone</text>
+            <text class="t-s" x="147" y="152">GC, refCount &gt; 1</text>
+            <text class="t-s t-muted" x="372" y="166">GC, refCount was 1</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="36" y="48">Yếu</text>
+            <text class="t-s t-muted" x="36" y="103">V8 có thể thu dọn</text>
+            <text class="t-b" x="446" y="48">Bị root</text>
+            <text class="t-s t-muted" x="446" y="103">V8 phải giữ nó</text>
+            <text class="t-b" x="36" y="208">Đã thu dọn, twin còn</text>
+            <text class="t-s t-muted" x="36" y="264">call() trả về false</text>
+            <text class="t-b" x="446" y="208">Đã xoá</text>
+            <text class="t-s t-muted" x="446" y="264">bộ nhớ đã mất</text>
+            <text class="t-s" x="147" y="152">GC, refCount &gt; 1</text>
+            <text class="t-s t-muted" x="372" y="166">GC, refCount là 1</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.A.1: The four states of a <code>se::Object</code>. Orange: weak. Blue: rooted. Red: the hazard, a twin whose JS object is gone but that somebody still points at. Dashed outline: no longer exists.</span><span data-lang="vi">Hình 3.A.1: Bốn trạng thái của một <code>se::Object</code>. Cam: yếu. Xanh dương: bị root. Đỏ: nguy cơ, một bản sinh đôi mà đối tượng JS đã mất nhưng vẫn có ai đó trỏ vào. Nét đứt: không còn tồn tại.</span></figcaption>
+      </figure>
+
+      <h2 id="lt-timeline"><span class="sec-num">3.A.2</span><span data-lang="en" class="lang-active ja-fallback">One object, step by step</span><span data-lang="vi">Một đối tượng, từng bước</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Here is the table promised in §3.4.1, now for a <em>binding</em> object <code>N</code> (say a <code>jsb.Node</code>). The scenario is the one native code meets every day: a method receives <code>N</code> as an argument, keeps it inside a <code>std::function</code> for later, and the call returns. Later the native owner drops the closure, and later still the script drops its last reference.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the counters of <code>N</code></p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>#</th><th>Event</th><th>refCount</th><th>rootCount</th><th>Handle</th></tr></thead>
+              <tbody>
+                <tr><td>0</td><td><code>new jsb.Node()</code> finishes, <code>jsbConstructorWrapper</code> returns</td><td>1</td><td>0</td><td>weak, with callback</td></tr>
+                <tr><td>1</td><td><code>jsToSeValue(N)</code> into an argument <code>Value</code>: <code>getPrivate</code> finds the twin, <code>incRef</code> (2), <code>setObject(N, true)</code> does <code>incRef</code> (3) and <code>root</code> (rootCount 1), then <code>decRef</code> (2)</td><td>2</td><td>1</td><td>strong</td></tr>
+                <tr><td>2</td><td>the lambda captures a copy of that <code>Value</code> (<code>operator=</code> keeps the root flag)</td><td>3</td><td>2</td><td>strong</td></tr>
+                <tr><td>3</td><td>the call returns; <code>CallbackDepthGuard</code> sets the argument to <code>undefined</code>: <code>unroot</code>, <code>decRef</code></td><td>2</td><td>1</td><td>strong</td></tr>
+                <tr><td>4</td><td>the native owner destroys the <code>std::function</code>; the captured <code>Value</code> unroots and decRefs</td><td>1</td><td>0</td><td>weak again</td></tr>
+                <tr><td>5</td><td>the script drops its last reference; V8 collects; <code>weakCallback</code> resets the handle; the finalizer’s <code>decRef</code> takes refCount to 0 and <code>~Object</code> runs</td><td>0</td><td>0</td><td>empty, then twin deleted</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>Edge cases. If native code kept a plain pointer to the twin without an <code>incRef</code>, step 5 would delete the object under it. If some non-rooting <code>Value</code> (<code>autoRootUnroot = false</code>) or a counted pointer were still holding <code>N</code> at step 5, <code>refCount</code> would be 1 after the finalizer’s <code>decRef</code>, the twin would survive with an empty handle (the red state in Figure 3.A.1), and any later <code>N-&gt;call(...)</code> would hit “Function object is released!” (<code>Object.cpp:778-780</code>) or return false from <code>getProperty</code> (<code>Object.cpp:492-494</code>).</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Đây là bảng đã hứa ở §3.4.1, giờ cho một đối tượng <em>binding</em> <code>N</code> (giả sử một <code>jsb.Node</code>). Kịch bản là kịch bản mã native gặp hằng ngày: một phương thức nhận <code>N</code> làm đối số, giữ nó trong một <code>std::function</code> để dùng sau, và lời gọi trả về. Sau đó chủ sở hữu native bỏ closure, và muộn hơn nữa script bỏ tham chiếu cuối cùng của nó.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: các bộ đếm của <code>N</code></p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>#</th><th>Sự kiện</th><th>refCount</th><th>rootCount</th><th>Handle</th></tr></thead>
+              <tbody>
+                <tr><td>0</td><td><code>new jsb.Node()</code> xong, <code>jsbConstructorWrapper</code> trả về</td><td>1</td><td>0</td><td>yếu, có callback</td></tr>
+                <tr><td>1</td><td><code>jsToSeValue(N)</code> vào một <code>Value</code> đối số: <code>getPrivate</code> tìm thấy bản sinh đôi, <code>incRef</code> (2), <code>setObject(N, true)</code> làm <code>incRef</code> (3) và <code>root</code> (rootCount 1), rồi <code>decRef</code> (2)</td><td>2</td><td>1</td><td>mạnh</td></tr>
+                <tr><td>2</td><td>lambda bắt một bản sao của <code>Value</code> đó (<code>operator=</code> giữ cờ root)</td><td>3</td><td>2</td><td>mạnh</td></tr>
+                <tr><td>3</td><td>lời gọi trả về; <code>CallbackDepthGuard</code> đặt đối số về <code>undefined</code>: <code>unroot</code>, <code>decRef</code></td><td>2</td><td>1</td><td>mạnh</td></tr>
+                <tr><td>4</td><td>chủ sở hữu native huỷ <code>std::function</code>; <code>Value</code> được bắt unroot và decRef</td><td>1</td><td>0</td><td>lại yếu</td></tr>
+                <tr><td>5</td><td>script bỏ tham chiếu cuối; V8 thu dọn; <code>weakCallback</code> reset handle; <code>decRef</code> của finalizer đưa refCount về 0 và <code>~Object</code> chạy</td><td>0</td><td>0</td><td>rỗng, rồi bản sinh đôi bị xoá</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>Trường hợp biên. Nếu mã native giữ một con trỏ trơn tới bản sinh đôi mà không <code>incRef</code>, bước 5 sẽ xoá đối tượng ngay dưới chân nó. Nếu một <code>Value</code> không root (<code>autoRootUnroot = false</code>) hoặc một con trỏ có đếm vẫn đang giữ <code>N</code> ở bước 5, <code>refCount</code> sẽ là 1 sau <code>decRef</code> của finalizer, bản sinh đôi sống sót với handle rỗng (trạng thái đỏ trong Hình 3.A.1), và mọi <code>N-&gt;call(...)</code> về sau sẽ gặp “Function object is released!” (<code>Object.cpp:778-780</code>) hoặc <code>getProperty</code> trả false (<code>Object.cpp:492-494</code>).</p>
+        </div>
+      </div>
+
+      <h2 id="lt-statics"><span class="sec-num">3.A.3</span><span data-lang="en" class="lang-active ja-fallback">Values with static lifetime</span><span data-lang="vi">Value có vòng đời tĩnh</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The most common way to break the table above is a <code>se::Value</code> that is a global or a file-scope variable. Because <code>jsToSeValue</code> and <code>getProperty</code> produce <em>auto-rooted</em> values, such a variable pins its object for as long as the program lets it. The engine knows this and cleans up by hand, in a hook that runs before the shutdown collection:</p>
+        <ul>
+          <li><code>tickVal</code>, the cached <code>gameTick</code> function, is reset in <code>EventDispatcher::destroy()</code> (<code>EventDispatcher.cpp:160</code>), which <code>EventDispatcher::init()</code> registers as a before-cleanup hook (<code>EventDispatcher.cpp:85-87</code>). The touch, mouse, keyboard and controller objects are unrooted and released in the same function (<code>EventDispatcher.cpp:110-161</code>).</li>
+          <li>The six saved <code>console</code> functions are set to <code>undefined</code> in <code>cleanup()</code> (<code>ScriptEngine.cpp:495-500</code>).</li>
+          <li><code>Class::_ctor</code> caches are unrooted in <code>Class::destroy()</code> (<code>Class.cpp:129-141</code>).</li>
+          <li>The <code>VMStringPool</code> resets and deletes its <code>Persistent</code> strings (<code>ScriptEngine.cpp:1070-1076</code>).</li>
+        </ul>
+        <p>After the last hook, <code>Object::cleanup()</code> asserts that <code>NativePtrToObjectMap</code> is empty (<code>Object.cpp:151</code>). That assertion is the safety net for forgotten statics, and it is a <code>SE_ASSERT</code>, so only a debug build sees it.</p>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>If you add a binding with a file-scope <code>se::Value</code>, <code>se::Object *</code> or <code>se::HandleObject</code>, register a before-cleanup hook that sets it to <code>undefined</code> or unroots and releases it, and test a restart (<code>__restartVM</code>) in a debug build. Release builds will not tell you that you forgot.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Cách phổ biến nhất để phá bảng trên là một <code>se::Value</code> là biến toàn cục hoặc biến phạm vi tệp. Vì <code>jsToSeValue</code> và <code>getProperty</code> tạo ra các value <em>tự động root</em>, một biến như vậy ghim đối tượng của nó chừng nào chương trình còn cho phép. Engine biết điều này và dọn bằng tay, trong một hook chạy trước lần dọn rác lúc tắt:</p>
+        <ul>
+          <li><code>tickVal</code>, hàm <code>gameTick</code> đã lưu, được reset trong <code>EventDispatcher::destroy()</code> (<code>EventDispatcher.cpp:160</code>), hàm mà <code>EventDispatcher::init()</code> đăng ký làm hook trước-khi-dọn (<code>EventDispatcher.cpp:85-87</code>). Các đối tượng touch, mouse, keyboard và controller được unroot và thả trong cùng hàm (<code>EventDispatcher.cpp:110-161</code>).</li>
+          <li>Sáu hàm <code>console</code> đã lưu được đặt về <code>undefined</code> trong <code>cleanup()</code> (<code>ScriptEngine.cpp:495-500</code>).</li>
+          <li>Cache <code>Class::_ctor</code> được unroot trong <code>Class::destroy()</code> (<code>Class.cpp:129-141</code>).</li>
+          <li><code>VMStringPool</code> reset và xoá các chuỗi <code>Persistent</code> của nó (<code>ScriptEngine.cpp:1070-1076</code>).</li>
+        </ul>
+        <p>Sau hook cuối cùng, <code>Object::cleanup()</code> assert rằng <code>NativePtrToObjectMap</code> rỗng (<code>Object.cpp:151</code>). Assertion đó là lưới an toàn cho các biến tĩnh bị quên, và nó là <code>SE_ASSERT</code>, nên chỉ bản debug thấy nó.</p>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Nếu bạn thêm một binding có <code>se::Value</code>, <code>se::Object *</code> hay <code>se::HandleObject</code> phạm vi tệp, hãy đăng ký một hook trước-khi-dọn đặt nó về <code>undefined</code> hoặc unroot và thả nó, và thử restart (<code>__restartVM</code>) trên bản debug. Bản release sẽ không báo cho bạn biết bạn đã quên.</p>
+        </div>
+      </div>

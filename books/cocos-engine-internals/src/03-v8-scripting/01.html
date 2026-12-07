@@ -1,0 +1,436 @@
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Imagine a meeting between two people who share no language, with an interpreter sitting between them. Every sentence has to be translated, so every sentence costs time. A good interpreter does two things. She keeps a notebook so that “the manager from the third floor” always maps to the same person, and she learns which sentences can be skipped altogether because both sides can read the same whiteboard.</p>
+        <p>A Cocos game is such a meeting. The game logic and most of the engine are TypeScript, run by Google’s V8. The scene graph, the renderer and the platform layer are C++. Something has to sit between them, and this chapter is about that interpreter: the <code>se::</code> wrapper (“script engine”) and the code around it. The question I want to answer is a plain one. When your <code>update()</code> function runs once per frame, how many times does a call cross the border, what is copied each time, and how does the engine make sure that a JavaScript object and its C++ twin die together and not one before the other?</p>
+        <p>How to read this chapter:</p>
+        <ul>
+          <li>C++ paths are relative to <code>native/cocos/bindings/</code> unless a listing says otherwise. TypeScript and JavaScript paths are relative to the repository root. Excerpts are shortened, and every cut is marked <code>// ...</code>.</li>
+          <li>Function cards, member declarations above listings, and green worked examples work as in <a href="01-multithreading.html">Chapter 1</a>. The shared <code>ArrayBuffer</code> between a node and its script object is also the subject of <a href="02a-shared-memory.html">appendix 2.A</a>; here I only follow the script engine’s side of it.</li>
+          <li>Colours in the diagrams: blue is the JavaScript side, orange is the <code>se::</code> wrapper and the binding code, green is the C++ engine, purple is memory both sides can see, red marks a hazard, and a dashed outline means “exists but is not used”.</li>
+          <li>Appendices: counters, roots and weak handles (3.A), macros, <code>sebind</code> and SWIG (3.B), and the V8 concepts the chapter relies on (3.C).</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy hình dung một cuộc họp giữa hai người không chung ngôn ngữ, với một phiên dịch viên ngồi giữa. Câu nào cũng phải được dịch, nên câu nào cũng tốn thời gian. Một phiên dịch giỏi làm hai việc. Cô giữ một cuốn sổ để “anh quản lý ở tầng ba” luôn trỏ về cùng một người, và cô học được câu nào có thể bỏ qua hẳn vì cả hai bên cùng đọc được một tấm bảng trắng.</p>
+        <p>Một game Cocos chính là cuộc họp ấy. Logic game và phần lớn engine là TypeScript, do V8 của Google chạy. Scene graph, renderer và lớp nền tảng là C++. Phải có một thứ ngồi giữa, và chương này nói về người phiên dịch đó: lớp bọc <code>se::</code> (“script engine”) cùng đoạn mã quanh nó. Câu hỏi tôi muốn trả lời rất đơn giản. Khi hàm <code>update()</code> của bạn chạy mỗi khung hình, có bao nhiêu lần một lời gọi vượt qua biên giới, mỗi lần chép những gì, và engine bảo đảm thế nào để một đối tượng JavaScript và bản sinh đôi C++ của nó cùng chết, chứ không chết lệch nhau?</p>
+        <p>Cách đọc chương này:</p>
+        <ul>
+          <li>Đường dẫn C++ tính từ <code>native/cocos/bindings/</code>, trừ khi listing ghi khác. Đường dẫn TypeScript và JavaScript tính từ gốc repository. Các đoạn trích đã rút gọn, và mọi chỗ cắt đều đánh dấu <code>// ...</code>.</li>
+          <li>Thẻ hàm, khai báo thành viên phía trên listing và các ô ví dụ cụ thể màu xanh lá hoạt động như trong <a href="01-multithreading.html">Chương 1</a>. <code>ArrayBuffer</code> dùng chung giữa một node và đối tượng script của nó cũng là chủ đề của <a href="02a-shared-memory.html">phụ lục 2.A</a>; ở đây tôi chỉ theo dõi phía script engine của nó.</li>
+          <li>Màu trong sơ đồ: xanh dương là phía JavaScript, cam là lớp bọc <code>se::</code> và mã binding, xanh lá là engine C++, tím là bộ nhớ cả hai phía cùng thấy, đỏ đánh dấu nguy cơ, và nét đứt nghĩa là “có tồn tại nhưng không được dùng”.</li>
+          <li>Phụ lục: bộ đếm, root và handle yếu (3.A), macro, <code>sebind</code> và SWIG (3.B), và các khái niệm V8 mà chương dựa vào (3.C).</li>
+        </ul>
+      </div>
+
+      <h2 id="v8-big-picture"><span class="sec-num">3.1</span><span data-lang="en" class="lang-active ja-fallback">The big picture: two worlds, one thread</span><span data-lang="vi">Bức tranh lớn: hai thế giới, một luồng</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Figure 3.1 shows the whole arrangement. Read it from the top. TypeScript game code and the engine’s own TypeScript (<code>cocos/**/*.ts</code>) live on the V8 heap, together with a small layer of plain JavaScript in <code>platforms/native/builtin/</code> that fakes the parts of a browser the engine expects (timers, <code>requestAnimationFrame</code>, <code>XMLHttpRequest</code>). Below it sits the wrapper, <code>jswrapper/v8/</code>, with its three helper classes <code>se::Value</code>, <code>se::Object</code> and <code>se::Class</code>, and the binding code that uses them. At the bottom is the C++ engine.</p>
+        <p>Two things in the picture matter more than the rest. First, there is <strong>one</strong> V8 isolate and <strong>one</strong> context, and everything above runs on the engine’s main thread (§3.2). There is no lock in the V8 wrapper core, because there is nobody to lock against (the inspector code, a copy from Node.js, has its own mutex). Second, the purple box on the right: some data never crosses the border at all, because both sides read the same bytes (§3.8). The best interpreter is the one who is not needed.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hình 3.1 cho thấy toàn bộ cách bố trí. Hãy đọc từ trên xuống. Mã game TypeScript và TypeScript của chính engine (<code>cocos/**/*.ts</code>) nằm trên heap của V8, cùng một lớp JavaScript mỏng trong <code>platforms/native/builtin/</code> giả lập những phần của trình duyệt mà engine mong đợi (timer, <code>requestAnimationFrame</code>, <code>XMLHttpRequest</code>). Bên dưới là lớp bọc <code>jswrapper/v8/</code>, với ba lớp giúp việc <code>se::Value</code>, <code>se::Object</code>, <code>se::Class</code>, và mã binding dùng chúng. Dưới cùng là engine C++.</p>
+        <p>Có hai điều trong hình quan trọng hơn cả. Thứ nhất, chỉ có <strong>một</strong> isolate V8 và <strong>một</strong> context, và mọi thứ ở trên đều chạy trên luồng chính của engine (§3.2). Trong lõi lớp bọc V8 không có một cái khoá nào, vì không có ai để tranh khoá (mã inspector, bản sao từ Node.js, có mutex riêng). Thứ hai, ô màu tím bên phải: có dữ liệu không bao giờ vượt biên giới, vì cả hai phía đọc cùng những byte đó (§3.8). Phiên dịch giỏi nhất là người không cần phải có mặt.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 330" role="img" aria-label="Layers between script and engine">
+          <defs>
+            <marker id="ah-3-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+            <marker id="ahd-3-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-dev"/></marker>
+            <marker id="ahw-3-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-wrk"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="16" width="470" height="84" rx="10"/>
+          <rect class="c-dev" x="20" y="136" width="470" height="70" rx="10"/>
+          <rect class="c-wrk" x="20" y="242" width="470" height="70" rx="10"/>
+          <rect class="c-data" x="520" y="16" width="140" height="296" rx="10"/>
+          <path class="ln-dev" d="M110,100 V136" marker-end="url(#ahd-3-1)"/>
+          <path class="ln-dev" d="M110,206 V242" marker-end="url(#ahw-3-1)"/>
+          <path class="ln-main" d="M390,242 V206" marker-end="url(#ahd-3-1)"/>
+          <path class="ln-main" d="M390,136 V100" marker-end="url(#ah-3-1)"/>
+          <path class="ln-data" d="M490,58 H520"/>
+          <path class="ln-data" d="M490,277 H520"/>
+          <text class="t-mono t-s" x="36" y="74">cocos/**/*.ts</text>
+          <text class="t-mono t-s" x="36" y="172">jswrapper/v8/ + auto/ + manual/ + sebind/</text>
+          <text class="t-mono t-s" x="36" y="278">Engine::tick, EventDispatcher, cc::Node</text>
+          <text class="t-mono t-s t-b" x="590" y="132" text-anchor="middle">ArrayBuffer</text>
+          <text class="t-mono t-s" x="590" y="152" text-anchor="middle">Node: 36 B</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="36" y="40">JavaScript heap, inside one V8 isolate</text>
+            <text class="t-s t-muted" x="36" y="58">Game and engine TypeScript</text>
+            <text class="t-s t-muted" x="36" y="88">JS glue: gameTick, timers, jsb_prepare.js</text>
+            <text class="t-b" x="36" y="158">se:: wrapper and bindings</text>
+            <text class="t-s t-muted" x="36" y="192">Value, Object, Class, State, argument pool</text>
+            <text class="t-b" x="36" y="264">C++ engine, main thread</text>
+            <text class="t-s t-muted" x="36" y="300">scene graph, renderer front end, scheduler</text>
+            <text class="t-s" x="122" y="124">script calls native (§3.5)</text>
+            <text class="t-s" x="122" y="230">native object (§3.4)</text>
+            <text class="t-s" x="402" y="124">native calls script (§3.7)</text>
+            <text class="t-s" x="402" y="230">event from C++</text>
+            <text class="t-b" x="590" y="40" text-anchor="middle">Shared</text>
+            <text class="t-b" x="590" y="58" text-anchor="middle">memory</text>
+            <text class="t-s t-muted" x="590" y="176" text-anchor="middle">no call, no copy</text>
+            <text class="t-s t-muted" x="590" y="194" text-anchor="middle">(§3.8)</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="36" y="40">Heap JavaScript, trong một isolate V8</text>
+            <text class="t-s t-muted" x="36" y="58">TypeScript của game và engine</text>
+            <text class="t-s t-muted" x="36" y="88">Keo JS: gameTick, timer, jsb_prepare.js</text>
+            <text class="t-b" x="36" y="158">Lớp bọc se:: và binding</text>
+            <text class="t-s t-muted" x="36" y="192">Value, Object, Class, State, pool đối số</text>
+            <text class="t-b" x="36" y="264">Engine C++, luồng chính</text>
+            <text class="t-s t-muted" x="36" y="300">scene graph, đầu vào renderer, scheduler</text>
+            <text class="t-s" x="122" y="124">script gọi native (§3.5)</text>
+            <text class="t-s" x="122" y="230">đối tượng native (§3.4)</text>
+            <text class="t-s" x="402" y="124">native gọi script (§3.7)</text>
+            <text class="t-s" x="402" y="230">sự kiện từ C++</text>
+            <text class="t-b" x="590" y="40" text-anchor="middle">Bộ nhớ</text>
+            <text class="t-b" x="590" y="58" text-anchor="middle">dùng chung</text>
+            <text class="t-s t-muted" x="590" y="176" text-anchor="middle">không gọi, không chép</text>
+            <text class="t-s t-muted" x="590" y="194" text-anchor="middle">(§3.8)</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.1: The layers between a script and the engine. Blue: JavaScript side. Orange: wrapper and bindings. Green: C++ engine. Purple: memory both sides can see.</span><span data-lang="vi">Hình 3.1: Các lớp giữa script và engine. Xanh dương: phía JavaScript. Cam: lớp bọc và binding. Xanh lá: engine C++. Tím: bộ nhớ cả hai phía cùng thấy.</span></figcaption>
+      </figure>
+
+      <h2 id="v8-what-runs"><span class="sec-num">3.2</span><span data-lang="en" class="lang-active ja-fallback">What actually runs by default</span><span data-lang="vi">Mặc định thực sự chạy cái gì</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Before reading any wrapper code I want to settle what is compiled in and what is switched on, because a reader who assumes “a JavaScript engine” will guess wrong about several of these.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Question</th><th>Answer</th><th>Where</th></tr></thead>
+            <tbody>
+              <tr><td>Which engine?</td><td>V8 everywhere except OpenHarmony, which defaults to N-API. The same class names (<code>se::Object</code>, <code>se::Class</code>) exist in four wrapper folders: <code>v8</code>, <code>sm</code>, <code>napi</code>, <code>jsvm</code>.</td><td><code>jswrapper/config.h:31-37</code></td></tr>
+              <tr><td>Which V8 version?</td><td>Not in this repository. The engine links a prebuilt archive (<code>cocos-engine-external</code>, tag <code>v3.8.8-2</code>). The code branches on <code>V8_MAJOR_VERSION</code> for versions above 9.7 and above 10.4.</td><td><code>native/external-config.json</code>, <code>v8/ScriptEngine.cpp:256,294</code></td></tr>
+              <tr><td>How many isolates, contexts, threads?</td><td>One isolate, one context, created by <code>ScriptEngine::init()</code> on the calling thread. <code>evalString</code> calls <code>CC_ABORT()</code> and returns <code>false</code> when called from another thread.</td><td><code>v8/ScriptEngine.cpp:438,452-461,673-676</code></td></tr>
+              <tr><td>Is there a JIT?</td><td>V8’s default, except <code>--jitless</code> on iOS and OpenHarmony.</td><td><code>v8/ScriptEngine.cpp:243-245</code></td></tr>
+              <tr><td>Is the inspector (Chrome DevTools) in the build?</td><td>Only in Debug, or when <code>USE_V8_DEBUGGER_FORCE</code> is on.</td><td><code>native/CMakeLists.txt:3422-3423</code></td></tr>
+              <tr><td>Who runs <code>setTimeout</code>?</td><td>Plain JavaScript in <code>platforms/native/builtin/index.js</code>, polled once per frame. No native timer and no event loop is pumped (outside the debugger).</td><td><code>index.js:42-100,119-130</code>; <code>v8/ScriptEngine.cpp:978-980</code></td></tr>
+              <tr><td>Where is the binding code of <code>cc::Node</code>, <code>cc::Root</code>…?</td><td>Not in the repository. SWIG generates <code>bindings/auto/</code> from the <code>.i</code> files at build time.</td><td><code>native/CMakeLists.txt:1148-1149</code>, <code>cmake/predefine.cmake:269-340</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>The flags deserve a listing. Everything below is executed once per process, in the constructor of a helper class, before the first isolate exists.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trước khi đọc bất kỳ dòng mã nào của lớp bọc, tôi muốn làm rõ cái gì được biên dịch vào và cái gì được bật, vì người đọc cứ nghĩ “một JavaScript engine” sẽ đoán sai nhiều điều trong số này.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Câu hỏi</th><th>Trả lời</th><th>Ở đâu</th></tr></thead>
+            <tbody>
+              <tr><td>Engine nào?</td><td>V8 ở mọi nơi trừ OpenHarmony, nơi mặc định là N-API. Cùng tên lớp (<code>se::Object</code>, <code>se::Class</code>) tồn tại trong bốn thư mục wrapper: <code>v8</code>, <code>sm</code>, <code>napi</code>, <code>jsvm</code>.</td><td><code>jswrapper/config.h:31-37</code></td></tr>
+              <tr><td>Phiên bản V8 nào?</td><td>Không nằm trong repository này. Engine liên kết một bản dựng sẵn (<code>cocos-engine-external</code>, tag <code>v3.8.8-2</code>). Mã rẽ nhánh theo <code>V8_MAJOR_VERSION</code> cho các bản trên 9.7 và trên 10.4.</td><td><code>native/external-config.json</code>, <code>v8/ScriptEngine.cpp:256,294</code></td></tr>
+              <tr><td>Bao nhiêu isolate, context, luồng?</td><td>Một isolate, một context, do <code>ScriptEngine::init()</code> tạo trên luồng đang gọi. <code>evalString</code> gọi <code>CC_ABORT()</code> rồi trả về <code>false</code> khi bị gọi từ luồng khác.</td><td><code>v8/ScriptEngine.cpp:438,452-461,673-676</code></td></tr>
+              <tr><td>Có JIT không?</td><td>Mặc định của V8, trừ <code>--jitless</code> trên iOS và OpenHarmony.</td><td><code>v8/ScriptEngine.cpp:243-245</code></td></tr>
+              <tr><td>Inspector (Chrome DevTools) có trong bản build không?</td><td>Chỉ ở Debug, hoặc khi bật <code>USE_V8_DEBUGGER_FORCE</code>.</td><td><code>native/CMakeLists.txt:3422-3423</code></td></tr>
+              <tr><td>Ai chạy <code>setTimeout</code>?</td><td>JavaScript thuần trong <code>platforms/native/builtin/index.js</code>, được duyệt mỗi khung hình. Không có timer native và không có event loop nào được bơm (ngoài debugger).</td><td><code>index.js:42-100,119-130</code>; <code>v8/ScriptEngine.cpp:978-980</code></td></tr>
+              <tr><td>Mã binding của <code>cc::Node</code>, <code>cc::Root</code>… nằm đâu?</td><td>Không có trong repository. SWIG sinh <code>bindings/auto/</code> từ các tệp <code>.i</code> lúc build.</td><td><code>native/CMakeLists.txt:1148-1149</code>, <code>cmake/predefine.cmake:269-340</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Các cờ đáng có một listing. Mọi thứ dưới đây chạy đúng một lần cho mỗi process, trong constructor của một lớp giúp việc, trước khi isolate đầu tiên tồn tại.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (v8/ScriptEngine.cpp)
+#define EXPOSE_GC "__jsb_gc__"   // global name of V8's gc()
+class ScriptEngineV8Context {    // only when !CC_EDITOR
+    v8::Platform *platform = nullptr;   // owned, deleted in dtor
+};
+ScriptEngineV8Context *gSharedV8 = nullptr;  // one per process</code></pre>
+<pre><code>ScriptEngineV8Context() {
+    platform = v8::platform::NewDefaultPlatform().release();
+    v8::V8::InitializePlatform(platform);
+    ccstd::string flags;
+    // NOTICE: spaces are required between flags
+    flags.append(" --expose-gc-as=" EXPOSE_GC);
+    // for bytecode support
+    flags.append(" --no-flush-bytecode --no-lazy");
+    // ...
+    flags.append(" --no-turbo-escape");
+#if (CC_PLATFORM == CC_PLATFORM_IOS ||  \
+     CC_PLATFORM == CC_PLATFORM_OPENHARMONY)
+    flags.append(" --jitless");
+#endif
+    // ... SetFlagsFromString(flags) ...
+    bool const ok = v8::V8::Initialize();
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (v8/ScriptEngine.cpp)
+#define EXPOSE_GC "__jsb_gc__"   // tên toàn cục của gc() của V8
+class ScriptEngineV8Context {    // chỉ khi !CC_EDITOR
+    v8::Platform *platform = nullptr;   // sở hữu, xoá trong dtor
+};
+ScriptEngineV8Context *gSharedV8 = nullptr;  // một cái mỗi process</code></pre>
+<pre><code>ScriptEngineV8Context() {
+    platform = v8::platform::NewDefaultPlatform().release();
+    v8::V8::InitializePlatform(platform);
+    ccstd::string flags;
+    // NOTICE: spaces are required between flags
+    flags.append(" --expose-gc-as=" EXPOSE_GC);
+    // for bytecode support
+    flags.append(" --no-flush-bytecode --no-lazy");
+    // ...
+    flags.append(" --no-turbo-escape");
+#if (CC_PLATFORM == CC_PLATFORM_IOS ||  \
+     CC_PLATFORM == CC_PLATFORM_OPENHARMONY)
+    flags.append(" --jitless");
+#endif
+    // ... SetFlagsFromString(flags) ...
+    bool const ok = v8::V8::Initialize();
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.1: The V8 flags Cocos sets (<code>v8/ScriptEngine.cpp:226-252</code>; the <code>#if</code> line is wrapped to fit)</span><span data-lang="vi">Listing 3.1: Các cờ V8 mà Cocos đặt (<code>v8/ScriptEngine.cpp:226-252</code>; dòng <code>#if</code> được ngắt cho vừa khổ)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Four of the flags tell a story. <code>--expose-gc-as=__jsb_gc__</code> gives the wrapper a JavaScript function it can call to force a collection (§3.9, and <code>ScriptEngine::garbageCollect()</code> at <code>v8/ScriptEngine.cpp:649-653</code>). <code>--no-lazy</code> and <code>--no-flush-bytecode</code> are marked “for bytecode support” by the source comment; they go with the code-cache path in §3.10. <code>--no-turbo-escape</code> carries a note in the source that it should go away after upgrading V8 to 10.x (<code>ScriptEngine.cpp:239-241</code>), which reads like a workaround for a problem of the old V8 (the comment links an engine issue, 13342), not a tuning choice.</p>
+        <p>One more consequence of the table: <code>V8::Initialize()</code> may only be called once per process. When a game restarts itself, <code>Engine::doRestart()</code> calls <code>destroy()</code>, which calls <code>ScriptEngine::cleanup()</code>, and then runs <code>CocosApplication::init()</code> again (<code>Engine.cpp:177-181,336-340</code>). The static <code>gSharedV8</code> is never released (<code>ScriptEngine.cpp:348-356</code>; the comment there speaks of deleting the <code>ScriptEngine</code>, which only <code>~Engine()</code> does, <code>Engine.cpp:131-135</code>). A restart therefore gets a fresh isolate on a V8 that was never shut down.</p>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>Do not rely on <code>setTimeout</code> for fine timing. It is a JavaScript table scanned once per frame in <code>gameTick</code> (§3.7), so a 10 ms timeout fires on the first frame that starts at least 10 ms later, which on a 60 fps game is the next frame at about 16.7 ms. A one-shot timer is deleted from the table <em>before</em> its callback runs, so a callback that throws cannot fire forever (<code>index.js:85-92</code>).</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Bốn trong các cờ kể một câu chuyện. <code>--expose-gc-as=__jsb_gc__</code> cho lớp bọc một hàm JavaScript để ép chạy dọn rác (§3.9, và <code>ScriptEngine::garbageCollect()</code> ở <code>v8/ScriptEngine.cpp:649-653</code>). <code>--no-lazy</code> và <code>--no-flush-bytecode</code> được chú thích trong mã nguồn là “for bytecode support”; chúng đi cùng đường code cache ở §3.10. <code>--no-turbo-escape</code> có ghi chú trong mã nguồn rằng nó nên bị bỏ sau khi nâng V8 lên 10.x (<code>ScriptEngine.cpp:239-241</code>), nghĩa là cờ này đọc lên như cách lách một vấn đề của V8 cũ (chú thích có link tới issue 13342 của engine), chứ không phải một lựa chọn tinh chỉnh.</p>
+        <p>Thêm một hệ quả của bảng trên: <code>V8::Initialize()</code> chỉ được gọi một lần cho mỗi process. Khi game tự khởi động lại, <code>Engine::doRestart()</code> gọi <code>destroy()</code>, hàm này gọi <code>ScriptEngine::cleanup()</code>, rồi chạy lại <code>CocosApplication::init()</code> (<code>Engine.cpp:177-181,336-340</code>). Biến tĩnh <code>gSharedV8</code> không bao giờ bị giải phóng (<code>ScriptEngine.cpp:348-356</code>; chú thích ở đó nói về việc xoá <code>ScriptEngine</code>, điều chỉ <code>~Engine()</code> làm, <code>Engine.cpp:131-135</code>). Vì vậy một lần restart nhận isolate mới trên một V8 chưa từng bị tắt.</p>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Đừng dựa vào <code>setTimeout</code> để canh thời gian chính xác. Nó là một bảng JavaScript được duyệt một lần mỗi khung trong <code>gameTick</code> (§3.7), nên một timeout 10 ms nổ ở khung đầu tiên bắt đầu sau đó ít nhất 10 ms, với game 60 fps là khung kế tiếp, khoảng 16,7 ms. Timer một lần bị xoá khỏi bảng <em>trước</em> khi callback chạy, nên một callback ném lỗi không thể nổ mãi mãi (<code>index.js:85-92</code>).</p>
+        </div>
+      </div>
+
+      <h2 id="v8-boot"><span class="sec-num">3.3</span><span data-lang="en" class="lang-active ja-fallback">From Engine to the first line of script</span><span data-lang="vi">Từ Engine đến dòng script đầu tiên</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The order of start-up matters, because the wrapper is built from callbacks that are queued first and executed later. Figure 3.2 gives the sequence; the listings below show the two functions at its centre.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Thứ tự khởi động rất quan trọng, vì lớp bọc được dựng từ những callback xếp hàng trước và chạy sau. Hình 3.2 cho thấy chuỗi bước; các listing bên dưới là hai hàm ở trung tâm của nó.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 372" role="img" aria-label="Start-up sequence">
+          <defs>
+            <marker id="ah-3-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-wrk" x="20" y="10" width="640" height="38" rx="8"/>
+          <rect class="c-wrk" x="20" y="62" width="640" height="38" rx="8"/>
+          <rect class="c-wrk" x="20" y="114" width="640" height="38" rx="8"/>
+          <rect class="c-dev" x="20" y="166" width="640" height="38" rx="8"/>
+          <rect class="c-dev" x="20" y="218" width="640" height="38" rx="8"/>
+          <rect class="c-main" x="20" y="270" width="640" height="38" rx="8"/>
+          <rect class="c-main" x="20" y="322" width="640" height="38" rx="8"/>
+          <path class="ln" d="M340,48 V62" marker-end="url(#ah-3-2)"/>
+          <path class="ln" d="M340,100 V114" marker-end="url(#ah-3-2)"/>
+          <path class="ln" d="M340,152 V166" marker-end="url(#ah-3-2)"/>
+          <path class="ln" d="M340,204 V218" marker-end="url(#ah-3-2)"/>
+          <path class="ln" d="M340,256 V270" marker-end="url(#ah-3-2)"/>
+          <path class="ln" d="M340,308 V322" marker-end="url(#ah-3-2)"/>
+          <g class="t-mono t-s">
+            <text x="32" y="33">Engine::Engine()</text>
+            <text x="32" y="85">Engine::init()</text>
+            <text x="32" y="137">CocosApplication::init()</text>
+            <text x="32" y="189">ScriptEngine::start()</text>
+            <text x="32" y="241">callRegisteredCallback()</text>
+            <text x="32" y="293">BaseGame::init()</text>
+            <text x="32" y="345">Engine::tick()</text>
+          </g>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="228" y="33">new ScriptEngine: V8 platform and flags, once per process</text>
+            <text class="t-s" x="228" y="85">EventDispatcher::init(), queue setCanvasCallback</text>
+            <text class="t-s" x="228" y="137">file delegate, then queue 22+ register callbacks</text>
+            <text class="t-s" x="228" y="189">init(): isolate and context; postInit(): global, console</text>
+            <text class="t-s" x="228" y="241">cb(global) in order: canvas, global vars, gfx, scene…</text>
+            <text class="t-s" x="228" y="293">runScript web-adapter.js, then main.js</text>
+            <text class="t-s" x="228" y="345">Tick event → gameTick(ms) → JS, every frame</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="228" y="33">new ScriptEngine: platform V8 và cờ, một lần mỗi process</text>
+            <text class="t-s" x="228" y="85">EventDispatcher::init(), xếp hàng setCanvasCallback</text>
+            <text class="t-s" x="228" y="137">file delegate, rồi xếp hàng 22+ callback đăng ký</text>
+            <text class="t-s" x="228" y="189">init(): isolate và context; postInit(): global, console</text>
+            <text class="t-s" x="228" y="241">cb(global) lần lượt: canvas, biến global, gfx, scene…</text>
+            <text class="t-s" x="228" y="293">runScript web-adapter.js, rồi main.js</text>
+            <text class="t-s" x="228" y="345">Sự kiện Tick → gameTick(ms) → JS, mỗi khung hình</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.2: From the engine constructor to the first JavaScript frame. Green: C++ engine. Orange: script engine. Blue: JavaScript.</span><span data-lang="vi">Hình 3.2: Từ constructor của engine đến khung hình JavaScript đầu tiên. Xanh lá: engine C++. Cam: script engine. Xanh dương: JavaScript.</span></figcaption>
+      </figure>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">int CocosApplication::init()</p>
+  <p class="fn-ctx"><b>File:</b> <code>native/cocos/application/CocosApplication.cpp:55-106</code> · <b>Thread:</b> main (the thread that will also run every script) · <b>Called by:</b> <code>BaseGame::init()</code> at start-up and by <code>Engine::doRestart()</code> after <code>restart()</code>.</p>
+  <dl>
+    <dt>return</dt><dd><code>0</code> on success, <code>-1</code> when <code>Engine::init()</code> fails. The script engine’s own success flag is not returned here (see the small crack in §3.11).</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below (application/CocosApplication.h)
+class CocosApplication : public BaseApplication {
+    BaseEngine::Ptr _engine{nullptr};  // shared_ptr to the Engine
+};
+// jsb_module_register.cpp, jsb_global_init.cpp
+bool jsb_register_all_modules();       // queues 22+ callbacks
+void jsb_init_file_operation_delegate();</code></pre>
+<pre><code>int CocosApplication::init() {
+    if (_engine->init()) {
+        return -1;
+    }
+    // ...
+    se::ScriptEngine *se = se::ScriptEngine::getInstance();
+
+    jsb_init_file_operation_delegate();
+    // ... se->setExceptionCallback(handleException) ...
+
+    jsb_register_all_modules();
+#if CC_EDITOR
+    auto isolate = v8::Isolate::GetCurrent();
+    se->start(isolate);
+#else
+    se->start();
+#endif
+    // ...
+    return 0;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">int CocosApplication::init()</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>native/cocos/application/CocosApplication.cpp:55-106</code> · <b>Luồng:</b> luồng chính (cũng là luồng sẽ chạy mọi script) · <b>Được gọi bởi:</b> <code>BaseGame::init()</code> lúc khởi động và <code>Engine::doRestart()</code> sau <code>restart()</code>.</p>
+  <dl>
+    <dt>return</dt><dd><code>0</code> khi thành công, <code>-1</code> khi <code>Engine::init()</code> thất bại. Cờ thành công của chính script engine không được trả về ở đây (xem vết nứt nhỏ ở §3.11).</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (application/CocosApplication.h)
+class CocosApplication : public BaseApplication {
+    BaseEngine::Ptr _engine{nullptr};  // shared_ptr tới Engine
+};
+// jsb_module_register.cpp, jsb_global_init.cpp
+bool jsb_register_all_modules();       // xếp hàng 22+ callback
+void jsb_init_file_operation_delegate();</code></pre>
+<pre><code>int CocosApplication::init() {
+    if (_engine->init()) {
+        return -1;
+    }
+    // ...
+    se::ScriptEngine *se = se::ScriptEngine::getInstance();
+
+    jsb_init_file_operation_delegate();
+    // ... se->setExceptionCallback(handleException) ...
+
+    jsb_register_all_modules();
+#if CC_EDITOR
+    auto isolate = v8::Isolate::GetCurrent();
+    se->start(isolate);
+#else
+    se->start();
+#endif
+    // ...
+    return 0;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.2: Registering modules, then starting the script engine (<code>application/CocosApplication.cpp:55-106</code>)</span><span data-lang="vi">Listing 3.2: Đăng ký module rồi khởi động script engine (<code>application/CocosApplication.cpp:55-106</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Notice the order: <code>jsb_register_all_modules()</code> only <em>queues</em> work. Each call to <code>se->addRegisterCallback(fn)</code> pushes a function pointer into a vector (<code>v8/ScriptEngine.cpp:572-575</code>). Nothing touches V8 until <code>start()</code>. The registrations need the isolate that <code>start()</code> builds: <code>init()</code> first calls <code>cleanup()</code> and then creates a brand-new isolate (<code>ScriptEngine.cpp:433-465</code>). The queue is not kept across restarts, though. <code>callRegisteredCallback()</code> clears it after running it, and <code>cleanup()</code> clears it again (<code>ScriptEngine.cpp:537,604-605</code>); a restart re-queues everything, because <code>Engine::init()</code> and <code>jsb_register_all_modules()</code> both run again from <code>CocosApplication::init()</code> (§3.2). Only the permanent array survives. I found no comment that states why the work is deferred.</p>
+        <p><code>jsb_register_all_modules()</code> also registers a before-cleanup hook that runs the garbage collector twice with <code>DeferredReleasePool::clear()</code> in between and after (<code>jsb_module_register.cpp:148-153</code>). I come back to why twice in §3.9.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy để ý thứ tự: <code>jsb_register_all_modules()</code> chỉ <em>xếp hàng</em> công việc. Mỗi lần gọi <code>se->addRegisterCallback(fn)</code> đẩy một con trỏ hàm vào một vector (<code>v8/ScriptEngine.cpp:572-575</code>). Chưa có gì chạm đến V8 cho tới <code>start()</code>. Các đăng ký cần isolate mà <code>start()</code> dựng: <code>init()</code> gọi <code>cleanup()</code> trước rồi mới tạo một isolate hoàn toàn mới (<code>ScriptEngine.cpp:433-465</code>). Tuy vậy hàng đợi không được giữ qua restart. <code>callRegisteredCallback()</code> xoá nó sau khi chạy, và <code>cleanup()</code> xoá lại lần nữa (<code>ScriptEngine.cpp:537,604-605</code>); một lần restart xếp hàng lại mọi thứ, vì <code>Engine::init()</code> và <code>jsb_register_all_modules()</code> đều chạy lại từ <code>CocosApplication::init()</code> (§3.2). Chỉ mảng vĩnh viễn sống sót. Tôi không thấy chú thích nào nói vì sao công việc bị hoãn.</p>
+        <p><code>jsb_register_all_modules()</code> cũng đăng ký một hook trước-khi-dọn chạy bộ dọn rác hai lần, với <code>DeferredReleasePool::clear()</code> ở giữa và ở sau (<code>jsb_module_register.cpp:148-153</code>). Vì sao hai lần, tôi quay lại ở §3.9.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">bool ScriptEngine::callRegisteredCallback()</p>
+  <p class="fn-ctx"><b>File:</b> <code>v8/ScriptEngine.cpp:583-608</code> · <b>Thread:</b> main · <b>Called by:</b> <code>ScriptEngine::start()</code>, after <code>init()</code> has created the isolate and the global object.</p>
+  <dl>
+    <dt>return</dt><dd><code>true</code> when the last callback that ran returned <code>true</code> (see the small crack in §3.11 for what “last” hides).</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below (v8/ScriptEngine.h)
+using RegisterCallback = bool (*)(Object *);
+ccstd::vector&lt;RegisterCallback&gt; _registerCallbackArray;
+ccstd::vector&lt;RegisterCallback&gt; _permRegisterCallbackArray;
+Object *_globalObj{nullptr};   // the JS global, rooted in postInit()
+std::chrono::steady_clock::time_point _startTime;</code></pre>
+<pre><code>bool ScriptEngine::callRegisteredCallback() {
+    se::AutoHandleScope const hs;
+    bool ok = false;
+    _startTime = std::chrono::steady_clock::now();
+
+    for (auto cb : _permRegisterCallbackArray) {
+        ok = cb(_globalObj);
+        CC_ASSERT(ok);
+        if (!ok) {
+            break;
+        }
+    }
+    // ... the same loop over _registerCallbackArray ...
+
+    // After ScriptEngine is started, _registerCallbackArray
+    // isn't needed. Therefore, clear it here.
+    _registerCallbackArray.clear();
+
+    return ok;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">bool ScriptEngine::callRegisteredCallback()</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>v8/ScriptEngine.cpp:583-608</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>ScriptEngine::start()</code>, sau khi <code>init()</code> đã tạo isolate và đối tượng global.</p>
+  <dl>
+    <dt>return</dt><dd><code>true</code> khi callback chạy cuối cùng trả về <code>true</code> (xem vết nứt nhỏ ở §3.11 để biết “cuối cùng” che giấu điều gì).</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (v8/ScriptEngine.h)
+using RegisterCallback = bool (*)(Object *);
+ccstd::vector&lt;RegisterCallback&gt; _registerCallbackArray;
+ccstd::vector&lt;RegisterCallback&gt; _permRegisterCallbackArray;
+Object *_globalObj{nullptr};   // global JS, root trong postInit()
+std::chrono::steady_clock::time_point _startTime;</code></pre>
+<pre><code>bool ScriptEngine::callRegisteredCallback() {
+    se::AutoHandleScope const hs;
+    bool ok = false;
+    _startTime = std::chrono::steady_clock::now();
+
+    for (auto cb : _permRegisterCallbackArray) {
+        ok = cb(_globalObj);
+        CC_ASSERT(ok);
+        if (!ok) {
+            break;
+        }
+    }
+    // ... cùng vòng lặp đó trên _registerCallbackArray ...
+
+    // After ScriptEngine is started, _registerCallbackArray
+    // isn't needed. Therefore, clear it here.
+    _registerCallbackArray.clear();
+
+    return ok;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.3: Running the queued registrations (<code>v8/ScriptEngine.cpp:583-608</code>)</span><span data-lang="vi">Listing 3.3: Chạy các đăng ký đã xếp hàng (<code>v8/ScriptEngine.cpp:583-608</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: what the registrations build</p>
+          <p>Take the callbacks in the order they run on a desktop build. <code>Engine::init()</code> queued the first one before <code>jsb_register_all_modules()</code> queued the rest (<code>Engine.cpp:158</code>, <code>jsb_module_register.cpp:155-179</code>).</p>
+          <ul>
+            <li><strong><code>setCanvasCallback</code></strong> runs first. It creates the plain object <code>global.jsb</code> if it does not exist, and then <code>jsb.window</code> with <code>innerWidth</code>, <code>innerHeight</code> and <code>windowHandle</code> (<code>Engine.cpp:75-111</code>).</li>
+            <li><strong><code>jsb_register_global_variables</code></strong> runs next. It defines <code>global.require</code> (<code>__require</code> in an editor build) and <code>global.requireModule</code>, reuses <code>global.jsb</code> through <code>getOrCreatePlainObject_r</code> and hangs <code>jsb.garbageCollect</code>, <code>jsb.loadImage</code> and other functions on it, and creates <code>global.performance</code> with <code>now</code> (<code>jsb_global.cpp:1554-1616</code>). After this step a script can already call <code>jsb.garbageCollect()</code>, but there is no <code>jsb.Node</code> class yet.</li>
+            <li><strong><code>register_all_scene</code></strong> runs later in the list. It is generated by SWIG from <code>scene.i</code>, which includes <code>core/scene-graph/Node.h</code> (§3.6, <code>scene.i:686</code>), and only after it does <code>jsb.Node</code> exist. A script that touches <code>jsb.Node</code> at the top level must be loaded after <code>start()</code> has returned, which is why <code>runScript("main.js")</code> comes last in Figure 3.2.</li>
+            <li><strong>Order is a dependency list.</strong> The source comments say so in two places: “extension depend on network” and “pipeline depend on asset” (<code>jsb_module_register.cpp:165,170</code>). The mechanism is visible in <code>Class::install</code>: a class that inherits from another asks for the parent’s template (<code>Class.cpp:165-167</code>), so the parent has to be installed first. That is my reading of why order matters.</li>
+          </ul>
+          <p>Edge cases: a game that adds its own callbacks after <code>jsb_register_all_modules()</code> but before <code>start()</code> runs them last, after every engine module. One that adds them after <code>start()</code> has returned gets nothing: the array was cleared (<code>ScriptEngine.cpp:604-605</code>), and <code>cleanup()</code> clears it again (<code>ScriptEngine.cpp:537</code>) before the next <code>start()</code>, so such a callback is discarded and never runs.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: các đăng ký dựng nên gì</p>
+          <p>Lấy các callback theo thứ tự chúng chạy trên bản build desktop. <code>Engine::init()</code> đã xếp hàng cái đầu tiên trước khi <code>jsb_register_all_modules()</code> xếp hàng phần còn lại (<code>Engine.cpp:158</code>, <code>jsb_module_register.cpp:155-179</code>).</p>
+          <ul>
+            <li><strong><code>setCanvasCallback</code></strong> chạy đầu tiên. Nó tạo đối tượng thuần <code>global.jsb</code> nếu chưa có, rồi <code>jsb.window</code> cùng <code>innerWidth</code>, <code>innerHeight</code> và <code>windowHandle</code> (<code>Engine.cpp:75-111</code>).</li>
+            <li><strong><code>jsb_register_global_variables</code></strong> chạy kế tiếp. Nó định nghĩa <code>global.require</code> (<code>__require</code> ở bản build editor) và <code>global.requireModule</code>, dùng lại <code>global.jsb</code> qua <code>getOrCreatePlainObject_r</code> và treo lên nó <code>jsb.garbageCollect</code>, <code>jsb.loadImage</code> cùng các hàm khác, và tạo <code>global.performance</code> với <code>now</code> (<code>jsb_global.cpp:1554-1616</code>). Sau bước này một script đã có thể gọi <code>jsb.garbageCollect()</code>, nhưng chưa có lớp <code>jsb.Node</code>.</li>
+            <li><strong><code>register_all_scene</code></strong> chạy muộn hơn trong danh sách. Nó do SWIG sinh từ <code>scene.i</code>, tệp include <code>core/scene-graph/Node.h</code> (§3.6, <code>scene.i:686</code>), và chỉ sau nó <code>jsb.Node</code> mới tồn tại. Một script chạm vào <code>jsb.Node</code> ở cấp cao nhất phải được nạp sau khi <code>start()</code> đã trả về, đó là lý do <code>runScript("main.js")</code> đứng cuối ở Hình 3.2.</li>
+            <li><strong>Thứ tự là một danh sách phụ thuộc.</strong> Chú thích trong mã nguồn nói điều đó ở hai chỗ: “extension depend on network” và “pipeline depend on asset” (<code>jsb_module_register.cpp:165,170</code>). Cơ chế thấy được trong <code>Class::install</code>: một lớp kế thừa lớp khác xin template của cha (<code>Class.cpp:165-167</code>), nên cha phải được cài trước. Đó là cách đọc của tôi về lý do thứ tự quan trọng.</li>
+          </ul>
+          <p>Trường hợp biên: một game thêm callback riêng sau <code>jsb_register_all_modules()</code> nhưng trước <code>start()</code> sẽ chạy chúng cuối cùng, sau mọi module của engine. Nếu thêm sau khi <code>start()</code> đã trả về thì không được gì: mảng đã bị xoá (<code>ScriptEngine.cpp:604-605</code>), và <code>cleanup()</code> xoá lại (<code>ScriptEngine.cpp:537</code>) trước lần <code>start()</code> kế tiếp, nên callback như vậy bị bỏ và không bao giờ chạy.</p>
+        </div>
+      </div>

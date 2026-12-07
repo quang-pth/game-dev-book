@@ -1,0 +1,466 @@
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Chapter 4 used a handful of standard algorithms and two pieces of geometry without stopping to explain them. This appendix is the toolbox: for each tool, the line of the engine that uses it, what the C++ standard or the mathematics promises, and the condition under which the promise holds. None of it is new to a seasoned C++ programmer, but every item has a condition that is easy to forget, and the engine code shows where it matters.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Chương 4 đã dùng một nhúm thuật toán chuẩn và hai mẩu hình học mà không dừng lại giải thích. Phụ lục này là hộp đồ nghề: với mỗi công cụ, dòng mã của engine dùng nó, điều mà chuẩn C++ hay toán học hứa hẹn, và điều kiện để lời hứa đó đúng. Không có gì mới với một lập trình viên C++ lâu năm, nhưng mỗi mục đều có một điều kiện dễ quên, và mã engine cho thấy nó quan trọng ở đâu.</p>
+      </div>
+
+      <h2 id="tb-sort"><span class="sec-num">4.C.1</span><span data-lang="en" class="lang-active ja-fallback">Sorting by several keys: std::sort and forward_as_tuple</span><span data-lang="vi">Sắp xếp theo nhiều khoá: std::sort và forward_as_tuple</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="fn-card">
+          <p class="fn-sig">void RenderDrawQueue::sortOpaqueOrCutout() · void RenderDrawQueue::sortTransparent()</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/pipeline/custom/NativeRenderQueue.cpp:119-131</code> · <b>Thread:</b> main (render) · <b>Called by:</b> <code>NativeRenderQueue::sort</code> (<code>259-264</code>), once per render queue per frame, after culling has filled <code>instances</code> (§4.6.1).</p>
+          <dl>
+            <dt>(no parameters)</dt><dd>Both sort the queue’s own <code>instances</code> vector of <code>DrawInstance</code> in place.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">void RenderDrawQueue::sortOpaqueOrCutout() · void RenderDrawQueue::sortTransparent()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/pipeline/custom/NativeRenderQueue.cpp:119-131</code> · <b>Luồng:</b> luồng chính (render) · <b>Được gọi bởi:</b> <code>NativeRenderQueue::sort</code> (<code>259-264</code>), mỗi hàng đợi render mỗi khung một lần, sau khi culling đã đổ đầy <code>instances</code> (§4.6.1).</p>
+          <dl>
+            <dt>(không có tham số)</dt><dd>Cả hai sắp xếp tại chỗ vector <code>instances</code> gồm các <code>DrawInstance</code> của chính hàng đợi.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// renderer/pipeline/custom/NativePipelineTypes.h:935-942
+struct DrawInstance {
+    const scene::SubModel* subModel{nullptr};  // 8 bytes
+    uint32_t priority{0};                      // model priority
+    uint32_t hash{0};                          // packed, §4.C.2
+    float depth{0};
+    uint32_t shaderID{0};
+    uint32_t passIndex{0};
+};                         // 28 bytes of fields, sizeof 32 on 64-bit</code></pre>
+<pre><code>void RenderDrawQueue::sortOpaqueOrCutout() {
+    std::sort(instances.begin(), instances.end(),
+              [](const DrawInstance &amp;lhs, const DrawInstance &amp;rhs) {
+        return std::forward_as_tuple(lhs.hash, lhs.depth,
+                                     lhs.shaderID) &lt;
+               std::forward_as_tuple(rhs.hash, rhs.depth,
+                                     rhs.shaderID);
+    });
+}
+
+void RenderDrawQueue::sortTransparent() {
+    std::sort(instances.begin(), instances.end(),
+              [](const DrawInstance &amp;lhs, const DrawInstance &amp;rhs) {
+        return std::forward_as_tuple(lhs.priority, lhs.hash,
+                                     -lhs.depth, lhs.shaderID) &lt;
+               std::forward_as_tuple(rhs.priority, rhs.hash,
+                                     -rhs.depth, rhs.shaderID);
+    });
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// renderer/pipeline/custom/NativePipelineTypes.h:935-942
+struct DrawInstance {
+    const scene::SubModel* subModel{nullptr};  // 8 byte
+    uint32_t priority{0};                      // ưu tiên của model
+    uint32_t hash{0};                          // đã đóng gói, §4.C.2
+    float depth{0};
+    uint32_t shaderID{0};
+    uint32_t passIndex{0};
+};                         // 28 byte trường, sizeof 32 trên 64 bit</code></pre>
+<pre><code>void RenderDrawQueue::sortOpaqueOrCutout() {
+    std::sort(instances.begin(), instances.end(),
+              [](const DrawInstance &amp;lhs, const DrawInstance &amp;rhs) {
+        return std::forward_as_tuple(lhs.hash, lhs.depth,
+                                     lhs.shaderID) &lt;
+               std::forward_as_tuple(rhs.hash, rhs.depth,
+                                     rhs.shaderID);
+    });
+}
+
+void RenderDrawQueue::sortTransparent() {
+    std::sort(instances.begin(), instances.end(),
+              [](const DrawInstance &amp;lhs, const DrawInstance &amp;rhs) {
+        return std::forward_as_tuple(lhs.priority, lhs.hash,
+                                     -lhs.depth, lhs.shaderID) &lt;
+               std::forward_as_tuple(rhs.priority, rhs.hash,
+                                     -rhs.depth, rhs.shaderID);
+    });
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.C.1: The two draw sorts; the comments in the declaration are mine (NativeRenderQueue.cpp:119-131)</span><span data-lang="vi">Listing 4.C.1: Hai phép sắp xếp draw; chú thích trong phần khai báo là của tôi (NativeRenderQueue.cpp:119-131)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>std::forward_as_tuple</code> builds a tuple of references, without copying, and <code>operator&lt;</code> on tuples is <strong>lexicographic</strong>: compare the first elements; only if neither is less than the other, compare the second; and so on. So the opaque comparator says “by state hash, then front to back, then by shader”, and the transparent one says “by model priority, then by state hash, then back to front (the minus sign), then by shader”. It is the shortest correct way to write a multi-key comparator, and much less error-prone than a hand-written chain of <code>if</code>s.</p>
+        <p>Two promises of <code>std::sort</code> need care.</p>
+        <ul>
+          <li><strong>It needs a strict weak ordering.</strong> In particular, “neither is less than the other” must be an equivalence: if <em>a</em> ~ <em>b</em> and <em>b</em> ~ <em>c</em>, then <em>a</em> ~ <em>c</em>. Floats satisfy this except for NaN. If a depth were NaN, no comparison with it is ever true, so the order falls through to the shader ID and can become cyclic: with depths 1, NaN, 2 and shader IDs 2, 1, 0, the three draws compare as a &lt; c &lt; b &lt; a. That is no ordering at all, and the behaviour of <code>std::sort</code> is undefined. The depth comes from a dot product of world positions (§4.6.1), so this only matters if a transform already contains NaN; it is a precondition, not a bug, but a <code>std::isnan</code> check in debug builds would turn a corrupt sort into an assertion.</li>
+          <li><strong>It is not stable.</strong> Elements that compare equivalent may come out in any order, and the order may differ between frames if the input order differs. Two transparent draws with the same priority, the same hash, the same depth and the same shader are such a pair. If their pixels overlap, they may swap places from one frame to the next. <code>std::stable_sort</code>, or a final tie-breaker such as the sub-model pointer, removes the ambiguity.</li>
+        </ul>
+        <div class="worked">
+          <p class="worked-title">Worked example: the cost of a sort</p>
+          <p>A queue with 2,000 draws. <code>std::sort</code> is O(<em>n</em> log <em>n</em>) comparisons: about 2,000 × log₂ 2,000 ≈ 22,000 comparator calls, each comparing up to three fields (opaque) or four (transparent). The elements are 32-byte structs, so the vector is 2,000 × 32 = 64,000 bytes and every swap moves 32 bytes. A common alternative is to sort an array of (64-bit key, 32-bit index) pairs and draw through the index; it costs one indirection per draw and makes each comparison a single integer compare.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p><code>std::forward_as_tuple</code> dựng một tuple các tham chiếu, không sao chép, và <code>operator&lt;</code> trên tuple là phép so sánh <strong>từ điển</strong>: so phần tử đầu; chỉ khi không bên nào nhỏ hơn bên nào thì mới so phần tử thứ hai; và cứ thế. Vậy bộ so sánh cho vật đục nói “theo hash trạng thái, rồi từ gần ra xa, rồi theo shader”, còn bộ cho vật trong suốt nói “theo ưu tiên của model, rồi theo hash trạng thái, rồi từ xa vào gần (dấu trừ), rồi theo shader”. Đây là cách ngắn nhất để viết đúng một bộ so sánh nhiều khoá, và ít lỗi hơn nhiều so với một chuỗi <code>if</code> viết tay.</p>
+        <p>Có hai lời hứa của <code>std::sort</code> cần cẩn thận.</p>
+        <ul>
+          <li><strong>Nó cần một thứ tự yếu chặt (strict weak ordering).</strong> Cụ thể, “không bên nào nhỏ hơn bên nào” phải là một quan hệ tương đương: nếu <em>a</em> ~ <em>b</em> và <em>b</em> ~ <em>c</em> thì <em>a</em> ~ <em>c</em>. Số thực dấu phẩy động thoả điều này, trừ NaN. Nếu một depth là NaN, mọi phép so sánh với nó đều sai, nên thứ tự rơi xuống shader ID và có thể thành vòng: với các depth 1, NaN, 2 và shader ID 2, 1, 0, ba lệnh vẽ so sánh thành a &lt; c &lt; b &lt; a. Đó chẳng còn là thứ tự nào cả, và hành vi của <code>std::sort</code> là không xác định. Depth đến từ một tích vô hướng của các vị trí thế giới (§4.6.1), nên điều này chỉ đáng lo nếu một phép biến đổi đã chứa NaN sẵn; đó là một tiền điều kiện chứ không phải lỗi, nhưng một phép kiểm tra <code>std::isnan</code> trong bản debug sẽ biến một lần sắp xếp hỏng thành một assertion.</li>
+          <li><strong>Nó không ổn định (stable).</strong> Các phần tử so sánh tương đương có thể ra theo bất kỳ thứ tự nào, và thứ tự ấy có thể khác nhau giữa các khung nếu thứ tự đầu vào khác nhau. Hai draw trong suốt có cùng ưu tiên, cùng hash, cùng depth và cùng shader là một cặp như vậy. Nếu các pixel của chúng chồng lên nhau, chúng có thể đổi chỗ từ khung này sang khung khác. <code>std::stable_sort</code>, hoặc một khoá phân xử cuối cùng như con trỏ sub-model, xoá đi sự mập mờ này.</li>
+        </ul>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: chi phí của một lần sắp xếp</p>
+          <p>Một hàng đợi có 2.000 draw. <code>std::sort</code> tốn O(<em>n</em> log <em>n</em>) phép so sánh: khoảng 2.000 × log₂ 2.000 ≈ 22.000 lần gọi bộ so sánh, mỗi lần so tới ba trường (vật đục) hoặc bốn (trong suốt). Các phần tử là struct 32 byte, nên vector dài 2.000 × 32 = 64.000 byte và mỗi lần hoán đổi di chuyển 32 byte. Một cách làm phổ biến khác là sắp xếp một mảng các cặp (khoá 64 bit, chỉ số 32 bit) rồi vẽ qua chỉ số; nó tốn một lần gián tiếp cho mỗi draw và biến mỗi phép so sánh thành một phép so sánh số nguyên duy nhất.</p>
+        </div>
+      </div>
+
+      <h2 id="tb-bits"><span class="sec-num">4.C.2</span><span data-lang="en" class="lang-active ja-fallback">Packing fields into one integer</span><span data-lang="vi">Đóng gói nhiều trường vào một số nguyên</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The <code>hash</code> field of <code>DrawInstance</code> is built by shifting and OR-ing (<code>NativeRenderQueue.cpp:113</code>, Figure 4.8):</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trường <code>hash</code> của <code>DrawInstance</code> được dựng bằng phép dịch và OR (<code>NativeRenderQueue.cpp:113</code>, Hình 4.8):</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>auto passPriority = static_cast&lt;uint32_t&gt;(pass-&gt;getPriority());
+auto modelPriority = static_cast&lt;uint32_t&gt;(subModel-&gt;getPriority());
+// ...
+const auto hash = (0 &lt;&lt; 30) | (passPriority &lt;&lt; 16)
+                | (modelPriority &lt;&lt; 8) | passIdx;</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>auto passPriority = static_cast&lt;uint32_t&gt;(pass-&gt;getPriority());
+auto modelPriority = static_cast&lt;uint32_t&gt;(subModel-&gt;getPriority());
+// ...
+const auto hash = (0 &lt;&lt; 30) | (passPriority &lt;&lt; 16)
+                | (modelPriority &lt;&lt; 8) | passIdx;</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.C.2: The packed sort key (NativeRenderQueue.cpp:110-113)</span><span data-lang="vi">Listing 4.C.2: Khoá sắp xếp đã đóng gói (NativeRenderQueue.cpp:110-113)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Packing turns a lexicographic comparison of three fields into one integer comparison, provided two conditions hold: the more important field sits in the higher bits, and <strong>no field is wider than its slot</strong>. The priorities are meant to lie between <code>RenderPriority::MIN = 0</code> and <code>MAX = 0xff</code> (<code>pipeline/Define.h:149-154</code>), which fits the 8 bits between neighbouring slots, but nothing clamps them: <code>Pass::fillPipelineInfo</code> casts the effect’s value straight in (<code>scene/Pass.cpp:103-104</code>) and <code>SubModel::setPriority</code> stores whatever it is given (<code>SubModel.h:64</code>). Nothing in <code>add</code> bounds <code>passIdx</code> to 8 bits either; the layout simply assumes values in range.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: when a slot overflows</p>
+          <p>Default priorities 0x80 and 0x80. Pass index 0 gives <code>0x808000</code>; pass index 255 gives <code>0x8080ff</code>. Pass index 256 would give <code>0x800000 | 0x8000 | 0x100 = 0x808100</code>, which is exactly the key of pass index 0 with model priority <code>0x81</code>. The sort could no longer tell “a later pass” from “a model with priority 0x81”. A <code>CC_ASSERT(passIdx &lt; 256)</code> next to the packing would state the assumption in code.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Việc đóng gói biến một phép so sánh từ điển trên ba trường thành một phép so sánh số nguyên, miễn là hai điều kiện thoả: trường quan trọng hơn nằm ở các bit cao hơn, và <strong>không trường nào rộng hơn ô của nó</strong>. Các mức ưu tiên được định ra trong khoảng <code>RenderPriority::MIN = 0</code> tới <code>MAX = 0xff</code> (<code>pipeline/Define.h:149-154</code>), vừa với 8 bit giữa hai ô kề nhau, nhưng không gì kẹp chúng lại: <code>Pass::fillPipelineInfo</code> ép thẳng giá trị từ effect vào (<code>scene/Pass.cpp:103-104</code>) và <code>SubModel::setPriority</code> lưu bất cứ giá trị nào nó nhận (<code>SubModel.h:64</code>). Cũng không có gì trong <code>add</code> chặn <code>passIdx</code> trong 8 bit; bố cục đơn giản là giả định các giá trị nằm trong khoảng.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: khi một ô bị tràn</p>
+          <p>Ưu tiên mặc định 0x80 và 0x80. Chỉ số pass 0 cho <code>0x808000</code>; chỉ số pass 255 cho <code>0x8080ff</code>. Chỉ số pass 256 sẽ cho <code>0x800000 | 0x8000 | 0x100 = 0x808100</code>, đúng bằng khoá của chỉ số pass 0 với ưu tiên model <code>0x81</code>. Phép sắp xếp không còn phân biệt được “một pass sau” với “một model có ưu tiên 0x81”. Một <code>CC_ASSERT(passIdx &lt; 256)</code> cạnh chỗ đóng gói sẽ ghi giả định này thành mã.</p>
+        </div>
+      </div>
+
+      <h2 id="tb-filter"><span class="sec-num">4.C.3</span><span data-lang="en" class="lang-active ja-fallback">Testing and filtering: all_of, remove_if and erase</span><span data-lang="vi">Kiểm tra và lọc: all_of, remove_if và erase</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The box-in-frustum test of §4.5.2 is a one-liner over the six planes:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Phép thử hộp-trong-frustum ở §4.5.2 là một dòng duy nhất chạy trên sáu mặt phẳng:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>bool AABB::aabbFrustum(const Frustum &amp;frustum) const {
+    const auto &amp;planes = frustum.planes;
+    const auto *self = this;
+    return std::all_of(planes.begin(),
+                       planes.end(),
+                       // frustum plane normal points to the inside
+                       [self](const Plane *plane) {
+                           return self-&gt;aabbPlane(*plane) != -1;
+                       });
+}
+
+// NativeSceneCulling.cpp:278-284, after the octree query
+// TODO(zhouzhenglong): move lod culling into octree query
+auto iter = std::remove_if(
+    models.begin(), models.end(),
+    [&amp;](const scene::Model* model) {
+        return scene.isCulledByLod(&amp;camera, model);
+    });
+models.erase(iter, models.end());</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>bool AABB::aabbFrustum(const Frustum &amp;frustum) const {
+    const auto &amp;planes = frustum.planes;
+    const auto *self = this;
+    return std::all_of(planes.begin(),
+                       planes.end(),
+                       // pháp tuyến mặt frustum hướng vào trong
+                       [self](const Plane *plane) {
+                           return self-&gt;aabbPlane(*plane) != -1;
+                       });
+}
+
+// NativeSceneCulling.cpp:278-284, sau truy vấn octree
+// TODO(zhouzhenglong): move lod culling into octree query
+auto iter = std::remove_if(
+    models.begin(), models.end(),
+    [&amp;](const scene::Model* model) {
+        return scene.isCulledByLod(&amp;camera, model);
+    });
+models.erase(iter, models.end());</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.C.3: all_of in the frustum test and the erase–remove idiom in octree culling (core/geometry/AABB.cpp:123-130; NativeSceneCulling.cpp:278-284)</span><span data-lang="vi">Listing 4.C.3: all_of trong phép thử frustum và thành ngữ erase–remove trong culling bằng octree (core/geometry/AABB.cpp:123-130; NativeSceneCulling.cpp:278-284)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>std::all_of</code> stops at the first element for which the predicate is false. So a box that is behind the left plane, <code>planes[0]</code> (<code>Frustum.cpp:113-115</code>), costs one plane test, and only a box that is accepted costs all six. The order of the planes is therefore a small performance knob: the planes that reject the most objects should come first, and which ones those are depends on the scene. The code tests left, right, bottom, top, near, far, in the order in which <code>update</code> fills them.</p>
+        <p><code>std::remove_if</code> does not remove anything. It walks the range once, moves every element that should be <em>kept</em> forward over the gaps, keeps their relative order, and returns the new logical end. The elements after that end are left in a valid but unspecified state, and <code>erase</code> then cuts them off. One pass, no allocation, each kept element moved at most once: this is the right way to filter a vector in place, and Figure 4.C.1 shows it on five models.</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>std::all_of</code> dừng ở phần tử đầu tiên mà vị từ trả về false. Vậy một hộp nằm sau mặt trái, <code>planes[0]</code> (<code>Frustum.cpp:113-115</code>), chỉ tốn một phép thử mặt phẳng, và chỉ hộp được chấp nhận mới tốn cả sáu. Vì vậy thứ tự các mặt phẳng là một núm chỉnh hiệu năng nhỏ: những mặt loại được nhiều vật nhất nên đứng trước, và đó là những mặt nào thì tuỳ scene. Mã thử theo thứ tự trái, phải, dưới, trên, gần, xa, đúng thứ tự mà <code>update</code> điền chúng.</p>
+        <p><code>std::remove_if</code> không xoá gì cả. Nó đi qua dãy một lần, dời mọi phần tử cần <em>giữ lại</em> về phía trước lấp chỗ trống, giữ nguyên thứ tự tương đối của chúng, và trả về điểm kết thúc logic mới. Các phần tử sau điểm ấy ở trạng thái hợp lệ nhưng không xác định, và <code>erase</code> sau đó cắt chúng đi. Một lượt, không cấp phát, mỗi phần tử được giữ bị dời nhiều nhất một lần: đây là cách đúng để lọc một vector tại chỗ, và Hình 4.C.1 minh hoạ nó trên năm model.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 230" role="img" aria-label="remove_if compacts kept elements, erase cuts the tail">
+          <defs>
+            <marker id="ah-4c-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-data" x="150" y="30" width="60" height="36"/>
+          <rect class="c-warn" x="210" y="30" width="60" height="36"/>
+          <rect class="c-data" x="270" y="30" width="60" height="36"/>
+          <rect class="c-warn" x="330" y="30" width="60" height="36"/>
+          <rect class="c-data" x="390" y="30" width="60" height="36"/>
+          <text class="t-mono t-b" x="180" y="53" text-anchor="middle">A</text>
+          <text class="t-mono t-b" x="240" y="53" text-anchor="middle">B</text>
+          <text class="t-mono t-b" x="300" y="53" text-anchor="middle">C</text>
+          <text class="t-mono t-b" x="360" y="53" text-anchor="middle">D</text>
+          <text class="t-mono t-b" x="420" y="53" text-anchor="middle">E</text>
+          <rect class="c-data" x="150" y="110" width="60" height="36"/>
+          <rect class="c-data" x="210" y="110" width="60" height="36"/>
+          <rect class="c-data" x="270" y="110" width="60" height="36"/>
+          <rect class="c-off" x="330" y="110" width="60" height="36"/>
+          <rect class="c-off" x="390" y="110" width="60" height="36"/>
+          <text class="t-mono t-b" x="180" y="133" text-anchor="middle">A</text>
+          <text class="t-mono t-b" x="240" y="133" text-anchor="middle">C</text>
+          <text class="t-mono t-b" x="300" y="133" text-anchor="middle">E</text>
+          <text class="t-mono t-muted" x="360" y="133" text-anchor="middle">?</text>
+          <text class="t-mono t-muted" x="420" y="133" text-anchor="middle">?</text>
+          <path class="ln" d="M300,68 L245,108" marker-end="url(#ah-4c-1)"/>
+          <path class="ln" d="M420,68 L305,108" marker-end="url(#ah-4c-1)"/>
+          <path class="ln-warn" d="M330,150 V176" marker-end="url(#ah-4c-1)"/>
+          <rect class="c-data" x="150" y="180" width="60" height="36"/>
+          <rect class="c-data" x="210" y="180" width="60" height="36"/>
+          <rect class="c-data" x="270" y="180" width="60" height="36"/>
+          <text class="t-mono t-b" x="180" y="203" text-anchor="middle">A</text>
+          <text class="t-mono t-b" x="240" y="203" text-anchor="middle">C</text>
+          <text class="t-mono t-b" x="300" y="203" text-anchor="middle">E</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="20" y="53">input</text>
+            <text class="t-s" x="20" y="133">remove_if</text>
+            <text class="t-s" x="20" y="203">erase</text>
+            <text class="t-warn t-s" x="470" y="53">red: culled by LOD</text>
+            <text class="t-s" x="470" y="125">returned iter</text>
+            <text class="t-s" x="470" y="141">points at slot 3</text>
+            <text class="t-muted t-s" x="470" y="203">size 3, capacity kept</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="20" y="53">đầu vào</text>
+            <text class="t-s" x="20" y="133">remove_if</text>
+            <text class="t-s" x="20" y="203">erase</text>
+            <text class="t-warn t-s" x="470" y="53">đỏ: bị LOD loại</text>
+            <text class="t-s" x="470" y="125">iter trả về</text>
+            <text class="t-s" x="470" y="141">trỏ vào ô 3</text>
+            <text class="t-muted t-s" x="470" y="203">size 3, giữ capacity</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.C.1: The erase–remove idiom on five models, two of them culled by LOD. Kept elements move forward once, in order; the tail is cut by erase.</span><span data-lang="vi">Hình 4.C.1: Thành ngữ erase–remove trên năm model, hai trong số đó bị LOD loại. Các phần tử được giữ dời lên một lần, theo thứ tự; phần đuôi bị erase cắt đi.</span></figcaption>
+      </figure>
+
+      <h2 id="tb-find"><span class="sec-num">4.C.4</span><span data-lang="en" class="lang-active ja-fallback">Searching a vector, or remembering the index</span><span data-lang="vi">Tìm trong vector, hay nhớ sẵn chỉ số</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>Node::getIdxOfChild</code> is <code>std::find</code> over the parent’s children (<code>core/scene-graph/Node.cpp:317-324</code>), and <code>setParent</code> calls it every time a node leaves its parent (<code>189</code>). The node stores <code>_siblingIndex</code>, kept up to date by <code>updateSiblingIndex</code> after every removal (<code>199</code>), but <code>setParent</code> overwrites it with 0 at line 184, five lines before the search. So the information the search recomputes was in the node a moment earlier; a fix would read it before line 184. §4.2.2 counted what the search costs when all children leave.</p>
+        <p>Knowing the index does not make removal from a vector O(1), though: <code>erase</code> at index <em>i</em> still shifts the <em>n</em> − <em>i</em> − 1 elements after it, and the stored indices of all of them change. There are three honest choices. Keep the order and accept O(<em>n</em>) per removal, but skip the search and renumber only the tail. Give up the order and swap the last child into the hole, which is O(1) but changes sibling order, which the engine exposes through <code>getSiblingIndex</code> and <code>setSiblingIndex</code>. Or batch: when many children leave at once, clear the vector once instead of erasing one by one; today <code>removeAllChildren</code> calls <code>setParent(nullptr)</code> per child, each with its own find, erase and renumbering, and only then calls <code>clear()</code> (<code>Node.cpp:350-357</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>Node::getIdxOfChild</code> là <code>std::find</code> trên danh sách con của cha (<code>core/scene-graph/Node.cpp:317-324</code>), và <code>setParent</code> gọi nó mỗi khi một node rời cha (<code>189</code>). Node có lưu <code>_siblingIndex</code>, được <code>updateSiblingIndex</code> cập nhật sau mỗi lần gỡ (<code>199</code>), nhưng <code>setParent</code> ghi đè nó bằng 0 ở dòng 184, năm dòng trước phép tìm. Vậy thông tin mà phép tìm tính lại vừa nằm trong node ngay trước đó; một bản sửa sẽ đọc nó trước dòng 184. §4.2.2 đã đếm chi phí của phép tìm khi mọi con cùng rời đi.</p>
+        <p>Tuy vậy, biết chỉ số không làm việc gỡ khỏi vector thành O(1): <code>erase</code> ở chỉ số <em>i</em> vẫn dời <em>n</em> − <em>i</em> − 1 phần tử phía sau, và chỉ số đã lưu của tất cả chúng đều đổi. Có ba lựa chọn thành thật. Giữ thứ tự và chấp nhận O(<em>n</em>) cho mỗi lần gỡ, nhưng bỏ phép tìm và chỉ đánh số lại phần đuôi. Bỏ thứ tự và đưa con cuối vào chỗ trống, O(1) nhưng đổi thứ tự anh em, thứ mà engine lộ ra qua <code>getSiblingIndex</code> và <code>setSiblingIndex</code>. Hoặc gộp: khi nhiều con rời đi cùng lúc, xoá vector một lần thay vì erase từng cái; hiện nay <code>removeAllChildren</code> gọi <code>setParent(nullptr)</code> cho từng con, mỗi lần một phép tìm, một erase và một lần đánh số lại, rồi mới gọi <code>clear()</code> (<code>Node.cpp:350-357</code>).</p>
+      </div>
+
+      <h2 id="tb-async"><span class="sec-num">4.C.5</span><span data-lang="en" class="lang-active ja-fallback">std::async with launch::async</span><span data-lang="vi">std::async với launch::async</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The parallel octree query (Listing 4.A.4, <code>Octree.cpp:259-277</code>) is the only use of <code>std::async</code> in this chapter. Four facts from the standard explain how it behaves:</p>
+        <ul>
+          <li><strong>The policy.</strong> With <code>std::launch::async</code> the task runs “as if in a new thread of execution”. The standard does not require a pool; whether the library reuses threads is up to the implementation. Without an explicit policy the library may also defer the task until <code>get()</code>, which here would make the “parallel” query sequential; the engine passes the policy explicitly, so that cannot happen.</li>
+          <li><strong>The capture.</strong> <code>[=, &amp;frustum]</code> copies <code>i</code>, <code>camera</code> and <code>isShadow</code> into each task, captures <code>this</code> because <code>_children[i]</code> is a member access, and takes <code>frustum</code> by reference. The reference is safe because the function calls <code>get()</code> on every future before it returns, so no task can outlive the frustum.</li>
+          <li><strong>The result.</strong> Each task returns its own <code>std::vector</code> by value, and <code>get()</code> moves it out. No two threads ever write the same container, which is why there is no lock in the function.</li>
+          <li><strong>The destructor.</strong> A future obtained from <code>std::async</code> blocks in its destructor until the task finishes. Futures for missing children are default-constructed and never waited on; the others are already finished when <code>futures</code> goes out of scope.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Truy vấn octree song song (Listing 4.A.4, <code>Octree.cpp:259-277</code>) là nơi duy nhất dùng <code>std::async</code> trong chương này. Bốn sự thật từ chuẩn C++ giải thích nó hành xử ra sao:</p>
+        <ul>
+          <li><strong>Chính sách khởi chạy.</strong> Với <code>std::launch::async</code>, tác vụ chạy “như thể trên một luồng thực thi mới”. Chuẩn không đòi hỏi một pool; việc thư viện có dùng lại luồng hay không là tuỳ cài đặt. Nếu không chỉ rõ chính sách, thư viện còn có thể hoãn tác vụ tới lúc gọi <code>get()</code>, điều ở đây sẽ biến truy vấn “song song” thành tuần tự; engine truyền chính sách một cách tường minh, nên điều đó không thể xảy ra.</li>
+          <li><strong>Phần capture.</strong> <code>[=, &amp;frustum]</code> chép <code>i</code>, <code>camera</code> và <code>isShadow</code> vào mỗi tác vụ, capture <code>this</code> vì <code>_children[i]</code> là một truy cập thành viên, và lấy <code>frustum</code> theo tham chiếu. Tham chiếu ấy an toàn vì hàm gọi <code>get()</code> trên mọi future trước khi trả về, nên không tác vụ nào sống lâu hơn frustum.</li>
+          <li><strong>Kết quả.</strong> Mỗi tác vụ trả về <code>std::vector</code> của riêng nó theo giá trị, và <code>get()</code> chuyển (move) nó ra. Không bao giờ có hai luồng cùng ghi một container, đó là lý do hàm không có khoá nào.</li>
+          <li><strong>Hàm huỷ.</strong> Một future lấy từ <code>std::async</code> chặn trong hàm huỷ cho tới khi tác vụ xong. Các future của những con không tồn tại được tạo mặc định và không bao giờ phải chờ; các future còn lại đều đã xong khi <code>futures</code> ra khỏi phạm vi.</li>
+        </ul>
+      </div>
+
+      <h2 id="tb-abs"><span class="sec-num">4.C.6</span><span data-lang="en" class="lang-active ja-fallback">Why |M| times the extents is the tight box</span><span data-lang="vi">Vì sao |M| nhân nửa kích thước là hộp khít</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>AABB::transformExtentM4</code> (<code>AABB.cpp:160-173</code>, Listing 4.5) replaces the 3×3 part of the matrix by its element-wise absolute value and multiplies the half extents by it. Here is why that gives exactly the axis-aligned box of the transformed box, no larger and no smaller.</p>
+        <p>Let the box have centre <strong>c</strong> and half extents <em>e</em>ₓ, <em>e</em>ᵧ, <em>e</em>_z. Its eight corners are <strong>c</strong> + <em>s</em>ₓ<em>e</em>ₓ<strong>x̂</strong> + <em>s</em>ᵧ<em>e</em>ᵧ<strong>ŷ</strong> + <em>s</em>_z<em>e</em>_z<strong>ẑ</strong> with each sign <em>s</em> = ±1. Apply the matrix M (3×3 part A, translation <strong>t</strong>). The x coordinate of a transformed corner is</p>
+        <p class="formula">(A<strong>c</strong> + <strong>t</strong>)ₓ + <em>s</em>ₓ<em>e</em>ₓA₀₀ + <em>s</em>ᵧ<em>e</em>ᵧA₀₁ + <em>s</em>_z<em>e</em>_zA₀₂</p>
+        <p>The first term is the transformed centre, the same for all corners. Each remaining term can be made positive independently by choosing its sign, so the largest x over the eight corners is the centre plus <em>e</em>ₓ|A₀₀| + <em>e</em>ᵧ|A₀₁| + <em>e</em>_z|A₀₂|, and the smallest is the centre minus the same amount. That amount is the first row of |A| times <em>e</em>. The same holds for y and z. Every bound is reached by a real corner, so the box is tight around the eight transformed corners; and since the transformed box is the convex hull of those corners, it is the tightest axis-aligned box around the transformed box. What it is not is tight around the <em>mesh</em>: it boxes a box (Figure 4.4 showed the 2.25× volume of a 45° turn).</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a rectangle turned by 45°</p>
+          <p>In 2D, half extents (2, 1) and a rotation by 45°: A = [[0.7071, −0.7071], [0.7071, 0.7071]], so |A| = [[0.7071, 0.7071], [0.7071, 0.7071]] and |A|·(2, 1) = (2.1213, 2.1213). Check against the corners: (2, 1) maps to (0.7071, 2.1213), (2, −1) to (2.1213, 0.7071), (−2, 1) to (−2.1213, −0.7071), (−2, −1) to (−0.7071, −2.1213). The largest |x| is 2.1213 and the largest |y| is 2.1213, both reached by a corner, as the proof says.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p><code>AABB::transformExtentM4</code> (<code>AABB.cpp:160-173</code>, Listing 4.5) thay phần 3×3 của ma trận bằng giá trị tuyệt đối từng phần tử rồi nhân nửa kích thước với nó. Đây là lý do việc đó cho ra đúng hộp thẳng trục của hộp sau biến đổi, không lớn hơn và không nhỏ hơn.</p>
+        <p>Cho hộp có tâm <strong>c</strong> và nửa kích thước <em>e</em>ₓ, <em>e</em>ᵧ, <em>e</em>_z. Tám góc của nó là <strong>c</strong> + <em>s</em>ₓ<em>e</em>ₓ<strong>x̂</strong> + <em>s</em>ᵧ<em>e</em>ᵧ<strong>ŷ</strong> + <em>s</em>_z<em>e</em>_z<strong>ẑ</strong> với mỗi dấu <em>s</em> = ±1. Áp ma trận M (phần 3×3 là A, phần tịnh tiến là <strong>t</strong>). Toạ độ x của một góc sau biến đổi là</p>
+        <p class="formula">(A<strong>c</strong> + <strong>t</strong>)ₓ + <em>s</em>ₓ<em>e</em>ₓA₀₀ + <em>s</em>ᵧ<em>e</em>ᵧA₀₁ + <em>s</em>_z<em>e</em>_zA₀₂</p>
+        <p>Số hạng đầu là tâm sau biến đổi, giống nhau cho mọi góc. Mỗi số hạng còn lại có thể được làm cho dương một cách độc lập bằng cách chọn dấu của nó, nên x lớn nhất trên tám góc là tâm cộng <em>e</em>ₓ|A₀₀| + <em>e</em>ᵧ|A₀₁| + <em>e</em>_z|A₀₂|, còn x nhỏ nhất là tâm trừ đúng lượng đó. Lượng ấy là hàng đầu của |A| nhân <em>e</em>. Với y và z cũng vậy. Mọi biên đều đạt được bởi một góc thật, nên hộp khít quanh tám góc sau biến đổi; và vì hộp sau biến đổi là bao lồi của các góc đó, đây là hộp thẳng trục khít nhất quanh hộp sau biến đổi. Điều nó không làm được là khít quanh <em>mesh</em>: nó đóng hộp một cái hộp (Hình 4.4 đã cho thấy thể tích gấp 2,25 lần khi xoay 45°).</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một hình chữ nhật xoay 45°</p>
+          <p>Trong 2D, nửa kích thước (2, 1) và phép xoay 45°: A = [[0,7071, −0,7071], [0,7071, 0,7071]], nên |A| = [[0,7071, 0,7071], [0,7071, 0,7071]] và |A|·(2, 1) = (2,1213, 2,1213). Đối chiếu với các góc: (2, 1) thành (0,7071, 2,1213), (2, −1) thành (2,1213, 0,7071), (−2, 1) thành (−2,1213, −0,7071), (−2, −1) thành (−0,7071, −2,1213). |x| lớn nhất là 2,1213 và |y| lớn nhất là 2,1213, cả hai đều đạt tại một góc, đúng như chứng minh.</p>
+        </div>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 250" role="img" aria-label="A rotated rectangle and its tight axis-aligned box">
+          <path class="ln dash" d="M120,125 H560"/>
+          <path class="ln dash" d="M340,15 V235"/>
+          <rect class="box" x="255" y="40" width="170" height="170"/>
+          <polygon class="c-main" points="368,40 425,97 312,210 255,153"/>
+          <circle class="c-warn" cx="368" cy="40" r="5"/>
+          <circle class="c-warn" cx="425" cy="97" r="5"/>
+          <circle class="c-warn" cx="312" cy="210" r="5"/>
+          <circle class="c-warn" cx="255" cy="153" r="5"/>
+          <text class="t-mono t-s" x="372" y="30">(0.71, 2.12)</text>
+          <text class="t-mono t-s" x="432" y="98">(2.12, 0.71)</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="440" y="190">box from |A|·e:</text>
+            <text class="t-s" x="440" y="206">half extents (2.12, 2.12)</text>
+            <text class="t-s" x="20" y="60">rectangle with half</text>
+            <text class="t-s" x="20" y="76">extents (2, 1), turned 45°</text>
+            <text class="t-muted t-s" x="20" y="200">each side of the box</text>
+            <text class="t-muted t-s" x="20" y="216">touches one corner (red)</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="440" y="190">hộp từ |A|·e:</text>
+            <text class="t-s" x="440" y="206">nửa kích thước (2,12, 2,12)</text>
+            <text class="t-s" x="20" y="60">hình chữ nhật nửa kích</text>
+            <text class="t-s" x="20" y="76">thước (2, 1), xoay 45°</text>
+            <text class="t-muted t-s" x="20" y="200">mỗi cạnh hộp chạm</text>
+            <text class="t-muted t-s" x="20" y="216">đúng một góc (đỏ)</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.C.2: The worked example drawn to scale (40 px per unit). Every side of the box from |A|·e touches a corner of the turned rectangle, so no smaller axis-aligned box contains it.</span><span data-lang="vi">Hình 4.C.2: Ví dụ cụ thể vẽ theo tỉ lệ (40 px mỗi đơn vị). Mỗi cạnh của hộp tính từ |A|·e chạm một góc của hình chữ nhật đã xoay, nên không có hộp thẳng trục nào nhỏ hơn chứa được nó.</span></figcaption>
+      </figure>
+
+      <h2 id="tb-planes"><span class="sec-num">4.C.7</span><span data-lang="en" class="lang-active ja-fallback">Six planes from one matrix</span><span data-lang="vi">Sáu mặt phẳng từ một ma trận</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>Frustum::update</code> (<code>Frustum.cpp:112-136</code>, Listing 4.6) reads the planes straight out of the view-projection matrix; the method is usually credited to Gribb and Hartmann. Write the matrix rows as <strong>r</strong>₀…<strong>r</strong>₃ (with Cocos’s column-major storage, row <em>i</em> is <code>m[i], m[4+i], m[8+i], m[12+i]</code>). A world point <strong>p</strong> = (x, y, z, 1) goes to clip space as x_c = <strong>r</strong>₀·<strong>p</strong>, y_c = <strong>r</strong>₁·<strong>p</strong>, z_c = <strong>r</strong>₂·<strong>p</strong>, w_c = <strong>r</strong>₃·<strong>p</strong>, and it is inside the view volume when −w_c ≤ x_c ≤ w_c, and likewise for y and z. The code always uses this GL rule for z, also on APIs whose clip depth starts at 0; §4.5.1 showed that this puts the extracted near plane behind the real one there. Each of the six inequalities is linear in <strong>p</strong>:</p>
+        <p class="formula">x_c ≥ −w_c ⇔ (<strong>r</strong>₃ + <strong>r</strong>₀)·<strong>p</strong> ≥ 0 &nbsp;(left) &nbsp;&nbsp; x_c ≤ w_c ⇔ (<strong>r</strong>₃ − <strong>r</strong>₀)·<strong>p</strong> ≥ 0 &nbsp;(right)</p>
+        <p>The first three components of <strong>r</strong>₃ ± <strong>r</strong>ᵢ are the plane normal, pointing inside, and the fourth is the constant term; the code stores its negation as <code>d</code>, so “inside” reads <strong>n</strong>·<strong>p</strong> ≥ <em>d</em>, which is the convention <code>aabbPlane</code> tests. The loop at lines 132-136 then divides each plane by the length of its normal, so that <strong>n</strong>·<strong>p</strong> − <em>d</em> is a true distance, which the box test needs because it compares it with the projected radius <em>r</em>.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the left plane of a 90° camera</p>
+          <p>Take a GL-style perspective with a 90° vertical field of view, aspect 1, near 1, far 1000, and a camera at the origin looking down −z (view = identity). Then <strong>r</strong>₀ = (1, 0, 0, 0), because cot 45° = 1, and <strong>r</strong>₃ = (0, 0, −1, 0). Left plane: <strong>r</strong>₃ + <strong>r</strong>₀ = (1, 0, −1, 0), so <strong>n</strong> = (1, 0, −1), <em>d</em> = −0 = 0; after normalising, <strong>n</strong> = (0.7071, 0, −0.7071), <em>d</em> = 0. That is the plane of §4.5.2’s worked example. A point 10 units ahead, (−10, 0, −10), gives <strong>n</strong>·<strong>p</strong> = −7.071 + 7.071 = 0: exactly on the left edge, as a 45° half-angle requires. The point (−11, 0, −10) gives −0.707 &lt; 0: outside.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p><code>Frustum::update</code> (<code>Frustum.cpp:112-136</code>, Listing 4.6) đọc các mặt phẳng thẳng từ ma trận view-projection; phương pháp này thường được ghi công cho Gribb và Hartmann. Viết các hàng của ma trận là <strong>r</strong>₀…<strong>r</strong>₃ (với cách lưu theo cột của Cocos, hàng <em>i</em> là <code>m[i], m[4+i], m[8+i], m[12+i]</code>). Một điểm thế giới <strong>p</strong> = (x, y, z, 1) đi vào không gian clip thành x_c = <strong>r</strong>₀·<strong>p</strong>, y_c = <strong>r</strong>₁·<strong>p</strong>, z_c = <strong>r</strong>₂·<strong>p</strong>, w_c = <strong>r</strong>₃·<strong>p</strong>, và nó nằm trong khối nhìn khi −w_c ≤ x_c ≤ w_c, và tương tự với y và z. Mã luôn dùng quy tắc GL này cho z, kể cả trên các API có độ sâu clip bắt đầu từ 0; §4.5.1 đã cho thấy điều đó đặt mặt near rút ra nằm sau mặt near thật ở đó. Mỗi bất đẳng thức trong sáu cái đều tuyến tính theo <strong>p</strong>:</p>
+        <p class="formula">x_c ≥ −w_c ⇔ (<strong>r</strong>₃ + <strong>r</strong>₀)·<strong>p</strong> ≥ 0 &nbsp;(trái) &nbsp;&nbsp; x_c ≤ w_c ⇔ (<strong>r</strong>₃ − <strong>r</strong>₀)·<strong>p</strong> ≥ 0 &nbsp;(phải)</p>
+        <p>Ba thành phần đầu của <strong>r</strong>₃ ± <strong>r</strong>ᵢ là pháp tuyến của mặt phẳng, hướng vào trong, và thành phần thứ tư là số hạng hằng; mã lưu số đối của nó làm <code>d</code>, nên “ở trong” đọc là <strong>n</strong>·<strong>p</strong> ≥ <em>d</em>, đúng quy ước mà <code>aabbPlane</code> kiểm tra. Vòng lặp ở dòng 132-136 sau đó chia mỗi mặt phẳng cho độ dài pháp tuyến, để <strong>n</strong>·<strong>p</strong> − <em>d</em> là một khoảng cách thật, điều mà phép thử hộp cần vì nó so sánh giá trị đó với bán kính chiếu <em>r</em>.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: mặt trái của một camera 90°</p>
+          <p>Lấy một phép chiếu phối cảnh kiểu GL với góc nhìn dọc 90°, tỉ lệ khung 1, near 1, far 1000, và camera ở gốc toạ độ nhìn theo −z (view = đơn vị). Khi đó <strong>r</strong>₀ = (1, 0, 0, 0), vì cot 45° = 1, và <strong>r</strong>₃ = (0, 0, −1, 0). Mặt trái: <strong>r</strong>₃ + <strong>r</strong>₀ = (1, 0, −1, 0), nên <strong>n</strong> = (1, 0, −1), <em>d</em> = −0 = 0; sau khi chuẩn hoá, <strong>n</strong> = (0,7071, 0, −0,7071), <em>d</em> = 0. Đó chính là mặt phẳng trong ví dụ ở §4.5.2. Một điểm ở phía trước 10 đơn vị, (−10, 0, −10), cho <strong>n</strong>·<strong>p</strong> = −7,071 + 7,071 = 0: nằm đúng trên mép trái, như nửa góc 45° đòi hỏi. Điểm (−11, 0, −10) cho −0,707 &lt; 0: ở ngoài.</p>
+        </div>
+      </div>
+
+      <h2 id="tb-float"><span class="sec-num">4.C.8</span><span data-lang="en" class="lang-active ja-fallback">Comparing floats</span><span data-lang="vi">So sánh số thực dấu phẩy động</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="fn-card">
+          <p class="fn-sig">inline bool math::isEqualF(float lhs, float rhs, float precision = 0.000001F)</p>
+          <p class="fn-ctx"><b>File:</b> <code>math/Math.h:68-71</code> · <b>Thread:</b> any (pure function) · <b>Called by:</b> <code>Vec3::approxEquals</code> (<code>math/Vec3.h:617-619</code>), once per component; for example by <code>Model::updateSHUBOs</code> (<code>scene/Model.cpp:420-424</code>) to skip recomputing light-probe coefficients when the model’s bounds centre has not moved (outside editor builds: <code>#if !CC_EDITOR</code>, line 421).</p>
+          <dl>
+            <dt>lhs, rhs</dt><dd>The two values. If either is infinite the result is <code>false</code>, even for two equal infinities; if either is NaN, the comparison inside is false, so the result is <code>false</code>.</dd>
+            <dt>precision</dt><dd>Tolerance factor: relative above 1, absolute below. <code>Vec3::approxEquals</code> defaults it to <code>CC_FLOAT_CMP_PRECISION</code> = 0.00001 (<code>Math.h:56</code>); <code>updateSHUBOs</code> passes <code>math::EPSILON</code>, which is <code>std::numeric_limits&lt;float&gt;::epsilon()</code> ≈ 1.19 × 10⁻⁷ (<code>math/Math.cpp:45</code>).</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">inline bool math::isEqualF(float lhs, float rhs, float precision = 0.000001F)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>math/Math.h:68-71</code> · <b>Luồng:</b> bất kỳ (hàm thuần) · <b>Được gọi bởi:</b> <code>Vec3::approxEquals</code> (<code>math/Vec3.h:617-619</code>), mỗi thành phần một lần; chẳng hạn bởi <code>Model::updateSHUBOs</code> (<code>scene/Model.cpp:420-424</code>) để bỏ qua việc tính lại hệ số light probe khi tâm hộp bao của model chưa di chuyển (ngoài bản editor: <code>#if !CC_EDITOR</code>, dòng 421).</p>
+          <dl>
+            <dt>lhs, rhs</dt><dd>Hai giá trị. Nếu một trong hai là vô cực, kết quả là <code>false</code>, kể cả với hai vô cực bằng nhau; nếu một trong hai là NaN, phép so sánh bên trong cho false, nên kết quả là <code>false</code>.</dd>
+            <dt>precision</dt><dd>Hệ số dung sai: tương đối khi trên 1, tuyệt đối khi dưới 1. <code>Vec3::approxEquals</code> mặc định nó bằng <code>CC_FLOAT_CMP_PRECISION</code> = 0,00001 (<code>Math.h:56</code>); <code>updateSHUBOs</code> truyền <code>math::EPSILON</code>, tức <code>std::numeric_limits&lt;float&gt;::epsilon()</code> ≈ 1,19 × 10⁻⁷ (<code>math/Math.cpp:45</code>).</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>inline bool isEqualF(float lhs, float rhs,
+                     float precision = 0.000001F) {
+    const bool hasInf = std::isinf(lhs) || std::isinf(rhs);
+    return !hasInf &amp;&amp;
+           (std::fabs(lhs - rhs) &lt;=
+            (std::fmax(std::fmax(std::fabs(lhs), std::fabs(rhs)), 1.0F)
+             * precision));
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>inline bool isEqualF(float lhs, float rhs,
+                     float precision = 0.000001F) {
+    const bool hasInf = std::isinf(lhs) || std::isinf(rhs);
+    return !hasInf &amp;&amp;
+           (std::fabs(lhs - rhs) &lt;=
+            (std::fmax(std::fmax(std::fabs(lhs), std::fabs(rhs)), 1.0F)
+             * precision));
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.C.4: Approximate float equality (math/Math.h:68-71)</span><span data-lang="vi">Listing 4.C.4: So sánh bằng xấp xỉ cho số thực (math/Math.h:68-71)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The tolerance is <em>relative</em> above 1 and <em>absolute</em> below it: <code>max(|a|, |b|, 1) × precision</code>. That is the right shape for world coordinates. A fixed absolute epsilon is too strict far from the origin, where neighbouring floats are far apart, and a purely relative one is too strict near zero.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: how many floats apart is “equal”?</p>
+          <p>The gap between neighbouring floats (one ulp) is 1.19 × 10⁻⁷ at 1.0 and 6.10 × 10⁻⁵ at 1,000.</p>
+          <ul>
+            <li>With the default precision 10⁻⁶: at 1.0 the tolerance is 10⁻⁶, about 8 ulps; at 1,000 it is 10⁻³, about 16 ulps. Roughly constant in ulps, which is the point of a relative tolerance.</li>
+            <li>With <code>math::EPSILON</code>, as in <code>updateSHUBOs</code>: at 1,000 the tolerance is 1,000 × 1.19 × 10⁻⁷ = 1.19 × 10⁻⁴, about 2 ulps. So, for coordinates of magnitude 1 or more, the check skips the light-probe update only when the centre has not moved by more than about two representable steps; any real motion recomputes. Below 1 the tolerance is the absolute 1.19 × 10⁻⁷, which near 0.001 is about 1,000 ulps, still far smaller than any visible motion.</li>
+          </ul>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Dung sai là <em>tương đối</em> khi trên 1 và <em>tuyệt đối</em> khi dưới 1: <code>max(|a|, |b|, 1) × precision</code>. Đó là hình dạng đúng cho toạ độ thế giới. Một epsilon tuyệt đối cố định thì quá chặt ở xa gốc toạ độ, nơi các số thực liền kề cách nhau xa, còn một epsilon thuần tương đối thì quá chặt gần số không.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: “bằng nhau” là cách nhau bao nhiêu số thực?</p>
+          <p>Khoảng cách giữa hai số thực liền kề (một ulp) là 1,19 × 10⁻⁷ tại 1,0 và 6,10 × 10⁻⁵ tại 1.000.</p>
+          <ul>
+            <li>Với độ chính xác mặc định 10⁻⁶: tại 1,0 dung sai là 10⁻⁶, khoảng 8 ulp; tại 1.000 là 10⁻³, khoảng 16 ulp. Gần như không đổi khi đo bằng ulp, đó chính là ý nghĩa của dung sai tương đối.</li>
+            <li>Với <code>math::EPSILON</code>, như trong <code>updateSHUBOs</code>: tại 1.000 dung sai là 1.000 × 1,19 × 10⁻⁷ = 1,19 × 10⁻⁴, khoảng 2 ulp. Vậy, với toạ độ có độ lớn từ 1 trở lên, phép kiểm tra chỉ bỏ qua việc cập nhật light probe khi tâm chưa dịch quá chừng hai bước biểu diễn được; mọi chuyển động thật đều dẫn tới tính lại. Dưới 1, dung sai là giá trị tuyệt đối 1,19 × 10⁻⁷, gần 0,001 thì vào khoảng 1.000 ulp, vẫn nhỏ hơn nhiều so với bất kỳ chuyển động nào nhìn thấy được.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h2 id="tb-summary"><span class="sec-num">4.C.9</span><span data-lang="en" class="lang-active ja-fallback">The conditions, in one list</span><span data-lang="vi">Các điều kiện, gom trong một danh sách</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><code>std::sort</code>: a strict weak ordering (no NaN keys), and no expectation of stability; add a tie-breaker if order among equals matters.</li>
+          <li>Bit packing: the most important field highest, every field bounded by its slot, and an assertion where the bound is not obvious.</li>
+          <li><code>std::all_of</code>: short-circuits, so put the most selective test first.</li>
+          <li><code>std::remove_if</code>: moves, does not erase; always pair it with <code>erase</code>.</li>
+          <li><code>std::find</code> on a vector: O(<em>n</em>); if the index is already stored, use it, and remember that erase still shifts the tail.</li>
+          <li><code>std::async</code>: pass <code>std::launch::async</code> explicitly, give each task its own output, and know that the standard promises a thread, not a pool.</li>
+          <li><code>|A|·e</code>: exact for the box of a box; not a bound on the mesh inside.</li>
+          <li>Plane extraction: normalise the planes before comparing distances.</li>
+          <li><code>isEqualF</code>: relative above 1, absolute below; the precision argument decides how many ulps count as equal.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><code>std::sort</code>: một thứ tự yếu chặt (không có khoá NaN), và đừng mong nó ổn định; thêm một khoá phân xử nếu thứ tự giữa các phần tử bằng nhau là quan trọng.</li>
+          <li>Đóng gói bit: trường quan trọng nhất ở cao nhất, mọi trường bị chặn bởi ô của nó, và một assertion ở chỗ biên không hiển nhiên.</li>
+          <li><code>std::all_of</code>: dừng sớm, nên đặt phép thử loại được nhiều nhất lên trước.</li>
+          <li><code>std::remove_if</code>: dời chứ không xoá; luôn đi kèm <code>erase</code>.</li>
+          <li><code>std::find</code> trên vector: O(<em>n</em>); nếu chỉ số đã được lưu thì hãy dùng nó, và nhớ rằng erase vẫn dời phần đuôi.</li>
+          <li><code>std::async</code>: truyền <code>std::launch::async</code> một cách tường minh, cho mỗi tác vụ đầu ra riêng, và biết rằng chuẩn hứa một luồng chứ không hứa một pool.</li>
+          <li><code>|A|·e</code>: chính xác cho hộp của một hộp; không phải biên của mesh bên trong.</li>
+          <li>Trích mặt phẳng: chuẩn hoá các mặt phẳng trước khi so sánh khoảng cách.</li>
+          <li><code>isEqualF</code>: tương đối khi trên 1, tuyệt đối khi dưới 1; tham số precision quyết định bao nhiêu ulp được tính là bằng nhau.</li>
+        </ul>
+      </div>

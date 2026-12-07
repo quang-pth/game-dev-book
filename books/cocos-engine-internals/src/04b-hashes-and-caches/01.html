@@ -1,0 +1,501 @@
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A hash is a fingerprint: a short number computed from a larger object, cheap to compare and cheap to put in a table. The frame of Chapter 4 leans on fingerprints in three places: the map that asks each culling question once (§4.5.4), the 32-bit sort key (§4.6.1), and the cache that turns render state into a pipeline state object (§4.7). This appendix opens the machinery behind them: the containers the engine uses, the function that mixes values into a hash, the hashes that the renderer keeps on its objects, and the one question that separates a safe hash table from an unsafe one: <em>when is a 32-bit number allowed to stand for an object?</em> It ends with the caches that only ever grow.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một hash là một dấu vân tay: một con số ngắn tính từ một đối tượng lớn hơn, rẻ để so sánh và rẻ để đặt vào một bảng. Khung hình của Chương 4 dựa vào dấu vân tay ở ba chỗ: bảng map hỏi mỗi câu hỏi culling một lần (§4.5.4), khoá sắp xếp 32 bit (§4.6.1), và cache biến trạng thái render thành một pipeline state object (§4.7). Phụ lục này mở bộ máy đứng sau chúng: các container mà engine dùng, hàm trộn các giá trị thành một hash, các hash mà renderer giữ trên đối tượng của nó, và câu hỏi duy nhất phân biệt một bảng hash an toàn với một bảng không an toàn: <em>khi nào một con số 32 bit được phép đại diện cho một đối tượng?</em> Phụ lục kết thúc với những cache chỉ có lớn lên.</p>
+      </div>
+
+      <h2 id="hc-containers"><span class="sec-num">4.B.1</span><span data-lang="en" class="lang-active ja-fallback">The ccstd containers</span><span data-lang="vi">Các container ccstd</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Every container in this chapter is spelled <code>ccstd::…</code>. The prefix hides no new data structure. <code>ccstd::vector</code> and <code>ccstd::unordered_map</code> are the standard ones, brought into the namespace with <code>using</code>. The <code>ccstd::pmr::</code> versions are the same standard templates with one argument changed: the allocator is Boost’s <code>polymorphic_allocator</code>, which forwards every allocation to a <code>memory_resource</code> object chosen when the container is constructed. The default hash of the <code>pmr</code> maps is <code>ccstd::hash</code>, a copy of Boost’s hash library (<code>unordered_map.h:40</code>); the plain <code>ccstd::unordered_map</code> is <code>std::unordered_map</code> and so hashes with <code>std::hash</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mọi container trong chương này đều viết là <code>ccstd::…</code>. Tiền tố ấy không giấu cấu trúc dữ liệu mới nào. <code>ccstd::vector</code> và <code>ccstd::unordered_map</code> là các container chuẩn, đưa vào namespace bằng <code>using</code>. Các bản <code>ccstd::pmr::</code> là chính các template chuẩn đó với một tham số được đổi: allocator là <code>polymorphic_allocator</code> của Boost, chuyển mọi lần cấp phát tới một đối tượng <code>memory_resource</code> được chọn lúc container được tạo. Hash mặc định của các map <code>pmr</code> là <code>ccstd::hash</code>, một bản sao thư viện hash của Boost (<code>unordered_map.h:40</code>); còn <code>ccstd::unordered_map</code> thường chính là <code>std::unordered_map</code> nên hash bằng <code>std::hash</code>.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>namespace ccstd {
+using std::unordered_map;
+using std::unordered_multimap;
+
+namespace pmr {
+template &lt;
+    class Key,
+    class T,
+    class Hash = ccstd::hash&lt;Key&gt;,
+    class Pred = std::equal_to&lt;Key&gt;&gt;
+using unordered_map = std::unordered_map&lt;Key, T, Hash, Pred,
+    boost::container::pmr::polymorphic_allocator&lt;
+        std::pair&lt;const Key, T&gt;&gt;&gt;;
+// ... (unordered_multimap, the same way)
+} // namespace pmr
+} // namespace ccstd</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>namespace ccstd {
+using std::unordered_map;
+using std::unordered_multimap;
+
+namespace pmr {
+template &lt;
+    class Key,
+    class T,
+    class Hash = ccstd::hash&lt;Key&gt;,
+    class Pred = std::equal_to&lt;Key&gt;&gt;
+using unordered_map = std::unordered_map&lt;Key, T, Hash, Pred,
+    boost::container::pmr::polymorphic_allocator&lt;
+        std::pair&lt;const Key, T&gt;&gt;&gt;;
+// ... (unordered_multimap, cũng như vậy)
+} // namespace pmr
+} // namespace ccstd</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.B.1: What ccstd::unordered_map really is (base/std/container/unordered_map.h:32-51; vector.h:31-35 does the same for vector)</span><span data-lang="vi">Listing 4.B.1: ccstd::unordered_map thật ra là gì (base/std/container/unordered_map.h:32-51; vector.h:31-35 làm y hệt cho vector)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>So the costs you know from the standard library apply unchanged: <code>std::unordered_map</code> is a node-based table, one heap node per entry, and a lookup is a hash, a bucket index and then <code>Pred</code> on each node in the bucket until one matches. Keep that last step in mind, because it is what §4.B.4 is about: the table never trusts the hash alone. It uses the hash to find a short list and the equality predicate to decide. A table is only as correct as its <code>Pred</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Vậy những chi phí bạn đã biết từ thư viện chuẩn áp dụng nguyên vẹn: <code>std::unordered_map</code> là một bảng dựa trên node, mỗi phần tử một node trên heap, và một lần tra cứu gồm một phép hash, một chỉ số bucket rồi <code>Pred</code> trên từng node trong bucket cho tới khi một node khớp. Hãy nhớ bước cuối này, vì §4.B.4 nói về nó: bảng không bao giờ tin vào riêng hash. Nó dùng hash để tìm một danh sách ngắn và dùng vị từ so sánh bằng để quyết định. Một bảng chỉ đúng tới mức <code>Pred</code> của nó đúng.</p>
+      </div>
+
+      <h2 id="hc-combine"><span class="sec-num">4.B.2</span><span data-lang="en" class="lang-active ja-fallback">Mixing values: hash_combine</span><span data-lang="vi">Trộn các giá trị: hash_combine</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;class T&gt; void ccstd::hash_combine(hash_t &amp;seed, T const &amp;v)</p>
+          <p class="fn-ctx"><b>File:</b> <code>base/std/hash/hash.h:420-425</code>, mixer at <code>324-341</code> · <b>Thread:</b> any (pure function) · <b>Called by:</b> every hash in this appendix: the pass hash, the input-assembler and render-pass hashes, the generated <code>hash&lt;FrustumCullingKey&gt;</code>.</p>
+          <dl>
+            <dt>seed</dt><dd>The running hash, updated in place. <code>hash_t</code> is <code>std::uint32_t</code> on every platform (<code>base/std/hash/hash_fwd.hpp:23</code>), so the 32-bit mixer below is the one compiled, also in 64-bit builds.</dd>
+            <dt>v</dt><dd>The next value. It is first reduced to a <code>hash_t</code> by <code>ccstd::hash&lt;T&gt;</code>: <code>bool</code>, characters, integers and enums by a plain cast (<code>hash.h:145-177</code>, <code>366-370</code>, <code>384-389</code>), pointers as shown in Listing 4.B.3.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">template &lt;class T&gt; void ccstd::hash_combine(hash_t &amp;seed, T const &amp;v)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>base/std/hash/hash.h:420-425</code>, bộ trộn ở <code>324-341</code> · <b>Luồng:</b> bất kỳ (hàm thuần) · <b>Được gọi bởi:</b> mọi hash trong phụ lục này: hash của pass, hash của input assembler và render pass, <code>hash&lt;FrustumCullingKey&gt;</code> được sinh tự động.</p>
+          <dl>
+            <dt>seed</dt><dd>Hash đang tích luỹ, được cập nhật tại chỗ. <code>hash_t</code> là <code>std::uint32_t</code> trên mọi nền tảng (<code>base/std/hash/hash_fwd.hpp:23</code>), nên bộ trộn 32 bit bên dưới là bản được biên dịch, kể cả trong bản build 64 bit.</dd>
+            <dt>v</dt><dd>Giá trị kế tiếp. Trước hết nó được thu về một <code>hash_t</code> bởi <code>ccstd::hash&lt;T&gt;</code>: <code>bool</code>, ký tự, số nguyên và enum bằng một phép ép kiểu đơn giản (<code>hash.h:145-177</code>, <code>366-370</code>, <code>384-389</code>), con trỏ như trong Listing 4.B.3.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>template&lt;&gt; struct hash_combine_impl&lt;32&gt;
+{
+    inline static std::uint32_t fn(std::uint32_t h1, std::uint32_t k1)
+    {
+        const std::uint32_t c1 = 0xcc9e2d51;
+        const std::uint32_t c2 = 0x1b873593;
+
+        k1 *= c1;
+        k1 = CCSTD_FUNCTIONAL_HASH_ROTL32(k1,15);
+        k1 *= c2;
+
+        h1 ^= k1;
+        h1 = CCSTD_FUNCTIONAL_HASH_ROTL32(h1,13);
+        h1 = h1*5+0xe6546b64;
+
+        return h1;
+    }
+};
+// ...
+template &lt;class T&gt;
+inline void hash_combine(hash_t&amp; seed, T const&amp; v)
+{
+    ccstd::hash&lt;T&gt; hasher;
+    seed = ccstd::hash_detail::hash_combine_impl&lt;
+        sizeof(hash_t) * CHAR_BIT&gt;::fn(seed, hasher(v));
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>template&lt;&gt; struct hash_combine_impl&lt;32&gt;
+{
+    inline static std::uint32_t fn(std::uint32_t h1, std::uint32_t k1)
+    {
+        const std::uint32_t c1 = 0xcc9e2d51;
+        const std::uint32_t c2 = 0x1b873593;
+
+        k1 *= c1;
+        k1 = CCSTD_FUNCTIONAL_HASH_ROTL32(k1,15);
+        k1 *= c2;
+
+        h1 ^= k1;
+        h1 = CCSTD_FUNCTIONAL_HASH_ROTL32(h1,13);
+        h1 = h1*5+0xe6546b64;
+
+        return h1;
+    }
+};
+// ...
+template &lt;class T&gt;
+inline void hash_combine(hash_t&amp; seed, T const&amp; v)
+{
+    ccstd::hash&lt;T&gt; hasher;
+    seed = ccstd::hash_detail::hash_combine_impl&lt;
+        sizeof(hash_t) * CHAR_BIT&gt;::fn(seed, hasher(v));
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.B.2: The 32-bit mixer and hash_combine (base/std/hash/hash.h:324-341, 420-425)</span><span data-lang="vi">Listing 4.B.2: Bộ trộn 32 bit và hash_combine (base/std/hash/hash.h:324-341, 420-425)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The constants are those of one block step of MurmurHash3’s 32-bit variant: multiply the new value by <code>c1</code>, rotate it by 15, multiply by <code>c2</code>, fold it into the running hash with XOR, rotate that by 13, then multiply by 5 and add <code>0xe6546b64</code>. The multiplications spread each input bit over many output bits; the rotations move high bits down so that the next multiplication can spread them again. MurmurHash3 also has a finalisation step; it is not part of this function.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: two values, two orders</p>
+          <p>Start from <code>seed = 0</code> and combine the integer 1. All arithmetic is modulo 2³²:</p>
+          <ul>
+            <li><code>k1 = 1 × 0xcc9e2d51 = 0xcc9e2d51</code>; rotated left by 15: <code>0x16a8e64f</code>; × <code>0x1b873593</code>: <code>0xc3539a5d</code>.</li>
+            <li><code>h1 = 0 ^ 0xc3539a5d = 0xc3539a5d</code>; rotated left by 13: <code>0x734bb86a</code>; × 5 + <code>0xe6546b64</code>: <strong><code>0x26cf0576</code></strong>.</li>
+          </ul>
+          <p>Combining 2 next gives <code>0x95746b8e</code>. In the other order, 2 then 1, the steps give <code>0x77493ecb</code> and then <code>0x8d329bf3</code>. The two results differ, so <code>hash_combine</code> remembers order: {camera A, light B} and {camera B, light A} get different fingerprints. Plain XOR does not: <code>1 ^ 2</code> and <code>2 ^ 1</code> are both 3, and <code>x ^ x</code> is 0 for any <code>x</code>. Keep these two properties in mind for §4.B.3, where the renderer uses both operators.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Các hằng số là của một bước xử lý khối trong biến thể 32 bit của MurmurHash3: nhân giá trị mới với <code>c1</code>, xoay 15 bit, nhân với <code>c2</code>, gộp vào hash đang tích luỹ bằng XOR, xoay kết quả 13 bit, rồi nhân 5 và cộng <code>0xe6546b64</code>. Các phép nhân rải mỗi bit đầu vào ra nhiều bit đầu ra; các phép xoay đưa bit cao xuống thấp để phép nhân kế tiếp có thể rải chúng thêm lần nữa. MurmurHash3 còn có một bước kết thúc; bước đó không nằm trong hàm này.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: hai giá trị, hai thứ tự</p>
+          <p>Bắt đầu từ <code>seed = 0</code> và trộn số nguyên 1. Mọi phép tính đều modulo 2³²:</p>
+          <ul>
+            <li><code>k1 = 1 × 0xcc9e2d51 = 0xcc9e2d51</code>; xoay trái 15 bit: <code>0x16a8e64f</code>; × <code>0x1b873593</code>: <code>0xc3539a5d</code>.</li>
+            <li><code>h1 = 0 ^ 0xc3539a5d = 0xc3539a5d</code>; xoay trái 13 bit: <code>0x734bb86a</code>; × 5 + <code>0xe6546b64</code>: <strong><code>0x26cf0576</code></strong>.</li>
+          </ul>
+          <p>Trộn tiếp số 2 cho <code>0x95746b8e</code>. Theo thứ tự ngược lại, 2 rồi 1, các bước cho <code>0x77493ecb</code> rồi <code>0x8d329bf3</code>. Hai kết quả khác nhau, nên <code>hash_combine</code> nhớ thứ tự: {camera A, đèn B} và {camera B, đèn A} nhận hai dấu vân tay khác nhau. XOR thuần thì không: <code>1 ^ 2</code> và <code>2 ^ 1</code> đều là 3, và <code>x ^ x</code> bằng 0 với mọi <code>x</code>. Hãy nhớ hai tính chất này cho §4.B.3, nơi renderer dùng cả hai phép toán.</p>
+        </div>
+      </div>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Pointers are the other common input, because many keys in the render graph are “this camera, this light”. Their hash is short:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Con trỏ là loại đầu vào phổ biến còn lại, vì nhiều khoá trong render graph là “camera này, đèn này”. Hash của chúng ngắn gọn:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>template &lt;class T&gt; hash_t hash_value(T* const&amp; v)
+{
+    // ... (OpenVMS branch)
+    hash_t x = static_cast&lt;hash_t&gt;(
+       reinterpret_cast&lt;std::ptrdiff_t&gt;(v));
+    return x + (x &gt;&gt; 3);
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>template &lt;class T&gt; hash_t hash_value(T* const&amp; v)
+{
+    // ... (nhánh OpenVMS)
+    hash_t x = static_cast&lt;hash_t&gt;(
+       reinterpret_cast&lt;std::ptrdiff_t&gt;(v));
+    return x + (x &gt;&gt; 3);
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.B.3: Hashing a pointer; ccstd::hash&lt;T*&gt; calls this (base/std/hash/hash.h:393-408, 707-713)</span><span data-lang="vi">Listing 4.B.3: Hash một con trỏ; ccstd::hash&lt;T*&gt; gọi hàm này (base/std/hash/hash.h:393-408, 707-713)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>On a 64-bit build the cast to <code>hash_t</code> keeps only the low 32 bits of the address. Two objects at <code>0x0000'0001'0000'1000</code> and <code>0x0000'0002'0000'1000</code> both become <code>x = 0x1000</code> and hash to <code>0x1000 + 0x200 = 0x1200</code>. Objects 4 GiB apart are rare in a game, and in a table with a full equality predicate a collision only costs one extra comparison. Whether a collision is harmless is decided by the table, not by the hash, and that is the subject of §4.B.4.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trên bản build 64 bit, phép ép sang <code>hash_t</code> chỉ giữ 32 bit thấp của địa chỉ. Hai đối tượng ở <code>0x0000'0001'0000'1000</code> và <code>0x0000'0002'0000'1000</code> đều thành <code>x = 0x1000</code> và có hash <code>0x1000 + 0x200 = 0x1200</code>. Hai đối tượng cách nhau 4 GiB là chuyện hiếm trong game, và trong một bảng có vị từ so sánh bằng đầy đủ, một va chạm chỉ tốn thêm một lần so sánh. Một va chạm có vô hại hay không là do bảng quyết định chứ không phải do hash, và đó là chủ đề của §4.B.4.</p>
+      </div>
+
+      <h2 id="hc-renderer-hashes"><span class="sec-num">4.B.3</span><span data-lang="en" class="lang-active ja-fallback">The hashes the renderer keeps</span><span data-lang="vi">Các hash mà renderer giữ sẵn</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three objects keep a hash in a member: a material pass, at scene level, recomputed whenever the pass is compiled or its states are overridden; and, at GFX level, an input assembler and a render pass, each hashed once in <code>initialize</code>. A shader also stores a hash from its creation info (<code>GFXShader.cpp:49</code>), but the PSO cache does not use it; it takes the shader’s <code>typedID</code>, a per-class counter (§4.7). The cache reads the four numbers every time it is asked, so a lookup costs four member reads, three XORs and the map lookup, and the expensive part, hashing the state, happens only when an object is built or changed.</p>
+        <div class="fn-card">
+          <p class="fn-sig">static ccstd::hash_t scene::Pass::getPassHash(Pass *pass)</p>
+          <p class="fn-ctx"><b>File:</b> <code>scene/Pass.cpp:134-153</code> · <b>Thread:</b> main · <b>Called by:</b> <code>Pass::tryCompile</code> at its end (<code>Pass.cpp:469</code>) <code>Pass::updatePassHash</code> (<code>881-883</code>) and <code>PassInstance::onStateChange</code> (<code>PassInstance.cpp:110-113</code>), so whenever a pass’s shader or state is (re)built.</p>
+          <dl>
+            <dt>pass</dt><dd>The pass whose state is hashed. Returns the new hash; the callers store it in <code>_hash</code>.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Ba đối tượng giữ một hash trong một thành viên: một pass của material, ở tầng scene, được tính lại mỗi khi pass được biên dịch hoặc trạng thái của nó bị override; và, ở tầng GFX, một input assembler và một render pass, mỗi cái được hash một lần trong <code>initialize</code>. Shader cũng lưu một hash lấy từ thông tin tạo nó (<code>GFXShader.cpp:49</code>), nhưng cache PSO không dùng hash ấy; nó lấy <code>typedID</code> của shader, một bộ đếm riêng cho từng lớp (§4.7). Cache đọc bốn con số này mỗi lần được hỏi, nên một lần tra tốn bốn lần đọc thành viên, ba phép XOR và lần tra map, còn phần tốn kém, việc hash trạng thái, chỉ xảy ra khi một đối tượng được dựng hoặc thay đổi.</p>
+        <div class="fn-card">
+          <p class="fn-sig">static ccstd::hash_t scene::Pass::getPassHash(Pass *pass)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>scene/Pass.cpp:134-153</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>Pass::tryCompile</code> ở cuối hàm (<code>Pass.cpp:469</code>) <code>Pass::updatePassHash</code> (<code>881-883</code>) và <code>PassInstance::onStateChange</code> (<code>PassInstance.cpp:110-113</code>), tức mỗi khi shader hoặc trạng thái của pass được dựng (lại).</p>
+          <dl>
+            <dt>pass</dt><dd>Pass có trạng thái cần hash. Trả về hash mới; nơi gọi lưu nó vào <code>_hash</code>.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// scene/Pass.h:343-358 (members read by getPassHash)
+gfx::BlendState _blendState{};
+gfx::DepthStencilState _depthStencilState{};
+gfx::RasterizerState _rs{};
+uint32_t _phaseID{0xFFFFFFFF};
+gfx::PrimitiveMode _primitive{gfx::PrimitiveMode::TRIANGLE_LIST};
+gfx::DynamicStateFlagBit _dynamicStates{
+    gfx::DynamicStateFlagBit::NONE};
+ccstd::hash_t _hash{0U};             // the result is stored here</code></pre>
+<pre><code>ccstd::hash_t Pass::getPassHash(Pass *pass) {
+    ccstd::hash_t hashValue{666};
+    ccstd::hash_combine(hashValue, pass-&gt;_primitive);
+    ccstd::hash_combine(hashValue, pass-&gt;_dynamicStates);
+    ccstd::hash_combine(hashValue,
+                        serializeBlendState(pass-&gt;_blendState));
+    ccstd::hash_combine(hashValue,
+        serializeDepthStencilState(pass-&gt;_depthStencilState));
+    ccstd::hash_combine(hashValue,
+                        serializeRasterizerState(pass-&gt;_rs));
+
+    const auto *programLib = render::getProgramLibrary();
+    if (programLib) {
+        const auto &amp;shaderKey = programLib-&gt;getKey(
+            pass-&gt;_phaseID, pass-&gt;getProgram(), pass-&gt;getDefines());
+        ccstd::hash_combine(hashValue, pass-&gt;_phaseID);
+        ccstd::hash_range(hashValue, shaderKey.begin(),
+                          shaderKey.end());
+    } else {
+        // ... (legacy ProgramLib: the same, without the phase)
+    }
+
+    return hashValue;
+}
+
+ccstd::hash_t serializeRasterizerState(const gfx::RasterizerState &amp;rs) {
+    ccstd::hash_t hashValue{2};
+    ccstd::hash_combine(hashValue, rs.cullMode);
+    ccstd::hash_combine(hashValue, rs.depthBias);
+    ccstd::hash_combine(hashValue, rs.isFrontFaceCCW);
+    return hashValue;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// scene/Pass.h:343-358 (các thành viên getPassHash đọc)
+gfx::BlendState _blendState{};
+gfx::DepthStencilState _depthStencilState{};
+gfx::RasterizerState _rs{};
+uint32_t _phaseID{0xFFFFFFFF};
+gfx::PrimitiveMode _primitive{gfx::PrimitiveMode::TRIANGLE_LIST};
+gfx::DynamicStateFlagBit _dynamicStates{
+    gfx::DynamicStateFlagBit::NONE};
+ccstd::hash_t _hash{0U};             // kết quả được lưu ở đây</code></pre>
+<pre><code>ccstd::hash_t Pass::getPassHash(Pass *pass) {
+    ccstd::hash_t hashValue{666};
+    ccstd::hash_combine(hashValue, pass-&gt;_primitive);
+    ccstd::hash_combine(hashValue, pass-&gt;_dynamicStates);
+    ccstd::hash_combine(hashValue,
+                        serializeBlendState(pass-&gt;_blendState));
+    ccstd::hash_combine(hashValue,
+        serializeDepthStencilState(pass-&gt;_depthStencilState));
+    ccstd::hash_combine(hashValue,
+                        serializeRasterizerState(pass-&gt;_rs));
+
+    const auto *programLib = render::getProgramLibrary();
+    if (programLib) {
+        const auto &amp;shaderKey = programLib-&gt;getKey(
+            pass-&gt;_phaseID, pass-&gt;getProgram(), pass-&gt;getDefines());
+        ccstd::hash_combine(hashValue, pass-&gt;_phaseID);
+        ccstd::hash_range(hashValue, shaderKey.begin(),
+                          shaderKey.end());
+    } else {
+        // ... (ProgramLib kiểu cũ: như trên, không có phase)
+    }
+
+    return hashValue;
+}
+
+ccstd::hash_t serializeRasterizerState(const gfx::RasterizerState &amp;rs) {
+    ccstd::hash_t hashValue{2};
+    ccstd::hash_combine(hashValue, rs.cullMode);
+    ccstd::hash_combine(hashValue, rs.depthBias);
+    ccstd::hash_combine(hashValue, rs.isFrontFaceCCW);
+    return hashValue;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.B.4: The pass hash and one of its three state hashes; the comment on _hash is mine (scene/Pass.cpp:67-73, 134-153)</span><span data-lang="vi">Listing 4.B.4: Hash của pass và một trong ba hash trạng thái của nó; chú thích ở _hash là của tôi (scene/Pass.cpp:67-73, 134-153)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Four details are worth seeing. First, the helpers are called <code>serialize…</code> but return a hash: each state struct is first reduced to its own 32-bit hash (blend: 8 fields per render target plus alpha-to-coverage, <code>Pass.cpp:51-65</code>; depth-stencil: 19 fields, <code>75-…</code>), and only that summary enters the pass hash. Second, the rasterizer hash reads three of the twelve fields of <code>gfx::RasterizerState</code> (<code>GFXDef-common.h:1490-1502</code>): <code>cullMode</code>, <code>depthBias</code> and <code>isFrontFaceCCW</code>. Polygon mode, line width, depth-bias enable, clamp and slope, depth clip, multisample, shade model and discard do not enter it; the crack below follows from that. Third, the shader key is a <code>ccstd::string</code> (<code>NativeProgramLibrary.cpp:1337</code>) and <code>hash_range</code> feeds it one character at a time (<code>hash.h:444-451</code>), so a key of <em>n</em> characters costs <em>n</em> mixer rounds, once per (re)build. Fourth, the hash has two kinds of readers: the PSO cache (<code>PipelineStateManager.cpp:40</code>), and the material hash, which XORs the hashes of all passes of a material (<code>core/assets/Material.cpp:38-49</code>) and which the 2D batcher compares to decide whether two draws may merge (<code>2d/renderer/Batcher2d.cpp:430</code>). The 3D sort key of §4.6.1 does not use it; it is built from priorities, and the instancing map is keyed by the <code>Pass*</code> pointer.</p>
+        <p>The input-assembler hash (<code>GFXInputAssembler.cpp:40-51</code>) starts from <code>attributes.size() × 6</code> and combines, per vertex attribute, its name (a string, hashed by <code>ccstd::hash&lt;string&gt;</code>), format, normalisation flag, stream, instancing flag and location. The render-pass hash (<code>GFXRenderPass.cpp:41-52</code>, commented “Based on render pass compatibility”) starts from <code>colorAttachments.size() × 2 + 3</code> and combines every colour attachment, the depth-stencil and resolve attachments and the subpass list. Both describe <em>layouts</em>, not data: two meshes with the same vertex format share an attribute hash, which is exactly what a PSO cache wants.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Có bốn chi tiết đáng xem. Thứ nhất, các hàm phụ tên là <code>serialize…</code> nhưng trả về một hash: mỗi struct trạng thái trước hết được thu về hash 32 bit của riêng nó (blend: 8 trường cho mỗi render target cộng alpha-to-coverage, <code>Pass.cpp:51-65</code>; depth-stencil: 19 trường, <code>75-…</code>), và chỉ bản tóm tắt ấy đi vào hash của pass. Thứ hai, hash rasterizer đọc ba trong mười hai trường của <code>gfx::RasterizerState</code> (<code>GFXDef-common.h:1490-1502</code>): <code>cullMode</code>, <code>depthBias</code> và <code>isFrontFaceCCW</code>. Polygon mode, độ rộng nét, cờ bật depth bias, clamp và slope của nó, depth clip, multisample, shade model và discard không đi vào hash; vết nứt bên dưới bắt nguồn từ đó. Thứ ba, khoá shader là một <code>ccstd::string</code> (<code>NativeProgramLibrary.cpp:1337</code>) và <code>hash_range</code> đưa nó vào từng ký tự một (<code>hash.h:444-451</code>), nên một khoá <em>n</em> ký tự tốn <em>n</em> vòng trộn, mỗi lần dựng (lại) một lần. Thứ tư, hash này có hai loại nơi đọc: cache PSO (<code>PipelineStateManager.cpp:40</code>), và hash của material, thứ XOR hash của mọi pass trong material (<code>core/assets/Material.cpp:38-49</code>) và được bộ batch 2D so sánh để quyết định hai lệnh vẽ có gộp được không (<code>2d/renderer/Batcher2d.cpp:430</code>). Khoá sắp xếp 3D ở §4.6.1 không dùng nó; khoá đó dựng từ các mức ưu tiên, còn map instancing lấy con trỏ <code>Pass*</code> làm khoá.</p>
+        <p>Hash của input assembler (<code>GFXInputAssembler.cpp:40-51</code>) bắt đầu từ <code>attributes.size() × 6</code> và trộn, cho mỗi thuộc tính đỉnh, tên của nó (một chuỗi, hash bằng <code>ccstd::hash&lt;string&gt;</code>), định dạng, cờ chuẩn hoá, stream, cờ instancing và location. Hash của render pass (<code>GFXRenderPass.cpp:41-52</code>, có chú thích “Based on render pass compatibility”) bắt đầu từ <code>colorAttachments.size() × 2 + 3</code> và trộn mọi color attachment, attachment depth-stencil và resolve, và danh sách subpass. Cả hai mô tả <em>bố cục</em>, không phải dữ liệu: hai mesh có cùng định dạng đỉnh dùng chung một hash thuộc tính, đúng là điều một cache PSO cần.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 250" role="img" aria-label="Four fingerprints combined into the PSO key">
+          <defs>
+            <marker id="ah-4b-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="20" width="150" height="44" rx="6"/>
+          <rect class="c-main" x="20" y="74" width="150" height="44" rx="6"/>
+          <rect class="c-dev" x="20" y="128" width="150" height="44" rx="6"/>
+          <rect class="c-dev" x="20" y="182" width="150" height="44" rx="6"/>
+          <text class="t-b" x="95" y="40" text-anchor="middle">Pass</text>
+          <text class="t-b" x="95" y="94" text-anchor="middle">InputAssembler</text>
+          <text class="t-b" x="95" y="148" text-anchor="middle">RenderPass</text>
+          <text class="t-b" x="95" y="202" text-anchor="middle">Shader</text>
+          <text class="t-mono t-s" x="95" y="56" text-anchor="middle">getPassHash()</text>
+          <text class="t-mono t-s" x="95" y="110" text-anchor="middle">attributes hash</text>
+          <text class="t-mono t-s" x="95" y="164" text-anchor="middle">computeHash()</text>
+          <text class="t-mono t-s" x="95" y="218" text-anchor="middle">typedID (counter)</text>
+          <path class="ln" d="M172,42 H300 L330,118" marker-end="url(#ah-4b-1)"/>
+          <path class="ln" d="M172,96 H300 L328,120" marker-end="url(#ah-4b-1)"/>
+          <path class="ln" d="M172,150 H300 L328,128" marker-end="url(#ah-4b-1)"/>
+          <path class="ln-warn" d="M172,204 H300 L330,132" marker-end="url(#ah-4b-1)"/>
+          <circle class="c-warn" cx="350" cy="124" r="20"/>
+          <text class="t-b" x="350" y="130" text-anchor="middle">^</text>
+          <path class="ln" d="M371,124 H430" marker-end="url(#ah-4b-1)"/>
+          <rect class="c-wrk" x="432" y="104" width="100" height="40" rx="6"/>
+          <text class="t-mono t-s" x="482" y="129" text-anchor="middle">&lt;&lt; subpass</text>
+          <path class="ln" d="M533,124 H570" marker-end="url(#ah-4b-1)"/>
+          <rect class="c-dev" x="572" y="104" width="96" height="40" rx="6"/>
+          <text class="t-mono t-s" x="620" y="129" text-anchor="middle">psoHashMap</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="186" y="34">hash_combine inside, once at init</text>
+            <text class="t-warn t-s" x="186" y="226">a counter, not a hash</text>
+            <text class="t-s" x="350" y="172" text-anchor="middle">XOR between,</text>
+            <text class="t-s" x="350" y="188" text-anchor="middle">every lookup</text>
+            <text class="t-muted t-s" x="620" y="166" text-anchor="middle">key: 32 bits,</text>
+            <text class="t-muted t-s" x="620" y="182" text-anchor="middle">nothing else</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="186" y="34">hash_combine bên trong, một lần lúc khởi tạo</text>
+            <text class="t-warn t-s" x="186" y="226">một bộ đếm, không phải hash</text>
+            <text class="t-s" x="350" y="172" text-anchor="middle">XOR ở giữa,</text>
+            <text class="t-s" x="350" y="188" text-anchor="middle">mỗi lần tra</text>
+            <text class="t-muted t-s" x="620" y="166" text-anchor="middle">khoá: 32 bit,</text>
+            <text class="t-muted t-s" x="620" y="182" text-anchor="middle">không gì khác</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.B.1: Inside each object the fields are mixed with the order-aware hash_combine; between objects, the PSO cache uses order-blind, self-cancelling XOR, and one of the four inputs is a small counter rather than a mixed hash.</span><span data-lang="vi">Hình 4.B.1: Bên trong mỗi đối tượng, các trường được trộn bằng hash_combine có nhớ thứ tự; giữa các đối tượng, cache PSO dùng XOR không nhớ thứ tự và tự triệt tiêu, và một trong bốn đầu vào là một bộ đếm nhỏ chứ không phải một hash đã trộn.</span></figcaption>
+      </figure>
+
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="callout">
+          <p class="callout-title">Small crack: a wireframe override the cache does not see</p>
+          <p><code>MaterialInstance::overridePipelineStates</code> hands the overrides to each pass instance (<code>MaterialInstance.cpp:56-71</code>), which refills its states (<code>PassInstance.cpp:78-86</code>; <code>EffectAsset.h:144-145</code> copies <code>polygonMode</code>) and recomputes its hash in <code>onStateChange</code> (<code>PassInstance.cpp:110-113</code>). Override nothing but <code>rasterizerState.polygonMode = LINE</code> and the new pass hash equals the original pass’s, because polygon mode is not hashed. If the original material and the instance are then drawn with the same shader variant, the same vertex layout and the same render pass, all four inputs of the PSO key are equal, so the key is equal, and the PSO built for whichever is drawn first, from that caller’s <code>*pass-&gt;getRasterizerState()</code> (<code>PipelineStateManager.cpp:49-65</code>), serves both. On the Vulkan and Metal backends, which read <code>polygonMode</code> when they build a pipeline (<code>gfx-vulkan/VKCommands.cpp:1088</code>, <code>gfx-metal/MTLPipelineState.mm:88</code>), one of the two is drawn in the wrong polygon mode; the GLES backends never read the field, so there the two passes look the same anyway. Within those conditions this is not a one-in-four-billion accident: it happens every time. The same blind spot makes the material hash of the instance equal to the original’s, so the 2D batcher (<code>Batcher2d.cpp:430</code>) may merge their draws.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Vết nứt nhỏ: một override wireframe mà cache không nhìn thấy</p>
+          <p><code>MaterialInstance::overridePipelineStates</code> chuyển các override tới từng pass instance (<code>MaterialInstance.cpp:56-71</code>), pass instance điền lại trạng thái của nó (<code>PassInstance.cpp:78-86</code>; <code>EffectAsset.h:144-145</code> chép <code>polygonMode</code>) và tính lại hash trong <code>onStateChange</code> (<code>PassInstance.cpp:110-113</code>). Chỉ override <code>rasterizerState.polygonMode = LINE</code> và không gì khác, hash pass mới sẽ bằng hash của pass gốc, vì polygon mode không được hash. Nếu sau đó material gốc và bản instance được vẽ với cùng biến thể shader, cùng bố cục đỉnh và cùng render pass, cả bốn đầu vào của khoá PSO đều bằng nhau, nên khoá bằng nhau, và PSO được dựng cho cái nào vẽ trước, từ <code>*pass-&gt;getRasterizerState()</code> của nơi gọi đó (<code>PipelineStateManager.cpp:49-65</code>), phục vụ cả hai. Trên backend Vulkan và Metal, vốn đọc <code>polygonMode</code> khi dựng pipeline (<code>gfx-vulkan/VKCommands.cpp:1088</code>, <code>gfx-metal/MTLPipelineState.mm:88</code>), một trong hai được vẽ sai polygon mode; các backend GLES không bao giờ đọc trường này, nên ở đó hai pass vốn trông như nhau. Trong những điều kiện ấy, đây không phải tai nạn một phần bốn tỉ: nó xảy ra mọi lần. Cùng điểm mù đó làm hash material của bản instance bằng hash của bản gốc, nên bộ batch 2D (<code>Batcher2d.cpp:430</code>) có thể gộp lệnh vẽ của chúng.</p>
+        </div>
+      </div>
+
+      <h2 id="hc-key-vs-hash"><span class="sec-num">4.B.4</span><span data-lang="en" class="lang-active ja-fallback">A hash as the key, or a key with a hash</span><span data-lang="vi">Hash làm khoá, hay khoá có kèm hash</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Put the two tables of this chapter side by side. The culling map of §4.5.4 is <code>ccstd::pmr::unordered_map&lt;FrustumCullingKey, FrustumCullingID&gt;</code> (<code>NativePipelineTypes.h:1220</code>). Its key is the whole struct, six fields, and its equality compares all six (<code>1179-1182</code>). The hash (<code>1751-1760</code>) only chooses a bucket. If two different keys share a hash, both live in the bucket and <code>operator==</code> tells them apart; the lookup costs one more comparison and is still correct.</p>
+        <p>The PSO cache is <code>ccstd::unordered_map&lt;ccstd::hash_t, IntrusivePtr&lt;gfx::PipelineState&gt;&gt;</code> (<code>PipelineStateManager.cpp:33</code>). Its key <em>is</em> the 32-bit hash. The table still runs its equality predicate, but the predicate compares two integers, so if two different state combinations produce the same number, the table sees one key, and the second caller receives the PSO built for the first (<code>49-68</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy đặt hai bảng của chương này cạnh nhau. Map culling ở §4.5.4 là <code>ccstd::pmr::unordered_map&lt;FrustumCullingKey, FrustumCullingID&gt;</code> (<code>NativePipelineTypes.h:1220</code>). Khoá của nó là cả struct, sáu trường, và phép so sánh bằng so cả sáu (<code>1179-1182</code>). Hash (<code>1751-1760</code>) chỉ chọn bucket. Nếu hai khoá khác nhau có cùng hash, cả hai cùng sống trong bucket và <code>operator==</code> phân biệt chúng; lần tra tốn thêm một phép so sánh và vẫn đúng.</p>
+        <p>Cache PSO là <code>ccstd::unordered_map&lt;ccstd::hash_t, IntrusivePtr&lt;gfx::PipelineState&gt;&gt;</code> (<code>PipelineStateManager.cpp:33</code>). Khoá của nó <em>chính là</em> hash 32 bit. Bảng vẫn chạy vị từ so sánh bằng, nhưng vị từ ấy so hai số nguyên, nên nếu hai tổ hợp trạng thái khác nhau cho ra cùng một con số, bảng chỉ thấy một khoá, và nơi gọi thứ hai nhận PSO được dựng cho nơi gọi thứ nhất (<code>49-68</code>).</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 250" role="img" aria-label="Key with hash versus hash as key">
+          <defs>
+            <marker id="ah-4b-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="lane" x="10" y="10" width="325" height="230" rx="8"/>
+          <rect class="lane" x="345" y="10" width="325" height="230" rx="8"/>
+          <rect class="c-main" x="30" y="62" width="120" height="36" rx="5"/>
+          <rect class="c-main" x="30" y="150" width="120" height="36" rx="5"/>
+          <rect class="c-data" x="200" y="104" width="110" height="40" rx="5"/>
+          <path class="ln" d="M151,80 L198,116" marker-end="url(#ah-4b-2)"/>
+          <path class="ln" d="M151,168 L198,134" marker-end="url(#ah-4b-2)"/>
+          <text class="t-mono t-s" x="90" y="85" text-anchor="middle">key A</text>
+          <text class="t-mono t-s" x="90" y="173" text-anchor="middle">key B</text>
+          <text class="t-mono t-s" x="255" y="122" text-anchor="middle">bucket 0x1200</text>
+          <text class="t-mono t-s" x="255" y="137" text-anchor="middle">A | B</text>
+          <rect class="c-dev" x="365" y="62" width="120" height="36" rx="5"/>
+          <rect class="c-dev" x="365" y="150" width="120" height="36" rx="5"/>
+          <rect class="c-warn" x="535" y="104" width="120" height="40" rx="5"/>
+          <path class="ln" d="M486,80 L533,116" marker-end="url(#ah-4b-2)"/>
+          <path class="ln-warn" d="M486,168 L533,134" marker-end="url(#ah-4b-2)"/>
+          <text class="t-mono t-s" x="425" y="85" text-anchor="middle">state X</text>
+          <text class="t-mono t-s" x="425" y="173" text-anchor="middle">state Y</text>
+          <text class="t-mono t-s" x="595" y="122" text-anchor="middle">key 0x5a3c…</text>
+          <text class="t-mono t-s" x="595" y="137" text-anchor="middle">PSO(X)</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="172" y="36" text-anchor="middle">culling map: key with a hash</text>
+            <text class="t-s" x="172" y="214" text-anchor="middle">same hash: operator== separates A and B</text>
+            <text class="t-b" x="507" y="36" text-anchor="middle">PSO cache: the hash is the key</text>
+            <text class="t-warn t-s" x="507" y="214" text-anchor="middle">same hash: Y receives PSO(X)</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="172" y="36" text-anchor="middle">map culling: khoá có kèm hash</text>
+            <text class="t-s" x="172" y="214" text-anchor="middle">trùng hash: operator== tách A và B</text>
+            <text class="t-b" x="507" y="36" text-anchor="middle">cache PSO: hash chính là khoá</text>
+            <text class="t-warn t-s" x="507" y="214" text-anchor="middle">trùng hash: Y nhận PSO(X)</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.B.2: Two keys that collide. Left, the table stores both keys and compares them; right, it stores only the number, so the second state is served the first state’s pipeline.</span><span data-lang="vi">Hình 4.B.2: Hai khoá va chạm. Bên trái, bảng lưu cả hai khoá và so sánh chúng; bên phải, bảng chỉ lưu con số, nên trạng thái thứ hai được phục vụ pipeline của trạng thái thứ nhất.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: how likely is a collision?</p>
+          <p>Suppose first that the 32-bit keys behaved like random numbers. Among <em>k</em> distinct PSOs there are <em>k</em>(<em>k</em> − 1)/2 pairs, each colliding with probability 1/2³² = 1/4,294,967,296. For small totals the chance of at least one collision is close to that sum; for larger ones it is 1 − e<sup>−sum</sup>:</p>
+          <ul>
+            <li><em>k</em> = 2,000: 1,999,000 pairs, sum ≈ 0.000465, about <strong>1 in 2,150</strong>.</li>
+            <li><em>k</em> = 10,000: 49,995,000 pairs, sum ≈ 0.0116, about <strong>1.2 %</strong>.</li>
+            <li><em>k</em> = 65,536: 2,147,450,880 pairs, sum ≈ 0.5, about <strong>39 %</strong>.</li>
+          </ul>
+          <p>That is the best case. The keys are not random: the XOR lets equal terms cancel, the shader term is a consecutive counter that starts at 65,537 (<code>GFXObject.h:45-49</code>), and <code>&lt;&lt; subpass</code> throws away high bits and maps the key of one combination onto the doubled key of another. §4.7 built concrete colliding pairs from these three properties. Each game has its own count; the point of the table is that the probability is not zero and grows with the square of the number of PSOs, and that the failure, a draw recorded with a pipeline built for a different shader or vertex layout, would not raise any error in the cache itself. And §4.B.3 showed a case where no luck is involved at all.</p>
+        </div>
+        <p>The fix costs little. Store the full key next to the PSO, either the four object identities (<code>Pass*</code>, <code>Shader*</code>, attribute hash plus attribute list, <code>RenderPass*</code> or its compatibility description, subpass), or the PSO’s own creation info, and compare it on a hit. Or keep the 32-bit hash as a bucket hint and use the full key as the map key, as the culling map already does. Either way the table returns to the left half of Figure 4.B.2.</p>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: va chạm có khả năng xảy ra tới đâu?</p>
+          <p>Giả sử trước hết rằng các khoá 32 bit hành xử như số ngẫu nhiên. Trong <em>k</em> PSO khác nhau có <em>k</em>(<em>k</em> − 1)/2 cặp, mỗi cặp va chạm với xác suất 1/2³² = 1/4.294.967.296. Với tổng nhỏ, khả năng có ít nhất một va chạm xấp xỉ tổng đó; với tổng lớn hơn, nó là 1 − e<sup>−tổng</sup>:</p>
+          <ul>
+            <li><em>k</em> = 2.000: 1.999.000 cặp, tổng ≈ 0,000465, khoảng <strong>1 trên 2.150</strong>.</li>
+            <li><em>k</em> = 10.000: 49.995.000 cặp, tổng ≈ 0,0116, khoảng <strong>1,2 %</strong>.</li>
+            <li><em>k</em> = 65.536: 2.147.450.880 cặp, tổng ≈ 0,5, khoảng <strong>39 %</strong>.</li>
+          </ul>
+          <p>Đó là trường hợp tốt nhất. Các khoá không ngẫu nhiên: XOR để các số hạng bằng nhau triệt tiêu, số hạng shader là một bộ đếm liên tiếp bắt đầu từ 65.537 (<code>GFXObject.h:45-49</code>), và <code>&lt;&lt; subpass</code> vứt bỏ các bit cao và ánh xạ khoá của một tổ hợp lên khoá nhân đôi của một tổ hợp khác. §4.7 đã dựng những cặp va chạm cụ thể từ ba tính chất này. Mỗi game có một con số riêng; điều bảng trên muốn nói là xác suất không bằng không và tăng theo bình phương số PSO, và rằng hậu quả, một draw được ghi với pipeline dựng cho một shader hay bố cục đỉnh khác, sẽ không gây ra lỗi nào trong chính cache. Và §4.B.3 đã chỉ ra một trường hợp chẳng cần tới sự xui rủi nào.</p>
+        </div>
+        <p>Cách sửa tốn ít công. Lưu khoá đầy đủ bên cạnh PSO, hoặc bốn danh tính đối tượng (<code>Pass*</code>, <code>Shader*</code>, hash thuộc tính cộng danh sách thuộc tính, <code>RenderPass*</code> hoặc mô tả tương thích của nó, subpass), hoặc chính thông tin tạo PSO, và so sánh nó khi trúng cache. Hoặc giữ hash 32 bit như một gợi ý bucket và dùng khoá đầy đủ làm khoá map, như map culling đã làm. Cách nào thì bảng cũng trở về nửa bên trái của Hình 4.B.2.</p>
+      </div>
+
+      <h2 id="hc-grow-only"><span class="sec-num">4.B.5</span><span data-lang="en" class="lang-active ja-fallback">Caches that only grow</span><span data-lang="vi">Những cache chỉ có lớn lên</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A cache needs an eviction rule as much as a lookup rule. The three per-frame caches of this chapter have the simplest rule: they keep everything for as long as the pipeline lives.</p>
+        <ul>
+          <li><strong>The PSO cache</strong> is a static map. Entries are added in <code>getOrCreatePipelineState</code> and removed only by <code>destroyAll</code> (<code>PipelineStateManager.cpp:71-76</code>), which is called when the pipeline is destroyed (<code>NativePipeline.cpp:1506</code>, legacy <code>RenderPipeline.cpp:176</code>). Each entry holds an <code>IntrusivePtr</code>, so a PSO created for a material that has since been unloaded stays alive, and so does its slot in the map.</li>
+          <li><strong>The instancing queue</strong> keeps its <code>instanceBuffers</code> across frames. <code>RenderInstancingQueue::clear</code> empties <code>passInstances</code> and <code>sortedBatches</code> but only resets each buffer’s counts (<code>NativeRenderQueue.cpp:164-170</code>); a frame that needs a new buffer appends one (<code>178-181</code>). Inside each <code>InstancedBuffer</code>, <code>clear</code> sets the instance counts to zero and keeps every item, its vertex buffer and its CPU copy (<code>InstancedBuffer.cpp:173-178</code>).</li>
+          <li><strong>The culling results</strong> are vectors that are <code>clear()</code>ed and refilled (§4.5.4), so they keep the capacity of the busiest frame.</li>
+        </ul>
+        <p>For the culling vectors this is exactly right: a few kilobytes of pointers, no allocation in a steady state. For instanced buffers it has a visible cost, because capacity also decides how much is uploaded.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a crowd that walks away</p>
+          <p>The built-in surface shaders read the instanced world matrix as three <code>vec4</code> attributes, <code>a_matWorld0..2</code> (<code>editor/assets/chunks/shading-entries/data-structures/vs-input.chunk:35-37</code>), so the smallest instance stride is 3 × 16 = <strong>48 bytes</strong>; baked animation, lightmaps, shadow receiving, reflection probes and light probes add more (<code>30-51</code>). A battle puts 1,000 soldiers of one material on screen: the buffer item grows by doubling from 32 (<code>INITIAL_CAPACITY</code>) to 1,024 (<code>MAX_CAPACITY</code>), holding 1,024 × 48 = 49,152 bytes on the CPU and the same in the GPU vertex buffer. The battle ends and 10 soldiers stay in view. The item keeps its capacity, and <code>uploadBuffers</code> still sends <code>vb-&gt;getSize()</code> bytes (<code>InstancedBuffer.cpp:164-171</code>): 49,152 bytes per frame where 480 would do, 102 times more. An item with zero instances is skipped, so the cost applies only to buffers that are still in use, however lightly.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Một cache cần quy tắc loại bỏ không kém gì quy tắc tra cứu. Ba cache theo khung hình của chương này có quy tắc đơn giản nhất: chúng giữ mọi thứ chừng nào pipeline còn sống.</p>
+        <ul>
+          <li><strong>Cache PSO</strong> là một map tĩnh. Phần tử được thêm trong <code>getOrCreatePipelineState</code> và chỉ bị gỡ bởi <code>destroyAll</code> (<code>PipelineStateManager.cpp:71-76</code>), hàm được gọi khi pipeline bị huỷ (<code>NativePipeline.cpp:1506</code>, kiểu cũ <code>RenderPipeline.cpp:176</code>). Mỗi phần tử giữ một <code>IntrusivePtr</code>, nên một PSO được tạo cho một material đã bị dỡ khỏi bộ nhớ vẫn sống, và ô của nó trong map cũng vậy.</li>
+          <li><strong>Hàng đợi instancing</strong> giữ <code>instanceBuffers</code> qua các khung. <code>RenderInstancingQueue::clear</code> làm rỗng <code>passInstances</code> và <code>sortedBatches</code> nhưng chỉ đặt lại số đếm của mỗi buffer (<code>NativeRenderQueue.cpp:164-170</code>); một khung cần buffer mới thì nối thêm một cái (<code>178-181</code>). Bên trong mỗi <code>InstancedBuffer</code>, <code>clear</code> đặt số instance về không và giữ mọi item, vertex buffer và bản sao trên CPU của nó (<code>InstancedBuffer.cpp:173-178</code>).</li>
+          <li><strong>Kết quả culling</strong> là các vector được <code>clear()</code> rồi đổ đầy lại (§4.5.4), nên chúng giữ dung lượng của khung bận rộn nhất.</li>
+        </ul>
+        <p>Với các vector culling, điều này hoàn toàn đúng: vài kilobyte con trỏ, không cấp phát khi đã ổn định. Với các buffer instancing, nó có một chi phí thấy được, vì dung lượng còn quyết định lượng dữ liệu được tải lên.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một đám đông bỏ đi</p>
+          <p>Các shader bề mặt dựng sẵn đọc ma trận thế giới của instance thành ba thuộc tính <code>vec4</code>, <code>a_matWorld0..2</code> (<code>editor/assets/chunks/shading-entries/data-structures/vs-input.chunk:35-37</code>), nên bước nhảy instance nhỏ nhất là 3 × 16 = <strong>48 byte</strong>; baked animation, lightmap, nhận bóng, reflection probe và light probe còn thêm nữa (<code>30-51</code>). Một trận đánh đưa 1.000 binh lính cùng một material lên màn hình: item của buffer lớn dần bằng cách nhân đôi từ 32 (<code>INITIAL_CAPACITY</code>) tới 1.024 (<code>MAX_CAPACITY</code>), giữ 1.024 × 48 = 49.152 byte trên CPU và chừng ấy trong vertex buffer trên GPU. Trận đánh kết thúc và 10 binh lính còn trong tầm nhìn. Item vẫn giữ dung lượng, và <code>uploadBuffers</code> vẫn gửi <code>vb-&gt;getSize()</code> byte (<code>InstancedBuffer.cpp:164-171</code>): 49.152 byte mỗi khung trong khi 480 là đủ, gấp 102 lần. Một item không có instance nào bị bỏ qua, nên chi phí này chỉ áp dụng cho các buffer còn được dùng, dù chỉ dùng chút ít.</p>
+        </div>
+      </div>
+
+      <h2 id="hc-lessons"><span class="sec-num">4.B.6</span><span data-lang="en" class="lang-active ja-fallback">What to take from it</span><span data-lang="vi">Mang được gì về</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><strong>A hash chooses; equality decides.</strong> Use a hash as a map key only when a wrong answer on collision is acceptable. A cache of GPU objects is not such a place.</li>
+          <li><strong>Combine with a mixer, not with XOR.</strong> XOR is order-blind and cancels equal inputs; <code>hash_combine</code> is neither. If you must XOR fingerprints, at least make each one a well-mixed hash, not a counter.</li>
+          <li><strong>Hash once, at creation.</strong> The engine gets this right: the expensive hashes live on the objects, and the per-draw path only reads them.</li>
+          <li><strong>Hash what you mean to distinguish.</strong> A state hash that skips fields (nine of the rasterizer’s twelve) treats different states as the same; that is fine for sorting and wrong for identity.</li>
+          <li><strong>Give every cache an eviction rule.</strong> “Never” is a rule, but write it down, and do not let capacity decide per-frame work.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>Hash để chọn; so sánh bằng để quyết.</strong> Chỉ dùng hash làm khoá map khi một câu trả lời sai lúc va chạm là chấp nhận được. Một cache đối tượng GPU không phải chỗ như vậy.</li>
+          <li><strong>Trộn bằng một bộ trộn, đừng trộn bằng XOR.</strong> XOR không nhớ thứ tự và triệt tiêu các đầu vào bằng nhau; <code>hash_combine</code> thì không mắc cả hai. Nếu buộc phải XOR các dấu vân tay, ít nhất hãy để mỗi cái là một hash đã trộn kỹ, đừng là một bộ đếm.</li>
+          <li><strong>Hash một lần, lúc tạo.</strong> Engine làm đúng điều này: các hash tốn kém sống trên đối tượng, và đường đi cho mỗi draw chỉ đọc chúng.</li>
+          <li><strong>Hash đúng những gì bạn muốn phân biệt.</strong> Một hash trạng thái bỏ qua một số trường (chín trong mười hai trường của rasterizer) coi các trạng thái khác nhau là một; điều đó ổn cho việc sắp xếp và sai cho việc nhận diện.</li>
+          <li><strong>Cho mọi cache một quy tắc loại bỏ.</strong> “Không bao giờ” cũng là một quy tắc, nhưng hãy ghi nó ra, và đừng để dung lượng quyết định khối lượng việc mỗi khung.</li>
+        </ul>
+      </div>

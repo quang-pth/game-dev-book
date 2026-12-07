@@ -1,0 +1,656 @@
+      <h2 id="ds-culling"><span class="sec-num">4.5</span><span data-lang="en" class="lang-active ja-fallback">Culling</span><span data-lang="vi">Culling</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Every model now has a fresh world box. Culling (loại bỏ, in the sense of “weeding out”) decides which boxes a given viewer can possibly see. The viewer is a camera, a spot light or one cascade of a directional light’s shadow, and in all three cases its view volume is a <strong>frustum</strong>: a truncated pyramid bounded by six planes. This section builds the frustum, tests one box against it, follows the loop that tests all of them, and ends with the hash map that makes sure each question is asked only once per frame.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Giờ mỗi model đã có một hộp thế giới mới. Culling (loại bỏ, theo nghĩa “nhổ cỏ”) quyết định những hộp nào một người nhìn cho trước có thể thấy được. Người nhìn là một camera, một đèn spot hoặc một tầng cascade trong bóng của đèn định hướng, và trong cả ba trường hợp, thể tích nhìn của nó là một <strong>frustum</strong>: một hình chóp cụt giới hạn bởi sáu mặt phẳng. Mục này dựng frustum, thử một hộp với nó, theo vòng lặp thử tất cả các hộp, và kết thúc bằng bảng băm bảo đảm mỗi câu hỏi chỉ được hỏi một lần mỗi khung.</p>
+      </div>
+
+      <h3 id="ds-six-planes"><span class="sec-num">4.5.1</span><span data-lang="en" class="lang-active ja-fallback">Six planes from one matrix</span><span data-lang="vi">Sáu mặt phẳng từ một ma trận</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A plane in Cocos is a unit normal <code>n</code> and a distance <code>d</code>, and a point <code>p</code> lies on it when <code>n·p = d</code>; <code>Plane::distance</code> returns <code>n·p − d</code> (<code>core/geometry/Plane.cpp:104-107</code>). A frustum is eight corner points and six such planes, with every normal pointing <em>into</em> the volume.</p>
+        <p>When the camera moves, <code>Camera::update</code> multiplies projection by view and passes the product and its inverse to <code>Frustum::update</code> (<code>scene/Camera.cpp:224-229</code>). That function uses a classic trick, usually credited to Gribb and Hartmann: in clip space a point is inside the view when <code>−w ≤ x ≤ w</code>, <code>−w ≤ y ≤ w</code> and <code>−w ≤ z ≤ w</code>, and each of these six inequalities, pulled back through the matrix, is a plane in world space whose coefficients are simply a sum or difference of two rows of the matrix. Appendix 4.C derives it. The corners come from pushing the eight corners of the clip cube, <code>(±1, ±1, ±1)</code>, back through the inverse.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Frustum::update(const Mat4 &amp;m, const Mat4 &amp;inv)</p>
+          <p class="fn-ctx"><b>File:</b> <code>core/geometry/Frustum.cpp:112-142</code> · <b>Thread:</b> main · <b>Called by:</b> <code>Camera::update</code> when the view or projection changed, and <code>SpotLight::update</code> (<code>scene/SpotLight.cpp:91</code>).</p>
+          <dl>
+            <dt>m</dt><dd>The view-projection matrix, column-major, so row r of the matrix is <code>m[r], m[r+4], m[r+8], m[r+12]</code>.</dd>
+            <dt>inv</dt><dd>Its inverse, used only for the eight corners.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Một mặt phẳng trong Cocos là một pháp tuyến đơn vị <code>n</code> và một khoảng cách <code>d</code>, và một điểm <code>p</code> nằm trên nó khi <code>n·p = d</code>; <code>Plane::distance</code> trả về <code>n·p − d</code> (<code>core/geometry/Plane.cpp:104-107</code>). Một frustum là tám điểm góc và sáu mặt phẳng như thế, với mọi pháp tuyến hướng <em>vào trong</em> thể tích.</p>
+        <p>Khi camera di chuyển, <code>Camera::update</code> nhân ma trận chiếu với ma trận nhìn rồi đưa tích và nghịch đảo của nó cho <code>Frustum::update</code> (<code>scene/Camera.cpp:224-229</code>). Hàm này dùng một mẹo kinh điển, thường được ghi công cho Gribb và Hartmann: trong clip space, một điểm nằm trong tầm nhìn khi <code>−w ≤ x ≤ w</code>, <code>−w ≤ y ≤ w</code> và <code>−w ≤ z ≤ w</code>, và mỗi bất đẳng thức trong sáu bất đẳng thức ấy, kéo ngược qua ma trận, là một mặt phẳng trong không gian thế giới có hệ số đơn giản là tổng hoặc hiệu của hai hàng của ma trận. Phụ lục 4.C chứng minh điều này. Các góc có được bằng cách đẩy tám góc của khối lập phương clip, <code>(±1, ±1, ±1)</code>, ngược qua ma trận nghịch đảo.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Frustum::update(const Mat4 &amp;m, const Mat4 &amp;inv)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>core/geometry/Frustum.cpp:112-142</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>Camera::update</code> khi ma trận nhìn hoặc ma trận chiếu thay đổi, và <code>SpotLight::update</code> (<code>scene/SpotLight.cpp:91</code>).</p>
+          <dl>
+            <dt>m</dt><dd>Ma trận nhìn-chiếu, theo cột, nên hàng r của ma trận là <code>m[r], m[r+4], m[r+8], m[r+12]</code>.</dd>
+            <dt>inv</dt><dd>Nghịch đảo của nó, chỉ dùng cho tám góc.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (core/geometry/Frustum.h, Plane.h)
+ccstd::array&lt;Vec3, 8&gt; vertices;   // corners
+ccstd::array&lt;Plane *, 6&gt; planes;  // each one a heap object (init())
+// Plane: Vec3 n; float d;  a point p is on it when n·p == d
+// VEC_VALS: the 8 corners (±1, ±1, ±1) of the clip cube</code></pre>
+<pre><code>void Frustum::update(const Mat4 &amp;m, const Mat4 &amp;inv) {
+    // left plane
+    planes[0]-&gt;n.set(m.m[3] + m.m[0], m.m[7] + m.m[4],
+                     m.m[11] + m.m[8]);
+    planes[0]-&gt;d = -(m.m[15] + m.m[12]);
+    // right plane
+    planes[1]-&gt;n.set(m.m[3] - m.m[0], m.m[7] - m.m[4],
+                     m.m[11] - m.m[8]);
+    planes[1]-&gt;d = -(m.m[15] - m.m[12]);
+    // ... (bottom, top: same with m[1], m[5], m[9], m[13])
+    // near plane
+    planes[4]-&gt;n.set(m.m[3] + m.m[2], m.m[7] + m.m[6],
+                     m.m[11] + m.m[10]);
+    planes[4]-&gt;d = -(m.m[15] + m.m[14]);
+    // far plane
+    planes[5]-&gt;n.set(m.m[3] - m.m[2], m.m[7] - m.m[6],
+                     m.m[11] - m.m[10]);
+    planes[5]-&gt;d = -(m.m[15] - m.m[14]);
+
+    for (Plane *plane : planes) {
+        float invDist = 1 / plane-&gt;n.length();
+        plane-&gt;n *= invDist;
+        plane-&gt;d *= invDist;
+    }
+    uint32_t i = 0;
+    for (const Vec3 &amp;vec : VEC_VALS) {
+        vertices[i].transformMat4(vec, inv);
+        i++;
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (Frustum.h, Plane.h)
+ccstd::array&lt;Vec3, 8&gt; vertices;   // các góc
+ccstd::array&lt;Plane *, 6&gt; planes;  // mỗi cái là một đối tượng heap
+// Plane: Vec3 n; float d;  điểm p nằm trên nó khi n·p == d
+// VEC_VALS: 8 góc (±1, ±1, ±1) của khối lập phương clip</code></pre>
+<pre><code>void Frustum::update(const Mat4 &amp;m, const Mat4 &amp;inv) {
+    // mặt trái
+    planes[0]-&gt;n.set(m.m[3] + m.m[0], m.m[7] + m.m[4],
+                     m.m[11] + m.m[8]);
+    planes[0]-&gt;d = -(m.m[15] + m.m[12]);
+    // mặt phải
+    planes[1]-&gt;n.set(m.m[3] - m.m[0], m.m[7] - m.m[4],
+                     m.m[11] - m.m[8]);
+    planes[1]-&gt;d = -(m.m[15] - m.m[12]);
+    // ... (dưới, trên: như vậy với m[1], m[5], m[9], m[13])
+    // mặt gần (near)
+    planes[4]-&gt;n.set(m.m[3] + m.m[2], m.m[7] + m.m[6],
+                     m.m[11] + m.m[10]);
+    planes[4]-&gt;d = -(m.m[15] + m.m[14]);
+    // mặt xa (far)
+    planes[5]-&gt;n.set(m.m[3] - m.m[2], m.m[7] - m.m[6],
+                     m.m[11] - m.m[10]);
+    planes[5]-&gt;d = -(m.m[15] - m.m[14]);
+
+    for (Plane *plane : planes) {
+        float invDist = 1 / plane-&gt;n.length();
+        plane-&gt;n *= invDist;
+        plane-&gt;d *= invDist;
+    }
+    uint32_t i = 0;
+    for (const Vec3 &amp;vec : VEC_VALS) {
+        vertices[i].transformMat4(vec, inv);
+        i++;
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.6: Pulling six planes and eight corners out of the view-projection matrix (core/geometry/Frustum.cpp:112-142)</span><span data-lang="vi">Listing 4.6: Rút sáu mặt phẳng và tám góc ra khỏi ma trận nhìn-chiếu (core/geometry/Frustum.cpp:112-142)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two details are worth a second look. First, the data structure: the six planes are not stored inline but as six pointers to separately allocated, reference-counted <code>Plane</code> objects (<code>Frustum::init</code>, <code>Frustum.cpp:207-212</code>). That forces a hand-written copy constructor and assignment and a deleted move, and the header says so itself: “Can remove these operator override functions if not using Plane* in planes array.” Every plane test in the culling loop follows one of these pointers.</p>
+        <p>Second, the near plane. The formula row 3 + row 4 encodes <code>−w ≤ z</code>, which is the near plane only if clip-space depth runs from −w to w, as in OpenGL. Cocos builds its projection with the device’s <code>clipSpaceMinZ</code> (<code>math/Mat4.cpp:113-143</code>), which is −1 by default (<code>renderer/gfx-base/GFXDef-common.h:881</code>) but 0 on Vulkan, Metal and WebGPU (<code>VKDevice.cpp:90</code>, <code>MTLDevice.mm:63</code>, <code>WGPUDevice.cpp:90</code>). On those backends depth runs from 0 to w, and the extracted plane lands somewhere else.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: where the near plane lands</p>
+          <p>Use the camera defaults, near n = 1 and far f = 1000 (<code>scene/Camera.h:392-393</code>), and look at view space, where the camera looks down −z. <code>createPerspective</code> sets <code>nf = 1/(n − f) = −1/999</code>, <code>m[11] = −1</code>, <code>m[15] = 0</code>, <code>m[10] = (f − minZ·n)·nf</code> and <code>m[14] = f·n·nf·(1 − minZ)</code>. The near plane’s z coefficient is <code>m[11] + m[10]</code> and its distance <code>−(m[15] + m[14])</code>.</p>
+          <ul>
+            <li><strong>OpenGL / GLES (minZ = −1)</strong>: <code>m[10] = 1001 · (−1/999) = −1.002002</code>, <code>m[14] = 2000 · (−1/999) = −2.002002</code>. Plane: <code>−2.002002·z = 2.002002</code>, so <strong>z = −1</strong>. Exactly the near plane.</li>
+            <li><strong>Vulkan / Metal / WebGPU (minZ = 0)</strong>: <code>m[10] = 1000 · (−1/999) = −1.001001</code>, <code>m[14] = −1.001001</code>. Plane: <code>−2.001001·z = 1.001001</code>, so <strong>z = −0.50025</strong>. In general z = −f·n / (2f − n), which is about n/2 whenever f is much larger than n.</li>
+          </ul>
+          <p>The four “near” corners, made from <code>z = −1</code> in <code>VEC_VALS</code>, land at the same depth, −0.50025. The error is on the safe side: the frustum is a little longer than the real one, so a model between 0.5 and 1 unit in front of the camera is kept and then clipped by the GPU. Nothing visible is lost. The corners in <code>vertices</code> carry the same offset; I found no native code that reads the corners of a frustum built by <code>update</code> (cascaded shadows build their own with <code>Frustum::split</code>, <code>CSMLayers.cpp:137</code>), so today the offset has no further effect.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Có hai chi tiết đáng nhìn lại. Thứ nhất là cấu trúc dữ liệu: sáu mặt phẳng không được lưu trực tiếp trong đối tượng mà là sáu con trỏ tới sáu đối tượng <code>Plane</code> được cấp phát riêng và đếm tham chiếu (<code>Frustum::init</code>, <code>Frustum.cpp:207-212</code>). Điều đó buộc phải viết tay copy constructor và phép gán, và xoá phép move, và chính header cũng nói thế: “Can remove these operator override functions if not using Plane* in planes array.” Mỗi phép thử mặt phẳng trong vòng lặp culling đều phải lần theo một trong các con trỏ này.</p>
+        <p>Thứ hai là mặt near. Công thức hàng 3 + hàng 4 mã hoá <code>−w ≤ z</code>, đó chỉ là mặt near nếu độ sâu clip space chạy từ −w tới w, như trong OpenGL. Cocos dựng ma trận chiếu với <code>clipSpaceMinZ</code> của thiết bị (<code>math/Mat4.cpp:113-143</code>), mặc định bằng −1 (<code>renderer/gfx-base/GFXDef-common.h:881</code>) nhưng bằng 0 trên Vulkan, Metal và WebGPU (<code>VKDevice.cpp:90</code>, <code>MTLDevice.mm:63</code>, <code>WGPUDevice.cpp:90</code>). Trên các backend ấy độ sâu chạy từ 0 tới w, và mặt phẳng rút ra rơi vào chỗ khác.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: mặt near rơi vào đâu</p>
+          <p>Dùng giá trị mặc định của camera, near n = 1 và far f = 1000 (<code>scene/Camera.h:392-393</code>), và xét trong không gian nhìn, nơi camera nhìn theo −z. <code>createPerspective</code> đặt <code>nf = 1/(n − f) = −1/999</code>, <code>m[11] = −1</code>, <code>m[15] = 0</code>, <code>m[10] = (f − minZ·n)·nf</code> và <code>m[14] = f·n·nf·(1 − minZ)</code>. Hệ số z của mặt near là <code>m[11] + m[10]</code> và khoảng cách của nó là <code>−(m[15] + m[14])</code>.</p>
+          <ul>
+            <li><strong>OpenGL / GLES (minZ = −1)</strong>: <code>m[10] = 1001 · (−1/999) = −1.002002</code>, <code>m[14] = 2000 · (−1/999) = −2.002002</code>. Mặt phẳng: <code>−2.002002·z = 2.002002</code>, nên <strong>z = −1</strong>. Đúng là mặt near.</li>
+            <li><strong>Vulkan / Metal / WebGPU (minZ = 0)</strong>: <code>m[10] = 1000 · (−1/999) = −1.001001</code>, <code>m[14] = −1.001001</code>. Mặt phẳng: <code>−2.001001·z = 1.001001</code>, nên <strong>z = −0,50025</strong>. Tổng quát z = −f·n / (2f − n), xấp xỉ n/2 mỗi khi f lớn hơn n nhiều.</li>
+          </ul>
+          <p>Bốn góc “near”, được tạo từ <code>z = −1</code> trong <code>VEC_VALS</code>, rơi vào cùng độ sâu −0,50025. Sai số nằm về phía an toàn: frustum dài hơn frustum thật một chút, nên một model nằm cách camera từ 0,5 tới 1 đơn vị được giữ lại rồi bị GPU cắt bỏ. Không có gì nhìn thấy được bị mất. Các góc trong <code>vertices</code> mang cùng độ lệch đó; tôi không tìm thấy mã native nào đọc các góc của một frustum dựng bằng <code>update</code> (bóng cascade dựng frustum riêng bằng <code>Frustum::split</code>, <code>CSMLayers.cpp:137</code>), nên hiện nay độ lệch không gây thêm hệ quả nào.</p>
+        </div>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 240" role="img" aria-label="The extracted near plane on OpenGL and on Vulkan">
+          <path class="c-data" d="M140,95.15 L200,70.3 L200,169.7 L140,144.85 Z"/>
+          <path class="ln" d="M80,120 L330,16.4"/>
+          <path class="ln" d="M80,120 L330,223.6"/>
+          <path class="ln-main" d="M200,70.3 V169.7"/>
+          <path class="ln-data dash" d="M140,95.15 V144.85"/>
+          <circle class="f-muted" cx="80" cy="120" r="4"/>
+          <text class="t-mono t-s" x="140" y="176" text-anchor="middle">−0.50025</text>
+          <text class="t-mono t-s" x="206" y="192" text-anchor="middle">−1</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-muted t-s" x="64" y="146" text-anchor="middle">camera</text>
+            <text class="t-s" x="360" y="80">solid: near plane on OpenGL / GLES</text>
+            <text class="t-s" x="360" y="120">dashed: extracted plane on Vulkan, Metal,</text>
+            <text class="t-s" x="360" y="136">WebGPU</text>
+            <text class="t-s" x="360" y="176">purple: extra depth the culler keeps</text>
+            <text class="t-muted t-s" x="360" y="210">view-space z, n = 1, f = 1000</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-muted t-s" x="64" y="146" text-anchor="middle">camera</text>
+            <text class="t-s" x="360" y="80">nét liền: mặt near trên OpenGL / GLES</text>
+            <text class="t-s" x="360" y="120">nét đứt: mặt rút ra trên Vulkan, Metal,</text>
+            <text class="t-s" x="360" y="136">WebGPU</text>
+            <text class="t-s" x="360" y="176">tím: phần sâu dư mà bộ culling giữ lại</text>
+            <text class="t-muted t-s" x="360" y="210">z không gian nhìn, n = 1, f = 1000</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.5: Side view of the start of the frustum. On backends whose clip depth starts at 0, the extracted near plane sits at half the near distance; the purple sliver is kept by the culler and clipped later by the GPU.</span><span data-lang="vi">Hình 4.5: Nhìn ngang phần đầu của frustum. Trên các backend có độ sâu clip bắt đầu từ 0, mặt near rút ra nằm ở nửa khoảng cách near; lát mỏng màu tím được bộ culling giữ lại và sau đó bị GPU cắt.</span></figcaption>
+      </figure>
+
+      <h3 id="ds-box-plane"><span class="sec-num">4.5.2</span><span data-lang="en" class="lang-active ja-fallback">One box against one plane</span><span data-lang="vi">Một hộp với một mặt phẳng</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Here the centre-and-half-extents layout pays off. Project the box onto the plane’s normal: the centre lands at <code>n·c</code>, and the box covers an interval of radius <code>r = hx·|nx| + hy·|ny| + hz·|nz|</code> around it, by the same absolute-value argument as in §4.4.2. Compare the interval with <code>d</code> and there are three answers.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Đây là lúc cách biểu diễn bằng tâm và nửa kích thước có lời. Chiếu hộp lên pháp tuyến của mặt phẳng: tâm rơi vào <code>n·c</code>, và hộp phủ một khoảng bán kính <code>r = hx·|nx| + hy·|ny| + hz·|nz|</code> quanh đó, theo cùng lập luận trị tuyệt đối như ở §4.4.2. So khoảng ấy với <code>d</code> và có ba câu trả lời.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>int AABB::aabbPlane(const Plane &amp;plane) const {
+    auto r = getHalfExtents().x * std::abs(plane.n.x) +
+             getHalfExtents().y * std::abs(plane.n.y) +
+             getHalfExtents().z * std::abs(plane.n.z);
+    auto dot = Vec3::dot(plane.n, getCenter());
+    if (dot + r &lt; plane.d) {
+        return -1;   // wholly behind: outside the frustum
+    }
+    if (dot - r &gt; plane.d) {
+        return 0;    // wholly in front: inside this plane
+    }
+    return 1;        // straddles the plane
+}
+
+bool AABB::aabbFrustum(const Frustum &amp;frustum) const {
+    const auto &amp;planes = frustum.planes;
+    const auto *self = this;
+    return std::all_of(planes.begin(),
+                       planes.end(),
+                       // frustum plane normal points to the inside
+                       [self](const Plane *plane) {
+                           return self-&gt;aabbPlane(*plane) != -1;
+                       });
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>int AABB::aabbPlane(const Plane &amp;plane) const {
+    auto r = getHalfExtents().x * std::abs(plane.n.x) +
+             getHalfExtents().y * std::abs(plane.n.y) +
+             getHalfExtents().z * std::abs(plane.n.z);
+    auto dot = Vec3::dot(plane.n, getCenter());
+    if (dot + r &lt; plane.d) {
+        return -1;   // nằm hẳn phía sau: ngoài frustum
+    }
+    if (dot - r &gt; plane.d) {
+        return 0;    // nằm hẳn phía trước: trong mặt này
+    }
+    return 1;        // cắt ngang mặt phẳng
+}
+
+bool AABB::aabbFrustum(const Frustum &amp;frustum) const {
+    const auto &amp;planes = frustum.planes;
+    const auto *self = this;
+    return std::all_of(planes.begin(),
+                       planes.end(),
+                       // pháp tuyến mặt frustum hướng vào trong
+                       [self](const Plane *plane) {
+                           return self-&gt;aabbPlane(*plane) != -1;
+                       });
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.7: The test every culling path uses; the trailing comments on the three returns are mine (core/geometry/AABB.cpp:109-130)</span><span data-lang="vi">Listing 4.7: Phép thử mà mọi đường culling dùng; chú thích cuối ba lệnh return là của tôi (core/geometry/AABB.cpp:109-130)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: the 45° box at three positions</p>
+          <p>Take the world box from §4.4.2, half extents (2.1213, 2, 2.1213), and a side plane through the origin with normal n = (0.7071, 0, −0.7071) and d = 0. Then r = 2.1213·0.7071 + 2·0 + 2.1213·0.7071 = <strong>3.0</strong>.</p>
+          <ul>
+            <li><strong>Centre (10, 2, 0)</strong>: dot = 7.071. Is 7.071 + 3 &lt; 0? No. Is 7.071 − 3 = 4.071 &gt; 0? Yes: returns <strong>0</strong>, wholly inside this plane.</li>
+            <li><strong>Centre (−5, 0, 0)</strong>: dot = −3.5355; −3.5355 + 3 = −0.5355 &lt; 0: returns <strong>−1</strong>. <code>std::all_of</code> stops here; the other planes are never tested.</li>
+            <li><strong>Centre (−3, 0, 0)</strong>: dot = −2.1213; −2.1213 + 3 = 0.8787 is not below 0, and −2.1213 − 3 = −5.1213 is not above 0: returns <strong>1</strong>, straddling.</li>
+          </ul>
+          <p>Cost per plane: three <code>abs</code>, six multiplications, up to six additions and subtractions, and up to two comparisons. A visible box pays for all six planes; a culled box pays only up to the first plane it lies behind, so the order of the planes (left, right, bottom, top, near, far) decides how early typical off-screen objects are rejected.</p>
+        </div>
+        <p>Notice what <code>aabbFrustum</code> does <em>not</em> do. It rejects a box only if one single plane has the whole box behind it. A box just outside a corner of the frustum can straddle two planes without being wholly behind either, and it is kept although it is not visible (Figure 4.6). This is the false positive that <code>aabbFrustumAccurate</code> (<code>Intersect.cpp:659-</code>) exists to catch: after the plane loop it also tests the frustum’s eight corners against the box. As §4.1.1 showed, no culling path calls it. A kept false positive costs a draw call that the GPU then clips away; it never makes a visible object disappear.</p>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: hộp xoay 45° ở ba vị trí</p>
+          <p>Lấy hộp thế giới ở §4.4.2, nửa kích thước (2,1213, 2, 2,1213), và một mặt bên đi qua gốc toạ độ với pháp tuyến n = (0,7071, 0, −0,7071) và d = 0. Khi đó r = 2,1213·0,7071 + 2·0 + 2,1213·0,7071 = <strong>3,0</strong>.</p>
+          <ul>
+            <li><strong>Tâm (10, 2, 0)</strong>: dot = 7,071. 7,071 + 3 &lt; 0? Không. 7,071 − 3 = 4,071 &gt; 0? Có: trả về <strong>0</strong>, nằm hẳn trong mặt này.</li>
+            <li><strong>Tâm (−5, 0, 0)</strong>: dot = −3,5355; −3,5355 + 3 = −0,5355 &lt; 0: trả về <strong>−1</strong>. <code>std::all_of</code> dừng ở đây; các mặt khác không bao giờ được thử.</li>
+            <li><strong>Tâm (−3, 0, 0)</strong>: dot = −2,1213; −2,1213 + 3 = 0,8787 không nhỏ hơn 0, và −2,1213 − 3 = −5,1213 không lớn hơn 0: trả về <strong>1</strong>, cắt ngang.</li>
+          </ul>
+          <p>Chi phí cho mỗi mặt phẳng: ba phép <code>abs</code>, sáu phép nhân, tối đa sáu phép cộng trừ, và tối đa hai phép so sánh. Một hộp nhìn thấy được trả đủ cho sáu mặt; một hộp bị loại chỉ trả tới mặt đầu tiên mà nó nằm phía sau, nên thứ tự các mặt (trái, phải, dưới, trên, near, far) quyết định những vật ngoài màn hình thường gặp bị loại sớm tới đâu.</p>
+        </div>
+        <p>Hãy để ý điều <code>aabbFrustum</code> <em>không</em> làm. Nó chỉ loại một hộp khi có một mặt phẳng duy nhất mà cả hộp nằm phía sau. Một hộp nằm ngay ngoài một góc của frustum có thể cắt ngang hai mặt mà không nằm hẳn sau mặt nào, và nó được giữ lại dù không nhìn thấy được (Hình 4.6). Đây là dương tính giả mà <code>aabbFrustumAccurate</code> (<code>Intersect.cpp:659-</code>) sinh ra để bắt: sau vòng lặp mặt phẳng, nó còn thử tám góc của frustum với hộp. Như §4.1.1 đã chỉ ra, không đường culling nào gọi nó. Một dương tính giả bị giữ lại tốn một lệnh vẽ mà GPU sau đó cắt bỏ; nó không bao giờ làm một vật nhìn thấy được biến mất.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 334" role="img" aria-label="Three boxes against a frustum, one of them a false positive">
+          <path class="c-wrk" d="M323,240 L357,240 L450,80 L230,80 Z"/>
+          <path class="ln dash" d="M340,270 L195.3,20"/>
+          <path class="ln dash" d="M340,270 L484.7,20"/>
+          <path class="ln dash" d="M150,80 H530"/>
+          <rect class="c-main" x="320" y="135" width="40" height="30" rx="3"/>
+          <rect class="c-off" x="150" y="170" width="40" height="30" rx="3"/>
+          <rect class="c-warn" x="180" y="40" width="44" height="52" rx="3"/>
+          <circle class="f-muted" cx="340" cy="270" r="4"/>
+          <text class="t-mono t-b" x="340" y="155" text-anchor="middle">A</text>
+          <text class="t-mono t-b" x="170" y="190" text-anchor="middle">B</text>
+          <text class="t-mono t-b" x="202" y="70" text-anchor="middle">C</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-muted t-s" x="232" y="30">left plane (extended)</text>
+            <text class="t-muted t-s" x="536" y="76">far plane (extended)</text>
+            <text class="t-muted t-s" x="340" y="290" text-anchor="middle">camera</text>
+            <text class="t-s" x="20" y="312">A: inside, drawn.   B: wholly behind the left plane, culled.</text>
+            <text class="t-s" x="20" y="328">C: outside the frustum, yet wholly behind no single plane, so drawn anyway.</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-muted t-s" x="232" y="30">mặt trái (kéo dài)</text>
+            <text class="t-muted t-s" x="536" y="76">mặt xa (kéo dài)</text>
+            <text class="t-muted t-s" x="340" y="290" text-anchor="middle">camera</text>
+            <text class="t-s" x="20" y="312">A: ở trong, được vẽ.   B: nằm hẳn sau mặt trái, bị loại.</text>
+            <text class="t-s" x="20" y="328">C: ở ngoài frustum, nhưng không nằm hẳn sau mặt nào, nên vẫn được vẽ.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.6: Top view of a frustum (green) and three boxes. Box C pokes across both the far plane and the left plane, so neither plane rejects it on its own.</span><span data-lang="vi">Hình 4.6: Nhìn từ trên xuống một frustum (xanh lá) và ba hộp. Hộp C chọc qua cả mặt xa lẫn mặt trái, nên không mặt nào tự mình loại được nó.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="callout">
+          <p class="callout-title">A small crack: the labels on the return value</p>
+          <p>The documentation of the free-function twin <code>geometry::aabbPlane</code> says “inside(back) = -1, outside(front) = 0, intersect = 1” (<code>Intersect.h:247</code>). Taken at face value, −1 means inside. With frustum normals pointing inwards, as the comments next to every caller say, −1 means the box is wholly <em>outside</em> the frustum, and 0 means wholly inside this plane. The code is consistent; the words describe the plane’s half-spaces from the other side. If you call these functions yourself, trust the arithmetic in Listing 4.7, not the doc comment.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: nhãn của giá trị trả về</p>
+          <p>Tài liệu của bản sinh đôi dạng hàm tự do <code>geometry::aabbPlane</code> ghi “inside(back) = -1, outside(front) = 0, intersect = 1” (<code>Intersect.h:247</code>). Đọc theo mặt chữ, −1 nghĩa là ở trong. Với pháp tuyến frustum hướng vào trong, như chú thích cạnh mọi chỗ gọi đều nói, −1 nghĩa là hộp nằm hẳn <em>ngoài</em> frustum, và 0 nghĩa là nằm hẳn trong mặt này. Mã thì nhất quán; lời mô tả gọi tên hai nửa không gian của mặt phẳng từ phía bên kia. Nếu tự gọi các hàm này, hãy tin phép tính trong Listing 4.7, đừng tin chú thích tài liệu.</p>
+        </div>
+      </div>
+
+      <h3 id="ds-culling-loop"><span class="sec-num">4.5.3</span><span data-lang="en" class="lang-active ja-fallback">The loop</span><span data-lang="vi">Vòng lặp</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>With the octree off, every culling question ends in <code>bruteForceCulling</code> (<code>sceneCulling</code>, <code>NativeSceneCulling.cpp:329-351</code>, picks it). It is a filter over the scene’s flat model array, and its tests run in this order: cheap flags first, then the LOD lookup, a hash-map find per model and question (<code>scene/RenderScene.cpp:575-583</code>), then the layer mask, which is cheaper than the LOD lookup but runs after it, and the geometric test last.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void bruteForceCulling(const scene::Model *skyboxModel, const scene::RenderScene &amp;scene, const scene::Camera &amp;camera, const geometry::Frustum &amp;cameraOrLightFrustum, bool bCastShadow, bool bProbePass, const scene::ReflectionProbe *probe, ccstd::vector&lt;const scene::Model *&gt; &amp;models)</p>
+          <p class="fn-ctx"><b>File:</b> <code>renderer/pipeline/custom/NativeSceneCulling.cpp:287-327</code> · <b>Thread:</b> main · <b>Called by:</b> <code>sceneCulling</code>, from <code>SceneCulling::batchFrustumCulling</code> (<code>353-426</code>), once per distinct culling question per frame (§4.5.4).</p>
+          <dl>
+            <dt>skyboxModel</dt><dd>The skybox, added unconditionally for camera passes whose clear flag includes the skybox; <code>nullptr</code> if there is none.</dd>
+            <dt>scene</dt><dd>The render scene whose <code>getModels()</code> array is scanned.</dd>
+            <dt>camera</dt><dd>Supplies the visibility mask (which layers it renders) and the LOD state. For a probe pass it is the probe’s own camera.</dd>
+            <dt>cameraOrLightFrustum</dt><dd>The frustum to test against: the camera’s, a spot light’s, or one shadow cascade’s (<code>getBuiltinShadowFrustum</code>, <code>NativeBuiltinUtils.cpp:875-900</code>).</dd>
+            <dt>bCastShadow</dt><dd><code>true</code> for shadow passes: skip models that do not cast shadows, and for planar shadows test the box after projecting it onto the ground.</dd>
+            <dt>bProbePass, probe</dt><dd>Reflection-probe passes; a cube probe tests boxes against its own bounding box instead of a frustum, a planar probe pass only checks the model’s reflection-probe mask (<code>NativeSceneCulling.cpp:311-325</code>).</dd>
+            <dt>models</dt><dd>Output. Survivors are appended; the vector is a reused result slot (§4.5.4), emptied at the start of the frame’s render-graph execution (<code>NativeExecutor.cpp:1204</code>, <code>1306</code>).</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Khi octree tắt, mọi câu hỏi culling đều kết thúc ở <code>bruteForceCulling</code> (<code>sceneCulling</code>, <code>NativeSceneCulling.cpp:329-351</code>, chọn nó). Nó là một bộ lọc trên mảng model phẳng của scene, và các phép thử của nó chạy theo thứ tự: cờ rẻ trước, rồi tra LOD, một lần tìm trong bảng băm cho mỗi model và mỗi câu hỏi (<code>scene/RenderScene.cpp:575-583</code>), rồi mặt nạ layer, vốn rẻ hơn tra LOD nhưng chạy sau nó, và phép thử hình học sau cùng.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void bruteForceCulling(const scene::Model *skyboxModel, const scene::RenderScene &amp;scene, const scene::Camera &amp;camera, const geometry::Frustum &amp;cameraOrLightFrustum, bool bCastShadow, bool bProbePass, const scene::ReflectionProbe *probe, ccstd::vector&lt;const scene::Model *&gt; &amp;models)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>renderer/pipeline/custom/NativeSceneCulling.cpp:287-327</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>sceneCulling</code>, từ <code>SceneCulling::batchFrustumCulling</code> (<code>353-426</code>), mỗi câu hỏi culling khác nhau một lần mỗi khung (§4.5.4).</p>
+          <dl>
+            <dt>skyboxModel</dt><dd>Skybox, được thêm vô điều kiện cho các pass camera có cờ xoá bao gồm skybox; <code>nullptr</code> nếu không có.</dd>
+            <dt>scene</dt><dd>Render scene có mảng <code>getModels()</code> được quét.</dd>
+            <dt>camera</dt><dd>Cung cấp mặt nạ hiển thị (nó vẽ những layer nào) và trạng thái LOD. Với pass probe, đây là camera riêng của probe.</dd>
+            <dt>cameraOrLightFrustum</dt><dd>Frustum để thử: của camera, của một đèn spot, hoặc của một tầng cascade bóng (<code>getBuiltinShadowFrustum</code>, <code>NativeBuiltinUtils.cpp:875-900</code>).</dd>
+            <dt>bCastShadow</dt><dd><code>true</code> cho pass bóng: bỏ qua model không đổ bóng, và với bóng phẳng thì thử hộp sau khi chiếu nó xuống mặt đất.</dd>
+            <dt>bProbePass, probe</dt><dd>Pass reflection probe; probe dạng cube thử hộp với hộp bao của chính nó thay vì một frustum, còn pass probe phẳng chỉ kiểm tra mặt nạ reflection probe của model (<code>NativeSceneCulling.cpp:311-325</code>).</dd>
+            <dt>models</dt><dd>Đầu ra. Các model sống sót được nối vào; vector này là một ô kết quả được dùng lại (§4.5.4), được làm rỗng khi bắt đầu thực thi render graph của khung (<code>NativeExecutor.cpp:1204</code>, <code>1306</code>).</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// NativeSceneCulling.cpp:236-248
+bool isFrustumCulled(const scene::Model&amp; model,
+                     const geometry::Frustum&amp; frustum,
+                     bool castShadow) {
+    const auto* const modelWorldBounds = model.getWorldBounds();
+    if (!modelWorldBounds) {
+        return false;
+    }
+    geometry::AABB transWorldBounds{};
+    transWorldBounds.set(modelWorldBounds-&gt;getCenter(),
+                         modelWorldBounds-&gt;getHalfExtents());
+    const scene::Shadows&amp; shadows = *kPipelineSceneData-&gt;getShadows();
+    if (shadows.getType() == scene::ShadowType::PLANAR &amp;&amp; castShadow) {
+        modelWorldBounds-&gt;transform(shadows.getMatLight(),
+                                    &amp;transWorldBounds);
+    }
+    return !transWorldBounds.aabbFrustum(frustum);
+}
+
+// NativeSceneCulling.cpp:287-327 (shortened)
+void bruteForceCulling(/* see the function card */) {
+    const auto visibility = camera.getVisibility();
+    // ... (skybox)
+    for (const auto&amp; pModel : scene.getModels()) {
+        CC_EXPECTS(pModel);
+        const auto&amp; model = *pModel;
+        if (!model.isEnabled() || !model.getNode() ||
+            (bCastShadow &amp;&amp; !model.isCastShadow())) {
+            continue;
+        }
+        // lod culling
+        if (scene.isCulledByLod(&amp;camera, &amp;model)) {
+            continue;
+        }
+        if (!bProbePass || /* ... cube probe */) {
+            // filter model by view visibility
+            if (isNodeVisible(model.getNode(), visibility) ||
+                isModelVisible(model, visibility)) {
+                const auto* const wBounds = model.getWorldBounds();
+                // frustum culling
+                if (wBounds &amp;&amp;
+                    ((!probe &amp;&amp; isFrustumCulled(model,
+                        cameraOrLightFrustum, bCastShadow)) ||
+                     (probe &amp;&amp; isIntersectAABB(*wBounds,
+                        *probe-&gt;getBoundingBox())))) {
+                    continue;
+                }
+                models.emplace_back(&amp;model);
+            }
+        } else if (isReflectProbeMask(model)) {
+            models.emplace_back(&amp;model);
+        }
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// NativeSceneCulling.cpp:236-248
+bool isFrustumCulled(const scene::Model&amp; model,
+                     const geometry::Frustum&amp; frustum,
+                     bool castShadow) {
+    const auto* const modelWorldBounds = model.getWorldBounds();
+    if (!modelWorldBounds) {
+        return false;
+    }
+    geometry::AABB transWorldBounds{};
+    transWorldBounds.set(modelWorldBounds-&gt;getCenter(),
+                         modelWorldBounds-&gt;getHalfExtents());
+    const scene::Shadows&amp; shadows = *kPipelineSceneData-&gt;getShadows();
+    if (shadows.getType() == scene::ShadowType::PLANAR &amp;&amp; castShadow) {
+        modelWorldBounds-&gt;transform(shadows.getMatLight(),
+                                    &amp;transWorldBounds);
+    }
+    return !transWorldBounds.aabbFrustum(frustum);
+}
+
+// NativeSceneCulling.cpp:287-327 (rút gọn)
+void bruteForceCulling(/* xem thẻ hàm */) {
+    const auto visibility = camera.getVisibility();
+    // ... (skybox)
+    for (const auto&amp; pModel : scene.getModels()) {
+        CC_EXPECTS(pModel);
+        const auto&amp; model = *pModel;
+        if (!model.isEnabled() || !model.getNode() ||
+            (bCastShadow &amp;&amp; !model.isCastShadow())) {
+            continue;
+        }
+        // culling theo LOD
+        if (scene.isCulledByLod(&amp;camera, &amp;model)) {
+            continue;
+        }
+        if (!bProbePass || /* ... probe dạng cube */) {
+            // lọc model theo mặt nạ hiển thị
+            if (isNodeVisible(model.getNode(), visibility) ||
+                isModelVisible(model, visibility)) {
+                const auto* const wBounds = model.getWorldBounds();
+                // culling theo frustum
+                if (wBounds &amp;&amp;
+                    ((!probe &amp;&amp; isFrustumCulled(model,
+                        cameraOrLightFrustum, bCastShadow)) ||
+                     (probe &amp;&amp; isIntersectAABB(*wBounds,
+                        *probe-&gt;getBoundingBox())))) {
+                    continue;
+                }
+                models.emplace_back(&amp;model);
+            }
+        } else if (isReflectProbeMask(model)) {
+            models.emplace_back(&amp;model);
+        }
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.8: The default culling loop and its frustum test (renderer/pipeline/custom/NativeSceneCulling.cpp:236-248, 287-327)</span><span data-lang="vi">Listing 4.8: Vòng lặp culling mặc định và phép thử frustum của nó (renderer/pipeline/custom/NativeSceneCulling.cpp:236-248, 287-327)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The layer test is two bit operations: a node is visible if every bit of its layer is in the camera’s visibility mask, <code>(visibility &amp; layer) == layer</code>, or if any bit of the model’s own visibility flags is (<code>NativeSceneCulling.cpp:219-225</code>). The frustum test copies the box into a local <code>AABB</code>, because for planar shadows it may need to transform it first; for every other pass the copy is just a copy, plus the construction and destruction of an object with a virtual destructor.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: how many box tests a frame costs</p>
+          <p>Suppose a scene with 2,000 enabled models that all pass the layer test, and a frame that asks five culling questions: the main camera plus four shadow cascades of the directional light. Each question is a separate call of <code>bruteForceCulling</code> over the same 2,000 models.</p>
+          <ul>
+            <li><strong>Box tests</strong>: 5 × 2,000 = <strong>10,000</strong> calls of <code>aabbFrustum</code>.</li>
+            <li><strong>Plane tests</strong>: at most 6 per box, so at most <strong>60,000</strong>. If half of the models are off-screen for a question and are rejected at the first or second plane, the real number is closer to 1,000 × 6 + 1,000 × 1.5 = 7,500 per question, or 37,500 per frame.</li>
+            <li><strong>Pointer chases</strong>: per model per question, the <code>IntrusivePtr&lt;Model&gt;</code>, the model, its node (for the layer), its world-bounds <code>AABB</code> object, and six <code>Plane</code> objects. Add one LOD hash-map find per model per question: another 10,000 lookups. The planes stay in cache across the loop; the models, nodes and boxes are 2,000 separate heap objects visited five times.</li>
+          </ul>
+          <p>The arithmetic is small; the memory walk is not. That is the case for the octree (appendix 4.A), which skips whole regions with one box test, and for flat arrays of boxes, which would let the loop stream through memory instead of hopping.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Phép thử layer là hai phép toán bit: một node nhìn thấy được nếu mọi bit trong layer của nó đều có trong mặt nạ hiển thị của camera, <code>(visibility &amp; layer) == layer</code>, hoặc nếu có bất kỳ bit nào trong cờ hiển thị riêng của model có trong đó (<code>NativeSceneCulling.cpp:219-225</code>). Phép thử frustum chép hộp vào một <code>AABB</code> cục bộ, vì với bóng phẳng nó có thể cần biến đổi hộp trước; với mọi pass khác, bản chép chỉ là một bản chép, cộng thêm việc dựng và huỷ một đối tượng có destructor ảo.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một khung tốn bao nhiêu phép thử hộp</p>
+          <p>Giả sử một scene có 2.000 model đang bật và đều qua phép thử layer, và một khung đặt năm câu hỏi culling: camera chính cộng bốn tầng cascade bóng của đèn định hướng. Mỗi câu hỏi là một lần gọi <code>bruteForceCulling</code> riêng trên cùng 2.000 model.</p>
+          <ul>
+            <li><strong>Phép thử hộp</strong>: 5 × 2.000 = <strong>10.000</strong> lần gọi <code>aabbFrustum</code>.</li>
+            <li><strong>Phép thử mặt phẳng</strong>: tối đa 6 cho mỗi hộp, tức tối đa <strong>60.000</strong>. Nếu một nửa số model nằm ngoài màn hình với một câu hỏi và bị loại ở mặt thứ nhất hoặc thứ hai, con số thật gần với 1.000 × 6 + 1.000 × 1,5 = 7.500 mỗi câu hỏi, hay 37.500 mỗi khung.</li>
+            <li><strong>Lần theo con trỏ</strong>: với mỗi model cho mỗi câu hỏi, đi qua <code>IntrusivePtr&lt;Model&gt;</code>, model, node của nó (để lấy layer), đối tượng <code>AABB</code> hộp thế giới, và sáu đối tượng <code>Plane</code>. Thêm một lần tìm LOD trong bảng băm cho mỗi model mỗi câu hỏi: thêm 10.000 lần tra. Các mặt phẳng nằm lại trong cache suốt vòng lặp; còn model, node và hộp là 2.000 đối tượng heap rời rạc được ghé thăm năm lần.</li>
+          </ul>
+          <p>Phần số học thì nhỏ; phần đi bộ trong bộ nhớ thì không. Đó là lý lẽ cho octree (phụ lục 4.A), thứ bỏ qua cả một vùng bằng một phép thử hộp, và cho các mảng hộp phẳng, thứ sẽ cho vòng lặp chảy tuần tự qua bộ nhớ thay vì nhảy cóc.</p>
+        </div>
+      </div>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="callout">
+          <p class="callout-title">A small crack: a name that says the opposite</p>
+          <p><code>isIntersectAABB(l, r)</code> returns <code>!l.aabbAabb(r)</code>, that is, <code>true</code> when the boxes do <em>not</em> intersect (<code>NativeSceneCulling.cpp:232-234</code>). Its one caller (line 317) skips the model when it returns <code>true</code>, so the behaviour is right: a probe skips models outside its box. But the next person who reuses the helper because of its name will cull exactly the models that should stay. A name such as <code>isOutsideAABB</code> would cost nothing.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: cái tên nói điều ngược lại</p>
+          <p><code>isIntersectAABB(l, r)</code> trả về <code>!l.aabbAabb(r)</code>, tức là <code>true</code> khi hai hộp <em>không</em> giao nhau (<code>NativeSceneCulling.cpp:232-234</code>). Chỗ gọi duy nhất của nó (dòng 317) bỏ qua model khi nó trả về <code>true</code>, nên hành vi là đúng: một probe bỏ qua những model nằm ngoài hộp của nó. Nhưng người tiếp theo dùng lại hàm phụ này vì cái tên sẽ loại bỏ đúng những model đáng phải giữ lại. Một cái tên như <code>isOutsideAABB</code> chẳng tốn gì.</p>
+        </div>
+      </div>
+
+      <h3 id="ds-ask-once"><span class="sec-num">4.5.4</span><span data-lang="en" class="lang-active ja-fallback">Asking each question once</span><span data-lang="vi">Mỗi câu hỏi chỉ hỏi một lần</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>In the render-graph pipeline, a frame is described as a graph whose leaves are “draw this scene” vertices: draw the opaque objects for camera 1, draw the transparent objects for camera 1, draw shadow casters for cascade 0, and so on. Several of these leaves ask the same culling question. The opaque and the transparent pass of one camera both want “what can camera 1 see?”. Running the loop of §4.5.3 once per leaf would waste whole passes over the model array.</p>
+        <p><code>SceneCulling::collectCullingQueries</code> (<code>NativeSceneCulling.cpp:171-211</code>) therefore turns each leaf into a key and looks the key up before doing any work. The key is everything that changes the answer: the camera, the probe, the light, the cascade level, and the two flags.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trong pipeline render graph, một khung được mô tả như một đồ thị có các lá là những đỉnh “vẽ scene này”: vẽ vật đục cho camera 1, vẽ vật trong suốt cho camera 1, vẽ vật đổ bóng cho cascade 0, v.v. Nhiều lá trong số này hỏi cùng một câu hỏi culling. Pass vật đục và pass vật trong suốt của một camera đều muốn biết “camera 1 thấy được gì?”. Chạy vòng lặp ở §4.5.3 một lần cho mỗi lá sẽ phí trọn những lượt duyệt qua mảng model.</p>
+        <p>Vì thế <code>SceneCulling::collectCullingQueries</code> (<code>NativeSceneCulling.cpp:171-211</code>) biến mỗi lá thành một khoá và tra khoá ấy trước khi làm bất cứ việc gì. Khoá là mọi thứ làm thay đổi câu trả lời: camera, probe, đèn, tầng cascade, và hai cờ.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (custom/NativePipelineTypes.h)
+struct FrustumCullingKey {          // operator== compares all six
+    const scene::Camera* camera;  const scene::ReflectionProbe* probe;
+    const scene::Light* light;    uint32_t lightLevel;
+    bool castShadow;              bool probePass;
+};
+// per scene: key -&gt; index into frustumCullingResults
+ccstd::pmr::unordered_map&lt;FrustumCullingKey, FrustumCullingID&gt;
+    resultIndex;
+// one result vector per distinct question; reused across frames
+ccstd::pmr::vector&lt;ccstd::vector&lt;const scene::Model*&gt;&gt;
+    frustumCullingResults;
+uint32_t numFrustumCulling;         // questions so far this frame</code></pre>
+<pre><code>FrustumCullingID SceneCulling::getOrCreateFrustumCulling(
+    const SceneData&amp; sceneData) {
+    const auto* const scene = sceneData.scene;
+    // get or add scene to queries
+    auto&amp; queries = frustumCullings[scene];
+    // ...
+    const auto key = FrustumCullingKey{
+        sceneData.camera,
+        sceneData.light.probe,
+        sceneData.light.light,
+        sceneData.light.level,
+        bCastShadow,
+        bProbePass,
+    };
+    // find query source
+    auto iter = queries.resultIndex.find(key);
+    if (iter == queries.resultIndex.end()) {
+        const FrustumCullingID frustomCulledResultID{
+            numFrustumCulling++};
+        if (numFrustumCulling &gt; frustumCullingResults.size()) {
+            // space is not enough, create query source
+            // ...
+            frustumCullingResults.emplace_back();
+        }
+        // add query source to query index
+        bool added = false;
+        std::tie(iter, added) =
+            queries.resultIndex.emplace(key, frustomCulledResultID);
+        CC_ENSURES(added);
+    }
+    return iter-&gt;second;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (custom/NativePipelineTypes.h)
+struct FrustumCullingKey {          // operator== so sánh cả sáu
+    const scene::Camera* camera;  const scene::ReflectionProbe* probe;
+    const scene::Light* light;    uint32_t lightLevel;
+    bool castShadow;              bool probePass;
+};
+// mỗi scene: khoá -&gt; chỉ số vào frustumCullingResults
+ccstd::pmr::unordered_map&lt;FrustumCullingKey, FrustumCullingID&gt;
+    resultIndex;
+// mỗi câu hỏi khác nhau một vector kết quả; dùng lại qua các khung
+ccstd::pmr::vector&lt;ccstd::vector&lt;const scene::Model*&gt;&gt;
+    frustumCullingResults;
+uint32_t numFrustumCulling;         // số câu hỏi trong khung này</code></pre>
+<pre><code>FrustumCullingID SceneCulling::getOrCreateFrustumCulling(
+    const SceneData&amp; sceneData) {
+    const auto* const scene = sceneData.scene;
+    // lấy hoặc thêm scene vào danh sách truy vấn
+    auto&amp; queries = frustumCullings[scene];
+    // ...
+    const auto key = FrustumCullingKey{
+        sceneData.camera,
+        sceneData.light.probe,
+        sceneData.light.light,
+        sceneData.light.level,
+        bCastShadow,
+        bProbePass,
+    };
+    // tìm nguồn truy vấn
+    auto iter = queries.resultIndex.find(key);
+    if (iter == queries.resultIndex.end()) {
+        const FrustumCullingID frustomCulledResultID{
+            numFrustumCulling++};
+        if (numFrustumCulling &gt; frustumCullingResults.size()) {
+            // không đủ chỗ, tạo nguồn truy vấn mới
+            // ...
+            frustumCullingResults.emplace_back();
+        }
+        // thêm nguồn truy vấn vào chỉ mục
+        bool added = false;
+        std::tie(iter, added) =
+            queries.resultIndex.emplace(key, frustomCulledResultID);
+        CC_ENSURES(added);
+    }
+    return iter-&gt;second;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.9: One result slot per distinct culling question (renderer/pipeline/custom/NativeSceneCulling.cpp:46-83)</span><span data-lang="vi">Listing 4.9: Mỗi câu hỏi culling khác nhau một ô kết quả (renderer/pipeline/custom/NativeSceneCulling.cpp:46-83)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three design choices are visible here, and Figure 4.7 shows them together.</p>
+        <ul>
+          <li><strong>The map holds an index, not the result.</strong> Results live in a separate vector, addressed by a small integer ID. The render queues and the light culling refer to results by that ID, and nothing holds a pointer into a container that might reallocate.</li>
+          <li><strong>The key is compared in full.</strong> The hash combines all six fields (<code>NativePipelineTypes.h:1751-1760</code>) but <code>operator==</code> also compares all six (<code>1179-1181</code>), so two different questions that happen to hash alike still get two slots. Keep this in mind for §4.7, where a different cache makes a different choice.</li>
+          <li><strong>The result vectors are reused; the maps are not.</strong> <code>SceneCulling::clear</code> (<code>683-711</code>) calls <code>clear()</code> on every result vector, which keeps its capacity, and resets the counters to 0. But it also calls <code>frustumCullings.clear()</code> (<code>685</code>), which destroys every per-scene <code>FrustumCulling</code> together with its <code>resultIndex</code> map, so each frame rebuilds them, allocating nodes and buckets again (<code>49</code>, <code>79</code>) from the default heap resource (<code>NativeFactory.cpp:76</code>). The comment “reused to avoid memory allocation” at line 702 is about <code>renderQueues</code>, not these maps.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Có ba lựa chọn thiết kế lộ ra ở đây, và Hình 4.7 cho thấy chúng cùng nhau.</p>
+        <ul>
+          <li><strong>Bảng băm giữ chỉ số, không giữ kết quả.</strong> Kết quả nằm trong một vector riêng, được đánh địa chỉ bằng một ID số nguyên nhỏ. Các render queue và phần culling theo đèn tham chiếu tới kết quả qua ID đó, và không có gì giữ con trỏ vào một container có thể cấp phát lại.</li>
+          <li><strong>Khoá được so sánh đầy đủ.</strong> Hàm băm trộn cả sáu trường (<code>NativePipelineTypes.h:1751-1760</code>) nhưng <code>operator==</code> cũng so sánh cả sáu (<code>1179-1181</code>), nên hai câu hỏi khác nhau tình cờ có cùng giá trị băm vẫn nhận hai ô. Hãy nhớ điều này cho §4.7, nơi một bộ nhớ đệm khác chọn khác.</li>
+          <li><strong>Các vector kết quả được dùng lại; các bảng băm thì không.</strong> <code>SceneCulling::clear</code> (<code>683-711</code>) gọi <code>clear()</code> trên mọi vector kết quả, giữ nguyên dung lượng của chúng, và đặt các bộ đếm về 0. Nhưng nó cũng gọi <code>frustumCullings.clear()</code> (<code>685</code>), huỷ mọi <code>FrustumCulling</code> theo scene cùng bảng <code>resultIndex</code> của nó, nên mỗi khung dựng lại chúng, cấp phát node và bucket lần nữa (<code>49</code>, <code>79</code>) từ memory resource heap mặc định (<code>NativeFactory.cpp:76</code>). Chú thích “reused to avoid memory allocation” ở dòng 702 nói về <code>renderQueues</code>, không phải các bảng này.</li>
+        </ul>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 236" role="img" aria-label="Scene passes mapped to culling keys and result slots">
+          <defs>
+            <marker id="ah-4-7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-wrk" x="20" y="40" width="180" height="36" rx="8"/>
+          <rect class="c-wrk" x="20" y="86" width="180" height="36" rx="8"/>
+          <rect class="c-wrk" x="20" y="132" width="180" height="36" rx="8"/>
+          <rect class="c-wrk" x="20" y="178" width="180" height="36" rx="8"/>
+          <rect class="c-data" x="250" y="40" width="200" height="174" rx="10"/>
+          <rect class="box" x="266" y="68" width="168" height="30" rx="4"/>
+          <rect class="box" x="266" y="132" width="168" height="30" rx="4"/>
+          <rect class="box" x="266" y="178" width="168" height="30" rx="4"/>
+          <rect class="c-data" x="500" y="68" width="160" height="30" rx="4"/>
+          <rect class="c-data" x="500" y="132" width="160" height="30" rx="4"/>
+          <rect class="c-data" x="500" y="178" width="160" height="30" rx="4"/>
+          <path class="ln" d="M201,58 L264,80" marker-end="url(#ah-4-7)"/>
+          <path class="ln" d="M201,104 L264,88" marker-end="url(#ah-4-7)"/>
+          <path class="ln" d="M201,150 H264" marker-end="url(#ah-4-7)"/>
+          <path class="ln" d="M201,196 H264" marker-end="url(#ah-4-7)"/>
+          <path class="ln" d="M435,83 H498" marker-end="url(#ah-4-7)"/>
+          <path class="ln" d="M435,147 H498" marker-end="url(#ah-4-7)"/>
+          <path class="ln" d="M435,193 H498" marker-end="url(#ah-4-7)"/>
+          <text class="t-mono t-s" x="350" y="88" text-anchor="middle">{cam1, -, -, 0, F, F}</text>
+          <text class="t-mono t-s" x="350" y="152" text-anchor="middle">{cam1, -, sun, 0, T, F}</text>
+          <text class="t-mono t-s" x="350" y="198" text-anchor="middle">{cam1, -, sun, 1, T, F}</text>
+          <text class="t-mono t-s" x="580" y="88" text-anchor="middle">results[0]</text>
+          <text class="t-mono t-s" x="580" y="152" text-anchor="middle">results[1]</text>
+          <text class="t-mono t-s" x="580" y="198" text-anchor="middle">results[2]</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="110" y="26" text-anchor="middle">scene passes</text>
+            <text class="t-b" x="350" y="26" text-anchor="middle">resultIndex (hash map)</text>
+            <text class="t-b" x="580" y="26" text-anchor="middle">result vectors</text>
+            <text class="t-s" x="110" y="63" text-anchor="middle">cam1 · opaque</text>
+            <text class="t-s" x="110" y="109" text-anchor="middle">cam1 · transparent</text>
+            <text class="t-s" x="110" y="155" text-anchor="middle">shadow · cascade 0</text>
+            <text class="t-s" x="110" y="201" text-anchor="middle">shadow · cascade 1</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="110" y="26" text-anchor="middle">các pass scene</text>
+            <text class="t-b" x="350" y="26" text-anchor="middle">resultIndex (bảng băm)</text>
+            <text class="t-b" x="580" y="26" text-anchor="middle">các vector kết quả</text>
+            <text class="t-s" x="110" y="63" text-anchor="middle">cam1 · vật đục</text>
+            <text class="t-s" x="110" y="109" text-anchor="middle">cam1 · trong suốt</text>
+            <text class="t-s" x="110" y="155" text-anchor="middle">bóng · cascade 0</text>
+            <text class="t-s" x="110" y="201" text-anchor="middle">bóng · cascade 1</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.7: Four scene passes, three distinct keys, three culling loops. The opaque and transparent passes of one camera share a key and therefore one result; the two shadow cascades differ in the level field.</span><span data-lang="vi">Hình 4.7: Bốn pass scene, ba khoá khác nhau, ba vòng lặp culling. Pass vật đục và pass trong suốt của một camera dùng chung một khoá nên dùng chung một kết quả; hai tầng cascade bóng khác nhau ở trường level.</span></figcaption>
+      </figure>

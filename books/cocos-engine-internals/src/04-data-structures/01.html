@@ -1,0 +1,384 @@
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Picture a librarian standing at a window. Outside, a crowd of readers walks past, and each one wants to see a book. The librarian cannot hand out every book in the building, so every minute she does two things. First she decides which shelves can be seen from the window at all, and leaves the rest alone. Then she lines the visible books up in an order that saves her steps: books from the same shelf together, near ones before far ones. Nobody outside sees this work. They only see whether the right books arrive in time.</p>
+        <p>A renderer does the same thing sixty times a second. The scene is the library, the camera is the window, and the “order that saves steps” is the order in which draw calls reach the GPU. The previous chapters were about threads, memory and the script engine. This one is about the <em>data structures</em> and <em>algorithms</em> in between: the trees, arrays, boxes, planes, hash maps and sort keys that a frame walks through. The question I want to answer is concrete. When you move one node in your game, which structures change, which loops visit them, and how many comparisons, multiplications and lookups does the engine spend before that node’s model is drawn in the right place and the right order?</p>
+        <p>How to read this chapter:</p>
+        <ul>
+          <li>C++ paths are relative to <code>native/cocos/</code> unless a listing says otherwise. TypeScript paths are relative to the repository root. Excerpts are shortened, and every cut is marked <code>// ...</code>.</li>
+          <li>Function cards, member declarations above listings, and green worked examples work as in <a href="01-multithreading.html">Chapter 1</a>. Dirty flags and the shared memory between a node and its script object were covered in <a href="02-memory.html#dirty-flags">§2.3.1</a> and <a href="02a-shared-memory.html">appendix 2.A</a>; here I build on them.</li>
+          <li>Colours in the diagrams: blue is scene data that the game writes (nodes, models), purple is a working array the engine rebuilds every frame, green is an algorithm step, orange is an object that faces the GPU, red marks a hazard, and a dashed outline means “exists but is off by default”.</li>
+          <li>Appendices: the octree (4.A), hashes, keys and caches (4.B), and the algorithms and math the chapter relies on (4.C).</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy hình dung một người thủ thư đứng bên cửa sổ. Bên ngoài, một đám đông độc giả đi qua, và ai cũng muốn xem một cuốn sách. Người thủ thư không thể đưa ra mọi cuốn sách trong toà nhà, nên mỗi phút cô làm hai việc. Trước hết cô quyết định những kệ nào có thể nhìn thấy từ cửa sổ, và để yên những kệ còn lại. Rồi cô xếp những cuốn nhìn thấy được theo một thứ tự đỡ tốn bước chân: sách cùng kệ đi cùng nhau, sách gần trước sách xa. Không ai bên ngoài thấy công việc này. Họ chỉ thấy đúng sách có tới kịp lúc hay không.</p>
+        <p>Một renderer làm đúng việc ấy sáu mươi lần mỗi giây. Cảnh là thư viện, camera là cửa sổ, và “thứ tự đỡ tốn bước chân” là thứ tự các lệnh vẽ tới GPU. Các chương trước nói về luồng, bộ nhớ và script engine. Chương này nói về những <em>cấu trúc dữ liệu</em> và <em>thuật toán</em> ở giữa: cây, mảng, hộp, mặt phẳng, bảng băm và khoá sắp xếp mà một khung hình đi qua. Câu hỏi tôi muốn trả lời rất cụ thể. Khi bạn di chuyển một node trong game, những cấu trúc nào thay đổi, những vòng lặp nào ghé thăm chúng, và engine tiêu bao nhiêu phép so sánh, phép nhân và lần tra cứu trước khi model của node ấy được vẽ đúng chỗ và đúng thứ tự?</p>
+        <p>Cách đọc chương này:</p>
+        <ul>
+          <li>Đường dẫn C++ tính từ <code>native/cocos/</code>, trừ khi listing ghi khác. Đường dẫn TypeScript tính từ gốc repository. Các đoạn trích đã rút gọn, và mọi chỗ cắt đều đánh dấu <code>// ...</code>.</li>
+          <li>Thẻ hàm, khai báo thành viên phía trên listing và các ô ví dụ cụ thể màu xanh lá hoạt động như trong <a href="01-multithreading.html">Chương 1</a>. Cờ bẩn (dirty flag) và bộ nhớ dùng chung giữa một node với đối tượng script của nó đã được bàn ở <a href="02-memory.html#dirty-flags">§2.3.1</a> và <a href="02a-shared-memory.html">phụ lục 2.A</a>; ở đây tôi xây tiếp trên đó.</li>
+          <li>Màu trong sơ đồ: xanh dương là dữ liệu cảnh do game ghi (node, model), tím là mảng làm việc mà engine dựng lại mỗi khung, xanh lá là một bước thuật toán, cam là đối tượng hướng về GPU, đỏ đánh dấu nguy cơ, và nét đứt nghĩa là “có tồn tại nhưng mặc định tắt”.</li>
+          <li>Phụ lục: octree (4.A), băm, khoá và bộ nhớ đệm (4.B), và những thuật toán cùng phép toán mà chương dựa vào (4.C).</li>
+        </ul>
+      </div>
+
+      <h2 id="ds-big-picture"><span class="sec-num">4.1</span><span data-lang="en" class="lang-active ja-fallback">The big picture: what a frame walks through</span><span data-lang="vi">Bức tranh lớn: một khung hình đi qua những gì</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Figure 4.1 is the whole journey on one page. Read it like a snake, left to right on the top row, left to right on the middle row, then right to left at the bottom. The game writes positions into <strong>nodes</strong>, which form a tree. Some nodes carry a <strong>model</strong>, and the render scene keeps all models in one flat array. Once per frame each model brings its world matrix and its world-space bounding box up to date (§4.3, §4.4). The pipeline then asks a set of <strong>culling questions</strong> (“which models can this camera see?”, “which models cast a shadow into this cascade?”) and stores each answer as a plain array of model pointers (§4.5). Those arrays are poured into <strong>render queues</strong>, sorted (§4.6), and finally each draw is matched with a cached pipeline state object and recorded into a command buffer (§4.7).</p>
+        <p>The dashed box is the octree. It is a real, complete spatial index, and appendix 4.A walks through it, but it is switched off unless the scene turns it on.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hình 4.1 là toàn bộ hành trình trên một trang. Hãy đọc nó như một con rắn: hàng trên từ trái sang phải, hàng giữa từ trái sang phải, rồi hàng dưới từ phải sang trái. Game ghi vị trí vào các <strong>node</strong>, chúng tạo thành một cây. Một số node mang theo một <strong>model</strong>, và render scene giữ mọi model trong một mảng phẳng. Mỗi khung, mỗi model cập nhật ma trận thế giới và hộp bao trong không gian thế giới của nó (§4.3, §4.4). Sau đó pipeline đặt ra một loạt <strong>câu hỏi culling</strong> (“camera này nhìn thấy những model nào?”, “những model nào đổ bóng vào tầng cascade này?”) và lưu mỗi câu trả lời thành một mảng con trỏ model đơn giản (§4.5). Các mảng ấy được đổ vào các <strong>render queue</strong>, được sắp xếp (§4.6), và cuối cùng mỗi lệnh vẽ được ghép với một pipeline state object đã lưu đệm rồi ghi vào command buffer (§4.7).</p>
+        <p>Ô nét đứt là octree. Nó là một chỉ mục không gian thật sự và đầy đủ, phụ lục 4.A sẽ đi qua nó, nhưng nó bị tắt trừ khi cảnh bật nó lên.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 320" role="img" aria-label="Data structures a frame walks through">
+          <defs>
+            <marker id="ah-4-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="20" width="200" height="64" rx="10"/>
+          <rect class="c-main" x="240" y="20" width="200" height="64" rx="10"/>
+          <rect class="c-off" x="460" y="20" width="200" height="64" rx="10"/>
+          <rect class="c-wrk" x="20" y="128" width="200" height="64" rx="10"/>
+          <rect class="c-data" x="240" y="128" width="200" height="64" rx="10"/>
+          <rect class="c-data" x="460" y="128" width="200" height="64" rx="10"/>
+          <rect class="c-dev" x="20" y="236" width="200" height="64" rx="10"/>
+          <rect class="c-dev" x="240" y="236" width="200" height="64" rx="10"/>
+          <rect class="c-wrk" x="460" y="236" width="200" height="64" rx="10"/>
+          <path class="ln" d="M221,52 H238" marker-end="url(#ah-4-1)"/>
+          <path class="ln dash" d="M441,52 H458" marker-end="url(#ah-4-1)"/>
+          <path class="ln" d="M340,85 V106 H120 V126" marker-end="url(#ah-4-1)"/>
+          <path class="ln dash" d="M560,85 V106 H342"/>
+          <path class="ln" d="M221,160 H238" marker-end="url(#ah-4-1)"/>
+          <path class="ln" d="M441,160 H458" marker-end="url(#ah-4-1)"/>
+          <path class="ln" d="M560,193 V234" marker-end="url(#ah-4-1)"/>
+          <path class="ln" d="M459,268 H442" marker-end="url(#ah-4-1)"/>
+          <path class="ln" d="M239,268 H222" marker-end="url(#ah-4-1)"/>
+          <text class="t-mono t-s" x="120" y="66" text-anchor="middle">Node::_children</text>
+          <text class="t-mono t-s" x="340" y="66" text-anchor="middle">RenderScene::_models</text>
+          <text class="t-mono t-s" x="560" y="66" text-anchor="middle">scene::Octree</text>
+          <text class="t-mono t-s" x="120" y="174" text-anchor="middle">bruteForceCulling</text>
+          <text class="t-mono t-s" x="340" y="174" text-anchor="middle">vector&lt;const Model*&gt;</text>
+          <text class="t-mono t-s" x="560" y="174" text-anchor="middle">NativeRenderQueue</text>
+          <text class="t-mono t-s" x="120" y="282" text-anchor="middle">CommandBuffer::draw</text>
+          <text class="t-mono t-s" x="340" y="282" text-anchor="middle">psoHashMap</text>
+          <text class="t-mono t-s" x="560" y="282" text-anchor="middle">std::sort</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="120" y="44" text-anchor="middle">Scene tree</text>
+            <text class="t-b" x="340" y="44" text-anchor="middle">Models + world boxes</text>
+            <text class="t-b" x="560" y="44" text-anchor="middle">Octree (off by default)</text>
+            <text class="t-b" x="120" y="152" text-anchor="middle">Frustum culling</text>
+            <text class="t-b" x="340" y="152" text-anchor="middle">Culling results</text>
+            <text class="t-b" x="560" y="152" text-anchor="middle">Render queues</text>
+            <text class="t-b" x="120" y="260" text-anchor="middle">Command buffer</text>
+            <text class="t-b" x="340" y="260" text-anchor="middle">Pipeline state cache</text>
+            <text class="t-b" x="560" y="260" text-anchor="middle">Sorting</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="120" y="44" text-anchor="middle">Cây cảnh</text>
+            <text class="t-b" x="340" y="44" text-anchor="middle">Model + hộp thế giới</text>
+            <text class="t-b" x="560" y="44" text-anchor="middle">Octree (mặc định tắt)</text>
+            <text class="t-b" x="120" y="152" text-anchor="middle">Culling theo frustum</text>
+            <text class="t-b" x="340" y="152" text-anchor="middle">Kết quả culling</text>
+            <text class="t-b" x="560" y="152" text-anchor="middle">Các render queue</text>
+            <text class="t-b" x="120" y="260" text-anchor="middle">Command buffer</text>
+            <text class="t-b" x="340" y="260" text-anchor="middle">Bộ đệm pipeline state</text>
+            <text class="t-b" x="560" y="260" text-anchor="middle">Sắp xếp</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.1: The data structures of one frame, in the order the frame visits them. Blue: scene data the game writes. Purple: arrays rebuilt every frame. Green: algorithm steps. Orange: objects that face the GPU. Dashed: off by default.</span><span data-lang="vi">Hình 4.1: Các cấu trúc dữ liệu của một khung hình, theo thứ tự khung hình ghé thăm chúng. Xanh dương: dữ liệu cảnh do game ghi. Tím: mảng được dựng lại mỗi khung. Xanh lá: các bước thuật toán. Cam: đối tượng hướng về GPU. Nét đứt: mặc định tắt.</span></figcaption>
+      </figure>
+
+      <h3 id="ds-defaults"><span class="sec-num">4.1.1</span><span data-lang="en" class="lang-active ja-fallback">What actually runs by default</span><span data-lang="vi">Thứ thật sự chạy theo mặc định</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Before reading any algorithm, it pays to know which code is live. Four facts shape the rest of the chapter.</p>
+        <ul>
+          <li><strong>There are two render pipelines, and the project picks one.</strong> At start-up <code>cocos/game/game.ts:789-792</code> reads the project setting <code>rendering.customPipeline</code>. If it is true, <code>cocos/root.ts:379</code> creates the render-graph pipeline (<code>rendering.createCustomPipeline()</code>); otherwise <code>root.ts:385</code> creates the legacy forward pipeline. I searched the engine’s <code>editor/</code>, <code>scripts/</code>, <code>templates/</code> and <code>platforms/</code> folders for a default value and found none, so the choice lives in each project’s settings, not in the engine. On native platforms both pipelines are C++. This chapter follows the render-graph one, whose culling lives in <code>renderer/pipeline/custom/NativeSceneCulling.cpp</code>. The legacy culling in <code>renderer/pipeline/SceneCulling.cpp</code> has the same shape: it uses the same octree, the same box test and <code>std::sort</code>.</li>
+          <li><strong>The octree is off.</strong> <code>OctreeInfo::_enabled{false}</code> (<code>scene/Octree.h:83</code>), and the TypeScript side agrees (<code>cocos/scene-graph/scene-globals.ts</code>, <code>_enabled = false</code>). Unless a scene enables it, every culling question loops over every model.</li>
+          <li><strong>Every box test is the fast one.</strong> The camera marks its frustum as “accurate” (<code>scene/Camera.cpp:79</code>), and <code>core/geometry/Intersect.cpp:1092-1097</code> would pick a slower, tighter test for such a frustum. But I grepped the native tree for <code>dynAabbFrustum</code> and <code>aabbFrustumAccurate</code>, and nothing outside <code>Intersect.cpp</code> calls either; the one other mention, the <code>geometry::intersects</code> template wrapper in <code>Intersect.h:485</code>, has no callers. <code>Frustum.h:193</code> itself marks <code>setAccurate</code> as deprecated since v3.8.0 and says it “doesn’t affect the calculation at all”. All culling paths call the plain six-plane test (§4.5.3).</li>
+          <li><strong>Sorting is <code>std::sort</code></strong> on a small struct, up to four sorts per render queue per frame: opaque, transparent and the two instancing lists (§4.6).</li>
+        </ul>
+        <p>So the default frame is simple: a few linear passes over flat arrays, one test per model per question, and a comparison sort. That is not a criticism. As you will see, simple structures with a well-chosen key go a long way. But it means that the cost of the frame grows with the number of models, and it tells you where to look first when it grows too much.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trước khi đọc bất kỳ thuật toán nào, nên biết đoạn mã nào đang thật sự chạy. Bốn sự thật định hình phần còn lại của chương.</p>
+        <ul>
+          <li><strong>Có hai render pipeline, và dự án chọn một.</strong> Lúc khởi động, <code>cocos/game/game.ts:789-792</code> đọc thiết lập dự án <code>rendering.customPipeline</code>. Nếu nó đúng, <code>cocos/root.ts:379</code> tạo pipeline dựa trên render graph (<code>rendering.createCustomPipeline()</code>); nếu không, <code>root.ts:385</code> tạo pipeline forward kiểu cũ. Tôi đã tìm trong các thư mục <code>editor/</code>, <code>scripts/</code>, <code>templates/</code> và <code>platforms/</code> của engine một giá trị mặc định và không thấy, nên lựa chọn nằm trong thiết lập của từng dự án chứ không nằm trong engine. Trên nền tảng native, cả hai pipeline đều là C++. Chương này theo pipeline render graph, phần culling của nó nằm trong <code>renderer/pipeline/custom/NativeSceneCulling.cpp</code>. Phần culling kiểu cũ trong <code>renderer/pipeline/SceneCulling.cpp</code> có cùng hình dạng: nó dùng cùng octree, cùng phép thử hộp và <code>std::sort</code>.</li>
+          <li><strong>Octree bị tắt.</strong> <code>OctreeInfo::_enabled{false}</code> (<code>scene/Octree.h:83</code>), và phía TypeScript cũng vậy (<code>cocos/scene-graph/scene-globals.ts</code>, <code>_enabled = false</code>). Trừ khi một cảnh bật nó, mọi câu hỏi culling đều lặp qua mọi model.</li>
+          <li><strong>Mọi phép thử hộp đều là bản nhanh.</strong> Camera đánh dấu frustum của nó là “chính xác” (<code>scene/Camera.cpp:79</code>), và <code>core/geometry/Intersect.cpp:1092-1097</code> sẽ chọn một phép thử chậm hơn, chặt hơn cho frustum như thế. Nhưng tôi đã grep cây native tìm <code>dynAabbFrustum</code> và <code>aabbFrustumAccurate</code>, và không có gì ngoài <code>Intersect.cpp</code> gọi tới hai hàm này; nơi duy nhất khác nhắc tới chúng, template bọc <code>geometry::intersects</code> ở <code>Intersect.h:485</code>, không có nơi gọi. Chính <code>Frustum.h:193</code> đánh dấu <code>setAccurate</code> là deprecated từ v3.8.0 và ghi rằng nó “doesn’t affect the calculation at all”. Mọi đường culling đều gọi phép thử sáu mặt phẳng đơn giản (§4.5.3).</li>
+          <li><strong>Sắp xếp là <code>std::sort</code></strong> trên một struct nhỏ, tối đa bốn lần sắp xếp cho mỗi render queue mỗi khung: vật đục, vật trong suốt và hai danh sách instancing (§4.6).</li>
+        </ul>
+        <p>Vậy khung hình mặc định khá đơn giản: vài lượt duyệt tuyến tính qua các mảng phẳng, mỗi model một phép thử cho mỗi câu hỏi, và một phép sắp xếp dựa trên so sánh. Đó không phải lời chê. Như bạn sẽ thấy, cấu trúc đơn giản đi kèm một khoá được chọn khéo có thể đi rất xa. Nhưng điều đó có nghĩa là chi phí của khung hình tăng theo số model, và nó cho bạn biết phải nhìn vào đâu trước tiên khi chi phí ấy tăng quá mức.</p>
+      </div>
+
+      <h2 id="ds-scene-tree"><span class="sec-num">4.2</span><span data-lang="en" class="lang-active ja-fallback">The scene tree</span><span data-lang="vi">Cây cảnh</span></h2>
+      <h3 id="ds-node-children"><span class="sec-num">4.2.1</span><span data-lang="en" class="lang-active ja-fallback">A node and its children</span><span data-lang="vi">Một node và các con của nó</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A tree can be stored in many ways: child pointers, first-child/next-sibling links, a flat array in depth-first order with a parent index per entry. Cocos chooses the most direct one. Each <code>Node</code> holds a raw pointer to its parent and a <code>std::vector</code> of reference-counted pointers to its children (<code>ccstd::vector</code> is just <code>std::vector</code>, see <code>base/std/container/vector.h</code>). The parent owns its children; the child only points back. Next to the links sit the local transform, written by the game, and the world transform, derived from it.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một cái cây có thể được lưu theo nhiều cách: con trỏ tới con, liên kết con-đầu/anh-em-kế, một mảng phẳng theo thứ tự duyệt sâu với chỉ số cha cho mỗi phần tử. Cocos chọn cách trực tiếp nhất. Mỗi <code>Node</code> giữ một con trỏ thô tới cha và một <code>std::vector</code> các con trỏ đếm tham chiếu tới các con (<code>ccstd::vector</code> chính là <code>std::vector</code>, xem <code>base/std/container/vector.h</code>). Cha sở hữu các con; con chỉ trỏ ngược lên. Cạnh các liên kết là transform cục bộ do game ghi, và transform thế giới được suy ra từ nó.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// core/scene-graph/Node.h:682-707 (shortened)
+class Node : public CCObject {
+public:
+    Node *_parent{nullptr};             // not owning
+private:
+    // owning: the parent keeps each child alive
+    ccstd::vector&lt;IntrusivePtr&lt;Node&gt;&gt; _children;
+    // local transform: written by the game
+    Vec3 _localPosition{Vec3::ZERO};
+    Vec3 _localScale{Vec3::ONE};
+    Quaternion _localRotation{Quaternion::identity()};
+    // world transform: derived, see §4.3
+    Vec3 _worldPosition{Vec3::ZERO};
+    Vec3 _worldScale{Vec3::ONE};
+    Quaternion _worldRotation{Quaternion::identity()};
+    Mat4 _worldMatrix{Mat4::IDENTITY};
+    // shared with JS (appendix 2.A): TransformBit mask, §4.3
+    uint32_t _transformFlags{/* TRS | SKEW */};
+    index_t _siblingIndex{0};           // int32_t, own index
+};</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// core/scene-graph/Node.h:682-707 (rút gọn)
+class Node : public CCObject {
+public:
+    Node *_parent{nullptr};             // không sở hữu
+private:
+    // sở hữu: cha giữ cho từng con còn sống
+    ccstd::vector&lt;IntrusivePtr&lt;Node&gt;&gt; _children;
+    // transform cục bộ: do game ghi
+    Vec3 _localPosition{Vec3::ZERO};
+    Vec3 _localScale{Vec3::ONE};
+    Quaternion _localRotation{Quaternion::identity()};
+    // transform thế giới: được suy ra, xem §4.3
+    Vec3 _worldPosition{Vec3::ZERO};
+    Vec3 _worldScale{Vec3::ONE};
+    Quaternion _worldRotation{Quaternion::identity()};
+    Mat4 _worldMatrix{Mat4::IDENTITY};
+    // dùng chung với JS (phụ lục 2.A): mặt nạ TransformBit, §4.3
+    uint32_t _transformFlags{/* TRS | SKEW */};
+    index_t _siblingIndex{0};           // int32_t, chỉ số của chính nó
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.1: The members of a node that this chapter uses</span><span data-lang="vi">Listing 4.1: Các thành viên của một node mà chương này dùng</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>There is a twist that the C++ header does not show. On native platforms the TypeScript <code>Node</code> is a thin wrapper over this C++ object, and it keeps <strong>its own</strong> array of children, <code>this._children</code>, so that scripts can index it without crossing into C++. The two arrays are kept in step by events. Every C++ node registers listeners at construction (<code>bindings/manual/jsb_scene_manual.cpp:327-328</code>): when the C++ side emits <code>ChildAdded</code>, the JavaScript side runs <code>_onChildAdded</code>, which pushes the child; when it emits <code>ChildRemoved</code>, <code>_onChildRemoved</code> finds the child with <code>indexOf</code> and cuts it out with <code>splice</code> (<code>cocos/scene-graph/node.jsb.ts:458-471</code>). A change of sibling order goes the same way (<code>node.jsb.ts:1489-1501</code>). Figure 4.2 shows the arrangement.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Có một điểm ngoặt mà header C++ không cho thấy. Trên nền tảng native, <code>Node</code> TypeScript là một lớp bọc mỏng quanh đối tượng C++ này, và nó giữ một mảng con <strong>của riêng nó</strong>, <code>this._children</code>, để script có thể truy cập theo chỉ số mà không phải vượt sang C++. Hai mảng được giữ khớp nhau bằng sự kiện. Mỗi node C++ đăng ký listener ngay khi được tạo (<code>bindings/manual/jsb_scene_manual.cpp:327-328</code>): khi phía C++ phát <code>ChildAdded</code>, phía JavaScript chạy <code>_onChildAdded</code>, hàm này đẩy con vào cuối mảng; khi phía C++ phát <code>ChildRemoved</code>, <code>_onChildRemoved</code> tìm con bằng <code>indexOf</code> rồi cắt nó ra bằng <code>splice</code> (<code>cocos/scene-graph/node.jsb.ts:458-471</code>). Việc đổi thứ tự anh em cũng đi đúng đường ấy (<code>node.jsb.ts:1489-1501</code>). Hình 4.2 cho thấy cách bố trí.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 196" role="img" aria-label="The children array and its JavaScript mirror">
+          <defs>
+            <marker id="ah-4-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="40" width="170" height="140" rx="10"/>
+          <rect class="c-main" x="490" y="40" width="170" height="140" rx="10"/>
+          <rect class="box" x="31" y="92" width="44" height="34" rx="4"/>
+          <rect class="box" x="83" y="92" width="44" height="34" rx="4"/>
+          <rect class="box" x="135" y="92" width="44" height="34" rx="4"/>
+          <rect class="box" x="501" y="92" width="44" height="34" rx="4"/>
+          <rect class="box" x="553" y="92" width="44" height="34" rx="4"/>
+          <rect class="box" x="605" y="92" width="44" height="34" rx="4"/>
+          <text class="t-mono" x="53" y="114" text-anchor="middle">A</text>
+          <text class="t-mono" x="105" y="114" text-anchor="middle">B</text>
+          <text class="t-mono" x="157" y="114" text-anchor="middle">C</text>
+          <text class="t-mono" x="523" y="114" text-anchor="middle">A</text>
+          <text class="t-mono" x="575" y="114" text-anchor="middle">B</text>
+          <text class="t-mono" x="627" y="114" text-anchor="middle">C</text>
+          <text class="t-mono t-s" x="105" y="70" text-anchor="middle">Node::_children</text>
+          <text class="t-mono t-s" x="575" y="70" text-anchor="middle">node._children</text>
+          <path class="ln" d="M192,96 H488" marker-end="url(#ah-4-2)"/>
+          <path class="ln" d="M192,130 H488" marker-end="url(#ah-4-2)"/>
+          <path class="ln" d="M192,164 H488" marker-end="url(#ah-4-2)"/>
+          <text class="t-mono t-s" x="340" y="89" text-anchor="middle">ChildAdded → push()</text>
+          <text class="t-mono t-s" x="340" y="123" text-anchor="middle">ChildRemoved → indexOf, splice</text>
+          <text class="t-mono t-s" x="340" y="157" text-anchor="middle">SiblingIndexChanged → indexOf, splice</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="105" y="28" text-anchor="middle">C++ (owns the nodes)</text>
+            <text class="t-b" x="575" y="28" text-anchor="middle">JavaScript (a mirror)</text>
+            <text class="t-muted t-s" x="105" y="152" text-anchor="middle">std::vector, ref-counted</text>
+            <text class="t-muted t-s" x="575" y="152" text-anchor="middle">JS Array</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="105" y="28" text-anchor="middle">C++ (sở hữu các node)</text>
+            <text class="t-b" x="575" y="28" text-anchor="middle">JavaScript (bản soi gương)</text>
+            <text class="t-muted t-s" x="105" y="152" text-anchor="middle">vector đếm tham chiếu</text>
+            <text class="t-muted t-s" x="575" y="152" text-anchor="middle">mảng JS</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.2: One list of children, stored twice. Each change on the C++ side is replayed on the JavaScript array through an event that crosses into the script engine.</span><span data-lang="vi">Hình 4.2: Một danh sách con, lưu hai lần. Mỗi thay đổi ở phía C++ được phát lại trên mảng JavaScript qua một sự kiện vượt sang script engine.</span></figcaption>
+      </figure>
+
+      <h3 id="ds-moving-child"><span class="sec-num">4.2.2</span><span data-lang="en" class="lang-active ja-fallback">Moving a child</span><span data-lang="vi">Di chuyển một node con</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Re-parenting is the one tree operation that touches all of this. Listing 4.2 is its core.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Node::setParent(Node *parent, bool isKeepWorld = false)</p>
+          <p class="fn-ctx"><b>File:</b> <code>core/scene-graph/Node.cpp:167-214</code> · <b>Thread:</b> main · <b>Called by:</b> <code>addChild</code>, <code>removeChild</code>, <code>removeAllChildren</code>, <code>insertChild</code> (<code>Node.h:181-234</code>; the body of <code>removeAllChildren</code> is at <code>Node.cpp:350-357</code>), and from TypeScript whenever a script sets <code>node.parent</code> or calls <code>addChild</code>.</p>
+          <dl>
+            <dt>parent</dt><dd>The new parent, or <code>nullptr</code> to detach the node from the tree.</dd>
+            <dt>isKeepWorld</dt><dd><code>true</code>: bring the world transform up to date first, so that <code>onSetParent</code> can keep the node where it is in the world. <code>false</code>: keep the local transform; the node jumps with its new parent.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Đổi cha là phép toán trên cây duy nhất chạm tới tất cả những thứ này. Listing 4.2 là phần lõi của nó.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Node::setParent(Node *parent, bool isKeepWorld = false)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>core/scene-graph/Node.cpp:167-214</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>addChild</code>, <code>removeChild</code>, <code>removeAllChildren</code>, <code>insertChild</code> (<code>Node.h:181-234</code>; thân của <code>removeAllChildren</code> ở <code>Node.cpp:350-357</code>), và từ TypeScript mỗi khi script gán <code>node.parent</code> hoặc gọi <code>addChild</code>.</p>
+          <dl>
+            <dt>parent</dt><dd>Cha mới, hoặc <code>nullptr</code> để tách node khỏi cây.</dd>
+            <dt>isKeepWorld</dt><dd><code>true</code>: cập nhật transform thế giới trước, để <code>onSetParent</code> giữ node nguyên chỗ trong thế giới. <code>false</code>: giữ transform cục bộ; node nhảy theo cha mới.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (core/scene-graph/Node.h)
+Node *_parent;                                 // see Listing 4.1
+ccstd::vector&lt;IntrusivePtr&lt;Node&gt;&gt; _children;   // see Listing 4.1
+index_t _siblingIndex;                         // see Listing 4.1
+// std::find over the vector; -1 if absent (Node.cpp:318-324)
+static index_t getIdxOfChild(
+    const ccstd::vector&lt;IntrusivePtr&lt;Node&gt;&gt; &amp;, Node *);
+// renumbers every child, then emits SiblingOrderChanged
+inline void updateSiblingIndex();              // Node.h:173-179</code></pre>
+<pre><code>void Node::setParent(Node *parent, bool isKeepWorld /* = false */) {
+    if (isKeepWorld) {
+        updateWorldTransform();
+    }
+    if (_parent == parent) {
+        return;
+    }
+    Node *oldParent = _parent;
+    Node *newParent = parent;
+    // ...
+    _parent = newParent;
+    _siblingIndex = 0;
+    onSetParent(oldParent, isKeepWorld);
+    emit&lt;ParentChanged&gt;(oldParent);
+    if (oldParent) {
+        if (!(oldParent-&gt;_objFlags &amp; Flags::DESTROYING)) {
+            index_t removeAt =
+                getIdxOfChild(oldParent-&gt;_children, this);
+            // ...
+            if (removeAt &lt; 0) {
+                return;
+            }
+            oldParent-&gt;_children.erase(
+                oldParent-&gt;_children.begin() + removeAt);
+            oldParent-&gt;updateSiblingIndex();
+            oldParent-&gt;emit&lt;ChildRemoved&gt;(this);
+        }
+    }
+    if (newParent) {
+        // ...
+        newParent-&gt;_children.emplace_back(this);
+        _siblingIndex = static_cast&lt;index_t&gt;(
+            newParent-&gt;_children.size() - 1);
+        newParent-&gt;emit&lt;ChildAdded&gt;(this);
+    }
+    onHierarchyChanged(oldParent);
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (core/scene-graph/Node.h)
+Node *_parent;                                 // xem Listing 4.1
+ccstd::vector&lt;IntrusivePtr&lt;Node&gt;&gt; _children;   // xem Listing 4.1
+index_t _siblingIndex;                         // xem Listing 4.1
+// std::find trên vector; -1 nếu không có (Node.cpp:318-324)
+static index_t getIdxOfChild(
+    const ccstd::vector&lt;IntrusivePtr&lt;Node&gt;&gt; &amp;, Node *);
+// đánh số lại mọi con, rồi phát SiblingOrderChanged
+inline void updateSiblingIndex();              // Node.h:173-179</code></pre>
+<pre><code>void Node::setParent(Node *parent, bool isKeepWorld /* = false */) {
+    if (isKeepWorld) {
+        updateWorldTransform();
+    }
+    if (_parent == parent) {
+        return;
+    }
+    Node *oldParent = _parent;
+    Node *newParent = parent;
+    // ...
+    _parent = newParent;
+    _siblingIndex = 0;
+    onSetParent(oldParent, isKeepWorld);
+    emit&lt;ParentChanged&gt;(oldParent);
+    if (oldParent) {
+        if (!(oldParent-&gt;_objFlags &amp; Flags::DESTROYING)) {
+            index_t removeAt =
+                getIdxOfChild(oldParent-&gt;_children, this);
+            // ...
+            if (removeAt &lt; 0) {
+                return;
+            }
+            oldParent-&gt;_children.erase(
+                oldParent-&gt;_children.begin() + removeAt);
+            oldParent-&gt;updateSiblingIndex();
+            oldParent-&gt;emit&lt;ChildRemoved&gt;(this);
+        }
+    }
+    if (newParent) {
+        // ...
+        newParent-&gt;_children.emplace_back(this);
+        _siblingIndex = static_cast&lt;index_t&gt;(
+            newParent-&gt;_children.size() - 1);
+        newParent-&gt;emit&lt;ChildAdded&gt;(this);
+    }
+    onHierarchyChanged(oldParent);
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.2: Re-parenting a node (core/scene-graph/Node.cpp:167-214)</span><span data-lang="vi">Listing 4.2: Đổi cha cho một node (core/scene-graph/Node.cpp:167-214)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Look at what the removal does. The node knew its position among its siblings until a moment earlier: <code>_siblingIndex</code> is kept exact by <code>updateSiblingIndex</code>, but <code>setParent</code> resets it to 0 (<code>Node.cpp:184</code>) before it searches, so it cannot use it. It searches the old parent’s vector from the front with <code>std::find</code>, erases the entry, which shifts every later child one slot left, and then renumbers <em>all</em> remaining children. The JavaScript mirror then repeats the search with <code>indexOf</code>. Each of these steps is linear in the number of siblings. For a node with five children nobody will notice. For a container node with a thousand bullets, tiles or list items under it, the arithmetic is worth doing.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: clearing a parent with 1,000 children</p>
+          <p><code>removeAllChildren</code> (<code>Node.cpp:350-357</code>) walks the children from the last one to the first and calls <code>setParent(nullptr)</code> on each. Take n = 1,000. When the loop is at index i, the parent still has i + 1 children and the child being removed is the last one.</p>
+          <ul>
+            <li><strong>Search</strong>: <code>std::find</code> starts at the front and finds the child at position i, after i + 1 comparisons. Over the whole loop: 1 + 2 + … + 1,000 = 1,000 · 1,001 / 2 = <strong>500,500</strong> comparisons.</li>
+            <li><strong>Erase</strong>: the child is last, so nothing shifts. Removing from the back was the right choice; removing from the front would have shifted 999 + 998 + … elements as well.</li>
+            <li><strong>Renumber</strong>: <code>updateSiblingIndex</code> writes the index of each of the i remaining children: 0 + 1 + … + 999 = <strong>499,500</strong> writes, plus one <code>SiblingOrderChanged</code> event per call.</li>
+            <li><strong>Mirror</strong>: one <code>ChildRemoved</code> event per child, so <strong>1,000</strong> calls into the script engine, each running <code>indexOf</code> over the JS array: another 500,500 comparisons. Each removal also emits <code>Reattach</code> (<code>Node.cpp:148</code>), which is always forwarded to JS (<code>jsb_scene_manual.cpp:330</code>), and, for an active child, <code>ActiveNode</code> (<code>Node.cpp:1028-1032</code>, listener registered at <code>jsb_scene_manual.cpp:323</code>): <strong>2,000 to 3,000</strong> crossings in all.</li>
+          </ul>
+          <p>That is about 1.5 million small steps and two to three thousand border crossings to empty one node, where the data structure itself could do it with one <code>clear()</code>. The quadratic part comes entirely from the search and the renumbering, both of which recompute what <code>_siblingIndex</code> held before <code>setParent</code> reset it. Edge cases: with n = 1 everything is a single step; with n = 0 the loop does not run, because <code>_children.size() - 1</code> wraps to the largest <code>size_t</code>, and the cast to the 32-bit <code>index_t</code> turns that into −1.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>If you spawn and despawn many objects under one parent every frame, the parent’s child list is a hot data structure. Pool the objects and toggle them with <code>active</code> instead of re-parenting them, or spread them over several parents so that each list stays short.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy nhìn xem phần gỡ bỏ làm gì. Node vừa mới biết vị trí của nó giữa các anh em: <code>_siblingIndex</code> được <code>updateSiblingIndex</code> giữ chính xác, nhưng <code>setParent</code> đặt nó về 0 (<code>Node.cpp:184</code>) trước khi tìm, nên không thể dùng nó. Hàm tìm trong vector của cha cũ từ đầu bằng <code>std::find</code>, xoá phần tử, làm mọi con phía sau dịch sang trái một ô, rồi đánh số lại <em>tất cả</em> các con còn lại. Bản soi gương JavaScript sau đó lặp lại phép tìm bằng <code>indexOf</code>. Mỗi bước này đều tuyến tính theo số anh em. Với một node có năm con thì không ai nhận ra. Với một node chứa nghìn viên đạn, ô gạch hay mục danh sách bên dưới, phép tính đáng để làm.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: dọn sạch một node cha có 1.000 con</p>
+          <p><code>removeAllChildren</code> (<code>Node.cpp:350-357</code>) đi qua các con từ con cuối về con đầu và gọi <code>setParent(nullptr)</code> cho từng con. Lấy n = 1.000. Khi vòng lặp ở chỉ số i, cha còn i + 1 con và con đang bị gỡ là con cuối cùng.</p>
+          <ul>
+            <li><strong>Tìm</strong>: <code>std::find</code> bắt đầu từ đầu và tìm thấy con ở vị trí i sau i + 1 phép so sánh. Cả vòng lặp: 1 + 2 + … + 1.000 = 1.000 · 1.001 / 2 = <strong>500.500</strong> phép so sánh.</li>
+            <li><strong>Xoá</strong>: con nằm cuối, nên không có gì dịch chuyển. Gỡ từ cuối là lựa chọn đúng; gỡ từ đầu sẽ phải dịch thêm 999 + 998 + … phần tử nữa.</li>
+            <li><strong>Đánh số lại</strong>: <code>updateSiblingIndex</code> ghi chỉ số cho từng con trong i con còn lại: 0 + 1 + … + 999 = <strong>499.500</strong> lần ghi, cộng một sự kiện <code>SiblingOrderChanged</code> mỗi lần gọi.</li>
+            <li><strong>Soi gương</strong>: mỗi con một sự kiện <code>ChildRemoved</code>, tức <strong>1.000</strong> lời gọi vào script engine, mỗi lời gọi chạy <code>indexOf</code> trên mảng JS: thêm 500.500 phép so sánh. Mỗi lần gỡ còn phát <code>Reattach</code> (<code>Node.cpp:148</code>), sự kiện luôn được chuyển sang JS (<code>jsb_scene_manual.cpp:330</code>), và, với một con đang active, <code>ActiveNode</code> (<code>Node.cpp:1028-1032</code>, listener đăng ký ở <code>jsb_scene_manual.cpp:323</code>): tổng cộng <strong>2.000 tới 3.000</strong> lần vượt biên.</li>
+          </ul>
+          <p>Tổng cộng khoảng 1,5 triệu bước nhỏ và hai tới ba nghìn lần vượt biên giới để làm rỗng một node, trong khi bản thân cấu trúc dữ liệu có thể làm việc đó bằng một lần <code>clear()</code>. Phần bậc hai đến hoàn toàn từ phép tìm và việc đánh số lại, cả hai đều tính lại thông tin mà <code>_siblingIndex</code> đã giữ trước khi <code>setParent</code> đặt lại nó. Trường hợp biên: với n = 1 mọi thứ chỉ là một bước; với n = 0 vòng lặp không chạy, vì <code>_children.size() - 1</code> quay vòng thành giá trị <code>size_t</code> lớn nhất, và phép ép sang <code>index_t</code> 32 bit biến nó thành −1.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Nếu bạn sinh và huỷ nhiều đối tượng dưới cùng một cha mỗi khung, danh sách con của cha ấy là một cấu trúc dữ liệu nóng. Hãy dùng pool cho các đối tượng và bật tắt chúng bằng <code>active</code> thay vì đổi cha, hoặc chia chúng ra nhiều cha để mỗi danh sách ngắn lại.</p>
+        </div>
+      </div>
+
+      <h3 id="ds-finding-node"><span class="sec-num">4.2.3</span><span data-lang="en" class="lang-active ja-fallback">Finding a node</span><span data-lang="vi">Tìm một node</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The tree has no index besides the child vectors. <code>getChildByName</code> and <code>getChildByUuid</code> compare strings against each child in turn (<code>Node.cpp:292-337</code>). <code>getChildByPath("a/b/c")</code> first splits the path into a new vector of strings, then does the same linear search once per level (<code>Node.cpp:385-407</code>). <code>isChildOf</code> walks up the parent pointers, so it costs the depth of the tree, not its size (<code>Node.cpp:339-348</code>). And <code>walk</code>, the general visitor, is a recursive depth-first traversal that calls up to two <code>std::function</code> callbacks per node (<code>Node.cpp:216-232</code>).</p>
+        <p>None of this is wrong; a tree of nodes is mostly walked from the root or followed down a known path, and name lookups are meant for set-up code. The lesson is the usual one: a lookup that is linear in the number of siblings belongs in <code>start()</code>, not in <code>update()</code>. Cache the node you found.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Cây không có chỉ mục nào ngoài các vector con. <code>getChildByName</code> và <code>getChildByUuid</code> so sánh chuỗi với từng con một (<code>Node.cpp:292-337</code>). <code>getChildByPath("a/b/c")</code> trước tiên tách đường dẫn thành một vector chuỗi mới, rồi làm phép tìm tuyến tính như trên cho mỗi tầng (<code>Node.cpp:385-407</code>). <code>isChildOf</code> đi ngược lên theo con trỏ cha, nên nó tốn bằng độ sâu của cây chứ không phải kích thước (<code>Node.cpp:339-348</code>). Còn <code>walk</code>, bộ duyệt tổng quát, là một phép duyệt sâu đệ quy gọi tới hai callback <code>std::function</code> cho mỗi node (<code>Node.cpp:216-232</code>).</p>
+        <p>Không có gì sai ở đây; một cây node phần lớn được duyệt từ gốc hoặc đi theo một đường đã biết, và phép tra theo tên dành cho mã khởi tạo. Bài học vẫn là bài học quen thuộc: một phép tra tuyến tính theo số anh em thuộc về <code>start()</code>, không thuộc về <code>update()</code>. Hãy lưu lại node bạn đã tìm được.</p>
+      </div>

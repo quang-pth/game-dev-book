@@ -1,0 +1,520 @@
+
+      <h2 id="v8-native-to-js"><span class="sec-num">3.7</span><span data-lang="en" class="lang-active ja-fallback">From C++ back into script</span><span data-lang="vi">Từ C++ quay ngược vào script</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>So far the script called and C++ answered. The engine also has to call script, and it does so in three ways: once per frame, for every input event, and from listeners that a native object registers on itself. All three end in <code>se::Object::call</code> or its cousin <code>ScriptEngine::callFunction</code>; they differ in how much they prepare in advance.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Cho đến giờ script gọi và C++ trả lời. Engine cũng phải gọi script, và nó làm theo ba cách: mỗi khung hình một lần, cho mỗi sự kiện đầu vào, và từ các listener mà một đối tượng native tự đăng ký lên mình. Cả ba đều kết thúc ở <code>se::Object::call</code> hay người anh em <code>ScriptEngine::callFunction</code>; chúng khác nhau ở chỗ chuẩn bị trước nhiều hay ít.</p>
+      </div>
+
+      <h3 id="v8-frame-tick"><span class="sec-num">3.7.1</span><span data-lang="en" class="lang-active ja-fallback">The frame: one call, then JavaScript owns the loop</span><span data-lang="vi">Khung hình: một lời gọi, rồi JavaScript giữ vòng lặp</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Each frame, <code>Engine::tick()</code> runs the scheduler, reports promise rejections (§3.10), and broadcasts the C++ event <code>events::Tick</code> with the frame time <code>dt</code> (<code>engine/Engine.cpp:314-318</code>). The binding layer listens to that event: <code>EventDispatcher::init()</code> binds <code>dispatchTickEvent</code> to it (<code>EventDispatcher.cpp:70,95</code>), and that function is the single door through which a frame enters JavaScript.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mỗi khung hình, <code>Engine::tick()</code> chạy scheduler, báo các promise bị từ chối (§3.10), và phát sự kiện C++ <code>events::Tick</code> cùng thời gian khung <code>dt</code> (<code>engine/Engine.cpp:314-318</code>). Lớp binding lắng nghe sự kiện đó: <code>EventDispatcher::init()</code> gắn <code>dispatchTickEvent</code> vào nó (<code>EventDispatcher.cpp:70,95</code>), và hàm ấy là cánh cửa duy nhất để một khung hình đi vào JavaScript.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">void EventDispatcher::dispatchTickEvent(float dt)</p>
+  <p class="fn-ctx"><b>File:</b> <code>bindings/event/EventDispatcher.cpp:388-407</code> · <b>Thread:</b> main · <b>Called by:</b> <code>events::Tick::broadcast(dt)</code> inside <code>Engine::tick()</code>, once per frame.</p>
+  <dl>
+    <dt>dt</dt><dd>Frame time in seconds, smoothed in <code>Engine::tick</code>. <em>Not used</em> here: the script receives wall-clock milliseconds since the script engine started instead.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below (EventDispatcher.cpp, file scope)
+se::Value tickVal;                 // cached global `gameTick`
+se::ValueArray tickArgsValArr(1);  // the one argument, reused
+// ScriptEngine::getStartTime(): set when registrations run (3.3)</code></pre>
+<pre><code>void EventDispatcher::dispatchTickEvent(float /*dt*/) {
+    if (!se::ScriptEngine::getInstance()-&gt;isValid()) {
+        return;
+    }
+    se::AutoHandleScope scope;
+    if (tickVal.isUndefined()) {
+        se::ScriptEngine::getInstance()-&gt;getGlobalObject()
+            -&gt;getProperty("gameTick", &amp;tickVal);
+    }
+    // ... prevTime = now ...
+    int64_t milliSeconds = std::chrono::duration_cast&lt;
+        std::chrono::milliseconds&gt;(prevTime -
+        se::ScriptEngine::getInstance()-&gt;getStartTime()).count();
+    tickArgsValArr[0].setDouble(static_cast&lt;double&gt;(milliSeconds));
+
+    if (!tickVal.isUndefined()) {
+        tickVal.toObject()-&gt;call(tickArgsValArr, nullptr);
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">void EventDispatcher::dispatchTickEvent(float dt)</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>bindings/event/EventDispatcher.cpp:388-407</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>events::Tick::broadcast(dt)</code> trong <code>Engine::tick()</code>, mỗi khung một lần.</p>
+  <dl>
+    <dt>dt</dt><dd>Thời gian khung tính bằng giây, đã được làm mượt trong <code>Engine::tick</code>. <em>Không dùng</em> ở đây: script nhận số mili giây đồng hồ thật kể từ lúc script engine khởi động.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (EventDispatcher.cpp, phạm vi tệp)
+se::Value tickVal;                 // `gameTick` toàn cục đã lưu
+se::ValueArray tickArgsValArr(1);  // đối số duy nhất, dùng lại
+// ScriptEngine::getStartTime(): đặt khi các đăng ký chạy (3.3)</code></pre>
+<pre><code>void EventDispatcher::dispatchTickEvent(float /*dt*/) {
+    if (!se::ScriptEngine::getInstance()-&gt;isValid()) {
+        return;
+    }
+    se::AutoHandleScope scope;
+    if (tickVal.isUndefined()) {
+        se::ScriptEngine::getInstance()-&gt;getGlobalObject()
+            -&gt;getProperty("gameTick", &amp;tickVal);
+    }
+    // ... prevTime = now ...
+    int64_t milliSeconds = std::chrono::duration_cast&lt;
+        std::chrono::milliseconds&gt;(prevTime -
+        se::ScriptEngine::getInstance()-&gt;getStartTime()).count();
+    tickArgsValArr[0].setDouble(static_cast&lt;double&gt;(milliSeconds));
+
+    if (!tickVal.isUndefined()) {
+        tickVal.toObject()-&gt;call(tickArgsValArr, nullptr);
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.11: The frame’s only call into JavaScript (<code>bindings/event/EventDispatcher.cpp:388-407</code>; the duration expression is wrapped)</span><span data-lang="vi">Listing 3.11: Lời gọi duy nhất của khung hình vào JavaScript (<code>bindings/event/EventDispatcher.cpp:388-407</code>; biểu thức thời lượng được ngắt dòng)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Everything here looks aimed at avoiding allocation (my reading; no comment says so): the function is cached in a file-scope <code>Value</code>, the argument array is a file-scope vector of one element, and the only per-frame cost beyond the call itself is turning one <code>double</code> into a <code>v8::Number</code>. The function it calls, <code>gameTick</code>, is the plain JavaScript <code>tick</code> in <code>platforms/native/builtin/index.js</code> (assigned at line 171). It fires the due timeouts and then runs every pending <code>requestAnimationFrame</code> callback, deleting each from the table <em>before</em> calling it (<code>index.js:42-60</code>). The engine’s TypeScript frame pacer registers itself as one of those callbacks (<code>pal/pacer/pacer-native.ts:38,72</code>). After that single crossing, the whole frame of game logic is JavaScript.</p>
+        <p>A consequence worth knowing: the timestamp is not where the game’s <code>dt</code> comes from either. The native pacer registers a callback that takes no parameter (<code>pal/pacer/pacer-native.ts:36-38</code>), and <code>Game._calculateDT</code> computes <code>dt</code> from differences of <code>performance.now()</code> (<code>cocos/game/game.ts:1045-1059</code>). The C++ side smooths its own <code>dt</code> in <code>Engine::tick</code> (<code>dtNS * 0.1 + 0.9 * elapsed</code>, <code>Engine.cpp:327</code>), but that value never reaches script. The milliseconds passed to <code>gameTick</code> feed the timers (<code>index.js:78-100</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mọi thứ ở đây trông như nhằm tránh cấp phát (cách đọc của tôi; không chú thích nào nói vậy): hàm được lưu trong một <code>Value</code> phạm vi tệp, mảng đối số là một vector một phần tử phạm vi tệp, và chi phí mỗi khung ngoài chính lời gọi chỉ là đổi một <code>double</code> thành <code>v8::Number</code>. Hàm nó gọi, <code>gameTick</code>, là hàm JavaScript thường <code>tick</code> trong <code>platforms/native/builtin/index.js</code> (gán ở dòng 171). Nó nổ các timeout đến hạn rồi chạy mọi callback <code>requestAnimationFrame</code> đang chờ, xoá từng cái khỏi bảng <em>trước</em> khi gọi (<code>index.js:42-60</code>). Bộ giữ nhịp khung TypeScript của engine tự đăng ký làm một trong các callback đó (<code>pal/pacer/pacer-native.ts:38,72</code>). Sau lần vượt biên giới duy nhất ấy, toàn bộ khung logic game là JavaScript.</p>
+        <p>Một hệ quả đáng biết: dấu thời gian cũng không phải nguồn của <code>dt</code> trong game. Bộ giữ nhịp native đăng ký một callback không nhận tham số (<code>pal/pacer/pacer-native.ts:36-38</code>), và <code>Game._calculateDT</code> tính <code>dt</code> từ hiệu của <code>performance.now()</code> (<code>cocos/game/game.ts:1045-1059</code>). Phía C++ làm mượt <code>dt</code> riêng của nó trong <code>Engine::tick</code> (<code>dtNS * 0.1 + 0.9 * elapsed</code>, <code>Engine.cpp:327</code>), nhưng giá trị đó không bao giờ tới script. Số mili giây truyền cho <code>gameTick</code> nuôi các timer (<code>index.js:78-100</code>).</p>
+      </div>
+
+      <h3 id="v8-input-events"><span class="sec-num">3.7.2</span><span data-lang="en" class="lang-active ja-fallback">Input events and the object pool</span><span data-lang="vi">Sự kiện đầu vào và pool đối tượng</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A touch is a small struct in C++ and a small object in JavaScript. Making one JS object per touch per event would feed the garbage collector a steady trickle (the source states no motive; this is the obvious one), so the dispatcher keeps a pool: a vector of plain JS objects that are rooted for the life of the engine, and one rooted JS array to hold them (<code>EventDispatcher.cpp:36-37,165-176</code>). On each touch event it overwrites five properties of the pooled object, <code>identifier</code>, <code>clientX</code>, <code>clientY</code>, <code>pageX</code>, <code>pageY</code> (<code>EventDispatcher.cpp:182-186</code>), sets the array’s <code>length</code>, and calls <code>jsb.onTouchStart</code> (or <code>onTouchMove</code>, <code>onTouchEnd</code>, <code>onTouchCancel</code>) with the array and the window id. The function is looked up by name on each event (<code>doDispatchJsEvent</code>, <code>EventDispatcher.cpp:473-486</code>) and the TypeScript input code assigns it: <code>jsb.onTouchStart = ...</code> (<code>pal/input/native/touch-input.ts:93</code>).</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: counting the work of a touch event</p>
+          <p>Each <code>setProperty</code>, <code>setArrayElement</code> or <code>getProperty</code> is one V8 call made from C++. For <em>n</em> simultaneous touches:</p>
+          <ul>
+            <li><strong>Array and objects:</strong> 1 (<code>length</code>) + n × (5 properties + 1 array element) = 1 + 6n calls.</li>
+            <li><strong>Dispatch:</strong> 1 lookup of the handler by name on <code>jsb</code>, which builds a V8 string, then <code>Has</code> and <code>Get</code> (<code>Object.cpp:486-528</code>), and 1 call with 2 arguments.</li>
+            <li><strong>n = 1:</strong> 1 + 6 = 7 calls to fill the data. <strong>n = 2:</strong> 13. <strong>n = 10:</strong> 61.</li>
+            <li><strong>JS objects:</strong> no new ones after warm-up (each event still builds a <code>se::ValueArray</code> and a V8 string for the handler name on the C++ side, <code>EventDispatcher.cpp:210-214</code>). The pool grows only when a new maximum number of touches arrives (<code>while (jsTouchObjPool.size() &lt; touches.size())</code>), and it never shrinks until <code>EventDispatcher::destroy()</code> (<code>EventDispatcher.cpp:110-161</code>).</li>
+          </ul>
+          <p>The price of the pool is aliasing. The objects the handler receives are the same objects in the next event, overwritten. A handler that stores the array, or one of its elements, instead of copying the numbers, will find them changed later. That follows from the code above; I did not read the TypeScript handler to see whether it copies.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Một lần chạm là một struct nhỏ trong C++ và một đối tượng nhỏ trong JavaScript. Tạo một đối tượng JS cho mỗi lần chạm ở mỗi sự kiện sẽ cho bộ dọn rác một dòng chảy đều đặn (mã nguồn không nêu động cơ; đây là động cơ hiển nhiên), nên dispatcher giữ một pool: một vector các đối tượng JS thường được root suốt đời engine, và một mảng JS được root để chứa chúng (<code>EventDispatcher.cpp:36-37,165-176</code>). Ở mỗi sự kiện chạm nó ghi đè năm thuộc tính của đối tượng trong pool, <code>identifier</code>, <code>clientX</code>, <code>clientY</code>, <code>pageX</code>, <code>pageY</code> (<code>EventDispatcher.cpp:182-186</code>), đặt <code>length</code> của mảng, và gọi <code>jsb.onTouchStart</code> (hoặc <code>onTouchMove</code>, <code>onTouchEnd</code>, <code>onTouchCancel</code>) với mảng và id cửa sổ. Hàm được tra theo tên ở mỗi sự kiện (<code>doDispatchJsEvent</code>, <code>EventDispatcher.cpp:473-486</code>) và mã input TypeScript gán nó: <code>jsb.onTouchStart = ...</code> (<code>pal/input/native/touch-input.ts:93</code>).</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: đếm công việc của một sự kiện chạm</p>
+          <p>Mỗi <code>setProperty</code>, <code>setArrayElement</code> hay <code>getProperty</code> là một lời gọi V8 từ C++. Với <em>n</em> điểm chạm đồng thời:</p>
+          <ul>
+            <li><strong>Mảng và đối tượng:</strong> 1 (<code>length</code>) + n × (5 thuộc tính + 1 phần tử mảng) = 1 + 6n lời gọi.</li>
+            <li><strong>Phân phát:</strong> 1 lần tra handler theo tên trên <code>jsb</code>, dựng một chuỗi V8, rồi <code>Has</code> và <code>Get</code> (<code>Object.cpp:486-528</code>), và 1 lời gọi với 2 đối số.</li>
+            <li><strong>n = 1:</strong> 1 + 6 = 7 lời gọi để điền dữ liệu. <strong>n = 2:</strong> 13. <strong>n = 10:</strong> 61.</li>
+            <li><strong>Đối tượng JS:</strong> không có cái mới nào sau khi khởi động nóng (mỗi sự kiện vẫn dựng một <code>se::ValueArray</code> và một chuỗi V8 cho tên handler ở phía C++, <code>EventDispatcher.cpp:210-214</code>). Pool chỉ lớn lên khi xuất hiện số điểm chạm tối đa mới (<code>while (jsTouchObjPool.size() &lt; touches.size())</code>), và không bao giờ co lại cho tới <code>EventDispatcher::destroy()</code> (<code>EventDispatcher.cpp:110-161</code>).</li>
+          </ul>
+          <p>Cái giá của pool là chồng lấn. Các đối tượng handler nhận được chính là các đối tượng đó ở sự kiện kế tiếp, bị ghi đè. Một handler lưu mảng, hay một phần tử của nó, thay vì chép các con số sẽ thấy chúng bị đổi sau đó. Điều này suy ra từ đoạn mã trên; tôi chưa đọc handler TypeScript để xem nó có chép hay không.</p>
+        </div>
+      </div>
+
+      <h3 id="v8-call-function"><span class="sec-num">3.7.3</span><span data-lang="en" class="lang-active ja-fallback">Listeners: <code>callFunction</code> by name</span><span data-lang="vi">Listener: <code>callFunction</code> theo tên</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The third kind is a C++ event on a C++ object that script wants to know about: a node’s parent changed, a child was added, the layer changed. Native code registers a lambda on the node, and the lambda calls a method by <em>name</em> on the node’s JS twin: <code>callFunction(jsObject, "_onParentChanged", 1, &amp;arg0)</code> (<code>jsb_scene_manual.cpp:152-162</code>). The twin is found with a macro that first asks the node for a cached pointer and only then searches the map (<code>jsb_scene_manual.cpp:41-46</code>). The method it calls is defined in TypeScript, for example <code>nodeProto._onLayerChanged</code> (<code>node.jsb.ts:454-456</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Loại thứ ba là một sự kiện C++ trên một đối tượng C++ mà script muốn biết: parent của node đổi, một child được thêm, layer đổi. Mã native đăng ký một lambda lên node, và lambda gọi một phương thức theo <em>tên</em> trên bản sinh đôi JS của node: <code>callFunction(jsObject, "_onParentChanged", 1, &amp;arg0)</code> (<code>jsb_scene_manual.cpp:152-162</code>). Bản sinh đôi được tìm bằng một macro, đầu tiên hỏi node con trỏ đã lưu và chỉ khi đó mới tìm trong map (<code>jsb_scene_manual.cpp:41-46</code>). Phương thức nó gọi được định nghĩa bằng TypeScript, ví dụ <code>nodeProto._onLayerChanged</code> (<code>node.jsb.ts:454-456</code>).</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">bool ScriptEngine::callFunction(Object *targetObj, const char *funcName, uint32_t argc, Value *args, Value *rval = nullptr)</p>
+  <p class="fn-ctx"><b>File:</b> <code>v8/ScriptEngine.cpp:982-1045</code> · <b>Thread:</b> main · <b>Called by:</b> the listener lambdas registered on nodes and on <code>Root</code> (<code>jsb_scene_manual.cpp:119-303</code>), whenever the C++ event fires.</p>
+  <dl>
+    <dt>targetObj</dt><dd>The JS twin to call a method on. Must not be <code>nullptr</code>: the function dereferences it without a check (<code>targetObj-&gt;_obj</code>).</dd>
+    <dt>funcName</dt><dd>Name of the method, looked up through the string pool (below).</dd>
+    <dt>argc</dt><dd>Number of arguments, at most 10 (<code>SE_ASSERT(argc &lt; 11)</code> and a fixed array of 10).</dd>
+    <dt>args</dt><dd>Array of <code>argc</code> values, usually on the caller’s stack.</dd>
+    <dt>rval</dt><dd>Optional place for the return value; <code>nullptr</code> if ignored.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below (v8/ScriptEngine.h)
+class VMStringPool {   // name -&gt; Persistent&lt;String&gt;
+    ccstd::unordered_map&lt;ccstd::string,
+                         v8::Persistent&lt;v8::String&gt; *&gt; _vmStringPoolMap;
+};
+VMStringPool _stringPool;   // member of ScriptEngine
+v8::Isolate *_isolate;</code></pre>
+<pre><code>bool ScriptEngine::callFunction(Object *targetObj,
+        const char *funcName, uint32_t argc, Value *args,
+        Value *rval) {
+    v8::HandleScope const handleScope(_isolate);
+    v8::MaybeLocal&lt;v8::String&gt; nameValue =
+        _getStringPool().get(_isolate, funcName);
+    // ... if empty: set rval undefined, return false ...
+    v8::Local&lt;v8::Object&gt; const localObj =
+        targetObj-&gt;_obj.handle(_isolate);
+    v8::MaybeLocal&lt;v8::Value&gt; funcVal =
+        localObj-&gt;Get(context, nameValToLocal);
+    // ... if empty: return false ...
+    SE_ASSERT(argc &lt; 11, "Only support ... less than 11");
+    ccstd::array&lt;v8::Local&lt;v8::Value&gt;, 10&gt; argv;
+    for (size_t i = 0; i &lt; argc; ++i) {
+        internal::seToJsValue(_isolate, args[i], &amp;argv[i]);
+    }
+    // ... if !IsFunction(): SE_REPORT_ERROR, return false ...
+    v8::MaybeLocal&lt;v8::Value&gt; result = funcObj.ToLocalChecked()
+        -&gt;CallAsFunction(_getContext(), localObj, argc, argv.data());
+    // ... convert result into *rval ...
+    return true;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">bool ScriptEngine::callFunction(Object *targetObj, const char *funcName, uint32_t argc, Value *args, Value *rval = nullptr)</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>v8/ScriptEngine.cpp:982-1045</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> các lambda listener đăng ký trên node và trên <code>Root</code> (<code>jsb_scene_manual.cpp:119-303</code>), mỗi khi sự kiện C++ nổ.</p>
+  <dl>
+    <dt>targetObj</dt><dd>Bản sinh đôi JS để gọi phương thức. Không được là <code>nullptr</code>: hàm dereference nó mà không kiểm tra (<code>targetObj-&gt;_obj</code>).</dd>
+    <dt>funcName</dt><dd>Tên phương thức, tra qua string pool (bên dưới).</dd>
+    <dt>argc</dt><dd>Số đối số, tối đa 10 (<code>SE_ASSERT(argc &lt; 11)</code> và một mảng cố định 10).</dd>
+    <dt>args</dt><dd>Mảng <code>argc</code> giá trị, thường nằm trên stack của người gọi.</dd>
+    <dt>rval</dt><dd>Chỗ tuỳ chọn cho giá trị trả về; <code>nullptr</code> nếu bỏ qua.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (v8/ScriptEngine.h)
+class VMStringPool {   // tên -&gt; Persistent&lt;String&gt;
+    ccstd::unordered_map&lt;ccstd::string,
+                         v8::Persistent&lt;v8::String&gt; *&gt; _vmStringPoolMap;
+};
+VMStringPool _stringPool;   // thành viên của ScriptEngine
+v8::Isolate *_isolate;</code></pre>
+<pre><code>bool ScriptEngine::callFunction(Object *targetObj,
+        const char *funcName, uint32_t argc, Value *args,
+        Value *rval) {
+    v8::HandleScope const handleScope(_isolate);
+    v8::MaybeLocal&lt;v8::String&gt; nameValue =
+        _getStringPool().get(_isolate, funcName);
+    // ... nếu rỗng: rval = undefined, return false ...
+    v8::Local&lt;v8::Object&gt; const localObj =
+        targetObj-&gt;_obj.handle(_isolate);
+    v8::MaybeLocal&lt;v8::Value&gt; funcVal =
+        localObj-&gt;Get(context, nameValToLocal);
+    // ... nếu rỗng: return false ...
+    SE_ASSERT(argc &lt; 11, "Only support ... less than 11");
+    ccstd::array&lt;v8::Local&lt;v8::Value&gt;, 10&gt; argv;
+    for (size_t i = 0; i &lt; argc; ++i) {
+        internal::seToJsValue(_isolate, args[i], &amp;argv[i]);
+    }
+    // ... nếu !IsFunction(): SE_REPORT_ERROR, return false ...
+    v8::MaybeLocal&lt;v8::Value&gt; result = funcObj.ToLocalChecked()
+        -&gt;CallAsFunction(_getContext(), localObj, argc, argv.data());
+    // ... đổi result vào *rval ...
+    return true;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.12: Calling a method of a JS object by name, the fast way (<code>v8/ScriptEngine.cpp:982-1045</code>, simplified)</span><span data-lang="vi">Listing 3.12: Gọi phương thức của một đối tượng JS theo tên, cách nhanh (<code>v8/ScriptEngine.cpp:982-1045</code>, rút gọn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The “fast” in the header comment (<code>ScriptEngine.h:321</code>: “faster than Object::call”) comes from the string pool. <code>Object::getProperty(name, …)</code> by default builds a fresh V8 string from the C string every time, and <code>setProperty</code> and <code>callFunction</code> go through <code>VMStringPool</code>, which creates the V8 string once, keeps it in a <code>Persistent</code> handle and returns a local handle to it after that (<code>ScriptEngine.cpp:1052-1068</code>, <code>Object.cpp:498-502,557</code>). The pool is cleared in <code>cleanup()</code> (<code>ScriptEngine.cpp:488</code>), so strings never outlive the isolate. The same worry that makes <code>EventDispatcher</code> reuse JS objects, short-lived garbage, is what makes the engine intern its own method names.</p>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>The event names above are a contract between C++ and TypeScript. If you rename <code>_onLayerChanged</code> on the script side, nothing at build time tells you. <code>callFunction</code> logs “is not a function” at run time and returns <code>false</code> (<code>ScriptEngine.cpp:1018-1022</code>), and the node silently stops telling script that its layer changed.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Chữ “fast” trong chú thích ở header (<code>ScriptEngine.h:321</code>: “faster than Object::call”) đến từ string pool. <code>Object::getProperty(name, …)</code> mặc định dựng một chuỗi V8 mới từ chuỗi C mỗi lần, còn <code>setProperty</code> và <code>callFunction</code> đi qua <code>VMStringPool</code>, nơi tạo chuỗi V8 một lần, giữ trong một handle <code>Persistent</code> và sau đó trả về một handle local tới nó (<code>ScriptEngine.cpp:1052-1068</code>, <code>Object.cpp:498-502,557</code>). Pool bị xoá trong <code>cleanup()</code> (<code>ScriptEngine.cpp:488</code>), nên chuỗi không bao giờ sống lâu hơn isolate. Cùng nỗi lo khiến <code>EventDispatcher</code> dùng lại đối tượng JS, rác sống ngắn, là điều khiến engine nội trú tên phương thức của chính nó.</p>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Các tên sự kiện ở trên là một hợp đồng giữa C++ và TypeScript. Nếu bạn đổi tên <code>_onLayerChanged</code> ở phía script, lúc build không có gì báo cho bạn. <code>callFunction</code> ghi log “is not a function” lúc chạy và trả về <code>false</code> (<code>ScriptEngine.cpp:1018-1022</code>), và node lặng lẽ thôi báo cho script biết layer của nó đã đổi.</p>
+        </div>
+      </div>
+
+      <h3 id="v8-threads"><span class="sec-num">3.7.4</span><span data-lang="en" class="lang-active ja-fallback">Other threads never touch V8</span><span data-lang="vi">Các luồng khác không bao giờ chạm V8</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Image decoding, HTTP, WebSocket and audio finish on worker threads, and each of them ends by calling a JavaScript callback. The rule that makes this safe is simple, and the code follows it everywhere I looked: a worker never calls <code>se::</code>. It puts a lambda into <code>Scheduler::performFunctionInCocosThread</code> and the main thread runs the lambda at the end of the next frame (<code>Engine.cpp:324</code>). The image loader is a good example: the comment “Be careful of invoking any Cocos2d-x interface in a sub-thread” sits right above a decode on the worker, followed by a <code>performFunctionInCocosThread</code> whose lambda opens an <code>AutoHandleScope</code>, builds the JS result object and calls the JS callback (<code>jsb_global.cpp:600-647</code>). The same call appears in the HTTP client (<code>network/HttpClient.cpp:118,144</code>) and the WebSocket (<code>network/WebSocket-libwebsockets.cpp:517</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Giải mã ảnh, HTTP, WebSocket và âm thanh hoàn tất trên các luồng worker, và mỗi cái kết thúc bằng việc gọi một callback JavaScript. Quy tắc làm cho điều này an toàn rất đơn giản, và mã tuân theo nó ở mọi nơi tôi xem: worker không bao giờ gọi <code>se::</code>. Nó bỏ một lambda vào <code>Scheduler::performFunctionInCocosThread</code> và luồng chính chạy lambda ở cuối khung kế tiếp (<code>Engine.cpp:324</code>). Bộ nạp ảnh là ví dụ tốt: chú thích “Be careful of invoking any Cocos2d-x interface in a sub-thread” nằm ngay trên đoạn giải mã trên worker, tiếp theo là một <code>performFunctionInCocosThread</code> mà lambda của nó mở một <code>AutoHandleScope</code>, dựng đối tượng kết quả JS và gọi callback JS (<code>jsb_global.cpp:600-647</code>). Lời gọi này cũng xuất hiện ở HTTP client (<code>network/HttpClient.cpp:118,144</code>) và WebSocket (<code>network/WebSocket-libwebsockets.cpp:517</code>).</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">void Scheduler::runFunctionsToBePerformedInCocosThread()</p>
+  <p class="fn-ctx"><b>File:</b> <code>base/Scheduler.cpp:335-364</code> · <b>Thread:</b> main · <b>Called by:</b> <code>Engine::tick()</code>, once per frame, after the JS frame and <code>DeferredReleasePool::clear()</code>.</p>
+  <dl>
+    <dt>(none)</dt><dd>It drains the queue that <code>performFunctionInCocosThread</code> filled (<code>Scheduler.cpp:324-328</code>).</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below (base/Scheduler.h:300-301)
+ccstd::vector&lt;std::function&lt;void()&gt;&gt; _functionsToPerform;
+std::mutex _performMutex;   // guards _functionsToPerform</code></pre>
+<pre><code>void Scheduler::runFunctionsToBePerformedInCocosThread() {
+    auto beginTime = std::chrono::steady_clock::now();
+    // ...
+    if (!_functionsToPerform.empty()) {
+        _performMutex.lock();
+        auto temp = std::move(_functionsToPerform);
+        _performMutex.unlock();
+
+        auto iter = temp.begin();
+        for (; iter != temp.end(); ++iter) {
+            // ... passedMS = now - beginTime ...
+            // If the callbacks takes more than 16ms, delay
+            // the remaining jobs to next frame.
+            if (passedMS &gt; 16) {
+                break;
+            }
+            (*iter)();
+        }
+        // ... put the unrun tail back at the front, under lock ...
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">void Scheduler::runFunctionsToBePerformedInCocosThread()</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>base/Scheduler.cpp:335-364</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>Engine::tick()</code>, mỗi khung một lần, sau khung JS và <code>DeferredReleasePool::clear()</code>.</p>
+  <dl>
+    <dt>(không có)</dt><dd>Nó rút cạn hàng đợi mà <code>performFunctionInCocosThread</code> đã đổ vào (<code>Scheduler.cpp:324-328</code>).</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (base/Scheduler.h:300-301)
+ccstd::vector&lt;std::function&lt;void()&gt;&gt; _functionsToPerform;
+std::mutex _performMutex;   // bảo vệ _functionsToPerform</code></pre>
+<pre><code>void Scheduler::runFunctionsToBePerformedInCocosThread() {
+    auto beginTime = std::chrono::steady_clock::now();
+    // ...
+    if (!_functionsToPerform.empty()) {
+        _performMutex.lock();
+        auto temp = std::move(_functionsToPerform);
+        _performMutex.unlock();
+
+        auto iter = temp.begin();
+        for (; iter != temp.end(); ++iter) {
+            // ... passedMS = now - beginTime ...
+            // If the callbacks takes more than 16ms, delay
+            // the remaining jobs to next frame.
+            if (passedMS &gt; 16) {
+                break;
+            }
+            (*iter)();
+        }
+        // ... đặt phần đuôi chưa chạy về đầu hàng, dưới khoá ...
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.13: Draining the cross-thread queue with a 16 ms budget (<code>base/Scheduler.cpp:335-364</code>, simplified)</span><span data-lang="vi">Listing 3.13: Rút cạn hàng đợi liên luồng với ngân sách 16 ms (<code>base/Scheduler.cpp:335-364</code>, rút gọn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: twelve callbacks of 5 ms each</p>
+          <p>Suppose twelve downloaded images finish in one frame and each JS callback takes 5 ms (my number, for the arithmetic). The loop checks the elapsed time <em>before</em> each call and stops once it is above 16 ms.</p>
+          <ul>
+            <li>Call 1 starts at 0 ms, call 2 at 5, call 3 at 10, call 4 at 15 (still ≤ 16, so it runs), call 5 would start at 20 &gt; 16: stop.</li>
+            <li>Four callbacks run in this frame, ending at 20 ms. The other eight are put back at the front of the queue and run next frame, <em>before</em> anything that arrived meanwhile.</li>
+            <li>Three frames drain all twelve: 4 + 4 + 4. The frame that holds them is up to 4 ms longer than 16 ms, because the check cannot interrupt a callback that has begun.</li>
+          </ul>
+          <p>Edge cases: an empty queue costs one unlocked <code>empty()</code> test. A single callback longer than 16 ms still runs, because the first iteration always sees about 0 ms elapsed.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">A small crack: an unlocked <code>empty()</code></p>
+          <p><code>performFunctionInCocosThread</code> pushes into the vector under <code>_performMutex</code> (<code>Scheduler.cpp:324-328</code>), but <code>runFunctionsToBePerformedInCocosThread</code> tests <code>_functionsToPerform.empty()</code> <em>without</em> the lock. The comment says why: “Testing size is faster than locking / unlocking”. A worker thread can be inside <code>push_back</code> while the main thread calls <code>empty()</code>. By the C++ memory model that is a data race on the vector’s internal pointers. In practice the likely outcome is a stale answer, so a function that was just queued waits one more frame, but the standard promises nothing. The cheap fix is an <code>std::atomic&lt;bool&gt;</code> or <code>std::atomic&lt;size_t&gt;</code> counter that the writer updates under the lock.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: mười hai callback, mỗi cái 5 ms</p>
+          <p>Giả sử mười hai ảnh tải xong trong cùng một khung và mỗi callback JS mất 5 ms (con số của tôi, để tính). Vòng lặp kiểm tra thời gian đã trôi <em>trước</em> mỗi lời gọi và dừng khi vượt 16 ms.</p>
+          <ul>
+            <li>Lời gọi 1 bắt đầu ở 0 ms, lời gọi 2 ở 5, lời gọi 3 ở 10, lời gọi 4 ở 15 (vẫn ≤ 16, nên chạy), lời gọi 5 sẽ bắt đầu ở 20 &gt; 16: dừng.</li>
+            <li>Bốn callback chạy trong khung này, kết thúc ở 20 ms. Tám cái còn lại được đặt về đầu hàng và chạy ở khung sau, <em>trước</em> bất cứ thứ gì đến trong lúc đó.</li>
+            <li>Ba khung rút cạn cả mười hai: 4 + 4 + 4. Khung chứa chúng dài hơn 16 ms tới 4 ms, vì phép kiểm tra không thể ngắt một callback đã bắt đầu.</li>
+          </ul>
+          <p>Trường hợp biên: hàng rỗng tốn một phép thử <code>empty()</code> không khoá. Một callback đơn lẻ dài hơn 16 ms vẫn chạy, vì vòng lặp đầu tiên luôn thấy khoảng 0 ms đã trôi.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: <code>empty()</code> không khoá</p>
+          <p><code>performFunctionInCocosThread</code> đẩy vào vector dưới <code>_performMutex</code> (<code>Scheduler.cpp:324-328</code>), nhưng <code>runFunctionsToBePerformedInCocosThread</code> thử <code>_functionsToPerform.empty()</code> <em>không</em> có khoá. Chú thích nói lý do: “Testing size is faster than locking / unlocking”. Một luồng worker có thể đang ở trong <code>push_back</code> khi luồng chính gọi <code>empty()</code>. Theo mô hình bộ nhớ của C++ đó là data race trên các con trỏ nội bộ của vector. Trên thực tế kết quả có khả năng nhất là một câu trả lời cũ, nên một hàm vừa xếp hàng phải đợi thêm một khung, nhưng tiêu chuẩn không hứa gì. Cách sửa rẻ là một bộ đếm <code>std::atomic&lt;bool&gt;</code> hay <code>std::atomic&lt;size_t&gt;</code> mà bên ghi cập nhật dưới khoá.</p>
+        </div>
+      </div>
+
+      <h2 id="v8-shared-memory"><span class="sec-num">3.8</span><span data-lang="en" class="lang-active ja-fallback">Sharing memory instead of calling</span><span data-lang="vi">Dùng chung bộ nhớ thay vì gọi</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Section 3.5 ended with a long list of steps for one call. A scene graph is made of properties that scripts read and write all the time: a node’s layer, its active flag, its opacity. Paying the crossing for each would be wasteful. The engine’s answer is the one from the opening of this chapter, a whiteboard both sides can read: the node’s C++ members <em>are</em> the backing store of a JavaScript <code>ArrayBuffer</code>.</p>
+        <p>Appendix <a href="02a-shared-memory.html">2.A</a> looks at this from the memory side. Here I follow it through the script engine. <code>cc::Node</code> owns a <code>NativeMemorySharedToScriptActor</code>. Its <code>initialize(ptr, byteLength)</code> calls <code>se::Object::createExternalArrayBufferObject</code> with a free function that does nothing, “since the memory is managed in native, the external array buffer just holds a reference to the memory”, and roots the resulting object (<code>bindings/utils/BindingUtils.cpp:34-40</code>). The constructor of <code>Node</code> hands it the address of <code>_eventMask</code> and the length 36 (<code>core/scene-graph/Node.cpp:59-69</code>). Figure 3.5 draws what that block contains.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mục 3.5 kết thúc với một danh sách dài các bước cho một lời gọi. Một scene graph được tạo từ các thuộc tính mà script đọc và ghi liên tục: layer của node, cờ active, độ mờ. Trả phí vượt biên giới cho từng cái là lãng phí. Câu trả lời của engine là câu ở phần mở đầu chương này, một tấm bảng trắng cả hai phía cùng đọc được: các thành viên C++ của node <em>chính là</em> bộ nhớ nền của một <code>ArrayBuffer</code> JavaScript.</p>
+        <p>Phụ lục <a href="02a-shared-memory.html">2.A</a> nhìn chuyện này từ phía bộ nhớ. Ở đây tôi theo nó qua script engine. <code>cc::Node</code> sở hữu một <code>NativeMemorySharedToScriptActor</code>. Hàm <code>initialize(ptr, byteLength)</code> của nó gọi <code>se::Object::createExternalArrayBufferObject</code> với một hàm giải phóng không làm gì, “since the memory is managed in native, the external array buffer just holds a reference to the memory”, và root đối tượng kết quả (<code>bindings/utils/BindingUtils.cpp:34-40</code>). Constructor của <code>Node</code> đưa cho nó địa chỉ của <code>_eventMask</code> và độ dài 36 (<code>core/scene-graph/Node.cpp:59-69</code>). Hình 3.5 vẽ khối đó chứa gì.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 196" role="img" aria-label="Layout of the 36-byte shared block of a Node">
+          <rect class="c-main" x="20" y="84" width="71" height="40"/>
+          <rect class="c-main" x="91" y="84" width="71" height="40"/>
+          <rect class="c-main" x="162" y="84" width="71" height="40"/>
+          <rect class="c-dev" x="233" y="84" width="71" height="40"/>
+          <rect class="c-wrk" x="304" y="84" width="71" height="40"/>
+          <rect class="c-data" x="375" y="84" width="71" height="40"/>
+          <rect class="c-data" x="446" y="84" width="72" height="40"/>
+          <rect class="c-data" x="518" y="84" width="71" height="40"/>
+          <rect class="c-data" x="589" y="84" width="71" height="40"/>
+          <g class="t-mono t-s" text-anchor="middle">
+            <text x="55" y="58">_eventMask</text>
+            <text x="198" y="58">_transformFlags</text>
+            <text x="340" y="58">bits, _skewType</text>
+            <text x="482" y="58">_skewY</text>
+            <text x="624" y="58">_finalOpacity</text>
+            <text x="126" y="76">_layer</text>
+            <text x="268" y="76">_siblingIndex</text>
+            <text x="410" y="76">_skewX</text>
+            <text x="553" y="76">_localOpacity</text>
+            <text x="55" y="108">U32[0]</text>
+            <text x="126" y="108">U32[1]</text>
+            <text x="198" y="108">U32[2]</text>
+            <text x="268" y="108">I32[0]</text>
+            <text x="340" y="108">U8[0..3]</text>
+            <text x="410" y="108">F32[0]</text>
+            <text x="482" y="108">F32[1]</text>
+            <text x="553" y="108">F32[2]</text>
+            <text x="624" y="108">F32[3]</text>
+          </g>
+          <g class="t-mono t-s t-muted">
+            <text x="20" y="142" text-anchor="middle">0</text>
+            <text x="91" y="142" text-anchor="middle">4</text>
+            <text x="162" y="142" text-anchor="middle">8</text>
+            <text x="233" y="142" text-anchor="middle">12</text>
+            <text x="304" y="142" text-anchor="middle">16</text>
+            <text x="375" y="142" text-anchor="middle">20</text>
+            <text x="446" y="142" text-anchor="middle">24</text>
+            <text x="518" y="142" text-anchor="middle">28</text>
+            <text x="589" y="142" text-anchor="middle">32</text>
+            <text x="660" y="142" text-anchor="middle">36</text>
+          </g>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b t-s" x="20" y="20">One node’s shared block: 36 bytes, counted from the address of _eventMask</text>
+            <rect class="c-main" x="20" y="162" width="14" height="12"/><text class="t-s" x="40" y="172">Uint32Array</text>
+            <rect class="c-dev" x="150" y="162" width="14" height="12"/><text class="t-s" x="170" y="172">Int32Array</text>
+            <rect class="c-wrk" x="270" y="162" width="14" height="12"/><text class="t-s" x="290" y="172">Uint8Array</text>
+            <rect class="c-data" x="390" y="162" width="14" height="12"/><text class="t-s" x="410" y="172">Float32Array</text>
+            <text class="t-s t-muted" x="520" y="172">offset in bytes below the bar</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="20">Khối dùng chung của một node: 36 byte, tính từ địa chỉ của _eventMask</text>
+            <rect class="c-main" x="20" y="162" width="14" height="12"/><text class="t-s" x="40" y="172">Uint32Array</text>
+            <rect class="c-dev" x="150" y="162" width="14" height="12"/><text class="t-s" x="170" y="172">Int32Array</text>
+            <rect class="c-wrk" x="270" y="162" width="14" height="12"/><text class="t-s" x="290" y="172">Uint8Array</text>
+            <rect class="c-data" x="390" y="162" width="14" height="12"/><text class="t-s" x="410" y="172">Float32Array</text>
+            <text class="t-s t-muted" x="520" y="172">offset tính bằng byte dưới thanh</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.5: The 36 bytes a <code>Node</code> shares with its script object, drawn to scale (4 bytes = 71 units). Colour tells which typed array views the cell.</span><span data-lang="vi">Hình 3.5: 36 byte mà một <code>Node</code> dùng chung với đối tượng script của nó, vẽ đúng tỉ lệ (4 byte = 71 đơn vị). Màu cho biết typed array nào nhìn ô đó.</span></figcaption>
+      </figure>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// native/cocos/core/scene-graph/Node.h:702-718 (in order)
+uint32_t _eventMask{0};          // Uint32: 0
+uint32_t _layer{...DEFAULT};     // Uint32: 1
+uint32_t _transformFlags{...};   // Uint32: 2
+index_t _siblingIndex{0};        // Int32: 0
+uint8_t _activeInHierarchy: 1;   // Uint8: 0:0
+uint8_t _active: 1;              // Uint8: 0:1
+uint8_t _isStatic: 1;            // Uint8: 0:2
+uint8_t _colorDirty: 1;          // Uint8: 0:3
+uint8_t _boolBitPaddings: 4;     // Uint8: 0:4~7
+uint8_t _skewType{...NONE};      // Uint8: 1
+uint8_t _u8Paddings[2];          // Uint8: 2, 3
+float _skewX{.0F};               // Float32: 0
+float _skewY{.0F};               // Float32: 1
+float _localOpacity{1.F};        // Float32: 2
+float _finalOpacity{1.F};        // Float32: 3
+
+// cocos/scene-graph/node.jsb.ts:1553-1561 (inside _ctor)
+const sharedArrayBuffer = this._initAndReturnSharedBuffer();
+this._sharedUint32Arr  = new Uint32Array(sharedArrayBuffer, 0, 3);
+this._sharedInt32Arr   = new Int32Array(sharedArrayBuffer, 12, 1);
+this._sharedUint8Arr   = new Uint8Array(sharedArrayBuffer, 16, 4);
+this._sharedFloat32Arr = new Float32Array(sharedArrayBuffer, 20, 4);
+
+// cocos/scene-graph/node.jsb.ts:1074-1088 (the layer accessor)
+get() { return this._sharedUint32Arr[1]; },
+set(v) {
+    this._sharedUint32Arr[1] = v;
+    // ... mark the UI component dirty ...
+    this.emit(NodeEventType.LAYER_CHANGED, v);
+},</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// native/cocos/core/scene-graph/Node.h:702-718 (theo thứ tự)
+uint32_t _eventMask{0};          // Uint32: 0
+uint32_t _layer{...DEFAULT};     // Uint32: 1
+uint32_t _transformFlags{...};   // Uint32: 2
+index_t _siblingIndex{0};        // Int32: 0
+uint8_t _activeInHierarchy: 1;   // Uint8: 0:0
+uint8_t _active: 1;              // Uint8: 0:1
+uint8_t _isStatic: 1;            // Uint8: 0:2
+uint8_t _colorDirty: 1;          // Uint8: 0:3
+uint8_t _boolBitPaddings: 4;     // Uint8: 0:4~7
+uint8_t _skewType{...NONE};      // Uint8: 1
+uint8_t _u8Paddings[2];          // Uint8: 2, 3
+float _skewX{.0F};               // Float32: 0
+float _skewY{.0F};               // Float32: 1
+float _localOpacity{1.F};        // Float32: 2
+float _finalOpacity{1.F};        // Float32: 3
+
+// cocos/scene-graph/node.jsb.ts:1553-1561 (trong _ctor)
+const sharedArrayBuffer = this._initAndReturnSharedBuffer();
+this._sharedUint32Arr  = new Uint32Array(sharedArrayBuffer, 0, 3);
+this._sharedInt32Arr   = new Int32Array(sharedArrayBuffer, 12, 1);
+this._sharedUint8Arr   = new Uint8Array(sharedArrayBuffer, 16, 4);
+this._sharedFloat32Arr = new Float32Array(sharedArrayBuffer, 20, 4);
+
+// cocos/scene-graph/node.jsb.ts:1074-1088 (accessor của layer)
+get() { return this._sharedUint32Arr[1]; },
+set(v) {
+    this._sharedUint32Arr[1] = v;
+    // ... đánh dấu UI component là dirty ...
+    this.emit(NodeEventType.LAYER_CHANGED, v);
+},</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.14: Two views of the same 36 bytes: the C++ members and the four typed arrays (excerpts; the TypeScript is shortened)</span><span data-lang="vi">Listing 3.14: Hai cách nhìn cùng 36 byte: các thành viên C++ và bốn typed array (trích đoạn; TypeScript đã rút gọn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: where each field lives</p>
+          <p>Start with the arithmetic that the C++ <code>static_assert</code> checks: <code>offsetof(_finalOpacity) + sizeof(_finalOpacity) − offsetof(_eventMask)</code> must equal 36 (<code>Node.cpp:64</code>).</p>
+          <ul>
+            <li><strong>Bytes 0 to 15:</strong> three <code>uint32_t</code> (12 bytes) and one <code>int32</code> (4 bytes) = 16. They are the <code>Uint32Array(buf, 0, 3)</code> and <code>Int32Array(buf, 12, 1)</code> views.</li>
+            <li><strong>Bytes 16 to 19:</strong> one byte of four bit-fields (1+1+1+1+4 bits), one byte <code>_skewType</code>, two bytes of padding = 4. The <code>Uint8Array(buf, 16, 4)</code> view.</li>
+            <li><strong>Bytes 20 to 35:</strong> four <code>float</code> = 16 bytes, the <code>Float32Array(buf, 20, 4)</code> view. 16 + 4 + 16 = 36.</li>
+            <li><strong><code>node.layer</code>:</strong> <code>Uint32Array</code> index 1 → byte offset 1 × 4 = 4. <strong><code>_localOpacity</code>:</strong> <code>Float32Array</code> index 2 from offset 20 → 20 + 2 × 4 = 28. <strong>The <code>_active</code> flag:</strong> bit 1 of <code>Uint8Array[0]</code>, mask <code>0x02</code>, at byte 16.</li>
+          </ul>
+          <p>Each of those reads is one indexed access on a typed array. None of steps ② to ⑨ of Figure 3.4 happens, and no <code>se::Value</code> is made.</p>
+        </div>
+        <p>This costs something, and the cost is correctness by convention. The comment above the members says: “TypeArray created in node.jsb.ts _ctor should have the same memory layout” (<code>Node.h:703</code>). The compiler can enforce only the total, 36. If somebody swapped <code>_skewX</code> and <code>_skewY</code> in the C++ class, or <code>_layer</code> and <code>_transformFlags</code>, the <code>static_assert</code> would still pass, and the script would silently read the wrong field.</p>
+        <p>The second thing to notice is in the <code>layer</code> setter. It writes the shared memory and then <em>emits the event itself in JavaScript</em>; it does not call the native <code>setLayer</code> (<code>node.jsb.ts:1080-1087</code>). The native event <code>LayerChanged</code>, which <code>registerOnLayerChanged</code> forwards to <code>_onLayerChanged</code> (<code>jsb_scene_manual.cpp:174-184</code>), fires when C++ code calls <code>Node::setLayer</code>, which emits it (<code>Node.h:495-502</code>). Two directions, two paths, one block of bytes in the middle.</p>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>If you need a property that script and native both change often, copy this pattern: put the fields together at one address, keep them to 4-byte-aligned scalars, check the total with a <code>static_assert</code>, and add new fields <em>at the end</em> and in both places in the same commit. Do not use it for pointers or anything the native side can free while script still holds the typed array.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: mỗi trường nằm ở đâu</p>
+          <p>Bắt đầu với phép tính mà <code>static_assert</code> của C++ kiểm tra: <code>offsetof(_finalOpacity) + sizeof(_finalOpacity) − offsetof(_eventMask)</code> phải bằng 36 (<code>Node.cpp:64</code>).</p>
+          <ul>
+            <li><strong>Byte 0 đến 15:</strong> ba <code>uint32_t</code> (12 byte) và một <code>int32</code> (4 byte) = 16. Đó là các view <code>Uint32Array(buf, 0, 3)</code> và <code>Int32Array(buf, 12, 1)</code>.</li>
+            <li><strong>Byte 16 đến 19:</strong> một byte chứa bốn trường bit (1+1+1+1+4 bit), một byte <code>_skewType</code>, hai byte đệm = 4. View <code>Uint8Array(buf, 16, 4)</code>.</li>
+            <li><strong>Byte 20 đến 35:</strong> bốn <code>float</code> = 16 byte, view <code>Float32Array(buf, 20, 4)</code>. 16 + 4 + 16 = 36.</li>
+            <li><strong><code>node.layer</code>:</strong> <code>Uint32Array</code> chỉ số 1 → offset byte 1 × 4 = 4. <strong><code>_localOpacity</code>:</strong> <code>Float32Array</code> chỉ số 2 từ offset 20 → 20 + 2 × 4 = 28. <strong>Cờ <code>_active</code>:</strong> bit 1 của <code>Uint8Array[0]</code>, mặt nạ <code>0x02</code>, ở byte 16.</li>
+          </ul>
+          <p>Mỗi lần đọc như vậy là một truy cập chỉ số trên typed array. Không bước nào từ ② đến ⑨ của Hình 3.4 xảy ra, và không có <code>se::Value</code> nào được tạo.</p>
+        </div>
+        <p>Cái này có giá, và giá là tính đúng đắn dựa trên quy ước. Chú thích phía trên các thành viên nói: “TypeArray created in node.jsb.ts _ctor should have the same memory layout” (<code>Node.h:703</code>). Trình biên dịch chỉ ép được tổng, 36. Nếu ai đó đổi chỗ <code>_skewX</code> và <code>_skewY</code> trong lớp C++, hay <code>_layer</code> và <code>_transformFlags</code>, <code>static_assert</code> vẫn qua, và script sẽ âm thầm đọc nhầm trường.</p>
+        <p>Điều thứ hai cần để ý nằm ở setter của <code>layer</code>. Nó ghi vào bộ nhớ dùng chung rồi <em>tự phát sự kiện trong JavaScript</em>; nó không gọi <code>setLayer</code> native (<code>node.jsb.ts:1080-1087</code>). Sự kiện native <code>LayerChanged</code>, mà <code>registerOnLayerChanged</code> chuyển tiếp tới <code>_onLayerChanged</code> (<code>jsb_scene_manual.cpp:174-184</code>), nổ khi mã C++ gọi <code>Node::setLayer</code>, hàm phát ra nó (<code>Node.h:495-502</code>). Hai chiều, hai đường, một khối byte ở giữa.</p>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Nếu bạn cần một thuộc tính mà cả script lẫn native đều hay đổi, hãy sao chép mẫu này: đặt các trường cạnh nhau ở một địa chỉ, chỉ dùng scalar căn 4 byte, kiểm tra tổng bằng <code>static_assert</code>, và thêm trường mới <em>ở cuối</em> và ở cả hai nơi trong cùng một commit. Đừng dùng nó cho con trỏ hay bất cứ thứ gì phía native có thể giải phóng trong khi script vẫn giữ typed array.</p>
+        </div>
+      </div>

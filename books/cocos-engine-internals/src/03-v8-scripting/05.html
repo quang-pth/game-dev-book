@@ -1,0 +1,452 @@
+
+      <h2 id="v8-lifetime"><span class="sec-num">3.9</span><span data-lang="en" class="lang-active ja-fallback">Two collectors, one object: lifetime</span><span data-lang="vi">Hai bộ dọn rác, một đối tượng: vòng đời</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A binding object has two lives. In JavaScript it is garbage once nothing can reach it. In C++ it is alive while somebody owns it. The engine must make these two agree, with a collector on one side that decides on its own schedule and reference counts on the other that decide the moment they reach zero. This section follows the death of one binding object, then the two ways a native owner can keep a script callback alive, then the shutdown, which is the moment when everything must die at once.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một đối tượng binding có hai cuộc đời. Trong JavaScript nó là rác khi không còn gì với tới nó. Trong C++ nó sống chừng nào còn ai sở hữu. Engine phải làm hai cuộc đời này khớp nhau, với một bộ dọn rác ở một phía tự quyết định theo lịch riêng và bộ đếm tham chiếu ở phía kia quyết định ngay khi về không. Mục này theo dấu cái chết của một đối tượng binding, rồi hai cách để chủ sở hữu native giữ một callback script sống, rồi đến lúc tắt máy, khoảnh khắc mọi thứ phải chết cùng lúc.</p>
+      </div>
+
+      <h3 id="v8-finalizer"><span class="sec-num">3.9.1</span><span data-lang="en" class="lang-active ja-fallback">The death of a binding object</span><span data-lang="vi">Cái chết của một đối tượng binding</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Recall from Figure 3.3 that the wrapper’s <code>Persistent</code> handle is weak unless the object is rooted, and that objects with a class register a callback (<code>makeWeak</code>, <code>ObjectWrap.cpp:96-115</code>). Figure 3.6 shows what happens when V8 decides that such an object is unreachable. Everything from step 2 to step 6 runs inside the collector’s own call to the weak callback.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Nhớ lại từ Hình 3.3 rằng handle <code>Persistent</code> của lớp bọc là yếu trừ khi đối tượng được root, và rằng các đối tượng có lớp đăng ký một callback (<code>makeWeak</code>, <code>ObjectWrap.cpp:96-115</code>). Hình 3.6 cho thấy điều gì xảy ra khi V8 quyết định một đối tượng như vậy không còn với tới được. Mọi thứ từ bước 2 đến bước 6 chạy bên trong chính lời gọi weak callback của bộ dọn rác.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 330" role="img" aria-label="Steps of finalizing a binding object">
+          <defs>
+            <marker id="ah-3-6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="8" width="640" height="38" rx="8"/>
+          <rect class="c-main" x="20" y="58" width="640" height="38" rx="8"/>
+          <rect class="c-dev" x="20" y="108" width="640" height="38" rx="8"/>
+          <rect class="c-dev" x="20" y="158" width="640" height="38" rx="8"/>
+          <rect class="c-dev" x="20" y="208" width="640" height="38" rx="8"/>
+          <rect class="c-wrk" x="20" y="258" width="640" height="38" rx="8"/>
+          <path class="ln" d="M340,46 V58" marker-end="url(#ah-3-6)"/>
+          <path class="ln" d="M340,96 V108" marker-end="url(#ah-3-6)"/>
+          <path class="ln" d="M340,146 V158" marker-end="url(#ah-3-6)"/>
+          <path class="ln" d="M340,196 V208" marker-end="url(#ah-3-6)"/>
+          <path class="ln" d="M340,246 V258" marker-end="url(#ah-3-6)"/>
+          <g class="t-b t-s">
+            <text x="32" y="31">1</text><text x="32" y="81">2</text><text x="32" y="131">3</text>
+            <text x="32" y="181">4</text><text x="32" y="231">5</text><text x="32" y="281">6</text>
+          </g>
+          <g class="t-mono t-s">
+            <text x="52" y="31">V8 GC</text>
+            <text x="52" y="81">ObjectWrap::weakCallback</text>
+            <text x="52" y="131">nativeObjectFinalizeHook</text>
+            <text x="52" y="181">class finalize function</text>
+            <text x="52" y="231">Object::decRef → ~Object</text>
+            <text x="52" y="281">~NativeClass</text>
+          </g>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="250" y="31">the JS object is unreachable and not rooted</text>
+            <text class="t-s" x="250" y="81">the handle is Reset(); then the finalize callback</text>
+            <text class="t-s" x="250" y="131">erase the map entry, then run the finalizer</text>
+            <text class="t-s" x="250" y="181">user hooks run while the “collecting” flag is set</text>
+            <text class="t-s" x="250" y="231">delete _privateObject: the smart pointer lets go</text>
+            <text class="t-s" x="250" y="281">only if that was the last owner</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="250" y="31">đối tượng JS không với tới được và không bị root</text>
+            <text class="t-s" x="250" y="81">handle bị Reset(); rồi gọi finalize callback</text>
+            <text class="t-s" x="250" y="131">xoá mục trong map, rồi chạy finalizer</text>
+            <text class="t-s" x="250" y="181">hook người dùng chạy khi cờ “đang dọn” được bật</text>
+            <text class="t-s" x="250" y="231">delete _privateObject: smart pointer buông ra</text>
+            <text class="t-s" x="250" y="281">chỉ khi đó là chủ sở hữu cuối cùng</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.6: What happens when V8 collects a binding object. Blue: V8. Orange: wrapper. Green: the C++ object.</span><span data-lang="vi">Hình 3.6: Điều xảy ra khi V8 thu dọn một đối tượng binding. Xanh dương: V8. Cam: lớp bọc. Xanh lá: đối tượng C++.</span></figcaption>
+      </figure>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">void ObjectWrap::weakCallback(const v8::WeakCallbackInfo&lt;Object&gt; &amp;data)</p>
+  <p class="fn-ctx"><b>File:</b> <code>v8/ObjectWrap.cpp:136-147</code> · <b>Thread:</b> the thread that runs the collection: in Cocos the main thread, since the V8 wrapper is only ever called from it (§3.7.4) · <b>Called by:</b> V8’s garbage collector, once for each weak handle whose object died.</p>
+  <dl>
+    <dt>data</dt><dd>V8’s record of the dead handle. <code>GetParameter()</code> returns the pointer given to <code>SetWeak</code>, here the owning <code>se::Object</code> (§3.4.2).</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below (v8/ObjectWrap.h, Object.h)
+using FinalizeFunc = void (*)(Object *seObj);
+FinalizeFunc ObjectWrap::_finalizeCb;  // = nativeObjectFinalizeHook
+v8::Persistent&lt;v8::Object&gt; ObjectWrap::_handle;
+FinalizeFunc Object::_finalizeCb;      // per object (ctor wrapper)
+bool Object::_clearMappingInFinalizer{true};
+V8FinalizeFunc Class::_finalizeFunc;   // per-class fallback</code></pre>
+<pre><code>void ObjectWrap::weakCallback(
+        const v8::WeakCallbackInfo&lt;Object&gt; &amp;data) {
+    Object *seObj = data.GetParameter();
+    ObjectWrap *wrap = &amp;seObj-&gt;_getWrap();
+
+    CC_ASSERT(wrap-&gt;_refs == 0);
+    wrap-&gt;_handle.Reset();
+    if (wrap-&gt;_finalizeCb != nullptr) {
+        wrap-&gt;_finalizeCb(seObj);
+    } else {
+        CC_ABORT();
+    }
+}
+
+void Object::nativeObjectFinalizeHook(Object *seObj) {
+    // ... null check ...
+    if (seObj-&gt;_clearMappingInFinalizer &amp;&amp;
+        seObj-&gt;_privateData != nullptr) {
+        void *nativeObj = seObj-&gt;_privateData;
+        NativePtrToObjectMap::erase(nativeObj, seObj);
+    }
+    if (seObj-&gt;_finalizeCb != nullptr) {
+        seObj-&gt;_finalizeCb(seObj);
+    } else {
+        // ... call the class's _finalizeFunc if it has one ...
+    }
+    seObj-&gt;decRef();
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">void ObjectWrap::weakCallback(const v8::WeakCallbackInfo&lt;Object&gt; &amp;data)</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>v8/ObjectWrap.cpp:136-147</code> · <b>Luồng:</b> luồng đang chạy việc dọn: ở Cocos là luồng chính, vì lớp bọc V8 chỉ được gọi từ đó (§3.7.4) · <b>Được gọi bởi:</b> bộ dọn rác của V8, một lần cho mỗi handle yếu có đối tượng đã chết.</p>
+  <dl>
+    <dt>data</dt><dd>Bản ghi của V8 về handle đã chết. <code>GetParameter()</code> trả về con trỏ đã đưa cho <code>SetWeak</code>, ở đây là <code>se::Object</code> chủ (§3.4.2).</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (v8/ObjectWrap.h, Object.h)
+using FinalizeFunc = void (*)(Object *seObj);
+FinalizeFunc ObjectWrap::_finalizeCb;  // = nativeObjectFinalizeHook
+v8::Persistent&lt;v8::Object&gt; ObjectWrap::_handle;
+FinalizeFunc Object::_finalizeCb;      // theo đối tượng (ctor wrapper)
+bool Object::_clearMappingInFinalizer{true};
+V8FinalizeFunc Class::_finalizeFunc;   // dự phòng theo lớp</code></pre>
+<pre><code>void ObjectWrap::weakCallback(
+        const v8::WeakCallbackInfo&lt;Object&gt; &amp;data) {
+    Object *seObj = data.GetParameter();
+    ObjectWrap *wrap = &amp;seObj-&gt;_getWrap();
+
+    CC_ASSERT(wrap-&gt;_refs == 0);
+    wrap-&gt;_handle.Reset();
+    if (wrap-&gt;_finalizeCb != nullptr) {
+        wrap-&gt;_finalizeCb(seObj);
+    } else {
+        CC_ABORT();
+    }
+}
+
+void Object::nativeObjectFinalizeHook(Object *seObj) {
+    // ... kiểm tra null ...
+    if (seObj-&gt;_clearMappingInFinalizer &amp;&amp;
+        seObj-&gt;_privateData != nullptr) {
+        void *nativeObj = seObj-&gt;_privateData;
+        NativePtrToObjectMap::erase(nativeObj, seObj);
+    }
+    if (seObj-&gt;_finalizeCb != nullptr) {
+        seObj-&gt;_finalizeCb(seObj);
+    } else {
+        // ... gọi _finalizeFunc của lớp nếu có ...
+    }
+    seObj-&gt;decRef();
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.15: From V8’s weak callback to the end of the twin (<code>v8/ObjectWrap.cpp:136-147</code> and <code>v8/Object.cpp:121-140</code>, simplified)</span><span data-lang="vi">Listing 3.15: Từ weak callback của V8 đến hồi kết của bản sinh đôi (<code>v8/ObjectWrap.cpp:136-147</code> và <code>v8/Object.cpp:121-140</code>, rút gọn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two details are worth a second look. First, the order inside <code>weakCallback</code>: the handle is <code>Reset()</code> <em>before</em> anything else. A weak callback is called while the collector is working, and V8 limits what a weak callback may do with its API, so the wrapper does the one thing it must do with V8 (drop the handle) first and then runs only C++. Second, the source comment in <code>makeWeak</code> records a bug that shaped this design: with the other weak mode, <code>kFinalizer</code>, V8 calls back before the object is really dead, and “we get random crashes while previewing material in editor’s inspector window” because binding code “will get a dead se::Object pointer that was freed by weak callback” (<code>ObjectWrap.cpp:97-108</code>). The engine therefore uses <code>kParameter</code>.</p>
+        <p>The worrying part is step 4. User-written finalizers run with <code>ScriptEngine::_setGarbageCollecting(true)</code> around them (<code>HelperMacros.cpp:106-115</code>; <code>sebind/class_v8.h:38-45</code>), and the flag has a getter, <code>isGarbageCollecting()</code>, whose declared purpose is “Tests whether script engine is doing garbage collection” (<code>ScriptEngine.h:245-248</code>). I searched <code>native/cocos</code> for callers of that getter and found none outside the other wrappers’ own definitions. So nothing in the V8 build <em>enforces</em> the rule that a finalizer must not call into script; it holds by convention. The developer guide recommends exactly that check inside a finalizer (<code>native/cocos/bindings/docs/JSB2.0-learning-en.md:216</code>), which supports reading it as a convention for binding authors. This is an observation, not a bug I can trigger.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: who dies when the twin dies</p>
+          <p>Two classes, the same finalizer path, different endings.</p>
+          <ul>
+            <li><strong>A <code>cc::Node</code>, derived from <code>cc::RefCounted</code>.</strong> The binding holds it with a <code>CCIntrusivePtr</code> (listing 3.6). If the node is also in a parent’s child list, <code>Node.h:688</code> shows that list is a <code>vector&lt;IntrusivePtr&lt;Node&gt;&gt;</code>, so there are two owners: the twin and the parent. Step 5 removes the twin’s share. One owner remains, so step 6 does <em>not</em> run, and the node lives on. The holder’s destructor also runs <code>setScriptObject(nullptr)</code> (<code>PrivateObject.h:118-122</code>), so link ⑤ is cleared and the next lookup creates or finds nothing.</li>
+            <li><strong>A class that is not <code>RefCounted</code></strong>, held by a <code>std::shared_ptr</code> holder (for example a value type that only script owns). The twin is the only owner. Step 5 drops the count to zero and step 6, the C++ destructor, runs <em>right there</em>, inside the weak callback.</li>
+            <li><strong>Counters at step 5:</strong> the twin’s <code>refCount</code> is 1 (the reference the VM owned since the constructor wrapper, §3.6.2), <code>decRef</code> makes it 0, and <code>delete this</code> runs <code>~Object</code> (<code>RefCounter.cpp:34-39</code>). If it is more than 1, somebody still holds a non-rooting <code>Value</code> or a counted pointer to the twin (an auto-rooted <code>Value</code> would have kept V8 from collecting the object at all, §3.A.3), and the twin is left with an empty V8 handle. The shutdown visitor, which does the same job for every remaining object, warns “reference count (%u) is not 1” in that case (<code>Object.cpp:98-100</code>).</li>
+          </ul>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Có hai chi tiết đáng nhìn lại. Thứ nhất, thứ tự trong <code>weakCallback</code>: handle bị <code>Reset()</code> <em>trước</em> mọi thứ khác. Weak callback được gọi trong lúc bộ dọn rác đang làm việc, và V8 giới hạn những gì một weak callback được làm với API của nó, nên lớp bọc làm việc duy nhất nó phải làm với V8 (bỏ handle) trước rồi chỉ chạy C++. Thứ hai, chú thích trong <code>makeWeak</code> ghi lại một lỗi đã định hình thiết kế này: với chế độ yếu kia, <code>kFinalizer</code>, V8 gọi lại trước khi đối tượng thật sự chết, và “we get random crashes while previewing material in editor’s inspector window” vì mã binding “will get a dead se::Object pointer that was freed by weak callback” (<code>ObjectWrap.cpp:97-108</code>). Vì vậy engine dùng <code>kParameter</code>.</p>
+        <p>Phần đáng lo là bước 4. Finalizer do người dùng viết chạy với <code>ScriptEngine::_setGarbageCollecting(true)</code> bao quanh (<code>HelperMacros.cpp:106-115</code>; <code>sebind/class_v8.h:38-45</code>), và cờ đó có một getter, <code>isGarbageCollecting()</code>, với mục đích khai báo là “Tests whether script engine is doing garbage collection” (<code>ScriptEngine.h:245-248</code>). Tôi tìm trong <code>native/cocos</code> những nơi gọi getter đó và không thấy nơi nào ngoài chính phần định nghĩa của các wrapper khác. Vậy không có gì trong bản build V8 <em>ép</em> luật rằng finalizer không được gọi vào script; nó đứng vững nhờ quy ước. Tài liệu hướng dẫn khuyên đúng phép kiểm tra đó bên trong finalizer (<code>native/cocos/bindings/docs/JSB2.0-learning-en.md:216</code>), điều ủng hộ cách đọc nó như một quy ước cho tác giả binding. Đây là một quan sát, không phải lỗi tôi kích hoạt được.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ai chết khi bản sinh đôi chết</p>
+          <p>Hai lớp, cùng một đường finalizer, kết thúc khác nhau.</p>
+          <ul>
+            <li><strong>Một <code>cc::Node</code>, dẫn xuất từ <code>cc::RefCounted</code>.</strong> Binding giữ nó bằng một <code>CCIntrusivePtr</code> (listing 3.6). Nếu node còn nằm trong danh sách con của một parent, <code>Node.h:688</code> cho thấy danh sách đó là <code>vector&lt;IntrusivePtr&lt;Node&gt;&gt;</code>, nên có hai chủ: bản sinh đôi và parent. Bước 5 bỏ phần của bản sinh đôi. Còn một chủ, nên bước 6 <em>không</em> chạy, và node vẫn sống. Destructor của holder cũng chạy <code>setScriptObject(nullptr)</code> (<code>PrivateObject.h:118-122</code>), nên liên kết ⑤ bị xoá và lần tra kế tiếp tạo hoặc tìm được không gì cả.</li>
+            <li><strong>Một lớp không phải <code>RefCounted</code></strong>, được giữ bởi holder <code>std::shared_ptr</code> (ví dụ một kiểu giá trị chỉ script sở hữu). Bản sinh đôi là chủ duy nhất. Bước 5 hạ bộ đếm về không và bước 6, destructor C++, chạy <em>ngay tại đó</em>, trong weak callback.</li>
+            <li><strong>Bộ đếm ở bước 5:</strong> <code>refCount</code> của bản sinh đôi là 1 (tham chiếu mà VM sở hữu từ lúc ctor wrapper chạy, §3.6.2), <code>decRef</code> đưa nó về 0, và <code>delete this</code> chạy <code>~Object</code> (<code>RefCounter.cpp:34-39</code>). Nếu nó lớn hơn 1, vẫn có ai đó giữ một <code>Value</code> không root hoặc một con trỏ có đếm tới bản sinh đôi (một <code>Value</code> tự động root đã khiến V8 không thu dọn đối tượng ngay từ đầu, §3.A.3), và bản sinh đôi bị bỏ lại với một handle V8 rỗng. Bộ duyệt lúc tắt máy, làm cùng việc đó cho mọi đối tượng còn lại, cảnh báo “reference count (%u) is not 1” trong trường hợp ấy (<code>Object.cpp:98-100</code>).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="v8-keep-alive"><span class="sec-num">3.9.2</span><span data-lang="en" class="lang-active ja-fallback">Keeping a callback alive: root or attach</span><span data-lang="vi">Giữ callback sống: root hay attach</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>When native code stores a JS function, something must keep V8 from collecting it. The wrapper offers two tools. The first you have met: a <code>se::Value</code> with <code>autoRootUnroot</code> roots the object for as long as it lives (§3.4.1). The second is <code>attachObject</code>, and its doc comment is clear about what it does: “this method will set <code>obj</code> as a property of current object, therefore the lifecycle of child object will depend on current object” (<code>v8/Object.h:601-650</code>). Its body does not touch V8 directly. It calls a JavaScript function:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Khi mã native lưu một hàm JS, phải có thứ gì đó ngăn V8 thu dọn nó. Lớp bọc có hai công cụ. Cái đầu bạn đã gặp: một <code>se::Value</code> với <code>autoRootUnroot</code> root đối tượng chừng nào nó còn sống (§3.4.1). Cái thứ hai là <code>attachObject</code>, và chú thích tài liệu của nó nói rõ nó làm gì: “this method will set <code>obj</code> as a property of current object, therefore the lifecycle of child object will depend on current object” (<code>v8/Object.h:601-650</code>). Thân hàm không chạm V8 trực tiếp. Nó gọi một hàm JavaScript:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// jswrapper/v8/Object.cpp:1114-1135, simplified
+bool Object::attachObject(Object *obj) {
+    Object *global = ScriptEngine::getInstance()-&gt;getGlobalObject();
+    // ... global.jsb -&gt; jsbObj, then:
+    jsbObj-&gt;getProperty("registerNativeRef", &amp;func);
+    ValueArray args;
+    args.push_back(Value(this));
+    args.push_back(Value(obj));
+    func.toObject()-&gt;call(args, global);
+    return true;
+}
+
+// platforms/native/builtin/jsb_prepare.js:3-16
+jsb.registerNativeRef = function (owner, target) {
+    if (owner &amp;&amp; target &amp;&amp; owner !== target) {
+        let targetID = target.__jsb_ref_id;
+        if (targetID === undefined)
+            targetID = target.__jsb_ref_id = jsb.__obj_ref_id++;
+        let refs = owner.__nativeRefs;
+        if (!refs) {
+            refs = owner.__nativeRefs = {};
+        }
+        refs[targetID] = target;
+    }
+};</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// jswrapper/v8/Object.cpp:1114-1135, rút gọn
+bool Object::attachObject(Object *obj) {
+    Object *global = ScriptEngine::getInstance()-&gt;getGlobalObject();
+    // ... global.jsb -&gt; jsbObj, rồi:
+    jsbObj-&gt;getProperty("registerNativeRef", &amp;func);
+    ValueArray args;
+    args.push_back(Value(this));
+    args.push_back(Value(obj));
+    func.toObject()-&gt;call(args, global);
+    return true;
+}
+
+// platforms/native/builtin/jsb_prepare.js:3-16
+jsb.registerNativeRef = function (owner, target) {
+    if (owner &amp;&amp; target &amp;&amp; owner !== target) {
+        let targetID = target.__jsb_ref_id;
+        if (targetID === undefined)
+            targetID = target.__jsb_ref_id = jsb.__obj_ref_id++;
+        let refs = owner.__nativeRefs;
+        if (!refs) {
+            refs = owner.__nativeRefs = {};
+        }
+        refs[targetID] = target;
+    }
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.16: Keeping an object alive with an ordinary JavaScript property (<code>v8/Object.cpp:1114-1135</code>, <code>jsb_prepare.js:3-16</code>)</span><span data-lang="vi">Listing 3.16: Giữ một đối tượng sống bằng một thuộc tính JavaScript bình thường (<code>v8/Object.cpp:1114-1135</code>, <code>jsb_prepare.js:3-16</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>There is no magic: the “native reference” is a number-keyed entry in a plain object stored on the owner, <code>owner.__nativeRefs[id] = target</code>. V8’s own reachability does the rest, so the callback lives exactly as long as the owner, and no root is involved. <code>detachObject</code> deletes the entry (<code>jsb_prepare.js:18-31</code>). Six binding files use it (<code>jsb_cocos_manual.cpp</code>, <code>jsb_network_manual.cpp</code>, <code>jsb_socketio.cpp</code>, <code>jsb_websocket.cpp</code>, <code>JavaScriptJavaBridge.cpp</code> and <code>JavaScriptObjCBridge.mm</code>); the TypeScript <code>Node</code> also keeps its own <code>__nativeRefs</code> (<code>node.jsb.ts:1543</code>).</p>
+        <p>The most instructive user is the WebSocket. A script may write <code>ws.close(); ws = null;</code>. The native connection is still alive and will call back, but V8 is free to collect the JS object. The author’s comment describes the trap: “There is a state that current WebSocket JS instance is being garbaged but its finalize callback has not be invoked. Then in <code>JSB_WebSocketDelegate::onClose</code>, se::Object is still be able to be found and while invoking JS ‘onclose’ method, crash will happen” (<code>jsb_websocket.cpp:452-460</code>). The fix is to attach the socket to the <em>global</em> object, which never dies, and to detach it in <code>onClose</code> (<code>jsb_websocket.cpp:197-199,460</code>). I take the description from the comment; I did not reproduce the crash.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Không có phép màu nào: “tham chiếu native” là một mục khoá bằng số trong một đối tượng thường lưu trên chủ, <code>owner.__nativeRefs[id] = target</code>. Khả năng với tới của chính V8 làm phần còn lại, nên callback sống đúng bằng chủ, và không có root nào tham gia. <code>detachObject</code> xoá mục đó (<code>jsb_prepare.js:18-31</code>). Sáu tệp binding dùng nó (<code>jsb_cocos_manual.cpp</code>, <code>jsb_network_manual.cpp</code>, <code>jsb_socketio.cpp</code>, <code>jsb_websocket.cpp</code>, <code>JavaScriptJavaBridge.cpp</code> và <code>JavaScriptObjCBridge.mm</code>); <code>Node</code> TypeScript cũng giữ <code>__nativeRefs</code> riêng (<code>node.jsb.ts:1543</code>).</p>
+        <p>Người dùng mang tính dạy nhất là WebSocket. Một script có thể viết <code>ws.close(); ws = null;</code>. Kết nối native vẫn sống và sẽ gọi ngược, nhưng V8 được tự do thu dọn đối tượng JS. Chú thích của tác giả mô tả cái bẫy: “There is a state that current WebSocket JS instance is being garbaged but its finalize callback has not be invoked. Then in <code>JSB_WebSocketDelegate::onClose</code>, se::Object is still be able to be found and while invoking JS ‘onclose’ method, crash will happen” (<code>jsb_websocket.cpp:452-460</code>). Cách sửa là gắn socket vào đối tượng <em>global</em>, thứ không bao giờ chết, và gỡ nó trong <code>onClose</code> (<code>jsb_websocket.cpp:197-199,460</code>). Tôi lấy mô tả từ chú thích; tôi không tái hiện cú crash.</p>
+      </div>
+
+      <h3 id="v8-shutdown"><span class="sec-num">3.9.3</span><span data-lang="en" class="lang-active ja-fallback">Shutdown: killing everything on purpose</span><span data-lang="vi">Tắt máy: cố ý giết mọi thứ</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>At shutdown or restart the engine cannot wait for the collector. <code>ScriptEngine::cleanup()</code> (<code>v8/ScriptEngine.cpp:467-550</code>) does it in a fixed order: broadcast <code>BEFORE_CLEANUP</code>; run the before-cleanup hooks (which include the two-round collection from <code>jsb_register_all_modules</code>, §3.3); clear the string pool; release the global object; call <code>Object::cleanup()</code>; call <code>Class::cleanup()</code>; collect once more; tear down the inspector; leave and reset the context; <code>Dispose()</code> the isolate; destroy the native-pointer map.</p>
+        <p>The interesting step is <code>Object::cleanup()</code>. It asks V8 to visit <em>every</em> persistent handle that carries the class id <code>0x1234</code> (the tag from link ①) with <code>VisitHandlesWithClassIds</code>, and for each one it erases the map entry, runs the finalizer and drops the last reference, much as a weak callback would, whether or not the object was dead. It skips handles that are not binding objects (no internal field, or no private data), ignores <code>_clearMappingInFinalizer</code>, and does not reset the handle (<code>Object.cpp:57-103</code> against <code>121-139</code>, <code>148-152</code>). Then it asserts that the map is empty (<code>Object.cpp:151</code>). The class id is how the visitor recognises the wrapper’s handles among all the others; without it the wrapper would have no way to find all of its twins at shutdown (my reading of the design).</p>
+        <p>Why does the hook collect twice with <code>DeferredReleasePool::clear()</code> in between and after? The source has no comment. The pool works like an auto-release pool for temporary native objects made while converting arguments, for example a native <code>ArrayBuffer</code> wrapper around a JS buffer (<code>jsb_conversions_spec.cpp:1001</code>), and it is emptied once per frame (<code>Engine.cpp:320</code>). A likely reason is ordering: the first collection runs finalizers that drop native references, <code>clear()</code> releases the temporaries that held JS objects, and the second collection can now take what those temporaries were keeping alive. That is my reading, not a statement of the authors.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Lúc tắt hoặc restart, engine không thể chờ bộ dọn rác. <code>ScriptEngine::cleanup()</code> (<code>v8/ScriptEngine.cpp:467-550</code>) làm theo một thứ tự cố định: phát <code>BEFORE_CLEANUP</code>; chạy các hook trước-khi-dọn (gồm việc dọn hai vòng từ <code>jsb_register_all_modules</code>, §3.3); xoá string pool; thả đối tượng global; gọi <code>Object::cleanup()</code>; gọi <code>Class::cleanup()</code>; dọn thêm một lần; gỡ inspector; rời và reset context; <code>Dispose()</code> isolate; huỷ map con trỏ native.</p>
+        <p>Bước thú vị là <code>Object::cleanup()</code>. Nó nhờ V8 duyệt <em>mọi</em> handle persistent mang class id <code>0x1234</code> (cái nhãn từ liên kết ①) bằng <code>VisitHandlesWithClassIds</code>, và với từng cái nó xoá mục trong map, chạy finalizer và bỏ tham chiếu cuối, gần giống một weak callback sẽ làm, bất kể đối tượng đã chết hay chưa. Nó bỏ qua các handle không phải đối tượng binding (không có internal field, hoặc không có private data), không xét <code>_clearMappingInFinalizer</code>, và không reset handle (<code>Object.cpp:57-103</code> so với <code>121-139</code>, <code>148-152</code>). Rồi nó assert rằng map rỗng (<code>Object.cpp:151</code>). Class id là cách bộ duyệt nhận ra handle của lớp bọc giữa mọi handle khác; không có nó, lớp bọc không có cách nào tìm hết các bản sinh đôi của mình lúc tắt máy (cách đọc thiết kế của tôi).</p>
+        <p>Vì sao hook dọn hai lần, với <code>DeferredReleasePool::clear()</code> ở giữa và ở sau? Mã nguồn không có chú thích. Pool hoạt động như một auto-release pool cho các đối tượng native tạm sinh ra khi chuyển đổi đối số, ví dụ một wrapper <code>ArrayBuffer</code> native quanh một buffer JS (<code>jsb_conversions_spec.cpp:1001</code>), và nó được làm rỗng mỗi khung một lần (<code>Engine.cpp:320</code>). Một lý do có khả năng là thứ tự: lần dọn đầu chạy các finalizer bỏ tham chiếu native, <code>clear()</code> thả các đối tượng tạm đang giữ đối tượng JS, và lần dọn thứ hai giờ lấy được những gì các đối tượng tạm ấy đang giữ sống. Đó là cách đọc của tôi, không phải lời của tác giả.</p>
+      </div>
+
+      <h2 id="v8-errors-bytecode"><span class="sec-num">3.10</span><span data-lang="en" class="lang-active ja-fallback">Errors, promises, bytecode and the debugger</span><span data-lang="vi">Lỗi, promise, bytecode và debugger</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><strong>Exceptions never cross into C++.</strong> A JS exception is reported by a V8 message listener installed in <code>postInit</code> (<code>ScriptEngine.cpp:368</code>). <code>reportException</code> builds “file:line:column”, the source line and a row of carets, hands it to the native callback (<code>CocosApplication::handleException</code>, which logs “Uncaught Exception”, <code>CocosApplication.cpp:171-174</code>) and the JS callback, and calls <code>global.__errorHandler</code> if one exists, guarded by a flag against recursion (<code>ScriptEngine.cpp:1078-1172</code>). <code>Object::call</code> then returns <code>false</code>. The <code>clearException()</code> that so many callers invoke afterwards has an empty body marked <code>// IDEA:</code> (<code>ScriptEngine.cpp:945-947</code>), so it is a no-op, and the report has already been made.</li>
+          <li><strong>Promise rejections are batched per frame.</strong> A rejection without a handler is parked in <code>_unhandledPromises</code>; a handler added later cancels it (<code>kPromiseHandlerAddedAfterReject</code>); and <code>Engine::tick</code> calls <code>handlePromiseExceptions()</code> once, before the JS frame (<code>ScriptEngine.cpp:1182-1253</code>, <code>Engine.cpp:316</code>). So an unhandled rejection is reported at the start of the next frame, not at the moment it happens. The engine never sets a microtask policy (§3.2 search), so the V8 default applies and <code>then</code> callbacks run when the outermost JS call returns.</li>
+          <li><strong><code>require</code> is a closure wrapper.</strong> <code>doModuleRequire</code> reads the file through the file delegate, wraps the text in <code>(function(currentScriptDir){ ... })('dir')</code>, rewrites <code>requireModule(x)</code> to pass the directory, evaluates it, and caches <code>module.exports</code> by full path in a static map (<code>jsb_global.cpp:145-251</code>). The file delegate itself tries a <code>.jsc</code> file first, decrypts it with XXTEA and unzips it if it is gzip (<code>jsb_global_init.cpp:108-219</code>).</li>
+          <li><strong>The debugger is Node’s inspector.</strong> When compiled in and enabled, <code>start()</code> creates a Node.js environment and inspector agent (the code is a copy from a Node.js commit, <code>v8/README.md</code>), and <code>jsb_enable_debugger</code> probes up to 200 consecutive ports for a free one (<code>jsb_global_init.cpp:68-106</code>, <code>ScriptEngine.cpp:610-640</code>).</li>
+        </ul>
+        <p>The code cache deserves its own listing, because it does something that looks wrong until you see the reason.</p>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>Exception không bao giờ vượt vào C++.</strong> Một exception JS được báo bởi một message listener của V8 cài trong <code>postInit</code> (<code>ScriptEngine.cpp:368</code>). <code>reportException</code> dựng “file:dòng:cột”, dòng mã nguồn và một hàng dấu mũ, đưa cho callback native (<code>CocosApplication::handleException</code>, ghi log “Uncaught Exception”, <code>CocosApplication.cpp:171-174</code>) và callback JS, và gọi <code>global.__errorHandler</code> nếu có, có cờ chống đệ quy (<code>ScriptEngine.cpp:1078-1172</code>). <code>Object::call</code> sau đó trả về <code>false</code>. Hàm <code>clearException()</code> mà rất nhiều nơi gọi sau đó có thân rỗng đánh dấu <code>// IDEA:</code> (<code>ScriptEngine.cpp:945-947</code>), nên nó không làm gì, và báo cáo đã được gửi từ trước.</li>
+          <li><strong>Promise bị từ chối được gom theo khung.</strong> Một rejection không có handler được đỗ vào <code>_unhandledPromises</code>; handler thêm sau sẽ huỷ nó (<code>kPromiseHandlerAddedAfterReject</code>); và <code>Engine::tick</code> gọi <code>handlePromiseExceptions()</code> một lần, trước khung JS (<code>ScriptEngine.cpp:1182-1253</code>, <code>Engine.cpp:316</code>). Vậy một rejection không được xử lý được báo ở đầu khung kế tiếp, không phải ngay lúc nó xảy ra. Engine không bao giờ đặt microtask policy (tìm ở §3.2), nên mặc định của V8 áp dụng và các callback <code>then</code> chạy khi lời gọi JS ngoài cùng trả về.</li>
+          <li><strong><code>require</code> là một lớp bọc closure.</strong> <code>doModuleRequire</code> đọc tệp qua file delegate, bọc văn bản trong <code>(function(currentScriptDir){ ... })('dir')</code>, viết lại <code>requireModule(x)</code> để truyền thư mục, thực thi, và cache <code>module.exports</code> theo đường dẫn đầy đủ trong một map tĩnh (<code>jsb_global.cpp:145-251</code>). Bản thân file delegate thử tệp <code>.jsc</code> trước, giải mã bằng XXTEA và giải nén nếu là gzip (<code>jsb_global_init.cpp:108-219</code>).</li>
+          <li><strong>Debugger là inspector của Node.</strong> Khi được biên dịch vào và bật, <code>start()</code> tạo một môi trường Node.js và inspector agent (mã sao chép từ một commit của Node.js, <code>v8/README.md</code>), và <code>jsb_enable_debugger</code> dò tối đa 200 cổng liên tiếp để tìm cổng trống (<code>jsb_global_init.cpp:68-106</code>, <code>ScriptEngine.cpp:610-640</code>).</li>
+        </ul>
+        <p>Code cache xứng đáng có listing riêng, vì nó làm một việc trông sai cho đến khi bạn thấy lý do.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<div class="fn-card">
+  <p class="fn-sig">bool ScriptEngine::runByteCodeFile(const ccstd::string &amp;pathBc, Value *ret)</p>
+  <p class="fn-ctx"><b>File:</b> <code>v8/ScriptEngine.cpp:833-917</code> · <b>Thread:</b> main · <b>Called by:</b> <code>runScript</code> when the path ends in <code>.bc</code> (<code>ScriptEngine.cpp:931-933</code>).</p>
+  <dl>
+    <dt>pathBc</dt><dd>Path of a file written earlier by <code>saveByteCodeToFile</code>: a V8 code cache of one script.</dd>
+    <dt>ret</dt><dd>Where to put the script’s result; may be <code>nullptr</code>.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Declarations used below
+cc::Data cachedData;   // the .bc file's bytes
+uint8_t *p;            // = cachedData.getBytes() + 8
+int filesize;          // ORIGINAL source length, stored in the cache
+v8::ScriptCompiler::CachedData *dummyData;  // cache of a tiny script</code></pre>
+<pre><code>cc::Data cachedData;
+fu-&gt;getContents(pathBc, &amp;cachedData);
+
+// read origin source file length from .bc file
+uint8_t *p = cachedData.getBytes() + 8;
+int const filesize =
+    p[0] + (p[1] &lt;&lt; 8) + (p[2] &lt;&lt; 16) + (p[3] &lt;&lt; 24);
+// ... compile the source "\" \"" and CreateCodeCache -&gt; dummyData
+memcpy(p + 4, dummyData-&gt;data + 12, 4);   // "fix bytecode"
+// ...
+codeBuffer.resize(filesize + 1);
+std::fill(codeBuffer.begin(), codeBuffer.end(), ' ');
+codeBuffer[0] = '\"';
+codeBuffer[filesize - 1] = '\"';
+// ... CompileUnboundScript(&amp;source, kConsumeCodeCache) ...
+// ... BindToCurrentContext()-&gt;Run(...) ...</code></pre>
+        </div>
+        <div data-lang="vi">
+<div class="fn-card">
+  <p class="fn-sig">bool ScriptEngine::runByteCodeFile(const ccstd::string &amp;pathBc, Value *ret)</p>
+  <p class="fn-ctx"><b>Tệp:</b> <code>v8/ScriptEngine.cpp:833-917</code> · <b>Luồng:</b> luồng chính · <b>Được gọi bởi:</b> <code>runScript</code> khi đường dẫn kết thúc bằng <code>.bc</code> (<code>ScriptEngine.cpp:931-933</code>).</p>
+  <dl>
+    <dt>pathBc</dt><dd>Đường dẫn của một tệp đã ghi trước đó bởi <code>saveByteCodeToFile</code>: code cache V8 của một script.</dd>
+    <dt>ret</dt><dd>Nơi đặt kết quả của script; có thể là <code>nullptr</code>.</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// Các khai báo được dùng bên dưới
+cc::Data cachedData;   // các byte của tệp .bc
+uint8_t *p;            // = cachedData.getBytes() + 8
+int filesize;          // độ dài mã nguồn GỐC, lưu trong cache
+v8::ScriptCompiler::CachedData *dummyData;  // cache của một script nhỏ</code></pre>
+<pre><code>cc::Data cachedData;
+fu-&gt;getContents(pathBc, &amp;cachedData);
+
+// read origin source file length from .bc file
+uint8_t *p = cachedData.getBytes() + 8;
+int const filesize =
+    p[0] + (p[1] &lt;&lt; 8) + (p[2] &lt;&lt; 16) + (p[3] &lt;&lt; 24);
+// ... biên dịch nguồn "\" \"" và CreateCodeCache -&gt; dummyData
+memcpy(p + 4, dummyData-&gt;data + 12, 4);   // "fix bytecode"
+// ...
+codeBuffer.resize(filesize + 1);
+std::fill(codeBuffer.begin(), codeBuffer.end(), ' ');
+codeBuffer[0] = '\"';
+codeBuffer[filesize - 1] = '\"';
+// ... CompileUnboundScript(&amp;source, kConsumeCodeCache) ...
+// ... BindToCurrentContext()-&gt;Run(...) ...</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.17: Running a script from a code cache without its source (<code>v8/ScriptEngine.cpp:833-917</code>, simplified)</span><span data-lang="vi">Listing 3.17: Chạy một script từ code cache mà không có mã nguồn (<code>v8/ScriptEngine.cpp:833-917</code>, rút gọn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: a 1,000-byte script and its stand-in</p>
+          <p>Say the original script had 1,000 bytes. The cache stores that number in four little-endian bytes at offset 8, for example <code>E8 03 00 00</code>, and <code>filesize</code> is <code>0xE8 + (0x03 &lt;&lt; 8) = 232 + 768 = 1000</code>.</p>
+          <ul>
+            <li>The code builds a string of 1,000 characters: a quote, 998 spaces and a closing quote (<code>codeBuffer[0]</code> and <code>codeBuffer[filesize-1]</code>), and passes it to V8 together with the cache. This is valid JavaScript: a string literal statement that does nothing.</li>
+            <li>Before that, bytes 12 to 15 of the cache (<code>p + 4</code>, because <code>p</code> starts at byte 8) are overwritten with bytes 12 to 15 of a cache that V8 has just produced for a different, tiny script. I do not know which V8 field sits there; the source calls it “fix bytecode”.</li>
+            <li>The most natural reading, which is my inference and not documented in the code, is that V8 checks a cache against properties of the source it is given, and the length is one of them. A dummy source of the same length passes the check, while the real function bodies come from the cache, so the original source need not ship in the game. <code>--no-lazy</code> from Listing 3.1 makes the cache contain the whole script’s bytecode (compile eagerly), not only the top level.</li>
+          </ul>
+          <p>Edge case: the stand-in string is built only when <code>filesize &gt; 0</code> (<code>ScriptEngine.cpp:869</code>). I did not follow what V8 does with a cache whose stored length is zero.</p>
+        </div>
+        <p>One more quirk is documented in the code. After <code>CreateCodeCache</code> the buffer should be deleted, but the code does so only on non-Windows platforms: “v8 on windows is built with dynamic library (dll), invoking <code>delete</code> for the memory allocated in v8.dll will cause crash” (<code>ScriptEngine.cpp:820-825,852-857</code>). On Windows the buffer is leaked on purpose until V8 offers a matching destroy function. That is the price of sharing a heap across a DLL boundary.</p>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một script 1.000 byte và vật thay thế của nó</p>
+          <p>Giả sử script gốc dài 1.000 byte. Cache lưu con số đó trong bốn byte little-endian ở offset 8, ví dụ <code>E8 03 00 00</code>, và <code>filesize</code> là <code>0xE8 + (0x03 &lt;&lt; 8) = 232 + 768 = 1000</code>.</p>
+          <ul>
+            <li>Mã dựng một chuỗi 1.000 ký tự: một dấu nháy, 998 dấu cách và một dấu nháy đóng (<code>codeBuffer[0]</code> và <code>codeBuffer[filesize-1]</code>), và đưa nó cho V8 cùng với cache. Đây là JavaScript hợp lệ: một câu lệnh literal chuỗi không làm gì.</li>
+            <li>Trước đó, các byte 12 đến 15 của cache (<code>p + 4</code>, vì <code>p</code> bắt đầu ở byte 8) bị ghi đè bằng các byte 12 đến 15 của một cache mà V8 vừa tạo cho một script nhỏ khác. Tôi không biết trường nào của V8 nằm ở đó; mã nguồn gọi nó là “fix bytecode”.</li>
+            <li>Cách đọc tự nhiên nhất, là suy luận của tôi và không được ghi trong mã, là V8 kiểm tra cache với các thuộc tính của mã nguồn được đưa vào, và độ dài là một trong số đó. Một nguồn giả cùng độ dài qua được phép kiểm tra, còn thân hàm thật đến từ cache, nên mã nguồn gốc không cần đi kèm game. <code>--no-lazy</code> ở Listing 3.1 làm cache chứa bytecode của cả script (biên dịch sớm), không chỉ cấp cao nhất.</li>
+          </ul>
+          <p>Trường hợp biên: chuỗi thay thế chỉ được dựng khi <code>filesize &gt; 0</code> (<code>ScriptEngine.cpp:869</code>). Tôi chưa theo dõi V8 làm gì với một cache có độ dài lưu bằng không.</p>
+        </div>
+        <p>Còn một điều kỳ quặc nữa được ghi trong mã. Sau <code>CreateCodeCache</code> buffer lẽ ra phải bị xoá, nhưng mã chỉ làm vậy ở nền tảng không phải Windows: “v8 on windows is built with dynamic library (dll), invoking <code>delete</code> for the memory allocated in v8.dll will cause crash” (<code>ScriptEngine.cpp:820-825,852-857</code>). Trên Windows buffer bị rò rỉ có chủ ý cho đến khi V8 có một hàm huỷ tương ứng. Đó là cái giá của việc chia sẻ một heap qua ranh giới DLL.</p>
+      </div>
+
+      <h2 id="v8-cracks"><span class="sec-num">3.11</span><span data-lang="en" class="lang-active ja-fallback">Small cracks and open questions</span><span data-lang="vi">Những vết nứt nhỏ và câu hỏi còn mở</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two cracks were traced where they arose: the 21-argument overflow in §3.5.1 and the unlocked <code>empty()</code> in §3.7.4. Two more follow. Then three things I could <em>not</em> prove, which are worth listing precisely so that nobody mistakes them for findings.</p>
+        <div class="callout">
+          <p class="callout-title">A small crack: a failed module is forgotten</p>
+          <p>In <code>callRegisteredCallback</code> (listing 3.3) the first loop, over the permanent callbacks, stops at the first failure with <code>break</code> and leaves <code>ok = false</code>. But the <em>second</em> loop starts right after and assigns <code>ok = cb(_globalObj)</code> again. If the first ordinary callback succeeds, <code>ok</code> becomes <code>true</code> and the permanent failure is gone. The permanent callbacks are added with <code>addPermanentRegisterCallback</code>, which no code in this repository calls outside the wrapper, so for the stock engine the first loop is empty; the crack matters to a game that uses the hook.</p>
+          <p>Then the result is thrown away a second time. <code>CocosApplication::init()</code> calls <code>se->start();</code> as a statement (<code>CocosApplication.cpp:95</code>) and returns <code>0</code> regardless, and in a build without asserts <code>CC_ASSERT(ok)</code> inside the loops does nothing. In a release build, a module that fails to register leaves no trace except a missing class that the first script to touch it will find (a debug build stops on the assertion, and a registration function may log its own error; I did not check them all). The fix is to <code>break</code> out of both loops, return the result, and have <code>init()</code> return <code>-1</code> when it is false.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">A small crack: a move that leaks</p>
+          <p><code>HandleObject</code>’s constructor roots an object and its destructor unroots and releases it (<code>HandleObject.cpp:31-50</code>), but its move-assignment operator does <code>_obj = o._obj; o._obj = nullptr;</code> without releasing what <code>_obj</code> held (<code>HandleObject.cpp:52-56</code>). Writing <code>a = se::HandleObject(se::Object::createPlainObject());</code> where <code>a</code> already held an object leaves the old object rooted for good: its <code>_rootCount</code> never returns to 0, so V8 can never collect it, and its <code>refCount</code> never reaches 0. I searched <code>native/cocos</code>: every use is a direct construction or a return by value, so no current caller triggers it. It is a trap for the next one, and a three-line fix (release first, then take).</p>
+        </div>
+        <p><strong>Open questions, not findings.</strong></p>
+        <ul>
+          <li><strong><code>garbageCollect()</code> without <code>__jsb_gc__</code>.</strong> <code>_gcFunc</code> is <code>nullptr</code> when the global <code>__jsb_gc__</code> does not exist (<code>ScriptEngine.cpp:407-412</code>), and <code>garbageCollect()</code> calls <code>_gcFunc-&gt;call(...)</code> with no check (<code>ScriptEngine.cpp:651</code>). The flag that creates the global is set only in builds that are not <code>CC_EDITOR</code> (§3.2). <code>cleanup()</code> calls <code>garbageCollect()</code>. Whether an editor build ever reaches that line with no <code>__jsb_gc__</code> depends on the host, which this repository does not contain, so I cannot say it crashes.</li>
+          <li><strong>A listener whose JS twin is gone.</strong> <code>DEFINE_JS_OBJECT_IN_EVENT_CALLBACK</code> can leave <code>jsObject == nullptr</code>, and <code>callFunction</code> dereferences its <code>targetObj</code> without a check (§3.7.3). That needs a native node to outlive its twin and then fire an event. The TypeScript keeps children in <code>_children</code> and in <code>__nativeRefs</code> (<code>node.jsb.ts:1543,1569</code>), which probably keeps child twins reachable while the parent twin lives. I did not prove that every way of detaching a native child also detaches the JS side.</li>
+          <li><strong>The promise map on V8.</strong> <code>Object::createPromise</code> stores a strong <code>Persistent</code> resolver in a static map that nobody clears except <code>resolverPromise</code> and <code>rejectPromise</code>, so a promise that is never settled leaks its resolver (<code>Object.cpp:167-213</code>). The only caller I found is the OpenHarmony bridge (<code>NapiPromiseBridge.cpp:43</code>), a platform whose default engine is N-API, not V8 (§3.2). So on the default V8 build this code is unused, and I list it only as dead weight.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Hai vết nứt đã được lần ra ngay chỗ chúng xuất hiện: tràn 21 đối số ở §3.5.1 và <code>empty()</code> không khoá ở §3.7.4. Còn hai cái nữa dưới đây. Rồi ba điều tôi <em>không</em> chứng minh được, đáng liệt kê chính xác để không ai nhầm chúng là phát hiện.</p>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: module đăng ký thất bại bị quên</p>
+          <p>Trong <code>callRegisteredCallback</code> (listing 3.3) vòng lặp đầu, trên các callback vĩnh viễn, dừng ở lần thất bại đầu tiên bằng <code>break</code> và để <code>ok = false</code>. Nhưng vòng lặp <em>thứ hai</em> bắt đầu ngay sau và lại gán <code>ok = cb(_globalObj)</code>. Nếu callback thường đầu tiên thành công, <code>ok</code> thành <code>true</code> và thất bại vĩnh viễn biến mất. Các callback vĩnh viễn được thêm bằng <code>addPermanentRegisterCallback</code>, hàm mà không mã nào trong repository này gọi ngoài lớp bọc, nên với engine nguyên bản vòng đầu rỗng; vết nứt này quan trọng với game dùng hook đó.</p>
+          <p>Rồi kết quả bị vứt đi lần thứ hai. <code>CocosApplication::init()</code> gọi <code>se->start();</code> như một câu lệnh (<code>CocosApplication.cpp:95</code>) và trả về <code>0</code> bất kể, và ở bản build không có assert thì <code>CC_ASSERT(ok)</code> trong các vòng lặp không làm gì. Ở bản release, một module đăng ký thất bại không để lại dấu vết nào ngoài một lớp bị thiếu mà script đầu tiên chạm vào nó sẽ gặp (bản debug dừng ở assertion, và một hàm đăng ký có thể tự ghi log lỗi; tôi chưa kiểm tra hết). Cách sửa là <code>break</code> khỏi cả hai vòng lặp, trả kết quả về, và cho <code>init()</code> trả <code>-1</code> khi nó là false.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: phép move gây rò rỉ</p>
+          <p>Constructor của <code>HandleObject</code> root một đối tượng và destructor của nó unroot rồi thả (<code>HandleObject.cpp:31-50</code>), nhưng toán tử gán move của nó làm <code>_obj = o._obj; o._obj = nullptr;</code> mà không thả thứ <code>_obj</code> đang giữ (<code>HandleObject.cpp:52-56</code>). Viết <code>a = se::HandleObject(se::Object::createPlainObject());</code> khi <code>a</code> đã giữ một đối tượng sẽ để đối tượng cũ bị root vĩnh viễn: <code>_rootCount</code> của nó không bao giờ về 0, nên V8 không bao giờ thu dọn được, và <code>refCount</code> của nó không bao giờ về 0. Tôi đã tìm trong <code>native/cocos</code>: mọi chỗ dùng là khởi tạo trực tiếp hoặc trả về theo giá trị, nên hiện chưa nơi nào kích hoạt nó. Đó là cái bẫy cho người gọi kế tiếp, và sửa chỉ ba dòng (thả trước, rồi mới nhận).</p>
+        </div>
+        <p><strong>Câu hỏi còn mở, không phải phát hiện.</strong></p>
+        <ul>
+          <li><strong><code>garbageCollect()</code> khi không có <code>__jsb_gc__</code>.</strong> <code>_gcFunc</code> là <code>nullptr</code> khi global <code>__jsb_gc__</code> không tồn tại (<code>ScriptEngine.cpp:407-412</code>), và <code>garbageCollect()</code> gọi <code>_gcFunc-&gt;call(...)</code> không kiểm tra (<code>ScriptEngine.cpp:651</code>). Cờ tạo ra global đó chỉ được đặt ở các bản build không phải <code>CC_EDITOR</code> (§3.2). <code>cleanup()</code> gọi <code>garbageCollect()</code>. Một bản build editor có tới dòng đó khi không có <code>__jsb_gc__</code> hay không phụ thuộc vào host, thứ mà repository này không chứa, nên tôi không thể nói nó crash.</li>
+          <li><strong>Một listener mà bản sinh đôi JS đã mất.</strong> <code>DEFINE_JS_OBJECT_IN_EVENT_CALLBACK</code> có thể để <code>jsObject == nullptr</code>, và <code>callFunction</code> dereference <code>targetObj</code> mà không kiểm tra (§3.7.3). Điều đó cần một node native sống lâu hơn bản sinh đôi của nó rồi nổ sự kiện. TypeScript giữ các con trong <code>_children</code> và trong <code>__nativeRefs</code> (<code>node.jsb.ts:1543,1569</code>), nhiều khả năng giữ các bản sinh đôi con còn với tới được khi bản sinh đôi cha còn sống. Tôi chưa chứng minh mọi cách gỡ một con native cũng gỡ phía JS.</li>
+          <li><strong>Map promise trên V8.</strong> <code>Object::createPromise</code> lưu một resolver <code>Persistent</code> mạnh vào một map tĩnh mà không ai xoá ngoài <code>resolverPromise</code> và <code>rejectPromise</code>, nên một promise không bao giờ được giải quyết sẽ rò rỉ resolver của nó (<code>Object.cpp:167-213</code>). Nơi gọi duy nhất tôi thấy là cầu nối OpenHarmony (<code>NapiPromiseBridge.cpp:43</code>), một nền tảng có engine mặc định là N-API, không phải V8 (§3.2). Nên trên bản build V8 mặc định đoạn mã này không được dùng, và tôi chỉ liệt kê nó như vật nặng thừa.</li>
+        </ul>
+      </div>
+
+      <h2 id="v8-takeaways"><span class="sec-num">3.12</span><span data-lang="en" class="lang-active ja-fallback">Takeaways for your own engine</span><span data-lang="vi">Điều mang về cho engine của bạn</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><strong>One thread owns the VM, and everything else queues.</strong> The wrapper core has no lock and no atomic. A worker puts a closure into a queue; the main thread runs it with a time budget (§3.7.4). This is what makes plain <code>int</code> reference counts correct.</li>
+          <li><strong>Count crossings, then remove the cheap ones.</strong> One call per frame into script (§3.7.1), shared memory for hot fields (§3.8), pooled argument arrays (§3.5.1), pooled event objects (§3.7.2) and interned method names (§3.7.3) are all the same idea applied at different places.</li>
+          <li><strong>Make every owner explicit.</strong> A binding object’s three counters (reference, root, weak state) decide when it dies (appendix 3.A). Decide for every native class whether the twin owns the C++ object, shares it, or only points at it (§3.4.3).</li>
+          <li><strong>Prefer reachability to roots.</strong> <code>attachObject</code> stores a callback as a property of its owner, so the language’s own collector tracks it (§3.9.2). A root is a promise that someone will un-root.</li>
+          <li><strong>Do the C++ half first, the script half right after, in one <code>new</code>.</strong> <code>_ctor</code> (§3.6.2) lets TypeScript add state to a native class without another object or another lookup.</li>
+          <li><strong>Check the layout, not only the size.</strong> A <code>static_assert</code> on the total (§3.8) catches a missing field and misses two swapped ones. Generate both sides from one description if you can.</li>
+          <li><strong>Treat asserts as documentation, not as guards.</strong> The 21-argument case (§3.5.1), a failed registration (§3.11) and the “collecting” flag (§3.9.1) are all protected only in debug builds or by convention. Put the check where release builds run it.</li>
+          <li><strong>Generate the glue.</strong> The engine’s bound classes are described in <code>.i</code> files and turned into C++ by SWIG at build time (appendix 3.B). A hand-written wrapper is fine for a handful of functions and a trap for a whole engine.</li>
+        </ul>
+        <p>Appendices of this chapter:</p>
+        <ul class="appendix-list">
+          <li><a href="03a-object-lifetime.html"><span class="sec-num">3.A</span>Counters, roots and weak handles</a>: the three clocks of a binding object, with a step-by-step timeline.</li>
+          <li><a href="03b-binding-code.html"><span class="sec-num">3.B</span>Writing the glue: macros, sebind and SWIG</a>: three ways to expose C++ to script and what each costs.</li>
+          <li><a href="03c-v8-toolbox.html"><span class="sec-num">3.C</span>The V8 toolbox</a>: the V8 embedding concepts, each tied to a line of Cocos.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>Một luồng sở hữu VM, mọi thứ khác xếp hàng.</strong> Lõi lớp bọc không có khoá và không có atomic. Worker bỏ một closure vào hàng đợi; luồng chính chạy nó với ngân sách thời gian (§3.7.4). Đó là điều làm cho bộ đếm tham chiếu <code>int</code> thường đúng.</li>
+          <li><strong>Đếm số lần vượt biên giới, rồi bỏ những lần rẻ.</strong> Một lời gọi mỗi khung vào script (§3.7.1), bộ nhớ dùng chung cho trường nóng (§3.8), mảng đối số trong pool (§3.5.1), đối tượng sự kiện trong pool (§3.7.2) và tên phương thức nội trú (§3.7.3) đều là cùng một ý tưởng áp dụng ở các chỗ khác nhau.</li>
+          <li><strong>Làm mọi chủ sở hữu tường minh.</strong> Ba bộ đếm của một đối tượng binding (tham chiếu, root, trạng thái yếu) quyết định khi nào nó chết (phụ lục 3.A). Với mỗi lớp native, hãy quyết định bản sinh đôi sở hữu đối tượng C++, chia sẻ nó, hay chỉ trỏ tới nó (§3.4.3).</li>
+          <li><strong>Ưu tiên khả năng với tới hơn root.</strong> <code>attachObject</code> lưu callback như thuộc tính của chủ, nên bộ dọn rác của chính ngôn ngữ theo dõi nó (§3.9.2). Một root là lời hứa rằng có ai đó sẽ un-root.</li>
+          <li><strong>Làm nửa C++ trước, nửa script ngay sau, trong một lần <code>new</code>.</strong> <code>_ctor</code> (§3.6.2) cho TypeScript thêm trạng thái vào một lớp native mà không cần đối tượng khác hay lần tra khác.</li>
+          <li><strong>Kiểm tra bố cục, không chỉ kích thước.</strong> Một <code>static_assert</code> trên tổng (§3.8) bắt được một trường thiếu và bỏ sót hai trường bị đổi chỗ. Hãy sinh cả hai phía từ một mô tả nếu có thể.</li>
+          <li><strong>Coi assert là tài liệu, không phải chốt chặn.</strong> Trường hợp 21 đối số (§3.5.1), một đăng ký thất bại (§3.11) và cờ “đang dọn” (§3.9.1) đều chỉ được bảo vệ ở bản debug hoặc bằng quy ước. Hãy đặt phép kiểm tra ở nơi bản release chạy nó.</li>
+          <li><strong>Sinh mã keo.</strong> Các lớp được binding của engine được mô tả trong các tệp <code>.i</code> và biến thành C++ bởi SWIG lúc build (phụ lục 3.B). Wrapper viết tay thì ổn cho một nhúm hàm và là cái bẫy cho cả một engine.</li>
+        </ul>
+        <p>Các phụ lục của chương này:</p>
+        <ul class="appendix-list">
+          <li><a href="03a-object-lifetime.html"><span class="sec-num">3.A</span>Bộ đếm, root và handle yếu</a>: ba chiếc đồng hồ của một đối tượng binding, kèm dòng thời gian từng bước.</li>
+          <li><a href="03b-binding-code.html"><span class="sec-num">3.B</span>Viết lớp keo: macro, sebind và SWIG</a>: ba cách đưa C++ ra cho script và mỗi cách tốn gì.</li>
+          <li><a href="03c-v8-toolbox.html"><span class="sec-num">3.C</span>Hộp đồ nghề V8</a>: các khái niệm nhúng V8, mỗi khái niệm gắn với một dòng mã của Cocos.</li>
+        </ul>
+      </div>
