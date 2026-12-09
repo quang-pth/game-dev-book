@@ -1,0 +1,451 @@
+
+      <h2 id="se-minimal"><span class="sec-num">3.5</span><span data-lang="en" class="lang-active ja-fallback">A minimal V8 integration, in three steps</span><span data-lang="vi">Một bản tích hợp V8 tối thiểu, trong ba bước</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Here is what “day one” and “week one” of §3.4.10 look like as code. It is a sketch: I assembled it from the V8 calls that Cocos itself makes (so the forms match the V8 generation that Cocos’s own code supports: its <code>#if</code> branches cover V8 above 9.7 and above 10.4) and from V8’s public documentation, and I <strong>did not compile it</strong> against a V8 build. Function names and a few signatures differ between V8 versions; Cocos has <code>#if V8_MAJOR_VERSION</code> branches for exactly that (<code>v8/ScriptEngine.cpp:256,294</code>). Treat it as a map of what to write, and check each call against the headers of the V8 you link.</p>
+        <p>Step 1 brings the VM up, runs a string and tears it down. It also defines two helpers that the other steps reuse.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Đây là “ngày đầu” và “tuần đầu” của §3.4.10 khi viết thành mã. Nó là một sketch: tôi ghép nó từ các lời gọi V8 mà chính Cocos dùng (nên dạng khớp với thế hệ V8 mà mã của Cocos hỗ trợ: các nhánh <code>#if</code> của nó phủ V8 trên 9.7 và trên 10.4) và từ tài liệu công khai của V8, và tôi <strong>chưa biên dịch</strong> nó với một bản build V8 nào. Tên hàm và một vài chữ ký khác nhau giữa các phiên bản V8; Cocos có các nhánh <code>#if V8_MAJOR_VERSION</code> đúng vì việc đó (<code>v8/ScriptEngine.cpp:256,294</code>). Hãy coi nó là bản đồ của thứ cần viết, và kiểm từng lời gọi với header của bản V8 bạn liên kết.</p>
+        <p>Bước 1 dựng VM, chạy một chuỗi và tháo nó xuống. Nó cũng định nghĩa hai hàm phụ mà các bước khác dùng lại.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// Sketch, not compiled. Needs v8.h and libplatform/libplatform.h.
+#include &lt;cstdio&gt;
+#include &lt;memory&gt;
+#include &lt;libplatform/libplatform.h&gt;
+#include &lt;v8.h&gt;
+
+static v8::Local&lt;v8::String&gt; Str(v8::Isolate *isolate, const char *s) {
+    return v8::String::NewFromUtf8(isolate, s).ToLocalChecked();
+}
+
+// Pieces 4 and 8: compile and run text; report a failure.
+static bool RunScript(v8::Isolate *isolate, v8::Local&lt;v8::Context&gt; ctx,
+                      const char *text, const char *fileName) {
+    v8::TryCatch tryCatch(isolate);
+    v8::ScriptOrigin origin(isolate, Str(isolate, fileName));
+    v8::Local&lt;v8::Script&gt; script;
+    if (!v8::Script::Compile(ctx, Str(isolate, text), &amp;origin)
+             .ToLocal(&amp;script) ||
+        script-&gt;Run(ctx).IsEmpty()) {
+        v8::String::Utf8Value err(isolate, tryCatch.Exception());
+        std::fprintf(stderr, "script error: %s\n", *err);
+        return false;
+    }
+    return true;
+}
+
+int main() {
+    // Once per process.
+    std::unique_ptr&lt;v8::Platform&gt; platform =
+        v8::platform::NewDefaultPlatform();
+    v8::V8::InitializePlatform(platform.get());
+    v8::V8::Initialize();
+
+    // Piece 1: one isolate (heap + collector) ...
+    v8::Isolate::CreateParams params;
+    params.array_buffer_allocator =
+        v8::ArrayBuffer::Allocator::NewDefaultAllocator();
+    v8::Isolate *isolate = v8::Isolate::New(params);
+    {
+        v8::Isolate::Scope isolateScope(isolate);
+        v8::HandleScope handles(isolate);   // owns every Local below
+        // ... and one context (globals + built-ins).
+        v8::Local&lt;v8::Context&gt; ctx = v8::Context::New(isolate);
+        v8::Context::Scope ctxScope(ctx);
+
+        RunScript(isolate, ctx, "var answer = 6 * 7;", "boot.js");
+        // Steps 2 and 3 go here.
+    }
+    isolate-&gt;Dispose();
+    delete params.array_buffer_allocator;
+    v8::V8::Dispose();
+    v8::V8::DisposePlatform();   // the name depends on the V8 version
+    return 0;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// Sketch, chưa biên dịch. Cần v8.h và libplatform/libplatform.h.
+#include &lt;cstdio&gt;
+#include &lt;memory&gt;
+#include &lt;libplatform/libplatform.h&gt;
+#include &lt;v8.h&gt;
+
+static v8::Local&lt;v8::String&gt; Str(v8::Isolate *isolate, const char *s) {
+    return v8::String::NewFromUtf8(isolate, s).ToLocalChecked();
+}
+
+// Bộ phận 4 và 8: biên dịch và chạy văn bản; báo lỗi nếu hỏng.
+static bool RunScript(v8::Isolate *isolate, v8::Local&lt;v8::Context&gt; ctx,
+                      const char *text, const char *fileName) {
+    v8::TryCatch tryCatch(isolate);
+    v8::ScriptOrigin origin(isolate, Str(isolate, fileName));
+    v8::Local&lt;v8::Script&gt; script;
+    if (!v8::Script::Compile(ctx, Str(isolate, text), &amp;origin)
+             .ToLocal(&amp;script) ||
+        script-&gt;Run(ctx).IsEmpty()) {
+        v8::String::Utf8Value err(isolate, tryCatch.Exception());
+        std::fprintf(stderr, "script error: %s\n", *err);
+        return false;
+    }
+    return true;
+}
+
+int main() {
+    // Một lần cho mỗi process.
+    std::unique_ptr&lt;v8::Platform&gt; platform =
+        v8::platform::NewDefaultPlatform();
+    v8::V8::InitializePlatform(platform.get());
+    v8::V8::Initialize();
+
+    // Bộ phận 1: một isolate (heap + bộ dọn rác) ...
+    v8::Isolate::CreateParams params;
+    params.array_buffer_allocator =
+        v8::ArrayBuffer::Allocator::NewDefaultAllocator();
+    v8::Isolate *isolate = v8::Isolate::New(params);
+    {
+        v8::Isolate::Scope isolateScope(isolate);
+        v8::HandleScope handles(isolate);   // sở hữu mọi Local bên dưới
+        // ... và một context (global + built-in).
+        v8::Local&lt;v8::Context&gt; ctx = v8::Context::New(isolate);
+        v8::Context::Scope ctxScope(ctx);
+
+        RunScript(isolate, ctx, "var answer = 6 * 7;", "boot.js");
+        // Bước 2 và 3 đặt ở đây.
+    }
+    isolate-&gt;Dispose();
+    delete params.array_buffer_allocator;
+    v8::V8::Dispose();
+    v8::V8::DisposePlatform();   // tên phụ thuộc phiên bản V8
+    return 0;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.3: Step 1: bring V8 up, run a string, take it down (sketch built from the calls at <code>v8/ScriptEngine.cpp:229-250,456-461,688-720</code>)</span><span data-lang="vi">Listing 3.3: Bước 1: dựng V8, chạy một chuỗi, tháo xuống (sketch dựng từ các lời gọi ở <code>v8/ScriptEngine.cpp:229-250,456-461,688-720</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Compare the shape with Listing 3.1. Lua needed one line to create its VM and nothing at all for scopes; V8 needs a platform, an isolate, two scopes and a context, but the nine pieces are the same. The <code>HandleScope</code> in <code>main</code> owns every <code>Local</code> created before the closing brace. Notice that the isolate is destroyed <em>after</em> that scope closes; destroying the isolate while a scope still holds locals is an error.</p>
+        <p>Step 2 gives script its first host function and lets the host call into script, which together are the first day of real use: <code>log</code> goes from script to C++, and <code>update</code> goes from C++ to script.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy so hình dạng với Listing 3.1. Lua cần một dòng để tạo VM và không cần gì cho scope; V8 cần một platform, một isolate, hai scope và một context, nhưng chín bộ phận là như nhau. <code>HandleScope</code> trong <code>main</code> sở hữu mọi <code>Local</code> tạo ra trước dấu ngoặc đóng. Để ý rằng isolate bị huỷ <em>sau</em> khi scope đó đóng; huỷ isolate trong khi một scope còn giữ local là một lỗi.</p>
+        <p>Bước 2 cho script hàm host đầu tiên và để host gọi vào script, hai việc này cùng là ngày dùng thật đầu tiên: <code>log</code> đi từ script xuống C++, còn <code>update</code> đi từ C++ lên script.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// Piece 5: a host function. V8 fixes the signature.
+using Info = const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;;
+static void LogCallback(Info info) {
+    v8::Isolate *iso = info.GetIsolate();
+    v8::String::Utf8Value text(iso, info[0]);  // argument 0
+    std::printf("[js] %s\n", *text);
+    // info.GetReturnValue().Set(x) would return x to the script
+}
+
+static void SetGlobalFunction(v8::Isolate *isolate,
+                              v8::Local&lt;v8::Context&gt; ctx,
+                              const char *name,
+                              v8::FunctionCallback cb) {
+    auto tpl = v8::FunctionTemplate::New(isolate, cb);
+    v8::Local&lt;v8::Function&gt; fn = tpl-&gt;GetFunction(ctx).ToLocalChecked();
+    ctx-&gt;Global()-&gt;Set(ctx, Str(isolate, name), fn).Check();
+}
+
+// ---- inside main, where "Steps 2 and 3 go here" ----
+SetGlobalFunction(isolate, ctx, "log", LogCallback);
+RunScript(isolate, ctx, "function update(dt) { log('tick ' + dt); }",
+          "game.js");
+
+// Piece 4: the host's frame loop calls into script.
+v8::Local&lt;v8::Value&gt; value =
+    ctx-&gt;Global()-&gt;Get(ctx, Str(isolate, "update")).ToLocalChecked();
+if (value-&gt;IsFunction()) {
+    v8::Local&lt;v8::Function&gt; update = value.As&lt;v8::Function&gt;();
+    for (int frame = 0; frame &lt; 3; ++frame) {
+        v8::HandleScope frameScope(isolate);  // free Locals per frame
+        v8::TryCatch tryCatch(isolate);
+        auto dt = v8::Number::New(isolate, 0.016);
+        v8::Local&lt;v8::Value&gt; argv[1] = {dt};
+        if (update-&gt;Call(ctx, ctx-&gt;Global(), 1, argv).IsEmpty()) {
+            v8::String::Utf8Value err(isolate, tryCatch.Exception());
+            std::fprintf(stderr, "update failed: %s\n", *err);
+        }
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// Bộ phận 5: một hàm host. V8 cố định chữ ký.
+using Info = const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;;
+static void LogCallback(Info info) {
+    v8::Isolate *iso = info.GetIsolate();
+    v8::String::Utf8Value text(iso, info[0]);  // đối số 0
+    std::printf("[js] %s\n", *text);
+    // info.GetReturnValue().Set(x) sẽ trả x về cho script
+}
+
+static void SetGlobalFunction(v8::Isolate *isolate,
+                              v8::Local&lt;v8::Context&gt; ctx,
+                              const char *name,
+                              v8::FunctionCallback cb) {
+    auto tpl = v8::FunctionTemplate::New(isolate, cb);
+    v8::Local&lt;v8::Function&gt; fn = tpl-&gt;GetFunction(ctx).ToLocalChecked();
+    ctx-&gt;Global()-&gt;Set(ctx, Str(isolate, name), fn).Check();
+}
+
+// ---- trong main, chỗ "Bước 2 và 3 đặt ở đây" ----
+SetGlobalFunction(isolate, ctx, "log", LogCallback);
+RunScript(isolate, ctx, "function update(dt) { log('tick ' + dt); }",
+          "game.js");
+
+// Bộ phận 4: vòng lặp khung của host gọi vào script.
+v8::Local&lt;v8::Value&gt; value =
+    ctx-&gt;Global()-&gt;Get(ctx, Str(isolate, "update")).ToLocalChecked();
+if (value-&gt;IsFunction()) {
+    v8::Local&lt;v8::Function&gt; update = value.As&lt;v8::Function&gt;();
+    for (int frame = 0; frame &lt; 3; ++frame) {
+        v8::HandleScope frameScope(isolate);  // thả Local mỗi khung
+        v8::TryCatch tryCatch(isolate);
+        auto dt = v8::Number::New(isolate, 0.016);
+        v8::Local&lt;v8::Value&gt; argv[1] = {dt};
+        if (update-&gt;Call(ctx, ctx-&gt;Global(), 1, argv).IsEmpty()) {
+            v8::String::Utf8Value err(isolate, tryCatch.Exception());
+            std::fprintf(stderr, "update failed: %s\n", *err);
+        }
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.4: Step 2: a host function, and the host calling a script function (sketch; compare <code>v8/Object.cpp:829-846,813</code> and <code>EventDispatcher.cpp:388-407</code>)</span><span data-lang="vi">Listing 3.4: Bước 2: một hàm host, và host gọi một hàm script (sketch; so với <code>v8/Object.cpp:829-846,813</code> và <code>EventDispatcher.cpp:388-407</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: one frame of Listing 3.4</p>
+          <ul>
+            <li><strong>Before the loop:</strong> <code>value</code> and <code>update</code> are <code>Local</code>s owned by the big <code>HandleScope</code> in <code>main</code>. They are valid for the whole loop. Nothing has been stored in a <code>Persistent</code>, because <code>update</code> is used only here.</li>
+            <li><strong>Frame 1:</strong> <code>frameScope</code> opens. <code>v8::Number::New</code> creates a number handle. <code>Call</code> runs <code>update(0.016)</code>, whose body calls <code>log('tick ' + dt)</code>. V8 builds the string <code>tick 0.016</code> and invokes <code>LogCallback</code> with <code>info.Length() == 1</code>. The callback prints it.</li>
+            <li><strong>End of frame 1:</strong> <code>frameScope</code> closes and releases the number handle and any <code>Local</code> V8 made for the call. The handles do not accumulate over frames. Remove <code>frameScope</code> and, in this loop, they would pile up until <code>main</code>’s scope ends.</li>
+            <li><strong>If <code>update</code> throws:</strong> <code>Call</code> returns an empty handle, the <code>TryCatch</code> holds the exception, and the host prints it and carries on with the next frame.</li>
+          </ul>
+          <p>Edge case: <code>info[0]</code> on a call with no argument is <code>undefined</code>, not an error, so <code>log()</code> would print <code>undefined</code>. A production binding checks <code>info.Length()</code> first. Cocos’s wrappers copy every argument into a <code>se::Value</code> array before the native function runs, so the function sees the count and the types explicitly (§3.11).</p>
+        </div>
+        <p>Step 3 is the hard one: a host <em>class</em>. A script says <code>new Entity()</code>, gets an object, and calls <code>e.getX()</code>. The object must carry a native <code>Entity</code>, and the native memory must be freed when the script object dies. This is pieces 6 and 7 together, and it is the same job as Listing 3.2 in Lua.</p>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một khung của Listing 3.4</p>
+          <ul>
+            <li><strong>Trước vòng lặp:</strong> <code>value</code> và <code>update</code> là các <code>Local</code> thuộc <code>HandleScope</code> lớn trong <code>main</code>. Chúng hợp lệ suốt vòng lặp. Chưa có gì được lưu trong <code>Persistent</code>, vì <code>update</code> chỉ dùng ở đây.</li>
+            <li><strong>Khung 1:</strong> <code>frameScope</code> mở. <code>v8::Number::New</code> tạo một handle số. <code>Call</code> chạy <code>update(0.016)</code>, thân nó gọi <code>log('tick ' + dt)</code>. V8 dựng chuỗi <code>tick 0.016</code> và gọi <code>LogCallback</code> với <code>info.Length() == 1</code>. Callback in nó ra.</li>
+            <li><strong>Cuối khung 1:</strong> <code>frameScope</code> đóng và giải phóng handle số cùng mọi <code>Local</code> mà V8 tạo cho lời gọi. Các handle không tích tụ qua các khung. Bỏ <code>frameScope</code> thì trong vòng lặp này chúng sẽ chất đống cho tới khi scope của <code>main</code> kết thúc.</li>
+            <li><strong>Nếu <code>update</code> ném lỗi:</strong> <code>Call</code> trả về handle rỗng, <code>TryCatch</code> giữ exception, và host in nó ra rồi tiếp tục khung kế.</li>
+          </ul>
+          <p>Trường hợp biên: <code>info[0]</code> khi lời gọi không có đối số là <code>undefined</code>, không phải lỗi, nên <code>log()</code> sẽ in <code>undefined</code>. Một binding thực tế kiểm <code>info.Length()</code> trước. Các wrapper của Cocos chép mọi đối số vào một mảng <code>se::Value</code> trước khi hàm native chạy, nên hàm thấy số lượng và kiểu một cách tường minh (§3.11).</p>
+        </div>
+        <p>Bước 3 là bước khó: một <em>lớp</em> host. Một script viết <code>new Entity()</code>, nhận một đối tượng, và gọi <code>e.getX()</code>. Đối tượng phải mang một <code>Entity</code> native, và bộ nhớ native phải được giải phóng khi đối tượng script chết. Đây là bộ phận 6 và 7 cùng nhau, và là cùng một việc với Listing 3.2 trong Lua.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>struct Entity { float x = 0, y = 0; };        // the host's native class
+
+struct Wrapper {   // owns the native object
+    Entity entity;
+    v8::Global&lt;v8::Object&gt; handle;  // JS object, held weakly
+};
+
+static void EntityCtor(Info info) {   // Info: see listing 3.4
+    if (!info.IsConstructCall()) return;   // need `new`
+    Wrapper *w = new Wrapper();
+    info.This()-&gt;SetAlignedPointerInInternalField(0, w);  // JS-&gt;native
+    w-&gt;handle.Reset(info.GetIsolate(), info.This());  // native-&gt;JS
+    w-&gt;handle.SetWeak(w, [](const v8::WeakCallbackInfo&lt;Wrapper&gt; &amp;data) {
+        Wrapper *w = data.GetParameter();
+        w-&gt;handle.Reset();  // V8 requires it first
+        delete w;           // the native object dies
+    }, v8::WeakCallbackType::kParameter);
+}
+
+static void EntityGetX(Info info) {
+    auto *w = static_cast&lt;Wrapper *&gt;(
+        info.This()-&gt;GetAlignedPointerFromInternalField(0));
+    info.GetReturnValue().Set(static_cast&lt;double&gt;(w-&gt;entity.x));
+}
+
+static void RegisterEntity(v8::Isolate *isolate,
+                           v8::Local&lt;v8::Context&gt; ctx) {
+    v8::Local&lt;v8::FunctionTemplate&gt; tpl =
+        v8::FunctionTemplate::New(isolate, EntityCtor);
+    tpl-&gt;SetClassName(Str(isolate, "Entity"));
+    tpl-&gt;InstanceTemplate()-&gt;SetInternalFieldCount(1);  // 1 slot
+    tpl-&gt;PrototypeTemplate()-&gt;Set(
+        Str(isolate, "getX"),
+        v8::FunctionTemplate::New(isolate, EntityGetX));
+    ctx-&gt;Global()-&gt;Set(ctx, Str(isolate, "Entity"),
+                       tpl-&gt;GetFunction(ctx).ToLocalChecked()).Check();
+}
+// Call RegisterEntity(isolate, ctx) in main; then script can run
+//   var e = new Entity(); log(e.getX());</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>struct Entity { float x = 0, y = 0; };        // lớp native của host
+
+struct Wrapper {   // sở hữu đối tượng native
+    Entity entity;
+    v8::Global&lt;v8::Object&gt; handle;  // đối tượng JS, giữ yếu
+};
+
+static void EntityCtor(Info info) {   // Info: see listing 3.4
+    if (!info.IsConstructCall()) return;   // cần `new`
+    Wrapper *w = new Wrapper();
+    info.This()-&gt;SetAlignedPointerInInternalField(0, w);  // JS-&gt;native
+    w-&gt;handle.Reset(info.GetIsolate(), info.This());  // native-&gt;JS
+    w-&gt;handle.SetWeak(w, [](const v8::WeakCallbackInfo&lt;Wrapper&gt; &amp;data) {
+        Wrapper *w = data.GetParameter();
+        w-&gt;handle.Reset();  // V8 yêu cầu trước
+        delete w;           // đối tượng native chết
+    }, v8::WeakCallbackType::kParameter);
+}
+
+static void EntityGetX(Info info) {
+    auto *w = static_cast&lt;Wrapper *&gt;(
+        info.This()-&gt;GetAlignedPointerFromInternalField(0));
+    info.GetReturnValue().Set(static_cast&lt;double&gt;(w-&gt;entity.x));
+}
+
+static void RegisterEntity(v8::Isolate *isolate,
+                           v8::Local&lt;v8::Context&gt; ctx) {
+    v8::Local&lt;v8::FunctionTemplate&gt; tpl =
+        v8::FunctionTemplate::New(isolate, EntityCtor);
+    tpl-&gt;SetClassName(Str(isolate, "Entity"));
+    tpl-&gt;InstanceTemplate()-&gt;SetInternalFieldCount(1);  // 1 ô ẩn
+    tpl-&gt;PrototypeTemplate()-&gt;Set(
+        Str(isolate, "getX"),
+        v8::FunctionTemplate::New(isolate, EntityGetX));
+    ctx-&gt;Global()-&gt;Set(ctx, Str(isolate, "Entity"),
+                       tpl-&gt;GetFunction(ctx).ToLocalChecked()).Check();
+}
+// Gọi RegisterEntity(isolate, ctx) trong main; khi đó script chạy được
+//   var e = new Entity(); log(e.getX());</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.5: Step 3: a host class with a weak handle (sketch; compare <code>v8/Class.cpp:92-118</code>, <code>v8/ObjectWrap.cpp:53-115</code> and <code>v8/HelperMacros.cpp:116-151</code>)</span><span data-lang="vi">Listing 3.5: Bước 3: một lớp host với handle yếu (sketch; so với <code>v8/Class.cpp:92-118</code>, <code>v8/ObjectWrap.cpp:53-115</code> và <code>v8/HelperMacros.cpp:116-151</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: the life of one <code>Entity</code></p>
+          <ul>
+            <li><strong><code>var e = new Entity()</code>.</strong> V8 allocates a JS object from the instance template, with one empty hidden slot, and calls <code>EntityCtor</code>. The callback allocates a <code>Wrapper</code> on the C++ heap, stores its address in slot 0 (JS → native) and a weak handle to the JS object inside it (native → JS). The <code>Wrapper</code> is now owned by the JS object, in the sense that it will be deleted when the object is collected.</li>
+            <li><strong><code>e.getX()</code>.</strong> V8 finds <code>getX</code> on the prototype and calls <code>EntityGetX</code> with <code>info.This() == e</code>. It reads slot 0, casts it back to <code>Wrapper*</code>, and returns <code>0</code> as a JS number. One pointer read is the whole cost of finding the native object.</li>
+            <li><strong>The script drops <code>e</code>.</strong> Later V8 decides nothing reaches the object (the handle is weak, so it does not count) and calls the weak callback: <code>Reset()</code> the handle, then <code>delete w</code>. This is Lua’s <code>__gc</code>.</li>
+          </ul>
+          <p>Edge cases: the weak callback runs <em>during</em> a collection, when V8 forbids most of its own API, which is why it only resets the handle and frees C++ memory. If the script keeps <code>e</code> in a global, the object is reachable and the <code>Wrapper</code> lives until the isolate is disposed, and then it is leaked, because this sketch never visits the remaining weak handles at shutdown.</p>
+        </div>
+        <p>This sketch works for the case where <em>script creates the object</em>. It is correct for that case and wrong for most of a real engine. The next list is the real subject of the rest of the chapter. Each item is something Listing 3.5 does not do, with the section that does it:</p>
+        <ul>
+          <li><strong>Engine-owned objects.</strong> A node created by C++ and handed to script cannot be owned by a <code>Wrapper</code>. The twin must share ownership or only point (§3.10.3).</li>
+          <li><strong>Identity.</strong> Returning the same <code>Entity*</code> from two calls creates two JS objects here. Real engines keep a map from native pointer to JS object (§3.10.2).</li>
+          <li><strong>Keeping callbacks.</strong> Nothing here stores a script function for later (§3.15.2).</li>
+          <li><strong>Shutdown.</strong> Weak handles that never fire leak their <code>Wrapper</code>s (§3.15.3).</li>
+          <li><strong>Argument checking, conversions and cost.</strong> Every function here trusts its arguments (§3.11, §3.12).</li>
+          <li><strong>Threads, errors, shipping.</strong> Which thread may call this, where uncaught exceptions go, and how to ship without source (§3.13 to §3.16).</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: cuộc đời của một <code>Entity</code></p>
+          <ul>
+            <li><strong><code>var e = new Entity()</code>.</strong> V8 cấp phát một đối tượng JS từ instance template, với một ô ẩn rỗng, và gọi <code>EntityCtor</code>. Callback cấp phát một <code>Wrapper</code> trên heap C++, lưu địa chỉ của nó vào ô 0 (JS → native) và một handle yếu tới đối tượng JS bên trong nó (native → JS). <code>Wrapper</code> giờ do đối tượng JS sở hữu, theo nghĩa nó sẽ bị xoá khi đối tượng bị thu dọn.</li>
+            <li><strong><code>e.getX()</code>.</strong> V8 tìm <code>getX</code> trên prototype và gọi <code>EntityGetX</code> với <code>info.This() == e</code>. Nó đọc ô 0, ép lại thành <code>Wrapper*</code>, và trả <code>0</code> dưới dạng một số JS. Một lần đọc con trỏ là toàn bộ chi phí tìm đối tượng native.</li>
+            <li><strong>Script bỏ <code>e</code>.</strong> Về sau V8 quyết định không gì với tới đối tượng (handle yếu nên không tính) và gọi weak callback: <code>Reset()</code> handle, rồi <code>delete w</code>. Đây là <code>__gc</code> của Lua.</li>
+          </ul>
+          <p>Trường hợp biên: weak callback chạy <em>trong lúc</em> dọn rác, khi V8 cấm phần lớn API của chính nó, nên nó chỉ reset handle và giải phóng bộ nhớ C++. Nếu script giữ <code>e</code> trong một biến global, đối tượng còn với tới được và <code>Wrapper</code> sống cho đến khi isolate bị huỷ, rồi bị rò rỉ, vì sketch này không bao giờ duyệt các handle yếu còn lại lúc tắt máy.</p>
+        </div>
+        <p>Sketch này chạy đúng cho trường hợp <em>script tạo đối tượng</em>. Nó đúng cho trường hợp đó và sai cho phần lớn một engine thật. Danh sách kế tiếp là chủ đề thật của phần còn lại của chương. Mỗi mục là thứ Listing 3.5 không làm, kèm mục làm nó:</p>
+        <ul>
+          <li><strong>Đối tượng do engine sở hữu.</strong> Một node do C++ tạo và đưa cho script không thể do một <code>Wrapper</code> sở hữu. Bản sinh đôi phải chia sẻ quyền sở hữu hoặc chỉ trỏ tới (§3.10.3).</li>
+          <li><strong>Danh tính.</strong> Trả về cùng một <code>Entity*</code> từ hai lời gọi tạo ra hai đối tượng JS ở đây. Engine thật giữ một map từ con trỏ native sang đối tượng JS (§3.10.2).</li>
+          <li><strong>Giữ callback.</strong> Ở đây không có gì lưu một hàm script cho lần sau (§3.15.2).</li>
+          <li><strong>Tắt máy.</strong> Các handle yếu không bao giờ nổ làm rò rỉ <code>Wrapper</code> của chúng (§3.15.3).</li>
+          <li><strong>Kiểm đối số, chuyển đổi và chi phí.</strong> Mọi hàm ở đây tin đối số của nó (§3.11, §3.12).</li>
+          <li><strong>Luồng, lỗi, phát hành.</strong> Luồng nào được gọi cái này, exception không bắt đi đâu, và phát hành không kèm mã nguồn thế nào (§3.13 đến §3.16).</li>
+        </ul>
+      </div>
+
+      <h2 id="se-decisions"><span class="sec-num">3.6</span><span data-lang="en" class="lang-active ja-fallback">The eight decisions every integration makes</span><span data-lang="vi">Tám quyết định mà mọi bản tích hợp phải đưa ra</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The sketch above hid the interesting part, which is a set of design choices. Every engine that embeds a VM answers the same eight questions, whether it does so on purpose or by accident. The table gives the question, the usual options, what Cocos picked, and where Part B examines it. Reading Part B with this table open will keep you oriented.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>#</th><th>Question</th><th>Usual options</th><th>Cocos</th><th>See</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td>Which thread may touch the VM?</td><td>one thread, others queue work; or one VM per thread</td><td>one isolate; workers post lambdas to the main thread</td><td>§3.13.4</td></tr>
+              <tr><td>2</td><td>How does script get a turn each frame?</td><td>host calls <code>update</code>; or script owns the loop</td><td>one call per frame into <code>gameTick</code>, script owns the rest</td><td>§3.13.1</td></tr>
+              <tr><td>3</td><td>How is the border written?</td><td>by hand; templates; a generator</td><td>generated by SWIG, hand-written for hot paths</td><td>§3.11, 3.B</td></tr>
+              <tr><td>4</td><td>Who frees a native object?</td><td>script’s GC; the engine; shared count</td><td>three holder types, chosen per class</td><td>§3.10.3</td></tr>
+              <tr><td>5</td><td>Is one native object always one script object?</td><td>no map; a map; a cached pointer</td><td>a pointer-to-twin map and a cached pointer in the class</td><td>§3.10.2</td></tr>
+              <tr><td>6</td><td>How does C++ keep a callback alive?</td><td>persistent handle (root); store it on an owner</td><td>both: roots, and <code>attachObject</code></td><td>§3.15.2</td></tr>
+              <tr><td>7</td><td>How is the crossing made cheap?</td><td>argument pools; shared memory; fewer, larger calls</td><td>argument pool; shared node block; argument-less fast calls</td><td>§3.11.1, §3.14</td></tr>
+              <tr><td>8</td><td>How do errors, debugging and shipping work?</td><td>listeners; inspector; code cache, encryption</td><td>message listener; Node inspector; code cache and XXTEA</td><td>§3.16</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Decisions 1 and 2 are about control flow, and Figure 3.3 shows them in one frame. The main thread runs the engine’s C++ systems, then the single call into JavaScript that is the script’s whole frame, then a drain of callbacks that worker threads have posted. Worker threads never call the VM; they hand work back through a queue.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Sketch trên giấu phần thú vị, là một tập các lựa chọn thiết kế. Engine nào nhúng một VM cũng trả lời cùng tám câu hỏi, dù có chủ ý hay vô tình. Bảng cho câu hỏi, các lựa chọn thường gặp, Cocos đã chọn gì, và Phần B xem xét nó ở đâu. Đọc Phần B với bảng này mở bên cạnh sẽ giúp bạn không lạc hướng.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>#</th><th>Câu hỏi</th><th>Lựa chọn thường gặp</th><th>Cocos</th><th>Xem</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td>Luồng nào được chạm vào VM?</td><td>một luồng, luồng khác xếp hàng việc; hoặc một VM mỗi luồng</td><td>một isolate; worker gửi lambda cho luồng chính</td><td>§3.13.4</td></tr>
+              <tr><td>2</td><td>Script lấy lượt của nó mỗi khung thế nào?</td><td>host gọi <code>update</code>; hoặc script giữ vòng lặp</td><td>một lời gọi mỗi khung vào <code>gameTick</code>, script giữ phần còn lại</td><td>§3.13.1</td></tr>
+              <tr><td>3</td><td>Biên giới được viết thế nào?</td><td>bằng tay; template; bộ sinh mã</td><td>SWIG sinh, viết tay cho đường nóng</td><td>§3.11, 3.B</td></tr>
+              <tr><td>4</td><td>Ai giải phóng một đối tượng native?</td><td>GC của script; engine; bộ đếm chia sẻ</td><td>ba kiểu holder, chọn theo từng lớp</td><td>§3.10.3</td></tr>
+              <tr><td>5</td><td>Một đối tượng native luôn là một đối tượng script?</td><td>không map; có map; con trỏ lưu sẵn</td><td>map con trỏ-sang-bản-sinh-đôi và con trỏ lưu sẵn trong lớp</td><td>§3.10.2</td></tr>
+              <tr><td>6</td><td>C++ giữ một callback sống thế nào?</td><td>handle persistent (root); lưu lên một chủ</td><td>cả hai: root, và <code>attachObject</code></td><td>§3.15.2</td></tr>
+              <tr><td>7</td><td>Làm cho việc vượt biên giới rẻ thế nào?</td><td>pool đối số; bộ nhớ dùng chung; ít lời gọi, lớn hơn</td><td>pool đối số; khối node dùng chung; lời gọi nhanh không đối số</td><td>§3.11.1, §3.14</td></tr>
+              <tr><td>8</td><td>Lỗi, debug và phát hành hoạt động thế nào?</td><td>listener; inspector; code cache, mã hoá</td><td>message listener; inspector của Node; code cache và XXTEA</td><td>§3.16</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Quyết định 1 và 2 nói về luồng điều khiển, và Hình 3.3 cho thấy chúng trong một khung. Luồng chính chạy các hệ thống C++ của engine, rồi lời gọi duy nhất vào JavaScript là toàn bộ khung của script, rồi rút cạn các callback mà luồng worker đã gửi lên. Luồng worker không bao giờ gọi VM; chúng trả việc lại qua một hàng đợi.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 268" role="img" aria-label="One frame and who may touch the VM">
+          <defs>
+            <marker id="ah-3-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="lane" x="20" y="44" width="640" height="64" rx="6"/>
+          <rect class="lane" x="20" y="150" width="640" height="64" rx="6"/>
+          <rect class="c-wrk" x="30" y="58" width="150" height="36" rx="6"/>
+          <rect class="c-main" x="190" y="58" width="220" height="36" rx="6"/>
+          <rect class="c-wrk" x="420" y="58" width="70" height="36" rx="6"/>
+          <rect class="c-dev" x="500" y="58" width="150" height="36" rx="6"/>
+          <rect class="c-wrk" x="50" y="164" width="150" height="36" rx="6"/>
+          <rect class="c-wrk" x="260" y="164" width="150" height="36" rx="6"/>
+          <path class="ln dash" d="M125,200 V234 H600 V94" marker-end="url(#ah-3-3)"/>
+          <path class="ln dash" d="M335,200 V224 H540 V94" marker-end="url(#ah-3-3)"/>
+          <g class="t-mono t-s" text-anchor="middle">
+            <text x="105" y="80">scheduler</text>
+            <text x="300" y="80">gameTick → JS</text>
+            <text x="455" y="80">release</text>
+            <text x="575" y="80">queued callbacks</text>
+            <text x="125" y="186">decode image</text>
+            <text x="335" y="186">HTTP</text>
+          </g>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="20" y="34">Main thread: the only one that calls the VM</text>
+            <text class="t-b" x="20" y="140">Worker threads: never call the VM</text>
+            <text class="t-s t-muted" x="20" y="258">post a lambda; the main thread runs it at the end of a later frame</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="20" y="34">Luồng chính: luồng duy nhất gọi VM</text>
+            <text class="t-b" x="20" y="140">Luồng worker: không bao giờ gọi VM</text>
+            <text class="t-s t-muted" x="20" y="258">gửi một lambda; luồng chính chạy nó ở cuối một khung sau</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.3: One frame in Cocos. Green: C++. Blue: the JavaScript frame. Orange: callbacks queued by workers, run at the end of the frame (§3.13.4). The order follows <code>Engine::tick</code> (<code>engine/Engine.cpp:314-324</code>).</span><span data-lang="vi">Hình 3.3: Một khung hình trong Cocos. Xanh lá: C++. Xanh dương: khung JavaScript. Cam: callback do worker xếp hàng, chạy ở cuối khung (§3.13.4). Thứ tự theo <code>Engine::tick</code> (<code>engine/Engine.cpp:314-324</code>).</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>With the vocabulary, the nine pieces, the sketch and the eight decisions in hand, Part B can go faster. It begins with Cocos’s own overview of the same picture.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Với bộ từ vựng, chín bộ phận, sketch và tám quyết định trong tay, Phần B có thể đi nhanh hơn. Nó bắt đầu bằng bức tổng quan của chính Cocos về cùng bức tranh.</p>
+      </div>

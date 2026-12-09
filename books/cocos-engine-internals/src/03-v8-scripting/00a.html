@@ -1,0 +1,175 @@
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Imagine a meeting between two people who share no language, with an interpreter between them. Every sentence has to be translated, so every sentence costs time. A good interpreter does two things. She keeps a notebook so that “the manager from the third floor” always maps to the same person, and she learns which sentences can be skipped altogether because both sides can read the same whiteboard.</p>
+        <p>A Cocos game is such a meeting. The engine core, the renderer and the platform layer are C++. The game logic, and the engine’s own higher-level code in the <code>cocos/</code> folder, is TypeScript running inside Google’s V8. The interpreter between them is the subject of this chapter. I want to answer one plain question: <em>when a game engine lets scripts drive it, what exactly has to be built, and how much of it can you get for free?</em></p>
+        <p>The chapter has two parts, and the order is deliberate.</p>
+        <ul>
+          <li><strong>Part A (sections 3.1 to 3.6) is about scripting engines in general.</strong> What a script engine is, the nine pieces that every embeddable one has, how the same ideas look in Lua and in V8, which V8 concepts you need on day one and which can wait, a minimal integration you could type into your own engine, and the design decisions you will face. Nothing in Part A depends on Cocos, except where I point at a line of Cocos to show a concept at work.</li>
+          <li><strong>Part B (sections 3.7 to 3.18) is how Cocos answers those decisions.</strong> It follows one call from script to C++ and back, then the lifetime of the objects that live on both sides. Every Part B section says which Part A section it answers.</li>
+        </ul>
+        <p>How to read it:</p>
+        <ul>
+          <li>If you have never embedded a script engine, read Part A in order and type the three sketches in 3.5, or at least read them slowly. Part B will then read as “here is how a real engine did what you just did, plus everything the sketch left out”.</li>
+          <li>If a word is unfamiliar (<em>embedder</em>, <em>binding</em>, <em>jsb</em>, <em>twin</em>, <em>handle</em>), look it up in the glossary, <a href="03d-glossary.html">appendix 3.D</a>.</li>
+          <li>C++ paths are relative to <code>native/cocos/bindings/</code> unless a listing says otherwise. TypeScript and JavaScript paths are relative to the repository root. Excerpts are shortened, and every cut is marked <code>// ...</code>.</li>
+          <li>Function cards, member declarations above listings, and green worked examples work as in <a href="01-multithreading.html">Chapter 1</a>. The shared <code>ArrayBuffer</code> between a node and its script object is also the subject of <a href="02a-shared-memory.html">appendix 2.A</a>; here I only follow the script engine’s side of it.</li>
+          <li>Colours in the Cocos diagrams: blue is the JavaScript side, orange is the <code>se::</code> wrapper and the binding code, green is the C++ engine, purple is memory both sides can see, red marks a hazard, and a dashed outline means “exists but is not used”.</li>
+          <li>Other appendices: counters, roots and weak handles (3.A), macros, <code>sebind</code> and SWIG (3.B), the V8 concepts in more detail (3.C), and the glossary (3.D).</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy hình dung một cuộc họp giữa hai người không chung ngôn ngữ, với một phiên dịch viên ngồi giữa. Câu nào cũng phải được dịch, nên câu nào cũng tốn thời gian. Một phiên dịch giỏi làm hai việc. Cô giữ một cuốn sổ để “anh quản lý ở tầng ba” luôn trỏ về cùng một người, và cô học được câu nào có thể bỏ qua hẳn vì cả hai bên cùng đọc được một tấm bảng trắng.</p>
+        <p>Một game Cocos chính là cuộc họp ấy. Lõi engine, renderer và lớp nền tảng là C++. Logic game, và mã cấp cao của chính engine trong thư mục <code>cocos/</code>, là TypeScript chạy trong V8 của Google. Người phiên dịch giữa hai bên là chủ đề của chương này. Tôi muốn trả lời một câu hỏi đơn giản: <em>khi một game engine cho phép script điều khiển nó, chính xác cần xây những gì, và bao nhiêu trong số đó bạn nhận được miễn phí?</em></p>
+        <p>Chương có hai phần, và thứ tự là có chủ ý.</p>
+        <ul>
+          <li><strong>Phần A (các mục 3.1 đến 3.6) nói về script engine nói chung.</strong> Script engine là gì, chín bộ phận mà engine nhúng nào cũng có, cùng những ý tưởng đó trông ra sao trong Lua và trong V8, khái niệm V8 nào bạn cần từ ngày đầu và cái nào có thể để sau, một bản tích hợp tối thiểu bạn có thể gõ vào engine của mình, và các quyết định thiết kế bạn sẽ gặp. Không có gì trong Phần A phụ thuộc vào Cocos, trừ những chỗ tôi chỉ vào một dòng mã Cocos để cho thấy một khái niệm đang làm việc.</li>
+          <li><strong>Phần B (các mục 3.7 đến 3.18) là cách Cocos trả lời các quyết định đó.</strong> Nó theo một lời gọi từ script xuống C++ rồi quay về, rồi đến vòng đời của các đối tượng sống ở cả hai phía. Mỗi mục của Phần B nói rõ nó trả lời mục nào của Phần A.</li>
+        </ul>
+        <p>Cách đọc:</p>
+        <ul>
+          <li>Nếu bạn chưa từng nhúng một script engine, hãy đọc Phần A theo thứ tự và gõ lại ba đoạn sketch ở 3.5, hoặc ít nhất đọc chậm. Khi đó Phần B sẽ đọc như “đây là cách một engine thật làm điều bạn vừa làm, cộng với mọi thứ mà sketch bỏ qua”.</li>
+          <li>Nếu một từ lạ (<em>embedder</em>, <em>binding</em>, <em>jsb</em>, <em>twin</em>, <em>handle</em>), hãy tra trong bảng thuật ngữ, <a href="03d-glossary.html">phụ lục 3.D</a>.</li>
+          <li>Đường dẫn C++ tính từ <code>native/cocos/bindings/</code>, trừ khi listing ghi khác. Đường dẫn TypeScript và JavaScript tính từ gốc repository. Các đoạn trích đã rút gọn, và mọi chỗ cắt đều đánh dấu <code>// ...</code>.</li>
+          <li>Thẻ hàm, khai báo thành viên phía trên listing và các ô ví dụ cụ thể màu xanh lá hoạt động như trong <a href="01-multithreading.html">Chương 1</a>. <code>ArrayBuffer</code> dùng chung giữa một node và đối tượng script của nó cũng là chủ đề của <a href="02a-shared-memory.html">phụ lục 2.A</a>; ở đây tôi chỉ theo dõi phía script engine của nó.</li>
+          <li>Màu trong các sơ đồ Cocos: xanh dương là phía JavaScript, cam là lớp bọc <code>se::</code> và mã binding, xanh lá là engine C++, tím là bộ nhớ cả hai phía cùng thấy, đỏ đánh dấu nguy cơ, và nét đứt nghĩa là “có tồn tại nhưng không được dùng”.</li>
+          <li>Các phụ lục khác: bộ đếm, root và handle yếu (3.A), macro, <code>sebind</code> và SWIG (3.B), các khái niệm V8 chi tiết hơn (3.C), và bảng thuật ngữ (3.D).</li>
+        </ul>
+      </div>
+
+      <h2 id="se-why"><span class="sec-num">3.1</span><span data-lang="en" class="lang-active ja-fallback">What a script engine is, and why a game engine embeds one</span><span data-lang="vi">Script engine là gì, và vì sao game engine nhúng một cái</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A <em>script engine</em> (also called a <em>language runtime</em> or a <em>virtual machine</em>, VM) is a library that takes program text in some language, runs it, and manages the memory of the program’s objects. You link it into your executable like any other library. V8 is such a library for JavaScript; Lua is one for Lua. The program that links it is called the <em>host</em> or the <em>embedder</em>, and the code the VM runs is the <em>guest</em> or the <em>script</em>. This book calls your game engine the host.</p>
+        <p>Three facts about the VM shape everything that follows.</p>
+        <ul>
+          <li><strong>It has its own memory manager.</strong> A script creates objects without ever freeing them, and the VM’s <em>garbage collector</em> (GC) decides later that nobody can reach an object and reclaims it. The host cannot free those objects and, as §3.2 explains, often cannot even know where they are.</li>
+          <li><strong>It knows nothing about your game.</strong> A fresh VM can add numbers and manipulate strings. It cannot draw, play a sound, read a file or know what a <code>Node</code> is. Everything of that kind is something <em>you</em> expose to it, function by function and class by class. That exposure code is called the <em>binding</em> layer, and it is most of the work.</li>
+          <li><strong>It does not run by itself.</strong> A VM executes script only when the host calls into it. Timers, an event loop, asynchronous I/O and threads are not part of the language engine; the host (or a Node.js-like runtime around it) supplies them. In Cocos the host supplies a per-frame call and a JavaScript implementation of <code>setTimeout</code> (§3.8).</li>
+        </ul>
+        <p>Why would an engine accept all that? The usual reasons are practical. A script change takes effect without recompiling and relinking a large C++ program, so gameplay iteration is fast. Script code is memory-safe (no dangling pointers, no out-of-bounds writes), which lets more people change gameplay with less risk to the engine process. And an established language brings its tooling and its programmers. These are reasons I am giving from general experience, not claims about Cocos’s history.</p>
+        <p>The cost is the border. Every call across it converts values, and two memory managers must agree about who owns what. Two or more threads’ worth of rules must be respected. A second debugger and a second profiler appear. The rest of this chapter is, in a sense, an inventory of what that border costs and how to make it cheap.</p>
+        <p>One practical note for readers who have seen both words. <strong>V8 runs JavaScript, not TypeScript.</strong> TypeScript is translated to JavaScript by a build step before the game starts. When this chapter says “script” for Cocos, the thing V8 executes is JavaScript; the TypeScript is how the engine authors wrote it. I did not read the translation pipeline.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <em>script engine</em> (còn gọi là <em>language runtime</em> hay <em>máy ảo</em>, VM) là một thư viện nhận văn bản chương trình viết bằng một ngôn ngữ nào đó, chạy nó, và quản lý bộ nhớ của các đối tượng của chương trình. Bạn liên kết nó vào file thực thi như mọi thư viện khác. V8 là thư viện như vậy cho JavaScript; Lua là một cái cho Lua. Chương trình liên kết nó được gọi là <em>host</em> hay <em>embedder</em>, và mã mà VM chạy là <em>guest</em> hay <em>script</em>. Cuốn sách này gọi game engine của bạn là host.</p>
+        <p>Ba sự thật về VM định hình mọi thứ phía sau.</p>
+        <ul>
+          <li><strong>Nó có bộ quản lý bộ nhớ riêng.</strong> Script tạo đối tượng mà không bao giờ giải phóng, và <em>bộ dọn rác</em> (garbage collector, GC) của VM về sau quyết định không ai với tới một đối tượng nữa và thu hồi nó. Host không thể giải phóng các đối tượng đó và, như §3.2 giải thích, thường còn không biết chúng nằm ở đâu.</li>
+          <li><strong>Nó không biết gì về game của bạn.</strong> Một VM mới tinh biết cộng số và xử lý chuỗi. Nó không biết vẽ, phát âm thanh, đọc file hay <code>Node</code> là gì. Mọi thứ loại đó là thứ <em>bạn</em> phơi ra cho nó, từng hàm một và từng lớp một. Mã phơi bày đó gọi là lớp <em>binding</em>, và nó là phần lớn công việc.</li>
+          <li><strong>Nó không tự chạy.</strong> VM chỉ thực thi script khi host gọi vào. Timer, event loop, I/O bất đồng bộ và luồng không thuộc về language engine; host (hoặc một runtime kiểu Node.js bao quanh) cung cấp chúng. Ở Cocos, host cung cấp một lời gọi mỗi khung hình và một bản cài đặt <code>setTimeout</code> bằng JavaScript (§3.8).</li>
+        </ul>
+        <p>Vì sao một engine chấp nhận tất cả điều đó? Các lý do thường là thực tế. Một thay đổi script có hiệu lực mà không cần biên dịch và liên kết lại một chương trình C++ lớn, nên lặp gameplay nhanh. Mã script an toàn bộ nhớ (không con trỏ treo, không ghi ngoài biên), cho phép nhiều người hơn đổi gameplay với ít rủi ro hơn cho tiến trình engine. Và một ngôn ngữ đã phổ biến mang theo công cụ và lập trình viên của nó. Đây là những lý do tôi đưa ra từ kinh nghiệm chung, không phải khẳng định về lịch sử của Cocos.</p>
+        <p>Cái giá là biên giới. Mỗi lời gọi qua nó phải chuyển đổi giá trị, và hai bộ quản lý bộ nhớ phải đồng ý với nhau về ai sở hữu gì. Các quy tắc về luồng phải được tôn trọng. Một debugger thứ hai và một profiler thứ hai xuất hiện. Phần còn lại của chương, theo nghĩa nào đó, là bản kiểm kê cái giá của biên giới đó và cách làm cho nó rẻ.</p>
+        <p>Một ghi chú thực tế cho ai từng thấy cả hai từ. <strong>V8 chạy JavaScript, không phải TypeScript.</strong> TypeScript được dịch sang JavaScript bởi một bước build trước khi game chạy. Khi chương này nói “script” cho Cocos, thứ V8 thực thi là JavaScript; TypeScript là cách tác giả engine viết ra nó. Tôi chưa đọc quy trình dịch đó.</p>
+      </div>
+
+      <h2 id="se-anatomy"><span class="sec-num">3.2</span><span data-lang="en" class="lang-active ja-fallback">The anatomy of an embeddable VM: nine pieces</span><span data-lang="vi">Giải phẫu một VM nhúng được: chín bộ phận</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Whatever the language, an embeddable VM exposes the same nine pieces to its host. Learn them once and a new engine is a matter of finding the names. Figure 3.1 puts them on one picture; the numbers match the table that follows.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Dù ngôn ngữ nào, một VM nhúng được phơi ra cho host cùng chín bộ phận. Học một lần thì một engine mới chỉ là chuyện tìm tên. Hình 3.1 đặt chúng lên một bức tranh; các số khớp với bảng ngay sau.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 330" role="img" aria-label="Host and VM with nine pieces">
+          <defs>
+            <marker id="ah-3-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+            <marker id="ahm-3-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+            <marker id="ahw-3-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-wrk"/></marker>
+          </defs>
+          <rect class="c-wrk" x="20" y="16" width="270" height="298" rx="10"/>
+          <rect class="c-main" x="390" y="16" width="270" height="298" rx="10"/>
+          <rect class="box" x="38" y="62" width="234" height="50" rx="6"/>
+          <rect class="box" x="38" y="124" width="234" height="50" rx="6"/>
+          <rect class="box" x="38" y="186" width="234" height="50" rx="6"/>
+          <rect class="box" x="38" y="248" width="234" height="50" rx="6"/>
+          <rect class="box" x="408" y="62" width="234" height="40" rx="6"/>
+          <rect class="box" x="408" y="112" width="234" height="40" rx="6"/>
+          <rect class="box" x="408" y="162" width="234" height="40" rx="6"/>
+          <rect class="box" x="408" y="212" width="234" height="40" rx="6"/>
+          <rect class="box" x="408" y="262" width="234" height="40" rx="6"/>
+          <path class="ln-wrk" d="M290,130 H390" marker-end="url(#ahm-3-1)"/>
+          <path class="ln-main" d="M390,210 H290" marker-end="url(#ahw-3-1)"/>
+          <g class="t-b t-s">
+            <text x="48" y="83">9</text><text x="48" y="145">5</text><text x="48" y="207">6</text><text x="48" y="269">7</text>
+            <text x="418" y="86">1</text><text x="418" y="136">2</text><text x="418" y="186">3</text><text x="418" y="236">4</text><text x="418" y="286">8</text>
+          </g>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="36" y="42">Host: your game engine</text>
+            <text class="t-b" x="408" y="42">Guest: the VM and the script</text>
+            <text class="t-s" x="66" y="82">Platform services</text><text class="t-s t-muted" x="66" y="99">threads, timers, frame loop</text>
+            <text class="t-s" x="66" y="144">Host functions</text><text class="t-s t-muted" x="66" y="161">native code script can call</text>
+            <text class="t-s" x="66" y="206">Host objects</text><text class="t-s t-muted" x="66" y="223">native data behind script objects</text>
+            <text class="t-s" x="66" y="268">References</text><text class="t-s t-muted" x="66" y="285">hold a script value from C++</text>
+            <text class="t-s" x="436" y="86">VM instance</text><text class="t-s" x="436" y="136">Values</text>
+            <text class="t-s" x="436" y="186">Heap and garbage collector</text><text class="t-s" x="436" y="236">Load, run, call</text>
+            <text class="t-s" x="436" y="286">Errors</text>
+            <text class="t-s t-muted" x="340" y="122" text-anchor="middle">drives</text>
+            <text class="t-s t-muted" x="340" y="226" text-anchor="middle">calls back</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="36" y="42">Host: game engine của bạn</text>
+            <text class="t-b" x="408" y="42">Guest: VM và script</text>
+            <text class="t-s" x="66" y="82">Dịch vụ nền tảng</text><text class="t-s t-muted" x="66" y="99">luồng, timer, vòng lặp khung</text>
+            <text class="t-s" x="66" y="144">Hàm host</text><text class="t-s t-muted" x="66" y="161">mã native mà script gọi được</text>
+            <text class="t-s" x="66" y="206">Đối tượng host</text><text class="t-s t-muted" x="66" y="223">dữ liệu native sau đối tượng script</text>
+            <text class="t-s" x="66" y="268">Tham chiếu</text><text class="t-s t-muted" x="66" y="285">giữ giá trị script từ C++</text>
+            <text class="t-s" x="436" y="86">Thể hiện VM</text><text class="t-s" x="436" y="136">Giá trị</text>
+            <text class="t-s" x="436" y="186">Heap và bộ dọn rác</text><text class="t-s" x="436" y="236">Nạp, chạy, gọi</text>
+            <text class="t-s" x="436" y="286">Lỗi</text>
+            <text class="t-s t-muted" x="340" y="122" text-anchor="middle">điều khiển</text>
+            <text class="t-s t-muted" x="340" y="226" text-anchor="middle">gọi ngược</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.1: A host and a VM, with the nine pieces. Green: the host (your engine). Blue: the guest. The upper arrow is the host driving the VM (load, run, call); the lower arrow is script calling back into host functions and objects.</span><span data-lang="vi">Hình 3.1: Một host và một VM, với chín bộ phận. Xanh lá: host (engine của bạn). Xanh dương: guest. Mũi tên trên là host điều khiển VM (nạp, chạy, gọi); mũi tên dưới là script gọi ngược vào các hàm và đối tượng host.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Now the table. For each piece it gives the question the piece answers, the Lua name, the V8 name, and the name Cocos gives it. The Lua column is from the Lua 5.4 reference manual (Lua is not part of Cocos); the V8 column is V8’s embedding API, and the last column is a Cocos class or file you can open.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>#</th><th>Piece, and what it answers</th><th>Lua</th><th>V8</th><th>Cocos</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td><strong>VM instance.</strong> Where does the whole world of one script live?</td><td><code>lua_State</code></td><td><code>Isolate</code> + <code>Context</code></td><td><code>se::ScriptEngine</code></td></tr>
+              <tr><td>2</td><td><strong>Values.</strong> How does the host see a script number, string, object?</td><td>slots on the <em>stack</em>, read with <code>lua_to*</code></td><td><code>Local&lt;Value&gt;</code> handles</td><td><code>se::Value</code>, <code>se::Object</code></td></tr>
+              <tr><td>3</td><td><strong>Heap and GC.</strong> Who frees script objects, and when?</td><td>collector inside the <code>lua_State</code></td><td>V8 heap and collector</td><td>V8 does it; Cocos can force a run (<code>garbageCollect</code>)</td></tr>
+              <tr><td>4</td><td><strong>Load, run, call.</strong> How does the host start script code?</td><td><code>luaL_loadstring</code>, <code>lua_pcall</code></td><td><code>Script::Compile</code>, <code>Run</code>, <code>Function::Call</code></td><td><code>evalString</code>, <code>runScript</code>, <code>Object::call</code></td></tr>
+              <tr><td>5</td><td><strong>Host functions.</strong> How does script call native code?</td><td><code>lua_CFunction</code>, <code>lua_pushcfunction</code></td><td><code>FunctionTemplate</code> + callback</td><td><code>SE_BIND_FUNC</code>, <code>se::State</code></td></tr>
+              <tr><td>6</td><td><strong>Host objects.</strong> How does a script object carry native data?</td><td>userdata + metatable</td><td>object template + internal field</td><td><code>se::Class</code>, private object</td></tr>
+              <tr><td>7</td><td><strong>References.</strong> How does C++ keep a script value alive between calls?</td><td>registry, <code>luaL_ref</code></td><td><code>Persistent</code> / <code>Global</code></td><td><code>root()</code>, <code>HandleObject</code></td></tr>
+              <tr><td>8</td><td><strong>Errors.</strong> What happens when script throws?</td><td><code>lua_pcall</code> status, message on the stack</td><td><code>TryCatch</code>, message listener</td><td><code>reportException</code></td></tr>
+              <tr><td>9</td><td><strong>Platform services.</strong> Who provides threads, time, the frame loop?</td><td>nothing: you call in</td><td><code>v8::Platform</code> (workers), you pump the rest</td><td><code>Engine::tick</code>, <code>gameTick</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Two of these deserve a paragraph, because they are where beginners get lost.</p>
+        <p><strong>Values (piece 2) are the first surprise.</strong> You might expect the VM to hand the host a pointer to a script object. It cannot. V8’s collector may <em>move</em> objects in memory while it compacts the heap, so a raw pointer into the heap can be stale between two instructions. Lua’s collector is non-moving but there is still no pointer: the host reads a script value through a slot index on a <em>virtual stack</em> that belongs to the <code>lua_State</code>. Either way the host never holds a script object directly. It holds a <em>handle</em>, an indirect reference that the VM can update when it moves things or reclaims them. Every embeddable engine has this indirection. In V8 it is the <code>Local</code>; in Lua it is the stack index (§3.3 and §3.4).</p>
+        <p><strong>References (piece 7) are the price of that indirection.</strong> A handle on the stack or in a V8 <code>HandleScope</code> dies when the function returns. If C++ must keep a script function for later, say an on-click callback, it needs a handle that lives longer: a <em>persistent</em> one, which in return makes the object a <em>root</em> of the collector (the VM may not reclaim it while the handle exists). Forget to release it and the object leaks forever; release it too early and the VM frees an object your C++ still calls. A large share of this chapter, Part B in particular, is about getting piece 7 right together with piece 6.</p>
+        <div class="callout">
+          <p class="callout-title">Same job, five signatures</p>
+          <p>Piece 5 is the cleanest illustration that the ideas are universal while the APIs are not. Cocos’s own JSB guide lists what a native function that script can call looks like in four engines: JavaScriptCore, <code>JSValueRef f(JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*)</code>; SpiderMonkey, <code>bool f(JSContext*, unsigned argc, JS::Value* vp)</code>; V8, <code>void f(const v8::FunctionCallbackInfo&lt;v8::Value&gt;&amp;)</code>; ChakraCore, <code>JsValueRef f(JsValueRef callee, bool isConstructCall, JsValueRef* argv, unsigned short argc, void* state)</code> (<code>native/cocos/bindings/docs/JSB2.0-learning-en.md</code>, section “Macro”). The Lua form is <code>int f(lua_State*)</code>. The guide says Cocos chose a single signature for all of its code, <code>bool f(se::State&amp;)</code>, modelled on Lua’s (<code>JSB2.0-learning-en.md:66</code>), and hid the per-engine differences behind macros. That decision, a wrapper layer that makes the engine replaceable, is why the same class names exist in four wrapper folders (§3.8).</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Giờ là bảng. Với mỗi bộ phận, nó cho câu hỏi bộ phận đó trả lời, tên trong Lua, tên trong V8, và tên Cocos đặt cho nó. Cột Lua lấy từ sách tham khảo Lua 5.4 (Lua không thuộc Cocos); cột V8 là API nhúng của V8, và cột cuối là một lớp hay tệp Cocos mà bạn mở ra xem được.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>#</th><th>Bộ phận, và nó trả lời gì</th><th>Lua</th><th>V8</th><th>Cocos</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td><strong>Thể hiện VM.</strong> Toàn bộ thế giới của một script nằm đâu?</td><td><code>lua_State</code></td><td><code>Isolate</code> + <code>Context</code></td><td><code>se::ScriptEngine</code></td></tr>
+              <tr><td>2</td><td><strong>Giá trị.</strong> Host thấy một số, chuỗi, đối tượng của script thế nào?</td><td>các ô trên <em>stack</em>, đọc bằng <code>lua_to*</code></td><td>handle <code>Local&lt;Value&gt;</code></td><td><code>se::Value</code>, <code>se::Object</code></td></tr>
+              <tr><td>3</td><td><strong>Heap và GC.</strong> Ai giải phóng đối tượng script, và khi nào?</td><td>bộ dọn rác trong <code>lua_State</code></td><td>heap và bộ dọn rác của V8</td><td>V8 tự làm; Cocos có thể ép chạy (<code>garbageCollect</code>)</td></tr>
+              <tr><td>4</td><td><strong>Nạp, chạy, gọi.</strong> Host khởi động mã script thế nào?</td><td><code>luaL_loadstring</code>, <code>lua_pcall</code></td><td><code>Script::Compile</code>, <code>Run</code>, <code>Function::Call</code></td><td><code>evalString</code>, <code>runScript</code>, <code>Object::call</code></td></tr>
+              <tr><td>5</td><td><strong>Hàm host.</strong> Script gọi mã native thế nào?</td><td><code>lua_CFunction</code>, <code>lua_pushcfunction</code></td><td><code>FunctionTemplate</code> + callback</td><td><code>SE_BIND_FUNC</code>, <code>se::State</code></td></tr>
+              <tr><td>6</td><td><strong>Đối tượng host.</strong> Một đối tượng script mang dữ liệu native thế nào?</td><td>userdata + metatable</td><td>object template + internal field</td><td><code>se::Class</code>, private object</td></tr>
+              <tr><td>7</td><td><strong>Tham chiếu.</strong> C++ giữ một giá trị script sống giữa các lời gọi thế nào?</td><td>registry, <code>luaL_ref</code></td><td><code>Persistent</code> / <code>Global</code></td><td><code>root()</code>, <code>HandleObject</code></td></tr>
+              <tr><td>8</td><td><strong>Lỗi.</strong> Chuyện gì xảy ra khi script ném lỗi?</td><td>trạng thái của <code>lua_pcall</code>, thông điệp trên stack</td><td><code>TryCatch</code>, message listener</td><td><code>reportException</code></td></tr>
+              <tr><td>9</td><td><strong>Dịch vụ nền tảng.</strong> Ai cung cấp luồng, thời gian, vòng lặp khung?</td><td>không có gì: bạn gọi vào</td><td><code>v8::Platform</code> (worker), phần còn lại bạn tự bơm</td><td><code>Engine::tick</code>, <code>gameTick</code></td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Hai bộ phận xứng đáng có một đoạn, vì đó là nơi người mới hay lạc.</p>
+        <p><strong>Giá trị (bộ phận 2) là bất ngờ đầu tiên.</strong> Bạn có thể mong VM đưa cho host một con trỏ tới đối tượng script. Nó không thể. Bộ dọn rác của V8 có thể <em>di chuyển</em> đối tượng trong bộ nhớ khi nén heap, nên một con trỏ thô vào heap có thể đã cũ giữa hai lệnh. Bộ dọn rác của Lua không di chuyển nhưng vẫn không có con trỏ: host đọc một giá trị script qua chỉ số ô trên một <em>stack ảo</em> thuộc về <code>lua_State</code>. Dù cách nào, host không bao giờ giữ trực tiếp một đối tượng script. Nó giữ một <em>handle</em>, một tham chiếu gián tiếp mà VM cập nhật được khi di chuyển hay thu hồi đồ. Mọi engine nhúng được đều có sự gián tiếp này. Trong V8 đó là <code>Local</code>; trong Lua đó là chỉ số stack (§3.3 và §3.4).</p>
+        <p><strong>Tham chiếu (bộ phận 7) là cái giá của sự gián tiếp đó.</strong> Một handle trên stack hay trong một <code>HandleScope</code> của V8 chết khi hàm trả về. Nếu C++ phải giữ một hàm script cho lần sau, ví dụ callback on-click, nó cần một handle sống lâu hơn: một handle <em>persistent</em>, đổi lại biến đối tượng thành một <em>root</em> của bộ dọn rác (VM không được thu hồi nó khi handle còn tồn tại). Quên thả thì đối tượng rò rỉ mãi mãi; thả quá sớm thì VM giải phóng một đối tượng mà C++ của bạn vẫn gọi. Một phần lớn chương này, nhất là Phần B, là về làm đúng bộ phận 7 cùng với bộ phận 6.</p>
+        <div class="callout">
+          <p class="callout-title">Cùng một việc, năm chữ ký</p>
+          <p>Bộ phận 5 là minh hoạ rõ nhất rằng các ý tưởng là phổ quát còn API thì không. Tài liệu JSB của chính Cocos liệt kê một hàm native mà script gọi được trông ra sao ở bốn engine: JavaScriptCore, <code>JSValueRef f(JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*)</code>; SpiderMonkey, <code>bool f(JSContext*, unsigned argc, JS::Value* vp)</code>; V8, <code>void f(const v8::FunctionCallbackInfo&lt;v8::Value&gt;&amp;)</code>; ChakraCore, <code>JsValueRef f(JsValueRef callee, bool isConstructCall, JsValueRef* argv, unsigned short argc, void* state)</code> (<code>native/cocos/bindings/docs/JSB2.0-learning-en.md</code>, mục “Macro”). Dạng của Lua là <code>int f(lua_State*)</code>. Tài liệu nói Cocos chọn một chữ ký duy nhất cho toàn bộ mã của mình, <code>bool f(se::State&amp;)</code>, theo mẫu của Lua (<code>JSB2.0-learning-en.md:66</code>), và giấu khác biệt của từng engine sau macro. Quyết định đó, một lớp bọc làm cho engine thay thế được, là lý do cùng tên lớp tồn tại trong bốn thư mục wrapper (§3.8).</p>
+        </div>
+      </div>

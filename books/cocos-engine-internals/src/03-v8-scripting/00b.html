@@ -1,0 +1,404 @@
+
+      <h2 id="se-lua"><span class="sec-num">3.3</span><span data-lang="en" class="lang-active ja-fallback">Lua first: a whole integration in forty lines</span><span data-lang="vi">Lua trước: một bản tích hợp đầy đủ trong bốn mươi dòng</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Lua is the clearest teacher for the nine pieces, because its C API is tiny and everything goes through one idea: a <em>virtual stack</em>. The host and the VM exchange values by pushing and popping a stack that belongs to the <code>lua_State</code>. The listing below is a complete program. It is from the Lua 5.4 manual’s API, not from Cocos, and I have not run it; it uses only standard functions.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Lua là người thầy rõ ràng nhất cho chín bộ phận, vì API C của nó rất nhỏ và mọi thứ đi qua một ý tưởng: một <em>stack ảo</em>. Host và VM trao đổi giá trị bằng cách đẩy vào và lấy ra khỏi một stack thuộc về <code>lua_State</code>. Listing dưới đây là một chương trình hoàn chỉnh. Nó lấy từ API trong sách tham khảo Lua 5.4, không phải từ Cocos, và tôi chưa chạy nó; nó chỉ dùng các hàm chuẩn.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// Lua 5.4 C API. Not from Cocos; not compiled by me.
+#include &lt;lua.h&gt;
+#include &lt;lauxlib.h&gt;
+#include &lt;lualib.h&gt;
+#include &lt;stdio.h&gt;
+
+static int l_log(lua_State *L) {        // piece 5: a host function
+    const char *msg = luaL_checkstring(L, 1); // arg 1, on stack
+    printf("[lua] %s\n", msg);
+    return 0;                           // how many results we pushed
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();     // piece 1: the VM instance
+    luaL_openlibs(L);
+
+    lua_pushcfunction(L, l_log);        // make the C function a value
+    lua_setglobal(L, "log");            // ...and name it `log`
+
+    // piece 4: run text. Piece 8: errors come back on the stack
+    const char *code = "function update(dt) log('tick ' .. dt) end";
+    if (luaL_dostring(L, code) != LUA_OK) {
+        fprintf(stderr, "%s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+
+    for (int frame = 0; frame &lt; 3; ++frame) {   // the host's frame loop
+        lua_getglobal(L, "update");     // push the function
+        lua_pushnumber(L, 0.016);       // push the argument
+        if (lua_pcall(L, 1, 0, 0) != LUA_OK) {   // 1 arg, 0 results
+            fprintf(stderr, "%s\n", lua_tostring(L, -1));
+            lua_pop(L, 1);
+        }
+    }
+    lua_close(L);   // frees the VM and all its objects
+    return 0;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// API C của Lua 5.4. Không phải từ Cocos; tôi chưa biên dịch.
+#include &lt;lua.h&gt;
+#include &lt;lauxlib.h&gt;
+#include &lt;lualib.h&gt;
+#include &lt;stdio.h&gt;
+
+static int l_log(lua_State *L) {        // bộ phận 5: một hàm host
+    const char *msg = luaL_checkstring(L, 1); // đối số 1
+    printf("[lua] %s\n", msg);
+    return 0;                           // số kết quả đã đẩy vào
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();     // bộ phận 1: thể hiện VM
+    luaL_openlibs(L);
+
+    lua_pushcfunction(L, l_log);        // biến hàm C thành một giá trị
+    lua_setglobal(L, "log");            // ...và đặt tên là `log`
+
+    // bộ phận 4: chạy văn bản. Bộ phận 8: lỗi về trên stack
+    const char *code = "function update(dt) log('tick ' .. dt) end";
+    if (luaL_dostring(L, code) != LUA_OK) {
+        fprintf(stderr, "%s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+
+    for (int frame = 0; frame &lt; 3; ++frame) {  // vòng lặp khung
+        lua_getglobal(L, "update");     // đẩy hàm vào
+        lua_pushnumber(L, 0.016);       // đẩy đối số vào
+        if (lua_pcall(L, 1, 0, 0) != LUA_OK) {   // 1 đối số, 0 kết quả
+            fprintf(stderr, "%s\n", lua_tostring(L, -1));
+            lua_pop(L, 1);
+        }
+    }
+    lua_close(L);   // giải phóng VM và mọi đối tượng
+    return 0;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.1: A complete Lua integration: one host function, one script function, a three-frame loop</span><span data-lang="vi">Listing 3.1: Một bản tích hợp Lua hoàn chỉnh: một hàm host, một hàm script, một vòng lặp ba khung</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: the stack, line by line</p>
+          <p>The stack is a list whose positions are numbered from 1 at the bottom; negative numbers count from the top (−1 is the top).</p>
+          <ul>
+            <li><strong>Inside <code>l_log</code>.</strong> When Lua calls the host function, it gives it a fresh stack that holds only the arguments. For <code>log('tick 0.016')</code> the stack is <code>[ "tick 0.016" ]</code>, and <code>luaL_checkstring(L, 1)</code> reads position 1 and raises a Lua error if it is neither a string nor a number (a number is converted). The function pushes no result and returns 0.</li>
+            <li><strong>Calling <code>update</code>.</strong> Start: <code>[ ]</code>. After <code>lua_getglobal</code>: <code>[ update ]</code>. After <code>lua_pushnumber</code>: <code>[ update, 0.016 ]</code>. <code>lua_pcall(L, 1, 0, 0)</code> takes 1 argument and the function below it, pops both, runs the function and leaves 0 results: <code>[ ]</code>. The stack is balanced, which is why the loop can repeat forever.</li>
+            <li><strong>On failure.</strong> If <code>update</code> raises an error, <code>lua_pcall</code> returns a non-zero code and leaves the error message on the stack: <code>[ "…message…" ]</code>. The host must read it and pop it, which is what <code>lua_tostring(L, -1)</code> and <code>lua_pop(L, 1)</code> do. Forgetting the pop makes the stack grow by one slot per failed frame.</li>
+          </ul>
+          <p>Edge case: <code>lua_close(L)</code> frees every script object, including those a host function still has pointers to. Host code must not touch any Lua object after it.</p>
+        </div>
+        <p>Lua’s answer to “how does a script object carry native data” (piece 6) is the <em>userdata</em>: a block of memory owned by Lua’s collector, plus a <em>metatable</em> that says what operations the object supports. A metatable is Lua’s class. This is how an <code>Entity</code> would be exposed:</p>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: stack, từng dòng</p>
+          <p>Stack là một danh sách mà các vị trí được đánh số từ 1 ở đáy; số âm đếm từ đỉnh (−1 là đỉnh).</p>
+          <ul>
+            <li><strong>Bên trong <code>l_log</code>.</strong> Khi Lua gọi hàm host, nó đưa cho hàm một stack mới chỉ chứa các đối số. Với <code>log('tick 0.016')</code> stack là <code>[ "tick 0.016" ]</code>, và <code>luaL_checkstring(L, 1)</code> đọc vị trí 1 và ném lỗi Lua nếu nó không phải chuỗi cũng không phải số (số được đổi sang chuỗi). Hàm không đẩy kết quả nào và trả về 0.</li>
+            <li><strong>Gọi <code>update</code>.</strong> Bắt đầu: <code>[ ]</code>. Sau <code>lua_getglobal</code>: <code>[ update ]</code>. Sau <code>lua_pushnumber</code>: <code>[ update, 0.016 ]</code>. <code>lua_pcall(L, 1, 0, 0)</code> lấy 1 đối số và hàm nằm dưới nó, bỏ cả hai khỏi stack, chạy hàm và để lại 0 kết quả: <code>[ ]</code>. Stack cân bằng, nên vòng lặp lặp mãi được.</li>
+            <li><strong>Khi thất bại.</strong> Nếu <code>update</code> ném lỗi, <code>lua_pcall</code> trả về mã khác không và để thông điệp lỗi trên stack: <code>[ "…thông điệp…" ]</code>. Host phải đọc và bỏ nó, đó là việc của <code>lua_tostring(L, -1)</code> và <code>lua_pop(L, 1)</code>. Quên bỏ thì stack lớn thêm một ô cho mỗi khung bị lỗi.</li>
+          </ul>
+          <p>Trường hợp biên: <code>lua_close(L)</code> giải phóng mọi đối tượng script, kể cả những đối tượng mà một hàm host vẫn còn con trỏ tới. Mã host không được chạm vào bất kỳ đối tượng Lua nào sau đó.</p>
+        </div>
+        <p>Câu trả lời của Lua cho “một đối tượng script mang dữ liệu native thế nào” (bộ phận 6) là <em>userdata</em>: một khối bộ nhớ do bộ dọn rác của Lua sở hữu, cộng một <em>metatable</em> nói đối tượng hỗ trợ những phép nào. Metatable là lớp của Lua. Một <code>Entity</code> sẽ được phơi ra như sau:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// Lua 5.4. Entity and release_entity belong to the host engine.
+typedef struct { Entity *entity; } EntityRef;   // the userdata payload
+
+static int entity_getx(lua_State *L) {
+    EntityRef *ref = luaL_checkudata(L, 1, "Entity");  // type-checked
+    lua_pushnumber(L, ref-&gt;entity-&gt;x);   // push the result
+    return 1;                            // one result
+}
+
+static int entity_gc(lua_State *L) {     // runs when Lua collects it
+    EntityRef *ref = luaL_checkudata(L, 1, "Entity");
+    release_entity(ref-&gt;entity);         // the host decides "free"
+    return 0;
+}
+
+void push_entity(lua_State *L, Entity *e) {   // host -&gt; script
+    EntityRef *ref = lua_newuserdatauv(L, sizeof(*ref), 0);
+    ref-&gt;entity = e;
+    luaL_setmetatable(L, "Entity");      // attach methods and __gc
+}
+
+void register_entity(lua_State *L) {
+    luaL_newmetatable(L, "Entity");      // piece 6: the "class"
+    lua_pushvalue(L, -1);
+    lua_setfield(L, -2, "__index");      // obj:getx() looks it up here
+    lua_pushcfunction(L, entity_getx);
+    lua_setfield(L, -2, "getx");
+    lua_pushcfunction(L, entity_gc);
+    lua_setfield(L, -2, "__gc");
+    lua_pop(L, 1);
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// Lua 5.4. Entity và release_entity thuộc về engine host.
+typedef struct { Entity *entity; } EntityRef;   // dữ liệu của userdata
+
+static int entity_getx(lua_State *L) {
+    EntityRef *ref = luaL_checkudata(L, 1, "Entity");  // kiểm tra kiểu
+    lua_pushnumber(L, ref-&gt;entity-&gt;x);   // đẩy kết quả
+    return 1;                            // một kết quả
+}
+
+static int entity_gc(lua_State *L) {     // chạy khi Lua thu dọn nó
+    EntityRef *ref = luaL_checkudata(L, 1, "Entity");
+    release_entity(ref-&gt;entity);         // host quyết định "giải phóng"
+    return 0;
+}
+
+void push_entity(lua_State *L, Entity *e) {   // host -&gt; script
+    EntityRef *ref = lua_newuserdatauv(L, sizeof(*ref), 0);
+    ref-&gt;entity = e;
+    luaL_setmetatable(L, "Entity");      // gắn phương thức và __gc
+}
+
+void register_entity(lua_State *L) {
+    luaL_newmetatable(L, "Entity");      // bộ phận 6: "lớp"
+    lua_pushvalue(L, -1);
+    lua_setfield(L, -2, "__index");      // obj:getx() tra ở đây
+    lua_pushcfunction(L, entity_getx);
+    lua_setfield(L, -2, "getx");
+    lua_pushcfunction(L, entity_gc);
+    lua_setfield(L, -2, "__gc");
+    lua_pop(L, 1);
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.2: A host object in Lua: userdata, metatable, and a finalizer (<code>__gc</code>)</span><span data-lang="vi">Listing 3.2: Một đối tượng host trong Lua: userdata, metatable và một finalizer (<code>__gc</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three lessons carry over to every engine, including V8, and they are the three themes of Part B.</p>
+        <ul>
+          <li><strong>The “class” is data the host builds.</strong> There is no C++ class visible to the script. The host assembles a table of functions and attaches it to every object. In V8 the same table is a <em>template</em> (§3.4.6).</li>
+          <li><strong>Ownership is a policy you write.</strong> <code>entity_gc</code> runs when the VM decides the userdata is garbage, and the host chooses what to do: delete the entity, drop a reference count, or nothing at all because the engine owns it. Choosing wrongly gives a leak or a use-after-free. Cocos’s three owner types (§3.10.3) are three answers to exactly this choice.</li>
+          <li><strong>Identity is your problem.</strong> If the host calls <code>push_entity</code> twice with the same <code>Entity*</code>, script receives <em>two different</em> userdata, so <code>a == b</code> is false and anything script stored on <code>a</code> is invisible on <code>b</code>. To get “one native object, one script object” the host must keep a map from native pointer to script object. Cocos keeps one (§3.10.2).</li>
+        </ul>
+        <p>To keep a Lua value alive from C, store it in the <em>registry</em>: <code>int ref = luaL_ref(L, LUA_REGISTRYINDEX)</code> pops the value and returns an integer key, <code>lua_rawgeti(L, LUA_REGISTRYINDEX, ref)</code> pushes it back later, and <code>luaL_unref</code> releases it. That is piece 7. It is the Lua spelling of V8’s <code>Persistent</code> and of Cocos’s <code>root()</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Ba bài học áp dụng cho mọi engine, kể cả V8, và chúng là ba chủ đề của Phần B.</p>
+        <ul>
+          <li><strong>“Lớp” là dữ liệu mà host dựng.</strong> Không có lớp C++ nào nhìn thấy được từ script. Host lắp một bảng các hàm và gắn nó vào mọi đối tượng. Trong V8 bảng đó là một <em>template</em> (§3.4.6).</li>
+          <li><strong>Quyền sở hữu là một chính sách bạn viết.</strong> <code>entity_gc</code> chạy khi VM quyết định userdata là rác, và host chọn làm gì: xoá entity, giảm một bộ đếm tham chiếu, hay không làm gì vì engine sở hữu nó. Chọn sai thì rò rỉ hoặc dùng sau khi giải phóng. Ba kiểu chủ sở hữu của Cocos (§3.10.3) là ba câu trả lời cho đúng lựa chọn này.</li>
+          <li><strong>Danh tính là việc của bạn.</strong> Nếu host gọi <code>push_entity</code> hai lần với cùng một <code>Entity*</code>, script nhận <em>hai</em> userdata khác nhau, nên <code>a == b</code> là false và thứ script lưu trên <code>a</code> không thấy được trên <code>b</code>. Để có “một đối tượng native, một đối tượng script”, host phải giữ một map từ con trỏ native sang đối tượng script. Cocos giữ một cái (§3.10.2).</li>
+        </ul>
+        <p>Để giữ một giá trị Lua sống từ C, hãy lưu nó vào <em>registry</em>: <code>int ref = luaL_ref(L, LUA_REGISTRYINDEX)</code> lấy giá trị ra khỏi stack và trả về một khoá số nguyên, <code>lua_rawgeti(L, LUA_REGISTRYINDEX, ref)</code> đẩy nó lại sau đó, và <code>luaL_unref</code> thả nó. Đó là bộ phận 7. Nó là cách viết của Lua cho <code>Persistent</code> của V8 và <code>root()</code> của Cocos.</p>
+      </div>
+
+      <h2 id="se-v8-vocab"><span class="sec-num">3.4</span><span data-lang="en" class="lang-active ja-fallback">V8’s vocabulary, with Lua as a translation key</span><span data-lang="vi">Từ vựng của V8, dùng Lua làm bảng dịch</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>V8 does the same nine jobs with a bigger vocabulary. The size comes from two V8 design choices: its values are not on a stack but behind <em>handles</em> that you scope yourself, and its “classes” are built from reusable <em>templates</em>. The sections below go one concept at a time. Each says what the thing is, what a Lua programmer would compare it to, and where Cocos uses it so you can open the line. The last section says which ones you need on the first day.</p>
+      </div>
+      <div data-lang="vi">
+        <p>V8 làm cùng chín việc với một bộ từ vựng lớn hơn. Kích thước đó đến từ hai lựa chọn thiết kế của V8: giá trị của nó không nằm trên stack mà nằm sau các <em>handle</em> do bạn tự đặt phạm vi, và các “lớp” của nó được dựng từ các <em>template</em> dùng lại được. Các mục dưới đi từng khái niệm một. Mỗi mục nói thứ đó là gì, một lập trình viên Lua sẽ so nó với gì, và Cocos dùng nó ở đâu để bạn mở dòng mã ra xem. Mục cuối nói cái nào bạn cần từ ngày đầu.</p>
+      </div>
+
+      <h3 id="se-v8-platform"><span class="sec-num">3.4.1</span><span data-lang="en" class="lang-active ja-fallback">Platform: the one thing per process</span><span data-lang="vi">Platform: thứ duy nhất của cả process</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Before any VM exists, a V8 host initialises the library once for the whole process: it creates a <code>v8::Platform</code> (an object through which V8 starts its own worker threads and reads the clock), hands it to <code>V8::InitializePlatform</code>, optionally sets command-line style <em>flags</em> with <code>V8::SetFlagsFromString</code>, and calls <code>V8::Initialize()</code>. Lua has no counterpart because Lua owns no threads. Cocos does exactly this once, in the constructor of a helper class (§3.8, listing 3.6; <code>v8/ScriptEngine.cpp:228-250</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trước khi bất kỳ VM nào tồn tại, một host V8 khởi tạo thư viện một lần cho cả process: nó tạo một <code>v8::Platform</code> (đối tượng mà V8 dùng để khởi động các luồng worker của mình và đọc đồng hồ), đưa nó cho <code>V8::InitializePlatform</code>, tuỳ chọn đặt các <em>cờ</em> kiểu dòng lệnh bằng <code>V8::SetFlagsFromString</code>, và gọi <code>V8::Initialize()</code>. Lua không có tương ứng vì Lua không sở hữu luồng nào. Cocos làm đúng như vậy một lần, trong constructor của một lớp giúp việc (§3.8, listing 3.6; <code>v8/ScriptEngine.cpp:228-250</code>).</p>
+      </div>
+
+      <h3 id="se-v8-isolate"><span class="sec-num">3.4.2</span><span data-lang="en" class="lang-active ja-fallback">Isolate and Context: the <code>lua_State</code> is split in two</span><span data-lang="vi">Isolate và Context: <code>lua_State</code> được tách làm hai</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>An <em>Isolate</em> is one independent copy of the VM: its own heap, its own garbage collector, its own state. It may be entered by one thread at a time. A <em>Context</em> is one JavaScript world inside an isolate: its own global object and its own copies of the built-ins (<code>Object</code>, <code>Array</code>, <code>Promise</code>…). The closest Lua analogue of the pair is a <code>lua_State</code>: isolate plays its “own heap and collector” role and context plays its “own globals” role. V8 separates them because one isolate can hold several contexts that share a heap, which is how a browser runs many frames cheaply. A game usually needs one of each; Cocos creates exactly that (<code>v8/ScriptEngine.cpp:458-461</code>), except in an editor build, where it adopts the host’s isolate and context (<code>v8/ScriptEngine.cpp:447-450</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <em>Isolate</em> là một bản sao độc lập của VM: heap riêng, bộ dọn rác riêng, trạng thái riêng. Một luồng tại một thời điểm mới được vào nó. Một <em>Context</em> là một thế giới JavaScript trong một isolate: đối tượng global riêng và bản sao riêng của các built-in (<code>Object</code>, <code>Array</code>, <code>Promise</code>…). Tương ứng gần nhất của cặp này trong Lua là một <code>lua_State</code>: isolate đóng vai “heap và bộ dọn rác riêng”, còn context đóng vai “các biến global riêng”. V8 tách chúng ra vì một isolate có thể chứa nhiều context dùng chung heap, đó là cách trình duyệt chạy nhiều khung hình rẻ. Một game thường cần một cái mỗi loại; Cocos tạo đúng vậy (<code>v8/ScriptEngine.cpp:458-461</code>), trừ bản build editor, nơi nó nhận isolate và context của host (<code>v8/ScriptEngine.cpp:447-450</code>).</p>
+      </div>
+
+      <h3 id="se-v8-handles"><span class="sec-num">3.4.3</span><span data-lang="en" class="lang-active ja-fallback">Handles: Local, HandleScope, Persistent, Global</span><span data-lang="vi">Handle: Local, HandleScope, Persistent, Global</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>This is the vocabulary that costs a newcomer the most. Figure 3.2 compares the two models side by side.</p>
+        <ul>
+          <li><code>v8::Local&lt;T&gt;</code> is a handle to a script value that is valid only inside the nearest <code>v8::HandleScope</code>. It is cheap, and it is what almost every V8 call returns. It plays the role of a Lua stack slot.</li>
+          <li><code>v8::HandleScope</code> is a stack object that marks a region of C++ code. When it is destroyed, every <code>Local</code> created inside it is released at once. It plays the role of “the part of the Lua stack that belongs to this C function call”. Any C++ function that calls into V8 needs one.</li>
+          <li><code>v8::Persistent&lt;T&gt;</code> and <code>v8::Global&lt;T&gt;</code> are handles that outlive scopes and keep the object alive until you reset them. <code>Global</code> resets itself in its destructor; <code>Persistent</code> does not. They play the role of the registry reference (<code>luaL_ref</code>).</li>
+          <li><strong>Weak</strong> persistent handles (<code>SetWeak</code>) do <em>not</em> keep the object alive: V8 may collect it and either empties the handle or calls a function you supplied. This is the hook that lets a host free native data when a script object dies, the V8 counterpart of Lua’s <code>__gc</code> (§3.4.7).</li>
+        </ul>
+        <p>Cocos’s <code>se::AutoHandleScope</code> is a class whose only member is a <code>v8::HandleScope</code> (<code>v8/ScriptEngine.h:60-67</code>), and <code>se::Object</code> holds a <code>v8::Persistent&lt;v8::Object&gt;</code> (<code>v8/ObjectWrap.h:79</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Đây là bộ từ vựng làm người mới tốn công nhất. Hình 3.2 so sánh hai mô hình cạnh nhau.</p>
+        <ul>
+          <li><code>v8::Local&lt;T&gt;</code> là một handle tới một giá trị script, chỉ hợp lệ trong <code>v8::HandleScope</code> gần nhất. Nó rẻ, và là thứ hầu như mọi lời gọi V8 trả về. Nó đóng vai một ô trên stack của Lua.</li>
+          <li><code>v8::HandleScope</code> là một đối tượng stack đánh dấu một vùng mã C++. Khi nó bị huỷ, mọi <code>Local</code> tạo bên trong được giải phóng cùng lúc. Nó đóng vai “phần của stack Lua thuộc về lời gọi hàm C này”. Mọi hàm C++ gọi vào V8 đều cần một cái.</li>
+          <li><code>v8::Persistent&lt;T&gt;</code> và <code>v8::Global&lt;T&gt;</code> là các handle sống lâu hơn scope và giữ đối tượng sống cho tới khi bạn reset chúng. <code>Global</code> tự reset trong destructor; <code>Persistent</code> thì không. Chúng đóng vai tham chiếu registry (<code>luaL_ref</code>).</li>
+          <li>Handle persistent <strong>yếu</strong> (<code>SetWeak</code>) <em>không</em> giữ đối tượng sống: V8 có thể thu dọn nó và hoặc làm rỗng handle hoặc gọi một hàm bạn đã đưa. Đây là cái móc cho phép host giải phóng dữ liệu native khi đối tượng script chết, tương ứng của V8 với <code>__gc</code> của Lua (§3.4.7).</li>
+        </ul>
+        <p><code>se::AutoHandleScope</code> của Cocos là một lớp chỉ có thành viên là một <code>v8::HandleScope</code> (<code>v8/ScriptEngine.h:60-67</code>), và <code>se::Object</code> giữ một <code>v8::Persistent&lt;v8::Object&gt;</code> (<code>v8/ObjectWrap.h:79</code>).</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 270" role="img" aria-label="Lua stack versus V8 handles">
+          <defs>
+            <marker id="ah-3-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-wrk" x="20" y="16" width="280" height="238" rx="10"/>
+          <rect class="c-main" x="380" y="16" width="280" height="238" rx="10"/>
+          <rect class="box" x="60" y="130" width="160" height="30"/>
+          <rect class="box" x="60" y="100" width="160" height="30"/>
+          <rect class="c-data" x="400" y="62" width="150" height="120" rx="8"/>
+          <rect class="box" x="412" y="92" width="126" height="28" rx="4"/>
+          <rect class="box" x="412" y="128" width="126" height="28" rx="4"/>
+          <rect class="c-data" x="570" y="96" width="80" height="150" rx="8"/>
+          <rect class="box" x="400" y="190" width="150" height="56" rx="8"/>
+          <path class="ln" d="M538,106 H570" marker-end="url(#ah-3-2)"/>
+          <path class="ln" d="M538,142 H570" marker-end="url(#ah-3-2)"/>
+          <path class="ln" d="M550,218 H570" marker-end="url(#ah-3-2)"/>
+          <g class="t-mono t-s">
+            <text x="76" y="150">1  update</text>
+            <text x="76" y="120">2  0.016  (top)</text>
+            <text x="475" y="111" text-anchor="middle">Local&lt;String&gt;</text>
+            <text x="475" y="147" text-anchor="middle">Local&lt;Function&gt;</text>
+            <text x="475" y="212" text-anchor="middle">Global&lt;Function&gt;</text>
+            <text x="610" y="176" text-anchor="middle">object</text>
+          </g>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="36" y="42">Lua: a virtual stack</text>
+            <text class="t-s t-muted" x="36" y="196">C addresses a value by its index.</text>
+            <text class="t-s t-muted" x="36" y="214">Nothing outside the stack points</text>
+            <text class="t-s t-muted" x="36" y="232">into the VM.</text>
+            <text class="t-b" x="396" y="42">V8: handles</text>
+            <text class="t-s" x="408" y="82">HandleScope</text>
+            <text class="t-s t-muted" x="408" y="174">dies as one</text>
+            <text class="t-s t-muted" x="408" y="236">outlives the scope</text>
+            <text class="t-s t-muted" x="610" y="116" text-anchor="middle">V8 heap</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="36" y="42">Lua: một stack ảo</text>
+            <text class="t-s t-muted" x="36" y="196">C xác định một giá trị bằng chỉ số.</text>
+            <text class="t-s t-muted" x="36" y="214">Không gì bên ngoài stack trỏ</text>
+            <text class="t-s t-muted" x="36" y="232">vào trong VM.</text>
+            <text class="t-b" x="396" y="42">V8: các handle</text>
+            <text class="t-s" x="408" y="82">HandleScope</text>
+            <text class="t-s t-muted" x="408" y="174">chết cùng lúc</text>
+            <text class="t-s t-muted" x="408" y="236">sống lâu hơn scope</text>
+            <text class="t-s t-muted" x="610" y="116" text-anchor="middle">Heap V8</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.2: Two ways for a host to refer to script values. Left: Lua’s virtual stack, indexed from the bottom. Right: V8 handles. Locals live inside a HandleScope and die with it; a Global lives outside and keeps its object alive.</span><span data-lang="vi">Hình 3.2: Hai cách để host trỏ tới giá trị script. Trái: stack ảo của Lua, đánh chỉ số từ đáy. Phải: handle của V8. Local nằm trong một HandleScope và chết cùng nó; Global nằm ngoài và giữ đối tượng của nó sống.</span></figcaption>
+      </figure>
+
+      <h3 id="se-v8-run"><span class="sec-num">3.4.4</span><span data-lang="en" class="lang-active ja-fallback">Running and calling: Script, Function, Value</span><span data-lang="vi">Chạy và gọi: Script, Function, Value</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>To run text you <em>compile</em> it to a <code>v8::Script</code> with <code>Script::Compile(context, source, &amp;origin)</code> (the <em>origin</em> is a file name V8 uses in error messages), then call <code>Run(context)</code>. Lua’s <code>luaL_dostring</code> does both in one step. To call a function you hold, V8 has <code>Function::Call</code> or, as Cocos writes it, <code>Object::CallAsFunction(context, thisObject, argc, argv)</code> (<code>v8/Object.cpp:813</code>). Everything you read back is a <code>v8::Value</code> that you test with <code>IsString()</code>, <code>IsNumber()</code> and so on, and convert with <code>ToNumber</code>, <code>String::Utf8Value</code> and friends; Lua has the matching <code>lua_isstring</code> and <code>lua_tostring</code>. Cocos runs source through <code>ScriptEngine::evalString</code> (<code>v8/ScriptEngine.cpp:672-743</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Để chạy văn bản, bạn <em>biên dịch</em> nó thành một <code>v8::Script</code> bằng <code>Script::Compile(context, source, &amp;origin)</code> (<em>origin</em> là tên tệp mà V8 dùng trong thông báo lỗi), rồi gọi <code>Run(context)</code>. <code>luaL_dostring</code> của Lua làm cả hai trong một bước. Để gọi một hàm bạn đang giữ, V8 có <code>Function::Call</code> hoặc, như Cocos viết, <code>Object::CallAsFunction(context, thisObject, argc, argv)</code> (<code>v8/Object.cpp:813</code>). Mọi thứ bạn đọc lại là một <code>v8::Value</code> mà bạn kiểm bằng <code>IsString()</code>, <code>IsNumber()</code> v.v. và chuyển bằng <code>ToNumber</code>, <code>String::Utf8Value</code> và các hàm cùng loại; Lua có <code>lua_isstring</code> và <code>lua_tostring</code> tương ứng. Cocos chạy mã nguồn qua <code>ScriptEngine::evalString</code> (<code>v8/ScriptEngine.cpp:672-743</code>).</p>
+      </div>
+
+      <h3 id="se-v8-callbacks"><span class="sec-num">3.4.5</span><span data-lang="en" class="lang-active ja-fallback">Host functions: FunctionTemplate and the callback info</span><span data-lang="vi">Hàm host: FunctionTemplate và callback info</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A native function that script can call has the fixed signature <code>void f(const v8::FunctionCallbackInfo&lt;v8::Value&gt;&amp; info)</code>. The <code>info</code> object is V8’s answer to the Lua stack of a host function: <code>info.Length()</code> and <code>info[i]</code> read the arguments, <code>info.This()</code> is the receiver, and <code>info.GetReturnValue().Set(x)</code> sets the result. You wrap the function in a <code>v8::FunctionTemplate</code> (§3.4.6) and set it as a property of a JS object. Cocos’s <code>SE_BIND_FUNC</code> macro writes this callback for you and forwards to a <code>bool f(se::State&amp;)</code> (§3.11).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một hàm native mà script gọi được có chữ ký cố định <code>void f(const v8::FunctionCallbackInfo&lt;v8::Value&gt;&amp; info)</code>. Đối tượng <code>info</code> là câu trả lời của V8 cho stack Lua của một hàm host: <code>info.Length()</code> và <code>info[i]</code> đọc đối số, <code>info.This()</code> là bên nhận, và <code>info.GetReturnValue().Set(x)</code> đặt kết quả. Bạn bọc hàm trong một <code>v8::FunctionTemplate</code> (§3.4.6) và đặt nó làm thuộc tính của một đối tượng JS. Macro <code>SE_BIND_FUNC</code> của Cocos viết callback này cho bạn và chuyển tiếp tới một <code>bool f(se::State&amp;)</code> (§3.11).</p>
+      </div>
+
+      <h3 id="se-v8-templates"><span class="sec-num">3.4.6</span><span data-lang="en" class="lang-active ja-fallback">Host objects: templates, internal fields, External</span><span data-lang="vi">Đối tượng host: template, internal field, External</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A <code>v8::FunctionTemplate</code> is a recipe for a JavaScript function, made once and instantiated in each context. It carries the constructor callback, a <em>prototype template</em> (the methods) and an <em>instance template</em> (what each <code>new</code> object looks like). This pair is V8’s version of Lua’s metatable. The instance template’s <code>SetInternalFieldCount(n)</code> reserves <em>n</em> hidden slots in every object; script cannot see them, and the host stores a native pointer there with <code>SetAlignedPointerInInternalField(0, ptr)</code> and reads it back in one instruction. That slot is Lua’s userdata payload. Finally, <code>v8::External</code> wraps a raw pointer as a JS value, Lua’s light userdata; Cocos uses it to hand a context pointer to a callback (<code>v8/Class.cpp:39-44</code>). Cocos builds its class from these in <code>v8/Class.cpp:92-118</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một <code>v8::FunctionTemplate</code> là một công thức cho một hàm JavaScript, làm một lần và khởi tạo trong từng context. Nó mang callback khởi tạo, một <em>prototype template</em> (các phương thức) và một <em>instance template</em> (mỗi đối tượng <code>new</code> trông thế nào). Cặp này là bản của V8 cho metatable của Lua. <code>SetInternalFieldCount(n)</code> của instance template dành <em>n</em> ô ẩn trong mỗi đối tượng; script không thấy chúng, và host lưu một con trỏ native vào đó bằng <code>SetAlignedPointerInInternalField(0, ptr)</code> rồi đọc lại bằng một lệnh. Ô đó là phần dữ liệu của userdata trong Lua. Cuối cùng, <code>v8::External</code> bọc một con trỏ thô thành một giá trị JS, tương ứng light userdata của Lua; Cocos dùng nó để đưa một con trỏ ngữ cảnh cho callback (<code>v8/Class.cpp:39-44</code>). Cocos dựng lớp của nó từ các thứ này ở <code>v8/Class.cpp:92-118</code>.</p>
+      </div>
+
+      <h3 id="se-v8-weak"><span class="sec-num">3.4.7</span><span data-lang="en" class="lang-active ja-fallback">Weak callbacks: V8’s <code>__gc</code></span><span data-lang="vi">Weak callback: <code>__gc</code> của V8</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>persistent.SetWeak(parameter, callback, v8::WeakCallbackType::kParameter)</code> tells V8: “you may collect this object; when you do, call <code>callback(parameter)</code>”. In the callback you must reset the handle and may free the native data. There is a second mode, <code>kFinalizer</code>, that V8 calls <em>earlier</em>; Cocos tried it and reports random crashes, so it uses <code>kParameter</code> (<code>v8/ObjectWrap.cpp:97-108</code>). Both the call and the restrictions matter, and §3.15 covers them.</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>persistent.SetWeak(parameter, callback, v8::WeakCallbackType::kParameter)</code> nói với V8: “bạn có thể thu dọn đối tượng này; khi làm vậy, hãy gọi <code>callback(parameter)</code>”. Trong callback bạn phải reset handle và có thể giải phóng dữ liệu native. Có một chế độ thứ hai, <code>kFinalizer</code>, mà V8 gọi <em>sớm hơn</em>; Cocos đã thử và ghi nhận crash ngẫu nhiên, nên dùng <code>kParameter</code> (<code>v8/ObjectWrap.cpp:97-108</code>). Cả lời gọi lẫn các hạn chế đều quan trọng, và §3.15 nói về chúng.</p>
+      </div>
+
+      <h3 id="se-v8-errors"><span class="sec-num">3.4.8</span><span data-lang="en" class="lang-active ja-fallback">Errors: TryCatch and message listeners</span><span data-lang="vi">Lỗi: TryCatch và message listener</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A V8 call that fails returns an <em>empty</em> handle (<code>MaybeLocal</code> with <code>IsEmpty()</code>), and a JavaScript exception is pending inside the isolate. A <code>v8::TryCatch</code> object on the C++ stack lets you read it (<code>tryCatch.Exception()</code>, <code>tryCatch.Message()</code>). The counterpart of <code>lua_pcall</code>’s status code is therefore “the result was empty, ask the TryCatch”. V8 also lets you register a <em>message listener</em> that receives exceptions nobody caught. Cocos uses both (<code>v8/ScriptEngine.cpp:688,368</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một lời gọi V8 thất bại trả về một handle <em>rỗng</em> (<code>MaybeLocal</code> với <code>IsEmpty()</code>), và một exception JavaScript đang chờ bên trong isolate. Một đối tượng <code>v8::TryCatch</code> trên stack C++ cho bạn đọc nó (<code>tryCatch.Exception()</code>, <code>tryCatch.Message()</code>). Tương ứng của mã trạng thái của <code>lua_pcall</code> vì vậy là “kết quả rỗng, hãy hỏi TryCatch”. V8 cũng cho bạn đăng ký một <em>message listener</em> nhận các exception không ai bắt. Cocos dùng cả hai (<code>v8/ScriptEngine.cpp:688,368</code>).</p>
+      </div>
+
+      <h3 id="se-v8-later"><span class="sec-num">3.4.9</span><span data-lang="en" class="lang-active ja-fallback">The pieces that look optional but are not</span><span data-lang="vi">Các mảnh trông như tuỳ chọn nhưng không phải</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><strong>ArrayBuffer and BackingStore.</strong> A JavaScript <code>ArrayBuffer</code> is a block of bytes; V8 lets a host create one on top of memory the <em>host</em> owns (<code>ArrayBuffer::NewBackingStore</code>). Script and C++ then read and write the same bytes with no call between them. This is the mechanism behind the shared memory of §3.14; the idea has no Lua counterpart (Lua strings are immutable, and userdata is opaque to script).</li>
+          <li><strong>Microtasks and promises.</strong> JavaScript promises run their <code>then</code> callbacks from a queue called the microtask queue. The host decides when the queue is drained; Cocos never sets a policy, so V8’s default applies (§3.16).</li>
+          <li><strong>Code cache.</strong> V8 can save the compiled form of a script and load it later instead of compiling again, which makes start-up faster and lets you ship without source (<code>v8/ScriptEngine.cpp:806-809</code>).</li>
+          <li><strong>Inspector.</strong> The Chrome DevTools debugger protocol. In Cocos it is a copy of Node.js’s inspector code and is compiled in only for debug builds, unless forced (§3.8).</li>
+          <li><strong>Flags.</strong> Dozens of switches set by string before initialisation. Outside editor builds, Cocos sets four on every platform and a fifth, <code>--jitless</code>, on iOS and OpenHarmony (§3.8).</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>ArrayBuffer và BackingStore.</strong> Một <code>ArrayBuffer</code> JavaScript là một khối byte; V8 cho host tạo một cái trên bộ nhớ mà <em>host</em> sở hữu (<code>ArrayBuffer::NewBackingStore</code>). Script và C++ khi đó đọc và ghi cùng các byte mà không có lời gọi nào giữa chúng. Đây là cơ chế sau bộ nhớ dùng chung ở §3.14; ý tưởng này không có tương ứng trong Lua (chuỗi Lua bất biến, và userdata là thứ script không nhìn vào được).</li>
+          <li><strong>Microtask và promise.</strong> Các promise JavaScript chạy callback <code>then</code> của chúng từ một hàng đợi gọi là hàng đợi microtask. Host quyết định khi nào hàng đợi được rút cạn; Cocos không bao giờ đặt chính sách, nên mặc định của V8 áp dụng (§3.16).</li>
+          <li><strong>Code cache.</strong> V8 có thể lưu dạng đã biên dịch của một script và nạp lại sau đó thay vì biên dịch lại, giúp khởi động nhanh hơn và cho phép phát hành không kèm mã nguồn (<code>v8/ScriptEngine.cpp:806-809</code>).</li>
+          <li><strong>Inspector.</strong> Giao thức debugger của Chrome DevTools. Ở Cocos nó là bản sao mã inspector của Node.js và chỉ được biên dịch vào bản debug, trừ khi bị ép (§3.8).</li>
+          <li><strong>Cờ.</strong> Hàng chục công tắc đặt bằng chuỗi trước khi khởi tạo. Ngoài bản build editor, Cocos đặt bốn cái trên mọi nền tảng và cái thứ năm, <code>--jitless</code>, trên iOS và OpenHarmony (§3.8).</li>
+        </ul>
+      </div>
+
+      <h3 id="se-v8-need"><span class="sec-num">3.4.10</span><span data-lang="en" class="lang-active ja-fallback">What you need, and when</span><span data-lang="vi">Cần gì, và khi nào</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>If you were adding V8 to your own engine today, this is the order in which each concept becomes necessary. “Day one” means you cannot run any script without it; “week one” means you cannot expose a class safely without it; “later” means you can ship a first version without it.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>When</th><th>Concept</th><th>Why you need it</th></tr></thead>
+            <tbody>
+              <tr><td>Day one</td><td><code>Platform</code>, <code>V8::Initialize</code>, <code>Isolate</code>, <code>Context</code></td><td>Nothing runs without a VM instance.</td></tr>
+              <tr><td>Day one</td><td><code>HandleScope</code>, <code>Local</code></td><td>Every V8 call returns a <code>Local</code>; no scope, no valid handle.</td></tr>
+              <tr><td>Day one</td><td><code>Script::Compile</code>/<code>Run</code>, <code>TryCatch</code></td><td>Run code and see why it failed.</td></tr>
+              <tr><td>Day one</td><td><code>FunctionTemplate</code> + callback</td><td>Give script its first native function (<code>log</code>).</td></tr>
+              <tr><td>Day one</td><td><code>Function::Call</code></td><td>The frame loop: call <code>update(dt)</code>.</td></tr>
+              <tr><td>Week one</td><td>Instance template, internal fields</td><td>Expose a class: link a script object to a native one.</td></tr>
+              <tr><td>Week one</td><td><code>Persistent</code>/<code>Global</code>, <code>SetWeak</code></td><td>Keep callbacks; free native data when the script object dies.</td></tr>
+              <tr><td>Week one</td><td>Your own identity map and ownership rule</td><td>Not V8, but you cannot expose classes safely without them.</td></tr>
+              <tr><td>Later</td><td><code>ArrayBuffer</code>/<code>BackingStore</code></td><td>Hot shared data (transforms, vertex buffers).</td></tr>
+              <tr><td>Later</td><td>Code cache, flags</td><td>Start-up time and shipping without source.</td></tr>
+              <tr><td>Later</td><td>Inspector, microtask policy</td><td>Debugging from DevTools; promise timing.</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Appendix <a href="03c-v8-toolbox.html">3.C</a> goes through the same concepts again with the exact Cocos lines, when you want depth. The next section builds a working integration out of the “day one” and “week one” rows.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Nếu hôm nay bạn thêm V8 vào engine của mình, đây là thứ tự mỗi khái niệm trở nên cần thiết. “Ngày đầu” nghĩa là không có nó bạn không chạy được script nào; “tuần đầu” nghĩa là không có nó bạn không phơi một lớp ra một cách an toàn được; “sau này” nghĩa là bạn phát hành được phiên bản đầu mà không cần nó.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Khi nào</th><th>Khái niệm</th><th>Vì sao cần</th></tr></thead>
+            <tbody>
+              <tr><td>Ngày đầu</td><td><code>Platform</code>, <code>V8::Initialize</code>, <code>Isolate</code>, <code>Context</code></td><td>Không có thể hiện VM thì không gì chạy.</td></tr>
+              <tr><td>Ngày đầu</td><td><code>HandleScope</code>, <code>Local</code></td><td>Mọi lời gọi V8 trả về một <code>Local</code>; không có scope thì không có handle hợp lệ.</td></tr>
+              <tr><td>Ngày đầu</td><td><code>Script::Compile</code>/<code>Run</code>, <code>TryCatch</code></td><td>Chạy mã và thấy vì sao nó hỏng.</td></tr>
+              <tr><td>Ngày đầu</td><td><code>FunctionTemplate</code> + callback</td><td>Cho script hàm native đầu tiên (<code>log</code>).</td></tr>
+              <tr><td>Ngày đầu</td><td><code>Function::Call</code></td><td>Vòng lặp khung: gọi <code>update(dt)</code>.</td></tr>
+              <tr><td>Tuần đầu</td><td>Instance template, internal field</td><td>Phơi một lớp: nối đối tượng script với đối tượng native.</td></tr>
+              <tr><td>Tuần đầu</td><td><code>Persistent</code>/<code>Global</code>, <code>SetWeak</code></td><td>Giữ callback; giải phóng dữ liệu native khi đối tượng script chết.</td></tr>
+              <tr><td>Tuần đầu</td><td>Map danh tính và quy tắc sở hữu của riêng bạn</td><td>Không phải V8, nhưng không có chúng bạn không phơi lớp an toàn được.</td></tr>
+              <tr><td>Sau này</td><td><code>ArrayBuffer</code>/<code>BackingStore</code></td><td>Dữ liệu nóng dùng chung (transform, vertex buffer).</td></tr>
+              <tr><td>Sau này</td><td>Code cache, cờ</td><td>Thời gian khởi động và phát hành không kèm mã nguồn.</td></tr>
+              <tr><td>Sau này</td><td>Inspector, chính sách microtask</td><td>Debug từ DevTools; thời điểm của promise.</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Phụ lục <a href="03c-v8-toolbox.html">3.C</a> đi qua cùng các khái niệm lần nữa với đúng các dòng Cocos, khi bạn muốn đi sâu. Mục kế tiếp dựng một bản tích hợp chạy được từ các hàng “ngày đầu” và “tuần đầu”.</p>
+      </div>
