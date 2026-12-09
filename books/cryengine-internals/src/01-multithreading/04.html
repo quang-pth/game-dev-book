@@ -1,0 +1,974 @@
+
+      <h2 id="waiting"><span class="sec-num">1.4</span><span data-lang="en" class="lang-active ja-fallback">Waiting for a job</span><span data-lang="vi">Chờ một job</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Back in <code>DXTDecompress</code>, the main thread has launched 256 jobs and now calls <code>WaitForJob(jobState)</code>. Waiting is where most job systems hide their subtle bugs, because three parties touch the same word at once: the workers finishing jobs, the thread that waits, and sometimes a second thread that waits on the same state. Here is the entry point.</p>
+        <div class="fn-card">
+          <p class="fn-sig">const bool JobManager::CJobManager::WaitForJob(JobManager::SJobState&amp; rJobState) const</p>
+          <p class="fn-ctx"><b>File:</b> <code>CrySystem/JobManager/JobManager.cpp</code><br><b>Thread:</b> any thread that launched jobs and needs their results<br><b>Called by:</b> user code such as Listing 1.8; <code>SJobState::Wait()</code> forwards to it.</p>
+          <dl>
+            <dt>rJobState</dt><dd>The state the jobs were registered with. Several jobs, and several waiters, may share it.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Quay lại <code>DXTDecompress</code>, luồng chính đã phóng 256 job và giờ gọi <code>WaitForJob(jobState)</code>. Việc chờ là chỗ phần lớn job system giấu những lỗi tinh vi, vì có ba bên cùng chạm vào một word: các worker làm xong job, luồng đang chờ, và đôi khi một luồng thứ hai cũng chờ trên cùng job state. Đây là điểm vào.</p>
+        <div class="fn-card">
+          <p class="fn-sig">const bool JobManager::CJobManager::WaitForJob(JobManager::SJobState&amp; rJobState) const</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CrySystem/JobManager/JobManager.cpp</code><br><b>Luồng:</b> bất kỳ luồng nào đã phóng job và cần kết quả của chúng<br><b>Được gọi bởi:</b> mã người dùng như Listing 1.8; <code>SJobState::Wait()</code> chuyển tiếp tới hàm này.</p>
+          <dl>
+            <dt>rJobState</dt><dd>Job state mà các job đã đăng ký vào. Nhiều job, và nhiều bên chờ, có thể dùng chung nó.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (CryCommon/CryThreading/IJobManager.h)
+struct SJobSyncVariable
+{
+    union SyncVar
+    {
+        volatile uint32 wordValue;
+        struct
+        {
+            uint16           nRunningCounter;
+            TSemaphoreHandle semaphoreHandle;   // uint16
+        };
+    };
+    SyncVar syncVar;
+    char    padding[4];
+    bool NeedsToWait() volatile { return syncVar.wordValue != 0; }
+    // ...
+};
+struct SJobState
+{
+    struct SJobStateImpl : public CMultiThreadRefCount
+    {
+        SJobSyncVariable syncVar;
+        std::unique_ptr&lt;CJobBase&gt; m_pFollowUpJob;
+        // ...
+    };
+    _smart_ptr&lt;SJobStateImpl&gt; m_pImpl;  // new SJobStateImpl()
+    // ...
+};</code></pre>
+<pre><code>const bool JobManager::CJobManager::WaitForJob(
+    JobManager::SJobState&amp; rJobState) const
+{
+    static ICVar* isActiveWaitEnableCVar = gEnv-&gt;pConsole ?
+        gEnv-&gt;pConsole-&gt;GetCVar(
+            "sys_job_system_worker_boost_enabled") : nullptr;
+    if (!rJobState.GetSyncVar().NeedsToWait())
+    {
+        return true;
+    }
+    // ...
+    // Allow Main and Render Thread to process work if they hit a
+    // wait call
+    const threadID curThreadId = CryGetCurrentThreadId();
+    bool processJobsWhileWaiting = false;
+
+    if (isActiveWaitEnableCVar &amp;&amp;
+        isActiveWaitEnableCVar-&gt;GetIVal() == 1)
+    {
+        if (gEnv-&gt;pRenderer)
+        {
+            // ... get mainThreadID, renderThreadID
+            processJobsWhileWaiting =
+                (curThreadId == mainThreadID) ||
+                (curThreadId == renderThreadID);
+        }
+        // ... else: main thread only
+    }
+
+    if (processJobsWhileWaiting)
+    {
+        KickTempWorker();
+    }
+
+    rJobState.GetSyncVar().Wait();
+
+    if (processJobsWhileWaiting)
+    {
+        StopTempWorker();
+    }
+    // ...
+    return true;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (CryCommon/CryThreading/IJobManager.h)
+struct SJobSyncVariable
+{
+    union SyncVar
+    {
+        volatile uint32 wordValue;
+        struct
+        {
+            uint16           nRunningCounter;
+            TSemaphoreHandle semaphoreHandle;   // uint16
+        };
+    };
+    SyncVar syncVar;
+    char    padding[4];
+    bool NeedsToWait() volatile { return syncVar.wordValue != 0; }
+    // ...
+};
+struct SJobState
+{
+    struct SJobStateImpl : public CMultiThreadRefCount
+    {
+        SJobSyncVariable syncVar;
+        std::unique_ptr&lt;CJobBase&gt; m_pFollowUpJob;
+        // ...
+    };
+    _smart_ptr&lt;SJobStateImpl&gt; m_pImpl;  // new SJobStateImpl()
+    // ...
+};</code></pre>
+<pre><code>const bool JobManager::CJobManager::WaitForJob(
+    JobManager::SJobState&amp; rJobState) const
+{
+    static ICVar* isActiveWaitEnableCVar = gEnv-&gt;pConsole ?
+        gEnv-&gt;pConsole-&gt;GetCVar(
+            "sys_job_system_worker_boost_enabled") : nullptr;
+    if (!rJobState.GetSyncVar().NeedsToWait())
+    {
+        return true;
+    }
+    // ...
+    // Cho luồng chính và luồng render xử lý việc khi chúng gặp
+    // một lời gọi chờ
+    const threadID curThreadId = CryGetCurrentThreadId();
+    bool processJobsWhileWaiting = false;
+
+    if (isActiveWaitEnableCVar &amp;&amp;
+        isActiveWaitEnableCVar-&gt;GetIVal() == 1)
+    {
+        if (gEnv-&gt;pRenderer)
+        {
+            // ... lấy mainThreadID, renderThreadID
+            processJobsWhileWaiting =
+                (curThreadId == mainThreadID) ||
+                (curThreadId == renderThreadID);
+        }
+        // ... ngược lại: chỉ luồng chính
+    }
+
+    if (processJobsWhileWaiting)
+    {
+        KickTempWorker();
+    }
+
+    rJobState.GetSyncVar().Wait();
+
+    if (processJobsWhileWaiting)
+    {
+        StopTempWorker();
+    }
+    // ...
+    return true;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.13: Waiting: a quick check, an optional helper, then the real wait (<code>CrySystem/JobManager/JobManager.cpp:354</code>; declarations from <code>IJobManager.h:246</code> and <code>:278</code>)</span><span data-lang="vi">Listing 1.13: Chờ: một phép kiểm tra nhanh, một luồng phụ tùy chọn, rồi mới chờ thật (<code>CrySystem/JobManager/JobManager.cpp:354</code>; khai báo từ <code>IJobManager.h:246</code> và <code>:278</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Notice the shape of the state. <code>SJobState</code> is a handle: a reference-counted pointer to a heap object that holds the real <code>SJobSyncVariable</code>. The variable itself is one 32-bit word with two halves, drawn in Figure 1.6:</p>
+        <ul>
+          <li>the low half, <code>nRunningCounter</code>, counts jobs that have been launched and not finished;</li>
+          <li>the high half, <code>semaphoreHandle</code>, is zero while nobody sleeps, or the handle of a pooled semaphore that a waiter sleeps on.</li>
+        </ul>
+        <p>Because both halves live in one word, a single compare-and-swap can say “one fewer job, and there is (or is not) someone to wake”. The fast path costs nothing: if the word is already zero, <code>WaitForJob</code> returns after one load.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy để ý hình dạng của job state. <code>SJobState</code> là một handle: một con trỏ đếm tham chiếu tới một đối tượng trên heap, đối tượng này chứa <code>SJobSyncVariable</code> thật. Bản thân biến này là một word 32 bit chia hai nửa, vẽ trong Hình 1.6:</p>
+        <ul>
+          <li>nửa thấp, <code>nRunningCounter</code>, đếm các job đã phóng mà chưa xong;</li>
+          <li>nửa cao, <code>semaphoreHandle</code>, bằng 0 khi không ai ngủ, hoặc là handle của một semaphore trong bể mà một bên chờ đang ngủ trên đó.</li>
+        </ul>
+        <p>Vì hai nửa nằm trong một word, chỉ một lệnh compare-and-swap là đủ để nói “bớt đi một job, và có (hoặc không có) ai cần đánh thức”. Đường nhanh không tốn gì: nếu word đã bằng 0, <code>WaitForJob</code> trả về sau một lần đọc.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 200" role="img" aria-label="The 32-bit job state word">
+          <rect class="c-warn" x="40" y="50" width="300" height="46" rx="4"/>
+          <rect class="c-wrk" x="340" y="50" width="300" height="46" rx="4"/>
+          <text class="t-mono t-s" x="40" y="40">31</text>
+          <text class="t-mono t-s" x="320" y="40">16</text>
+          <text class="t-mono t-s" x="344" y="40">15</text>
+          <text class="t-mono t-s" x="630" y="40">0</text>
+          <text class="t-mono t-b" x="190" y="78" text-anchor="middle">semaphoreHandle</text>
+          <text class="t-mono t-b" x="490" y="78" text-anchor="middle">nRunningCounter</text>
+          <text class="t-mono t-s" x="190" y="122" text-anchor="middle">0x8000 | pool index</text>
+          <text class="t-mono t-s" x="490" y="122" text-anchor="middle">+1 SetRunning, -1 SetStopped</text>
+          <text class="t-mono t-s" x="40" y="182">0x00000100 → 0x00000038 → 0x80030038 → 0x80030000 → 0x00000000</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s t-muted" x="190" y="142" text-anchor="middle">set by the first waiter, 0 if none</text>
+            <text class="t-s t-muted" x="490" y="142" text-anchor="middle">jobs launched and not finished</text>
+            <text class="t-s" x="40" y="164">DXT example: 256 jobs; 56 left when the waiter installs slot 3; last job ends</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s t-muted" x="190" y="142" text-anchor="middle">do bên chờ đầu tiên đặt, 0 nếu không có</text>
+            <text class="t-s t-muted" x="490" y="142" text-anchor="middle">job đã phóng mà chưa xong</text>
+            <text class="t-s" x="40" y="164">Ví dụ DXT: 256 job; còn 56 khi bên chờ cài ô 3; job cuối xong</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.6: One word carries both the count of running jobs (green) and the identity of a sleeping waiter (red). On x86 the first struct member is the low half.</span><span data-lang="vi">Hình 1.6: Một word mang cả số job đang chạy (xanh lá) lẫn danh tính của một bên chờ đang ngủ (đỏ). Trên x86, thành viên đầu tiên của struct là nửa thấp.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The finishing side is <code>SetStopped</code>, called by the worker at the end of every job (Listing 1.12):</p>
+      </div>
+      <div data-lang="vi">
+        <p>Phía kết thúc là <code>SetStopped</code>, do worker gọi ở cuối mỗi job (Listing 1.12):</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: see Listing 1.13
+// SJobState::SetStopped(count) calls
+//     m_pImpl-&gt;syncVar.SetStopped(this, count);   // this: SJobState*</code></pre>
+<pre><code>inline bool JobManager::SJobSyncVariable::SetStopped(
+    SJobState* pPostCallback, uint16 count) volatile
+{
+    // ...
+    // first use atomic operations to decrease the running counter
+    do
+    {
+        // volatile read
+        currentValue.wordValue = syncVar.wordValue;
+        // ... underflow assert, see Appendix 1.B
+        newValue = currentValue;
+        newValue.nRunningCounter -= count;
+
+        resValue.wordValue = CryInterlockedCompareExchange(
+            (volatile LONG*)&amp;syncVar.wordValue,
+            newValue.wordValue, currentValue.wordValue);
+    }
+    while (resValue.wordValue != currentValue.wordValue);
+
+    // we now successfully decreased our counter, check if we need
+    // to signal a semaphore
+    if (newValue.nRunningCounter &gt; 0) // return if we still have
+        return false;                 // other jobs on this syncvar
+
+    // Post job needs to be added before releasing semaphore of the
+    // current job, to allow chain of post jobs to be waited on.
+    if (pPostCallback)
+        pPostCallback-&gt;RunPostJob();
+
+    //! Do we need to release a semaphore?
+    if (currentValue.semaphoreHandle)
+    {
+        // try to set the running counter to 0 atomically
+        do
+        {
+            // ... read the word again, clear semaphoreHandle;
+            //     return false if the counter went up again
+        }
+        while (CryInterlockedCompareExchange(/* ... */) !=
+               currentValue.wordValue);
+        // set the running successful to 0, now we can release the
+        // semaphore
+        gEnv-&gt;GetJobManager()-&gt;GetSemaphore(
+            resValue.semaphoreHandle, this)-&gt;Release();
+    }
+    return true;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: xem Listing 1.13
+// SJobState::SetStopped(count) gọi
+//     m_pImpl-&gt;syncVar.SetStopped(this, count);   // this: SJobState*</code></pre>
+<pre><code>inline bool JobManager::SJobSyncVariable::SetStopped(
+    SJobState* pPostCallback, uint16 count) volatile
+{
+    // ...
+    // trước hết dùng thao tác nguyên tử để giảm bộ đếm đang chạy
+    do
+    {
+        // đọc volatile
+        currentValue.wordValue = syncVar.wordValue;
+        // ... assert khi tràn dưới, xem Phụ lục 1.B
+        newValue = currentValue;
+        newValue.nRunningCounter -= count;
+
+        resValue.wordValue = CryInterlockedCompareExchange(
+            (volatile LONG*)&amp;syncVar.wordValue,
+            newValue.wordValue, currentValue.wordValue);
+    }
+    while (resValue.wordValue != currentValue.wordValue);
+
+    // đã giảm bộ đếm thành công, kiểm tra xem có cần báo hiệu
+    // một semaphore không
+    if (newValue.nRunningCounter &gt; 0) // trả về nếu còn job khác
+        return false;                 // trên syncvar này
+
+    // Post job phải được thêm trước khi nhả semaphore của job hiện
+    // tại, để có thể chờ trên cả một chuỗi post job.
+    if (pPostCallback)
+        pPostCallback-&gt;RunPostJob();
+
+    //! Có cần nhả semaphore không?
+    if (currentValue.semaphoreHandle)
+    {
+        // thử đặt bộ đếm đang chạy về 0 một cách nguyên tử
+        do
+        {
+            // ... đọc lại word, xóa semaphoreHandle;
+            //     trả về false nếu bộ đếm lại tăng lên
+        }
+        while (CryInterlockedCompareExchange(/* ... */) !=
+               currentValue.wordValue);
+        // đã đặt về 0 thành công, giờ có thể nhả
+        // semaphore
+        gEnv-&gt;GetJobManager()-&gt;GetSemaphore(
+            resValue.semaphoreHandle, this)-&gt;Release();
+    }
+    return true;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.14: The last job to finish runs the follow-up job and wakes the sleeper (<code>CryCommon/CryThreading/IJobManager.h:1258</code>)</span><span data-lang="vi">Listing 1.14: Job cuối cùng làm xong sẽ chạy job nối tiếp và đánh thức bên đang ngủ (<code>CryCommon/CryThreading/IJobManager.h:1258</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The waiting side, <code>SJobSyncVariable::Wait</code> (<code>IJobManager.h:1147</code>), first borrows a semaphore from a pool of 16 owned by the job manager, then tries to install its handle into the word with a CAS. Four outcomes are possible, and the code names them a) to d): the jobs finished meanwhile; the install succeeded, so it sleeps on its own semaphore; another waiter got there first, so it sleeps on that one; or the counter changed under it, so it retries. Appendix 1.B walks through all four.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the DXT wait, word by word</p>
+          <ul>
+            <li>256 × <code>SetRunning</code> on the main thread: the word is <code>0x00000100</code> (counter 256, no handle).</li>
+            <li>Suppose 200 rows are done when the main thread reaches <code>WaitForJob</code>: word <code>0x00000038</code> (56 left). Not zero, so it waits. It borrows pool slot 3, handle <code>0x8000 | 3 = 0x8003</code>, and CASes <code>0x00000038 → 0x80030038</code>. Case b): it sleeps on semaphore 3.</li>
+            <li>Workers keep decrementing: <code>0x80030037</code>, … <code>0x80030001</code>.</li>
+            <li>The last worker’s CAS gives <code>0x80030000</code>. Counter zero: it calls <code>RunPostJob</code> (no follow-up job here), then CASes <code>0x80030000 → 0x00000000</code> and releases semaphore 3.</li>
+            <li>The main thread wakes, marks its semaphore stopped and returns it to the pool.</li>
+          </ul>
+          <p>The salt bit <code>0x8000</code> exists so that pool slot 0 still gives a non-zero handle (<code>JobManager.cpp:27</code>). Edge case: if all 256 rows finish before the main thread calls <code>WaitForJob</code>, the word is 0 and no semaphore is ever touched.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">A small crack: a read after the waiter may have left</p>
+          <p>The info block stores a raw <code>SJobState*</code> (Listing 1.10), here a pointer to <code>jobState</code> on the stack of <code>DXTDecompress</code>. Follow the last worker: its CAS sets the word to 0. If the main thread had not yet started to sleep, no handle is installed, and from that instant <code>NeedsToWait()</code> is false. So the main thread can return from <code>WaitForJob</code>, return from <code>DXTDecompress</code>, and destroy <code>jobState</code>, which drops the last reference to the heap object. Meanwhile the worker executes the next line, <code>pPostCallback-&gt;RunPostJob()</code>, which reads <code>m_pImpl</code> through the dangling stack pointer and then <code>m_pFollowUpJob</code> through the freed object (<code>IJobManager.h:1288</code> and <code>:1412</code>). The window is a few instructions wide, and stale memory usually still holds a null follow-up pointer, which is why it rarely shows. It is still a use after free. The fix is cheap: check for a follow-up job, or take a reference to the state, before the decrementing CAS.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">A small crack: the seventeenth waiter</p>
+          <p>Every thread inside <code>Wait</code> owns one of the 16 pool semaphores until it returns, even when it ends up sleeping on someone else’s. <code>AllocateSemaphore</code> (<code>JobManager.cpp:1253</code>) takes <code>m_JobManagerLock</code> and then loops <code>for (;;)</code> until it finds a slot without an owner; the comment says “normally we should never spin here, if we do, increase the semaphore pool size”. An owner is cleared only by <code>DeallocateSemaphore</code>, which needs the same lock. So if 16 threads are waiting and a 17th starts to wait, the 17th spins forever while holding the lock; the 16 sleepers, once woken, block on that lock in <code>DeallocateSemaphore</code>; and every thread that builds a job blocks in <code>GetJobHandle</code> (§1.3.2). That needs 17 simultaneous waiters, which is unlikely on today’s machines but not impossible with many workers, helpers and engine threads all waiting at once.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Phía chờ, <code>SJobSyncVariable::Wait</code> (<code>IJobManager.h:1147</code>), trước hết mượn một semaphore từ một bể 16 cái do job manager sở hữu, rồi thử cài handle của nó vào word bằng một lệnh CAS. Có bốn kết cục, và mã đặt tên chúng từ a) tới d): các job đã xong trong lúc đó; cài thành công, nên nó ngủ trên semaphore của chính mình; một bên chờ khác tới trước, nên nó ngủ trên semaphore của bên đó; hoặc bộ đếm vừa thay đổi dưới tay nó, nên nó thử lại. Phụ lục 1.B đi qua cả bốn trường hợp.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: lần chờ DXT, từng word một</p>
+          <ul>
+            <li>256 lần <code>SetRunning</code> trên luồng chính: word là <code>0x00000100</code> (bộ đếm 256, không có handle).</li>
+            <li>Giả sử đã xong 200 hàng khi luồng chính tới <code>WaitForJob</code>: word <code>0x00000038</code> (còn 56). Khác 0, nên nó chờ. Nó mượn ô số 3 trong bể, handle <code>0x8000 | 3 = 0x8003</code>, và CAS <code>0x00000038 → 0x80030038</code>. Trường hợp b): nó ngủ trên semaphore 3.</li>
+            <li>Các worker tiếp tục giảm: <code>0x80030037</code>, … <code>0x80030001</code>.</li>
+            <li>Lệnh CAS của worker cuối cùng cho <code>0x80030000</code>. Bộ đếm bằng 0: nó gọi <code>RunPostJob</code> (ở đây không có job nối tiếp), rồi CAS <code>0x80030000 → 0x00000000</code> và nhả semaphore 3.</li>
+            <li>Luồng chính thức dậy, đánh dấu semaphore của nó là đã dừng và trả nó về bể.</li>
+          </ul>
+          <p>Bit muối <code>0x8000</code> tồn tại để ô số 0 trong bể vẫn cho ra một handle khác 0 (<code>JobManager.cpp:27</code>). Trường hợp biên: nếu cả 256 hàng xong trước khi luồng chính gọi <code>WaitForJob</code>, word bằng 0 và không semaphore nào bị đụng tới.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: một lần đọc sau khi bên chờ có thể đã đi</p>
+          <p>Info block lưu một con trỏ thô <code>SJobState*</code> (Listing 1.10), ở đây là con trỏ tới <code>jobState</code> trên stack của <code>DXTDecompress</code>. Hãy theo worker cuối cùng: lệnh CAS của nó đặt word về 0. Nếu luồng chính chưa kịp bắt đầu ngủ thì chưa có handle nào được cài, và từ khoảnh khắc đó <code>NeedsToWait()</code> trả về false. Vậy luồng chính có thể trả về từ <code>WaitForJob</code>, trả về từ <code>DXTDecompress</code>, và hủy <code>jobState</code>, việc này thả tham chiếu cuối cùng tới đối tượng trên heap. Trong lúc đó worker thực thi dòng kế tiếp, <code>pPostCallback-&gt;RunPostJob()</code>, đọc <code>m_pImpl</code> qua con trỏ stack đã treo rồi đọc <code>m_pFollowUpJob</code> qua đối tượng đã giải phóng (<code>IJobManager.h:1288</code> và <code>:1412</code>). Cửa sổ chỉ rộng vài lệnh, và vùng nhớ cũ thường vẫn chứa một con trỏ job nối tiếp bằng null, nên lỗi hiếm khi lộ ra. Nhưng đó vẫn là use after free. Cách sửa rẻ: kiểm tra job nối tiếp, hoặc giữ một tham chiếu tới job state, trước lệnh CAS giảm bộ đếm.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: bên chờ thứ mười bảy</p>
+          <p>Mỗi luồng ở trong <code>Wait</code> sở hữu một trong 16 semaphore của bể cho tới khi trả về, kể cả khi rốt cuộc nó ngủ trên semaphore của người khác. <code>AllocateSemaphore</code> (<code>JobManager.cpp:1253</code>) lấy <code>m_JobManagerLock</code> rồi lặp <code>for (;;)</code> cho tới khi tìm được một ô không có chủ; chú thích viết “bình thường ta không bao giờ phải quay ở đây, nếu có, hãy tăng kích thước bể semaphore”. Chủ của một ô chỉ được xóa bởi <code>DeallocateSemaphore</code>, hàm cần cùng khóa đó. Vậy nếu 16 luồng đang chờ và một luồng thứ 17 bắt đầu chờ, luồng thứ 17 quay mãi trong khi giữ khóa; 16 luồng đang ngủ, khi được đánh thức, bị chặn ở khóa đó trong <code>DeallocateSemaphore</code>; và mọi luồng dựng job đều bị chặn trong <code>GetJobHandle</code> (§1.3.2). Điều này cần 17 bên chờ cùng lúc, khó xảy ra trên máy ngày nay nhưng không phải không thể khi có nhiều worker, luồng phụ và luồng engine cùng chờ một lúc.</p>
+        </div>
+      </div>
+
+      <h2 id="sleeping-workers"><span class="sec-num">1.5</span><span data-lang="en" class="lang-active ja-fallback">How idle workers sleep</span><span data-lang="vi">Worker rảnh ngủ như thế nào</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A worker that finds no job calls <code>m_rWorkSyncVar.Wait()</code>; a producer that adds a job calls <code>ReleaseAndSignal()</code>; a worker that takes a job calls <code>Aquire()</code> (sic). All three live in one small class shared by all workers of the thread backend:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một worker không tìm thấy job thì gọi <code>m_rWorkSyncVar.Wait()</code>; bên sản xuất thêm job thì gọi <code>ReleaseAndSignal()</code>; worker lấy được job thì gọi <code>Aquire()</code> (viết sai chính tả trong mã gốc). Cả ba nằm trong một lớp nhỏ dùng chung cho mọi worker của thread backend:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below
+// (CrySystem/JobManager/PCBackEnd/ThreadBackEnd.h)
+class CWorkStatusSyncVar
+{
+    CryConditionVariable m_hasWorkCnd;  // Notify = WakeAll...
+    CryMutexFast m_hasWorkLock;         // SRW lock
+    volatile int32 m_counter;           // jobs pushed - acquired
+    volatile int32 m_workIndicator;     // &gt; 0: "there may be work"
+};
+// thread_local per worker: tls_workerSpins</code></pre>
+<pre><code>        void Wait()
+        {
+            if (m_workIndicator &lt;= 0)
+            {
+                AUTO_LOCK_T(CryMutexFast, m_hasWorkLock);
+                {
+                    while (m_workIndicator &lt;= 0)
+                    {
+                        m_hasWorkCnd.Wait(m_hasWorkLock);
+                    }
+                }
+            }
+            else
+            {
+                // ...
+                if (tls_workerSpins++ &lt; 10) // Worker failed more
+                     // than 10 times to get work from the queue
+                {
+                    // Deep OS call (10k+ cycles on Win)
+                    // Allow switching to another thread
+                    CrySleep(0);
+                }
+                else
+                {
+                    // Yield ... (hyperthreading) ...
+                    CryMT::CryYieldThread();
+                }
+            }
+        }
+
+        void Aquire()
+        {
+            int count = CryInterlockedDecrement(&amp;m_counter);
+            // ...
+            if (count == 0)
+            {
+                AUTO_LOCK_T(CryMutexFast, m_hasWorkLock);
+                {
+                    --m_workIndicator;
+                }
+            }
+            // Reset spin counter as we just managed to grab work
+            // from the queue
+            tls_workerSpins = 0;
+        }
+
+        void ReleaseAndSignal()
+        {
+            int count = CryInterlockedIncrement(&amp;m_counter);
+            // ...
+            if (count == 1)
+            {
+                AUTO_LOCK_T(CryMutexFast, m_hasWorkLock);
+                {
+                    m_workIndicator++;
+                    // ...
+                    m_hasWorkCnd.Notify();
+                    // ...
+                }
+            }
+        }</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới
+// (CrySystem/JobManager/PCBackEnd/ThreadBackEnd.h)
+class CWorkStatusSyncVar
+{
+    CryConditionVariable m_hasWorkCnd;  // Notify = WakeAll...
+    CryMutexFast m_hasWorkLock;         // khóa SRW
+    volatile int32 m_counter;           // job đã đẩy - đã lấy
+    volatile int32 m_workIndicator;     // &gt; 0: "có thể có việc"
+};
+// thread_local cho mỗi worker: tls_workerSpins</code></pre>
+<pre><code>        void Wait()
+        {
+            if (m_workIndicator &lt;= 0)
+            {
+                AUTO_LOCK_T(CryMutexFast, m_hasWorkLock);
+                {
+                    while (m_workIndicator &lt;= 0)
+                    {
+                        m_hasWorkCnd.Wait(m_hasWorkLock);
+                    }
+                }
+            }
+            else
+            {
+                // ...
+                if (tls_workerSpins++ &lt; 10) // Worker đã thất bại
+                     // hơn 10 lần khi lấy việc từ hàng đợi
+                {
+                    // Lời gọi OS sâu (10k+ chu kỳ trên Win)
+                    // Cho phép chuyển sang luồng khác
+                    CrySleep(0);
+                }
+                else
+                {
+                    // Yield ... (hyperthreading) ...
+                    CryMT::CryYieldThread();
+                }
+            }
+        }
+
+        void Aquire()
+        {
+            int count = CryInterlockedDecrement(&amp;m_counter);
+            // ...
+            if (count == 0)
+            {
+                AUTO_LOCK_T(CryMutexFast, m_hasWorkLock);
+                {
+                    --m_workIndicator;
+                }
+            }
+            // Đặt lại bộ đếm quay vì vừa lấy được việc
+            // từ hàng đợi
+            tls_workerSpins = 0;
+        }
+
+        void ReleaseAndSignal()
+        {
+            int count = CryInterlockedIncrement(&amp;m_counter);
+            // ...
+            if (count == 1)
+            {
+                AUTO_LOCK_T(CryMutexFast, m_hasWorkLock);
+                {
+                    m_workIndicator++;
+                    // ...
+                    m_hasWorkCnd.Notify();
+                    // ...
+                }
+            }
+        }</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.15: A counter for the fast path, an indicator and a condition variable for the slow one (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.h:117</code>)</span><span data-lang="vi">Listing 1.15: Một bộ đếm cho đường nhanh, một chỉ báo và một condition variable cho đường chậm (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.h:117</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The idea is that the lock is touched only on transitions. <code>m_counter</code> is “jobs pushed minus jobs taken”, updated with one interlocked instruction. Only when it goes from 0 to 1 (the first job after a quiet period) does the producer take the lock, set the indicator and wake <em>all</em> sleeping workers; the comment explains that waking one would leave a single worker active when many jobs arrive at once. Only when it goes from 1 to 0 does a worker take the lock and lower the indicator. Workers sleep on the condition variable only while the indicator is zero. While it is positive but they still found nothing (another worker was quicker), they give up the CPU with <code>Sleep(0)</code> ten times, then with <code>SwitchToThread</code>.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a burst of three jobs</p>
+          <p>Start: <code>m_counter = 0</code>, <code>m_workIndicator = 0</code>, all workers asleep.</p>
+          <ul>
+            <li>Push 1: counter 0 → 1. <code>count == 1</code>: lock, indicator 0 → 1, wake all.</li>
+            <li>Push 2 and 3: counter 2, 3. No lock.</li>
+            <li>Workers A, B, C each take a job: counter 2, 1, 0. Only C sees <code>count == 0</code>: lock, indicator 1 → 0.</li>
+            <li>Worker D, also woken, found nothing: indicator is 0 again, so D goes back to sleep on the condition variable.</li>
+          </ul>
+          <p>Edge case: a worker may claim a job between the producer’s <code>SetReady</code> and its <code>ReleaseAndSignal</code>, so <code>Aquire</code> can run first: counter 0 → −1 (no lock), then the push brings it −1 → 0 (no lock). The pairs “0 → 1 on increment” and “1 → 0 on decrement” still match, which is the invariant the comments in the code insist on.</p>
+        </div>
+        <p>The comment on the spin counter says “Worker failed more than 10 times”, but the condition <code>tls_workerSpins++ &lt; 10</code> selects the <em>first</em> ten failures. The <code>JOB_SPIN_DURING_IDLE</code> variant above it carries the same comment on <code>tls_workerSpins++ &gt; 10</code> (<code>ThreadBackEnd.h:76</code>), so either the comment or the comparison here is inverted; the code does not say which was meant.</p>
+        <div class="callout">
+          <p class="callout-title">A small crack: one fallback job and the workers never sleep again</p>
+          <p>Recall the fallback path of §1.3.5: a worker that adds a job to a full priority queue puts it in a heap block on <code>gFallbackInfoBlocks</code> instead. The producer still calls <code>ReleaseAndSignal()</code> (<code>ThreadBackEnd.cpp:190</code>), so <code>m_counter</code> goes up by one. But the worker that later takes a fallback job (<code>ThreadBackEnd.cpp:299</code>) never calls <code>Aquire()</code>; only the queue path does (line 366). From then on, when all work is done, <code>m_counter</code> rests at 1 instead of 0, nothing ever brings it down through 0, and <code>m_workIndicator</code> stays at 1. <code>Wait()</code> then never reaches the condition variable: every idle worker loops forever between six failed pull attempts and a <code>Sleep(0)</code> or <code>SwitchToThread</code>. All workers keep their cores busy doing nothing, for the rest of the session. It needs a worker to launch a job while that priority has 4096 jobs queued, so it is rare, but one occurrence is enough.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">A small crack: a single-consumer queue with many consumers</p>
+          <p><code>gFallbackInfoBlocks</code> is an <code>UnboundMPSC</code>, an unbounded <em>multi-producer, single-consumer</em> queue (<code>concqueue.hpp:16</code>). Its <code>dequeue</code> (<code>concqueue-mpsc.hpp:72</code>) loads <code>_tail</code> and <code>tail-&gt;next</code>, copies the item, stores the new tail and deletes the old node, with no compare-and-swap, which is correct only if one thread dequeues. Yet every worker of the thread backend calls it at the top of every loop. When the queue is empty that is just two loads; when a fallback job is present, two workers that load the same tail before either stores it both get the same <code>SInfoBlock*</code>, both delete the old node, both run the job, both <code>delete</code> the block, and both call <code>SetStopped</code>. The blocking backend uses the same queue type correctly, because it has a single worker (§1.7).</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Ý tưởng là chỉ chạm vào khóa ở các lần chuyển trạng thái. <code>m_counter</code> là “số job đã đẩy trừ số job đã lấy”, cập nhật bằng một lệnh interlocked. Chỉ khi nó đi từ 0 lên 1 (job đầu tiên sau một quãng yên lặng) thì bên sản xuất mới lấy khóa, đặt chỉ báo và đánh thức <em>mọi</em> worker đang ngủ; chú thích giải thích rằng đánh thức một worker sẽ để lại chỉ một worker hoạt động khi nhiều job tới cùng lúc. Chỉ khi nó đi từ 1 về 0 thì một worker mới lấy khóa và hạ chỉ báo. Worker chỉ ngủ trên condition variable khi chỉ báo bằng 0. Khi chỉ báo dương mà chúng vẫn không tìm thấy gì (một worker khác nhanh hơn), chúng nhường CPU bằng <code>Sleep(0)</code> mười lần, rồi bằng <code>SwitchToThread</code>.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một đợt ba job</p>
+          <p>Khởi đầu: <code>m_counter = 0</code>, <code>m_workIndicator = 0</code>, mọi worker đang ngủ.</p>
+          <ul>
+            <li>Đẩy job 1: bộ đếm 0 → 1. <code>count == 1</code>: lấy khóa, chỉ báo 0 → 1, đánh thức tất cả.</li>
+            <li>Đẩy job 2 và 3: bộ đếm 2, 3. Không lấy khóa.</li>
+            <li>Các worker A, B, C mỗi worker lấy một job: bộ đếm 2, 1, 0. Chỉ C thấy <code>count == 0</code>: lấy khóa, chỉ báo 1 → 0.</li>
+            <li>Worker D, cũng bị đánh thức, không tìm thấy gì: chỉ báo lại bằng 0, nên D quay về ngủ trên condition variable.</li>
+          </ul>
+          <p>Trường hợp biên: một worker có thể giành được job giữa lúc bên sản xuất gọi <code>SetReady</code> và <code>ReleaseAndSignal</code>, nên <code>Aquire</code> có thể chạy trước: bộ đếm 0 → −1 (không khóa), rồi lần đẩy đưa nó −1 → 0 (không khóa). Các cặp “0 → 1 khi tăng” và “1 → 0 khi giảm” vẫn khớp nhau, đúng bất biến mà các chú thích trong mã nhấn mạnh.</p>
+        </div>
+        <p>Chú thích ở bộ đếm quay viết “Worker đã thất bại hơn 10 lần”, nhưng điều kiện <code>tls_workerSpins++ &lt; 10</code> chọn ra mười lần thất bại <em>đầu tiên</em>. Biến thể <code>JOB_SPIN_DURING_IDLE</code> phía trên có cùng chú thích đó trên <code>tls_workerSpins++ &gt; 10</code> (<code>ThreadBackEnd.h:76</code>), nên hoặc chú thích hoặc phép so sánh ở đây bị đảo; mã không cho biết ý định là cái nào.</p>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: một job dự phòng và worker không bao giờ ngủ nữa</p>
+          <p>Nhớ lại đường dự phòng ở §1.3.5: một worker thêm job vào một hàng đợi ưu tiên đã đầy sẽ đặt job vào một block trên heap trong <code>gFallbackInfoBlocks</code>. Bên sản xuất vẫn gọi <code>ReleaseAndSignal()</code> (<code>ThreadBackEnd.cpp:190</code>), nên <code>m_counter</code> tăng một. Nhưng worker nhận job dự phòng sau đó (<code>ThreadBackEnd.cpp:299</code>) không bao giờ gọi <code>Aquire()</code>; chỉ đường hàng đợi mới gọi (dòng 366). Từ đó trở đi, khi mọi việc đã xong, <code>m_counter</code> dừng ở 1 chứ không phải 0, không gì đưa nó đi xuống qua 0 nữa, và <code>m_workIndicator</code> nằm yên ở 1. <code>Wait()</code> khi đó không bao giờ tới condition variable: mọi worker rảnh lặp mãi giữa sáu lần thử lấy việc thất bại và một <code>Sleep(0)</code> hoặc <code>SwitchToThread</code>. Mọi worker giữ lõi CPU bận rộn mà không làm gì, cho tới hết phiên chạy. Nó cần một worker phóng job đúng lúc độ ưu tiên đó đang có 4096 job xếp hàng, nên hiếm, nhưng xảy ra một lần là đủ.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: hàng đợi một bên tiêu thụ nhưng có nhiều bên tiêu thụ</p>
+          <p><code>gFallbackInfoBlocks</code> là một <code>UnboundMPSC</code>, một hàng đợi không giới hạn <em>nhiều bên sản xuất, một bên tiêu thụ</em> (<code>concqueue.hpp:16</code>). Hàm <code>dequeue</code> của nó (<code>concqueue-mpsc.hpp:72</code>) đọc <code>_tail</code> và <code>tail-&gt;next</code>, sao chép phần tử, ghi đuôi mới và xóa nút cũ, không có compare-and-swap nào, nên chỉ đúng nếu một luồng duy nhất lấy ra. Vậy mà mọi worker của thread backend gọi nó ở đầu mỗi vòng lặp. Khi hàng đợi rỗng, đó chỉ là hai lần đọc; khi có một job dự phòng, hai worker cùng đọc một đuôi trước khi bên nào kịp ghi sẽ cùng nhận một <code>SInfoBlock*</code>, cùng xóa nút cũ, cùng chạy job, cùng <code>delete</code> block, và cùng gọi <code>SetStopped</code>. Blocking backend dùng cùng kiểu hàng đợi một cách đúng đắn, vì nó chỉ có một worker (§1.7).</p>
+        </div>
+      </div>
+
+      <h2 id="helpers"><span class="sec-num">1.6</span><span data-lang="en" class="lang-active ja-fallback">Helpers: lending a core while you wait</span><span data-lang="vi">Luồng phụ: cho mượn một lõi trong lúc chờ</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>§1.1.2 counted two extra workers, the <code>JobSystem_Helper_N</code> threads numbered after the regular workers. They run the same loop as the other workers (Listing 1.12), except that at the top of each iteration they park on their own condition variable while their <code>doWork</code> flag is false. Listing 1.13 showed who sets the flag: when the main thread or the render thread calls <code>WaitForJob</code> and <code>sys_job_system_worker_boost_enabled</code> is 1 (the default, <code>SystemInit.cpp:4908</code>), it calls <code>KickTempWorker()</code> before it sleeps and <code>StopTempWorker()</code> after it wakes.</p>
+        <p>The waiting thread does not run jobs itself; it lends its core to a helper. The worker count is <code>max(hardware threads − 2, 1)</code> (capped by <code>sys_job_system_max_worker</code>), and the code says why: “2 cores are reserved for main thread and render thread” (<code>ThreadBackEnd.cpp:50</code>). When one of those two blocks, its core would sit idle; the helper takes it. That link to the helpers is my reading, not a comment in the code, but the numbers line up. Figure 1.7 shows the exchange.</p>
+      </div>
+      <div data-lang="vi">
+        <p>§1.1.2 đã đếm hai worker thêm, các luồng phụ (helper) <code>JobSystem_Helper_N</code> được đánh số tiếp sau các worker thường. Chúng chạy cùng vòng lặp với các worker khác (Listing 1.12), chỉ khác là ở đầu mỗi vòng chúng đỗ lại trên condition variable riêng khi cờ <code>doWork</code> của chúng còn false. Listing 1.13 đã cho thấy ai đặt cờ: khi luồng chính hoặc luồng render gọi <code>WaitForJob</code> và <code>sys_job_system_worker_boost_enabled</code> bằng 1 (mặc định, <code>SystemInit.cpp:4908</code>), nó gọi <code>KickTempWorker()</code> trước khi ngủ và <code>StopTempWorker()</code> sau khi thức dậy.</p>
+        <p>Luồng đang chờ không tự chạy job; nó cho một luồng phụ mượn lõi của mình. Số worker là <code>max(số luồng phần cứng − 2, 1)</code> (bị chặn trên bởi <code>sys_job_system_max_worker</code>), và mã nói rõ lý do: “2 cores are reserved for main thread and render thread” (<code>ThreadBackEnd.cpp:50</code>). Khi một trong hai luồng đó bị chặn, lõi của nó sẽ nằm không; luồng phụ lấy lõi đó. Mối liên hệ với luồng phụ là cách tôi đọc, không phải một chú thích trong mã, nhưng các con số khớp nhau. Hình 1.7 cho thấy cuộc trao đổi.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 230" role="img" aria-label="A helper worker runs while the main thread waits">
+          <rect class="lane" x="110" y="24" width="560" height="44" rx="4"/>
+          <rect class="lane" x="110" y="84" width="560" height="44" rx="4"/>
+          <rect class="lane" x="110" y="144" width="560" height="44" rx="4"/>
+          <rect class="c-main" x="114" y="30" width="176" height="32" rx="4"/>
+          <rect class="c-warn" x="294" y="30" width="226" height="32" rx="4"/>
+          <rect class="c-main" x="524" y="30" width="142" height="32" rx="4"/>
+          <rect class="c-wrk" x="114" y="90" width="552" height="32" rx="4"/>
+          <rect class="c-off" x="114" y="150" width="176" height="32" rx="4"/>
+          <rect class="c-wrk" x="294" y="150" width="236" height="32" rx="4"/>
+          <rect class="c-off" x="534" y="150" width="132" height="32" rx="4"/>
+          <path class="ln dash" d="M292,16 V200"/>
+          <path class="ln dash" d="M522,16 V200"/>
+          <text class="t-mono t-s" x="292" y="214" text-anchor="middle">KickTempWorker</text>
+          <text class="t-mono t-s" x="522" y="214" text-anchor="middle">StopTempWorker</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b t-s" x="10" y="51">Main</text>
+            <text class="t-b t-s" x="10" y="111">Workers</text>
+            <text class="t-b t-s" x="10" y="171">Helper</text>
+            <text class="t-s" x="200" y="51" text-anchor="middle">launches 256 jobs</text>
+            <text class="t-s" x="407" y="51" text-anchor="middle">WaitForJob: asleep</text>
+            <text class="t-s" x="595" y="51" text-anchor="middle">continues</text>
+            <text class="t-s" x="390" y="111" text-anchor="middle">hw − 2 workers take jobs</text>
+            <text class="t-s t-muted" x="200" y="171" text-anchor="middle">parked</text>
+            <text class="t-s" x="412" y="171" text-anchor="middle">takes jobs on the free core</text>
+            <text class="t-s t-muted" x="600" y="171" text-anchor="middle">parks after its job</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="10" y="51">Chính</text>
+            <text class="t-b t-s" x="10" y="111">Worker</text>
+            <text class="t-b t-s" x="10" y="171">Luồng phụ</text>
+            <text class="t-s" x="200" y="51" text-anchor="middle">phóng 256 job</text>
+            <text class="t-s" x="407" y="51" text-anchor="middle">WaitForJob: đang ngủ</text>
+            <text class="t-s" x="595" y="51" text-anchor="middle">chạy tiếp</text>
+            <text class="t-s" x="390" y="111" text-anchor="middle">hw − 2 worker nhận job</text>
+            <text class="t-s t-muted" x="200" y="171" text-anchor="middle">đang đỗ</text>
+            <text class="t-s" x="412" y="171" text-anchor="middle">nhận job trên lõi trống</text>
+            <text class="t-s t-muted" x="600" y="171" text-anchor="middle">đỗ lại sau job</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.7: While the main thread sleeps (red), a helper (green) takes jobs on the core it left free. The helper stops at the top of its loop, so it finishes its current job first.</span><span data-lang="vi">Hình 1.7: Trong lúc luồng chính ngủ (đỏ), một luồng phụ (xanh lá) nhận job trên lõi mà luồng chính để trống. Luồng phụ dừng ở đầu vòng lặp, nên nó làm xong job đang làm trước đã.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two details. First, the helper takes <em>any</em> job from the shared queue, not necessarily one of those the main thread is waiting for; it adds capacity, not priority. Second, <code>StopTempWorker</code> (<code>ThreadBackEnd.cpp:493</code>) only clears <code>doWork</code>; it does not wake the helper. A helper that is asleep inside <code>m_rWorkSyncVar.Wait()</code> stays there until the next job arrives; then the loop restarts (<code>ThreadBackEnd.cpp:378</code>), sees <code>doWork</code> cleared and parks without taking the job. And both functions pick the first helper that matches, so if the main and render threads wait at the same time, each kicks one helper, and the first to finish may stop the other’s. With two helpers and two such threads, that is harmless.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hai chi tiết. Thứ nhất, luồng phụ nhận <em>bất kỳ</em> job nào trong hàng đợi chung, không nhất thiết là job mà luồng chính đang chờ; nó tăng năng lực, không tăng độ ưu tiên. Thứ hai, <code>StopTempWorker</code> (<code>ThreadBackEnd.cpp:493</code>) chỉ xóa <code>doWork</code>; nó không đánh thức luồng phụ. Một luồng phụ đang ngủ trong <code>m_rWorkSyncVar.Wait()</code> sẽ ở yên đó cho tới khi job tiếp theo tới; khi đó vòng lặp bắt đầu lại (<code>ThreadBackEnd.cpp:378</code>), thấy <code>doWork</code> đã bị xóa và đỗ lại mà không nhận job. Và cả hai hàm đều chọn luồng phụ đầu tiên phù hợp, nên nếu luồng chính và luồng render chờ cùng lúc, mỗi luồng gọi dậy một luồng phụ, và luồng xong trước có thể dừng luồng phụ của luồng kia. Với hai luồng phụ và hai luồng như vậy, điều đó vô hại.</p>
+      </div>
+
+      <h2 id="blocking-backend"><span class="sec-num">1.7</span><span data-lang="en" class="lang-active ja-fallback">The blocking backend: one thread for jobs that may block</span><span data-lang="vi">Blocking backend: một luồng cho các job có thể bị chặn</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A job that waits on I/O, a lock or another job would steal a worker from everybody. CRYENGINE lets the caller mark such a job with <code>SetBlocking()</code>, and <code>CJobManager::AddJob</code> then sends it to a separate backend (Listing 1.10). The whole engine has six call sites: the occlusion cull thread (<code>CCullThread.cpp:310</code>), three in the merged-mesh renderer (<code>MergedMeshRenderNode.cpp:1719</code>, <code>:1824</code>, <code>:1858</code>), delayed plane breaking (<code>DelayedPlaneBreak.cpp:21</code>) and one in <code>RenderMesh.cpp:5354</code>.</p>
+        <p>The backend is a smaller copy of the thread backend with three differences:</p>
+        <ul>
+          <li><strong>One worker.</strong> <code>CJobManager::Init</code> calls <code>m_pBlockingBackEnd-&gt;Init(1)</code> (<code>JobManager.cpp:574</code>), so there is exactly one thread, <code>JobSystem_Worker_0 (Blocking)</code>, whatever the CPU.</li>
+          <li><strong>Smaller queues.</strong> 512 slots per priority, 1 MiB in all (§1.3.4).</li>
+          <li><strong>A real counting semaphore.</strong> The worker begins every iteration with <code>m_rSemaphore.Acquire()</code> on a <code>CryFastSemaphore</code> created with a maximum of 2048 (<code>BlockingBackEnd.cpp:26</code>), and <code>AddJob</code> ends with <code>m_Semaphore.Release()</code>. One release per job, one acquire per job, fallback or not, so the count cannot drift. The fast semaphore keeps an interlocked counter and touches a kernel semaphore only when the count goes negative (<code>CryThreadImpl_win32.h:331</code>).</li>
+        </ul>
+        <p>The single worker is also why the shared fallback queue type is safe here. And since “blocking” jobs queue behind one another on one thread, a long one delays all the others: mark jobs blocking only when they really are.</p>
+        <p>One leftover: <code>CBlockingBackEnd</code> receives <code>m_pRegularWorkerFallbacks</code>, an array of <code>LogicalCPUCount − 1</code> pointers that the job manager allocates, but no code ever reads it, and the functions <code>AddBlockingFallbackJob</code>, <code>DoWork</code> and <code>DoWorkProducerConsumerQueue</code> are declared and never defined. They look like the remains of an older fallback design.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một job chờ I/O, chờ khóa hoặc chờ job khác sẽ cướp một worker của mọi người. CRYENGINE cho bên gọi đánh dấu những job như vậy bằng <code>SetBlocking()</code>, và <code>CJobManager::AddJob</code> khi đó gửi chúng tới một backend riêng (Listing 1.10). Toàn engine có sáu chỗ gọi: luồng cull che khuất (<code>CCullThread.cpp:310</code>), ba chỗ trong renderer merged mesh (<code>MergedMeshRenderNode.cpp:1719</code>, <code>:1824</code>, <code>:1858</code>), phần phá vỡ mặt phẳng trì hoãn (<code>DelayedPlaneBreak.cpp:21</code>) và một chỗ trong <code>RenderMesh.cpp:5354</code>.</p>
+        <p>Backend này là bản thu nhỏ của thread backend, với ba khác biệt:</p>
+        <ul>
+          <li><strong>Một worker.</strong> <code>CJobManager::Init</code> gọi <code>m_pBlockingBackEnd-&gt;Init(1)</code> (<code>JobManager.cpp:574</code>), nên có đúng một luồng, <code>JobSystem_Worker_0 (Blocking)</code>, bất kể CPU nào.</li>
+          <li><strong>Hàng đợi nhỏ hơn.</strong> 512 ô mỗi độ ưu tiên, tổng cộng 1 MiB (§1.3.4).</li>
+          <li><strong>Một semaphore đếm thật sự.</strong> Worker bắt đầu mỗi vòng bằng <code>m_rSemaphore.Acquire()</code> trên một <code>CryFastSemaphore</code> tạo với giá trị tối đa 2048 (<code>BlockingBackEnd.cpp:26</code>), và <code>AddJob</code> kết thúc bằng <code>m_Semaphore.Release()</code>. Mỗi job một lần nhả, mỗi job một lần lấy, dù có dự phòng hay không, nên số đếm không thể trôi. Semaphore nhanh này giữ một bộ đếm interlocked và chỉ chạm tới semaphore của kernel khi số đếm âm (<code>CryThreadImpl_win32.h:331</code>).</li>
+        </ul>
+        <p>Chỉ có một worker cũng là lý do kiểu hàng đợi dự phòng dùng chung an toàn ở đây. Và vì các job “blocking” xếp hàng sau nhau trên một luồng, một job dài sẽ làm chậm mọi job khác: chỉ đánh dấu blocking cho job thực sự bị chặn.</p>
+        <p>Một phần sót lại: <code>CBlockingBackEnd</code> nhận <code>m_pRegularWorkerFallbacks</code>, một mảng <code>LogicalCPUCount − 1</code> con trỏ do job manager cấp phát, nhưng không đoạn mã nào đọc nó, và các hàm <code>AddBlockingFallbackJob</code>, <code>DoWork</code>, <code>DoWorkProducerConsumerQueue</code> được khai báo mà không bao giờ được định nghĩa. Trông chúng như dấu vết của một thiết kế dự phòng cũ hơn.</p>
+      </div>
+
+      <h2 id="physics-thread"><span class="sec-num">1.8</span><span data-lang="en" class="lang-active ja-fallback">The physics thread: asked, rarely waited for</span><span data-lang="vi">Luồng vật lý: được nhờ, hiếm khi bị chờ</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Physics has its own thread, named <code>Physics</code>, created when <code>sys_physics_enable_MT</code> is 1 (the default unless <code>EXCLUDE_PHYSICS_THREAD</code> is defined) and the process is not a dedicated server (<code>System.cpp:2016</code>); the update must also not be in UI-framework mode or loading (<code>System.cpp:2012</code>). Its protocol is the loosest in the engine: every frame the main thread adds the frame time to a “requested step” and moves on.</p>
+        <div class="fn-card">
+          <p class="fn-sig">int CPhysicsThreadTask::RequestStep(float dt)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CrySystem/System.cpp</code><br><b>Thread:</b> main<br><b>Called by:</b> <code>CSystem::Update</code>, once per frame unless the game is paused or the update ignores physics (<code>System.cpp:2149</code>).</p>
+          <dl>
+            <dt>dt</dt><dd>The frame time in seconds.</dd>
+            <dt>returns</dt><dd><code>m_bProcessing</code>: 1 if the physics thread is in the middle of a step, which the caller records as lag.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Vật lý có luồng riêng, tên <code>Physics</code>, được tạo khi <code>sys_physics_enable_MT</code> bằng 1 (mặc định, trừ khi định nghĩa <code>EXCLUDE_PHYSICS_THREAD</code>) và tiến trình không phải server chuyên dụng (<code>System.cpp:2016</code>); lần cập nhật cũng phải không ở chế độ UI framework và không đang tải (<code>System.cpp:2012</code>). Giao thức của nó lỏng nhất trong engine: mỗi khung hình luồng chính cộng thời gian khung vào một “bước được yêu cầu” rồi đi tiếp.</p>
+        <div class="fn-card">
+          <p class="fn-sig">int CPhysicsThreadTask::RequestStep(float dt)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CrySystem/System.cpp</code><br><b>Luồng:</b> luồng chính<br><b>Được gọi bởi:</b> <code>CSystem::Update</code>, mỗi khung hình một lần trừ khi game tạm dừng hoặc lần cập nhật bỏ qua vật lý (<code>System.cpp:2149</code>).</p>
+          <dl>
+            <dt>dt</dt><dd>Thời gian khung hình, tính bằng giây.</dd>
+            <dt>trả về</dt><dd><code>m_bProcessing</code>: 1 nếu luồng vật lý đang ở giữa một bước, bên gọi ghi nhận đó là độ trễ.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (CrySystem/System.cpp:1252)
+class CPhysicsThreadTask : public IPhysicsThreadTask
+{
+    volatile int    m_bIsActive;
+    volatile float  m_stepRequested;
+    volatile int    m_bProcessing;
+    volatile int    m_doZeroStep;
+    CryEvent        m_FrameEvent;
+    CryEvent        m_FrameDone;
+    // ...
+};</code></pre>
+<pre><code>    // main thread
+    int RequestStep(float dt)
+    {
+        if (m_bIsActive &amp;&amp; dt &gt; FLT_EPSILON)
+        {
+            m_stepRequested += dt;
+            m_stepRequested = min((float)m_stepRequested,
+                10.f * gEnv-&gt;pPhysicalWorld-&gt;GetPhysVars()
+                    -&gt;maxWorldStep);
+            if (dt &lt;= 0.0f)
+                m_doZeroStep = 1;
+            m_FrameEvent.Set();
+        }
+        return m_bProcessing;
+    }
+
+    // physics thread, inside ThreadEntry()
+        m_FrameEvent.Wait(); // Wait until new frame
+        // ...
+        while ((step = m_stepRequested) &gt; 0 || m_doZeroStep)
+        {
+            stepped = true;
+            m_stepRequested = 0;
+            m_bProcessing = 1;
+            m_doZeroStep = 0;
+            // ... slow-down factor if steps take too long
+            step = min(step, pVars-&gt;maxWorldStep);
+            // ...
+            gEnv-&gt;pPhysicalWorld-&gt;TimeStep(step);
+            // ...
+            m_bProcessing = 0;
+        }
+        if (!stepped) CrySleep(0);
+        m_FrameDone.Set();</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (CrySystem/System.cpp:1252)
+class CPhysicsThreadTask : public IPhysicsThreadTask
+{
+    volatile int    m_bIsActive;
+    volatile float  m_stepRequested;
+    volatile int    m_bProcessing;
+    volatile int    m_doZeroStep;
+    CryEvent        m_FrameEvent;
+    CryEvent        m_FrameDone;
+    // ...
+};</code></pre>
+<pre><code>    // luồng chính
+    int RequestStep(float dt)
+    {
+        if (m_bIsActive &amp;&amp; dt &gt; FLT_EPSILON)
+        {
+            m_stepRequested += dt;
+            m_stepRequested = min((float)m_stepRequested,
+                10.f * gEnv-&gt;pPhysicalWorld-&gt;GetPhysVars()
+                    -&gt;maxWorldStep);
+            if (dt &lt;= 0.0f)
+                m_doZeroStep = 1;
+            m_FrameEvent.Set();
+        }
+        return m_bProcessing;
+    }
+
+    // luồng vật lý, bên trong ThreadEntry()
+        m_FrameEvent.Wait(); // Chờ tới khung hình mới
+        // ...
+        while ((step = m_stepRequested) &gt; 0 || m_doZeroStep)
+        {
+            stepped = true;
+            m_stepRequested = 0;
+            m_bProcessing = 1;
+            m_doZeroStep = 0;
+            // ... hệ số làm chậm nếu các bước tốn quá lâu
+            step = min(step, pVars-&gt;maxWorldStep);
+            // ...
+            gEnv-&gt;pPhysicalWorld-&gt;TimeStep(step);
+            // ...
+            m_bProcessing = 0;
+        }
+        if (!stepped) CrySleep(0);
+        m_FrameDone.Set();</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.16: The main thread adds time; the physics thread takes all of it (<code>CrySystem/System.cpp:1212</code> and <code>:1117</code>)</span><span data-lang="vi">Listing 1.16: Luồng chính cộng thêm thời gian; luồng vật lý lấy hết (<code>CrySystem/System.cpp:1212</code> và <code>:1117</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>In normal play the main thread does not wait for physics. The exceptions: <code>Pause()</code> spins until the current step ends (<code>System.cpp:1196</code>), and <code>CSystem::Update</code> calls it whenever the game is paused or the update ignores physics (<code>System.cpp:2157</code>), as does <code>SetThreadState</code>; shutdown joins the thread; and, when <code>bForceSyncPhysics</code> is set (cvar <code>p_force_sync</code>, default 0), <code>EnsureStepDone</code> waits on <code>m_FrameDone</code> (<code>System.cpp:1958</code>). Game code reads physics results that may be one step old, which is the price of not blocking. Two more consequences follow from the loop: time beyond <code>maxWorldStep</code> (0.2 s by default, <code>physicalworld.cpp:189</code>) is simply dropped, because the request is zeroed before the step is clamped; and the request itself is capped at ten times that, 2 s.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a dropped frame of time</p>
+          <p><code>m_stepRequested</code> is 0.016 s (one frame’s worth) and both threads touch it at once:</p>
+          <ul>
+            <li>Physics reads <code>step = 0.016</code>.</li>
+            <li>Main reads 0.016 and computes <code>0.016 + 0.017 = 0.033</code>.</li>
+            <li>Main writes 0.033. Physics writes 0. <strong>Result:</strong> physics steps 0.016 s, and the 0.017 s of the new frame is lost.</li>
+            <li>Swap the two writes (physics writes 0, then main writes 0.033) and physics steps 0.016 s now and 0.033 s next time: the old 0.016 s is simulated <strong>twice</strong>.</li>
+          </ul>
+          <p>Edge case: the line <code>if (dt &lt;= 0.0f) m_doZeroStep = 1;</code> sits inside <code>if (dt &gt; FLT_EPSILON)</code>, so it can never run, and no other code sets <code>m_doZeroStep</code>: the zero-step path is dead.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">A small crack</p>
+          <p><code>m_stepRequested += dt</code> on the main thread and <code>step = m_stepRequested; m_stepRequested = 0;</code> on the physics thread are two unsynchronised read-modify-write sequences on one <code>volatile float</code>. <code>volatile</code> stops the compiler from caching the value; it does not make <code>+=</code> atomic. The worked example above shows both outcomes. A lost update drops one frame’s time; a duplicate re-simulates whatever was pending, up to <code>maxWorldStep</code> (0.2 s) when physics lags. The main side is itself two separate writes (<code>+=</code>, then <code>= min(…)</code>, <code>System.cpp:1216-1217</code>), which allows a third interleaving. It is rare enough that nobody notices; an atomic exchange on the physics side and a CAS loop on the main side would close it.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Trong lúc chơi bình thường, luồng chính không chờ vật lý. Ngoại lệ: <code>Pause()</code> quay vòng tới khi bước hiện tại xong (<code>System.cpp:1196</code>), và <code>CSystem::Update</code> gọi nó mỗi khi game tạm dừng hoặc lần cập nhật bỏ qua vật lý (<code>System.cpp:2157</code>), <code>SetThreadState</code> cũng vậy; lúc tắt, luồng bị join; và khi <code>bForceSyncPhysics</code> được bật (cvar <code>p_force_sync</code>, mặc định 0), <code>EnsureStepDone</code> chờ trên <code>m_FrameDone</code> (<code>System.cpp:1958</code>). Mã game đọc kết quả vật lý có thể cũ một bước, đó là cái giá của việc không chặn. Vòng lặp còn kéo theo hai hệ quả: thời gian vượt quá <code>maxWorldStep</code> (mặc định 0,2 s, <code>physicalworld.cpp:189</code>) bị bỏ đi luôn, vì yêu cầu bị đặt về 0 trước khi bước bị kẹp lại; và bản thân yêu cầu bị chặn trên ở mười lần con số đó, tức 2 s.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một khung hình thời gian bị rơi mất</p>
+          <p><code>m_stepRequested</code> đang là 0,016 s (giá trị của một khung hình) và cả hai luồng cùng chạm vào nó:</p>
+          <ul>
+            <li>Luồng vật lý đọc <code>step = 0.016</code>.</li>
+            <li>Luồng chính đọc 0,016 và tính <code>0.016 + 0.017 = 0.033</code>.</li>
+            <li>Luồng chính ghi 0,033. Luồng vật lý ghi 0. <strong>Kết quả:</strong> vật lý bước 0,016 s, và 0,017 s của khung mới bị mất.</li>
+            <li>Đảo thứ tự hai lần ghi (vật lý ghi 0, rồi luồng chính ghi 0,033) thì vật lý bước 0,016 s bây giờ và 0,033 s lần sau: 0,016 s cũ được mô phỏng <strong>hai lần</strong>.</li>
+          </ul>
+          <p>Trường hợp biên: dòng <code>if (dt &lt;= 0.0f) m_doZeroStep = 1;</code> nằm bên trong <code>if (dt &gt; FLT_EPSILON)</code>, nên không bao giờ chạy được, và không đoạn mã nào khác đặt <code>m_doZeroStep</code>: đường bước 0 là mã chết.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ</p>
+          <p><code>m_stepRequested += dt</code> trên luồng chính và <code>step = m_stepRequested; m_stepRequested = 0;</code> trên luồng vật lý là hai chuỗi đọc-sửa-ghi không đồng bộ trên cùng một <code>volatile float</code>. <code>volatile</code> ngăn trình biên dịch giữ giá trị trong thanh ghi; nó không làm <code>+=</code> thành nguyên tử. Ví dụ cụ thể ở trên cho thấy cả hai kết cục. Lần cập nhật bị mất làm rơi thời gian của một khung hình; lần mô phỏng trùng thì chạy lại toàn bộ phần đang chờ, tới <code>maxWorldStep</code> (0,2 s) khi vật lý bị trễ. Bản thân phía luồng chính là hai lần ghi riêng (<code>+=</code>, rồi <code>= min(…)</code>, <code>System.cpp:1216-1217</code>), cho phép một kiểu xen kẽ thứ ba. Nó hiếm đến mức không ai để ý; một lệnh exchange nguyên tử phía vật lý và một vòng CAS phía luồng chính sẽ bịt nó lại.</p>
+        </div>
+      </div>
+
+      <h2 id="threads-by-name"><span class="sec-num">1.9</span><span data-lang="en" class="lang-active ja-fallback">Spawning threads by name</span><span data-lang="vi">Tạo luồng theo tên</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Every engine thread in this chapter is created the same way: an object implementing <code>IThread</code> is handed to <code>gEnv-&gt;pThreadManager-&gt;SpawnThread(task, name)</code>. The thread manager looks the name up in the thread configuration (§1.1.4), creates the OS thread with the configured stack size, and the new thread applies its own affinity, priority and name before it calls <code>ThreadEntry()</code> (<code>SystemThreading.cpp:160</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">bool CThreadManager::SpawnThreadImpl(IThread* pThreadTask, const char* sThreadName)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CrySystem/SystemThreading.cpp</code><br><b>Thread:</b> the spawning thread<br><b>Called by:</b> <code>SpawnThread</code>, after formatting the name, e.g. <code>"JobSystem_Worker_%u"</code>.</p>
+          <dl>
+            <dt>pThreadTask</dt><dd>The object whose <code>ThreadEntry()</code> the new thread runs; also the key of the manager’s thread map.</dd>
+            <dt>sThreadName</dt><dd>The final name, used both for the config lookup and as the OS thread name.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Mọi luồng engine trong chương này được tạo theo cùng một cách: một đối tượng cài đặt <code>IThread</code> được trao cho <code>gEnv-&gt;pThreadManager-&gt;SpawnThread(task, name)</code>. Trình quản lý luồng tra tên đó trong cấu hình luồng (§1.1.4), tạo luồng OS với kích thước stack đã cấu hình, và luồng mới tự áp affinity, độ ưu tiên và tên của nó trước khi gọi <code>ThreadEntry()</code> (<code>SystemThreading.cpp:160</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">bool CThreadManager::SpawnThreadImpl(IThread* pThreadTask, const char* sThreadName)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CrySystem/SystemThreading.cpp</code><br><b>Luồng:</b> luồng đi tạo luồng mới<br><b>Được gọi bởi:</b> <code>SpawnThread</code>, sau khi định dạng tên, ví dụ <code>"JobSystem_Worker_%u"</code>.</p>
+          <dl>
+            <dt>pThreadTask</dt><dd>Đối tượng có <code>ThreadEntry()</code> mà luồng mới sẽ chạy; đồng thời là khóa trong bảng luồng của trình quản lý.</dd>
+            <dt>sThreadName</dt><dd>Tên cuối cùng, dùng cho cả việc tra cấu hình lẫn làm tên luồng OS.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (CrySystem/SystemThreading.cpp:133)
+typedef std::map&lt;IThread*, _smart_ptr&lt;SThreadMetaData&gt;&gt;
+    SpawnedThreadMap;
+SpawnedThreadMap m_spawnedThreads;   // guarded by
+CryCriticalSection m_spawnedThreadsLock;</code></pre>
+<pre><code>    // Init thread meta data
+    SThreadMetaData* pThreadMetaData = new SThreadMetaData();
+    // ...
+    // Add thread to map
+    {
+        AUTO_LOCK(m_spawnedThreadsLock);
+        // ... refuse duplicates
+        m_spawnedThreads.insert(
+            ThreadMapPair(pThreadTask, pThreadMetaData));
+    }
+    // ... look up config, build creation desc with stack size
+
+    // Spawn new thread
+    pThreadMetaData-&gt;m_isRunning = CryThreadUtil::CryCreateThread(
+        &amp;(pThreadMetaData-&gt;m_threadHandle), desc);
+    // ...</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (CrySystem/SystemThreading.cpp:133)
+typedef std::map&lt;IThread*, _smart_ptr&lt;SThreadMetaData&gt;&gt;
+    SpawnedThreadMap;
+SpawnedThreadMap m_spawnedThreads;   // được bảo vệ bởi
+CryCriticalSection m_spawnedThreadsLock;</code></pre>
+<pre><code>    // Khởi tạo metadata của luồng
+    SThreadMetaData* pThreadMetaData = new SThreadMetaData();
+    // ...
+    // Thêm luồng vào bảng
+    {
+        AUTO_LOCK(m_spawnedThreadsLock);
+        // ... từ chối tên trùng
+        m_spawnedThreads.insert(
+            ThreadMapPair(pThreadTask, pThreadMetaData));
+    }
+    // ... tra cấu hình, dựng mô tả tạo luồng với kích thước stack
+
+    // Tạo luồng mới
+    pThreadMetaData-&gt;m_isRunning = CryThreadUtil::CryCreateThread(
+        &amp;(pThreadMetaData-&gt;m_threadHandle), desc);
+    // ...</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.17: The spawner writes into the metadata after the thread is already running (<code>CrySystem/SystemThreading.cpp:405</code>)</span><span data-lang="vi">Listing 1.17: Bên tạo luồng ghi vào metadata sau khi luồng đã chạy (<code>CrySystem/SystemThreading.cpp:405</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="callout">
+          <p class="callout-title">A small crack: the last write after the thread is gone</p>
+          <p>On Windows, <code>CryCreateThread</code> creates the thread suspended, stores the handle, resumes it, logs a line and only then returns <code>true</code> (<code>CryThreadUtil_win32.h:192</code>). The map holds the only <code>_smart_ptr</code> to the metadata. If the new thread’s <code>ThreadEntry()</code> returns quickly, its exit path sets <code>m_isRunning = false</code> and calls <code>UnregisterThread</code>, which erases the map entry and so deletes the metadata (<code>SystemThreading.cpp:224</code> and <code>:287</code>). The spawner then performs the assignment in Listing 1.17 into freed memory. Long-lived threads like the workers never hit this; a thread that does almost nothing could.</p>
+        </div>
+        <p>The configuration lookup has its own surprise. <code>GetThreadConfigImpl</code> (<code>ThreadConfigManager.cpp:49</code>) first tries an exact name, then walks the wildcard entries <em>in map order</em> and takes the first that matches. The map is a <code>std::map</code> keyed by the pattern string and ordered by <code>strcmp</code>, and <code>*</code> matches zero or more characters (<code>StringUtils.h:148</code>). The PC configuration contains:</p>
+      </div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: lần ghi cuối sau khi luồng đã đi</p>
+          <p>Trên Windows, <code>CryCreateThread</code> tạo luồng ở trạng thái treo, lưu handle, cho nó chạy tiếp, ghi một dòng log rồi mới trả về <code>true</code> (<code>CryThreadUtil_win32.h:192</code>). Bảng luồng giữ <code>_smart_ptr</code> duy nhất tới metadata. Nếu <code>ThreadEntry()</code> của luồng mới trả về nhanh, đường thoát của nó đặt <code>m_isRunning = false</code> rồi gọi <code>UnregisterThread</code>, hàm xóa mục khỏi bảng và vì vậy xóa luôn metadata (<code>SystemThreading.cpp:224</code> và <code>:287</code>). Bên tạo luồng sau đó thực hiện phép gán trong Listing 1.17 vào vùng nhớ đã giải phóng. Các luồng sống lâu như worker không bao giờ gặp chuyện này; một luồng gần như không làm gì thì có thể.</p>
+        </div>
+        <p>Việc tra cấu hình cũng có bất ngờ riêng. <code>GetThreadConfigImpl</code> (<code>ThreadConfigManager.cpp:49</code>) thử tên chính xác trước, rồi duyệt các mục wildcard <em>theo thứ tự của map</em> và lấy mục đầu tiên khớp. Map này là một <code>std::map</code> có khóa là chuỗi mẫu và sắp xếp bằng <code>strcmp</code>, còn <code>*</code> khớp với không hoặc nhiều ký tự (<code>StringUtils.h:148</code>). Cấu hình PC chứa:</p>
+      </div>
+      <figure>
+<pre><code>&lt;Platform name="PC_Common"&gt;
+  &lt;ThreadDefault Affinity="-1" Priority="Normal" StackSizeKB="64"/&gt;
+  &lt;!-- ... --&gt;
+  &lt;Thread name ="JobSystem_Worker_* (Blocking)" StackSizeKB="64"/&gt;
+  &lt;Thread name ="JobSystem_Worker_*" StackSizeKB="256"/&gt;</code></pre>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.18: Two wildcard entries for the workers (<code>Engine/Config/engine_core.thread_config:290</code>, indentation reduced)</span><span data-lang="vi">Listing 1.18: Hai mục wildcard cho các worker (<code>Engine/Config/engine_core.thread_config:290</code>, thụt lề được rút gọn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: which entry does the blocking worker get?</p>
+          <ul>
+            <li>The thread’s name is <code>JobSystem_Worker_0 (Blocking)</code>; no exact entry exists.</li>
+            <li>Map order: the two keys share the prefix <code>JobSystem_Worker_*</code>, and the shorter one ends there, so <code>"JobSystem_Worker_*"</code> &lt; <code>"JobSystem_Worker_* (Blocking)"</code>. It is tried first.</li>
+            <li>Does <code>JobSystem_Worker_*</code> match? The <code>*</code> absorbs <code>0 (Blocking)</code>: yes.</li>
+            <li>Result: the blocking worker gets a <strong>256 KB</strong> stack, not the 64 KB its own entry asks for. The more specific entry can never match anything.</li>
+          </ul>
+          <p>The effect is harmless (192 KB more stack), but it shows a rule worth remembering: “first match wins” plus a container sorted for a different reason means the order you see in the file is not the order that is used. The Linux and Android blocks have the same two lines.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: worker blocking nhận mục nào?</p>
+          <ul>
+            <li>Tên luồng là <code>JobSystem_Worker_0 (Blocking)</code>; không có mục chính xác nào.</li>
+            <li>Thứ tự trong map: hai khóa có chung tiền tố <code>JobSystem_Worker_*</code>, và khóa ngắn hơn kết thúc ở đó, nên <code>"JobSystem_Worker_*"</code> &lt; <code>"JobSystem_Worker_* (Blocking)"</code>. Nó được thử trước.</li>
+            <li><code>JobSystem_Worker_*</code> có khớp không? Dấu <code>*</code> nuốt <code>0 (Blocking)</code>: có.</li>
+            <li>Kết quả: worker blocking nhận stack <strong>256 KB</strong>, không phải 64 KB như mục riêng của nó yêu cầu. Mục cụ thể hơn không bao giờ khớp được với cái gì.</li>
+          </ul>
+          <p>Hậu quả vô hại (thêm 192 KB stack), nhưng nó cho thấy một quy tắc đáng nhớ: “khớp đầu tiên thắng” cộng với một container được sắp xếp vì lý do khác nghĩa là thứ tự bạn thấy trong tệp không phải thứ tự được dùng. Các khối Linux và Android có đúng hai dòng như vậy.</p>
+        </div>
+      </div>
+
+      <h2 id="takeaways"><span class="sec-num">1.10</span><span data-lang="en" class="lang-active ja-fallback">What to take home</span><span data-lang="vi">Những gì nên mang về</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Step back and look at the whole. CRYENGINE runs a frame on three kinds of thread: one main thread that decides, one render thread that talks to the GPU a frame behind, and a pool of workers that take small, copyable jobs from a fixed ring of slots. Physics drifts alongside on its own. If you are building an engine, these are the ideas I would keep:</p>
+        <ul>
+          <li><strong>Rules beat locks.</strong> The render command buffer has no lock because only the main thread may write it, and an assert says so. Decide who may touch each piece of data, and you need far fewer mutexes.</li>
+          <li><strong>Bound the distance between threads.</strong> Two buffers mean the main thread is at most one frame ahead. That number fixes the latency and the memory; choose it on purpose.</li>
+          <li><strong>Make jobs plain bytes.</strong> A function pointer plus a <code>memcpy</code>-able parameter block can go anywhere: into a ring, onto the heap, or straight into a call when the job system is off. A global switch that runs every job inline is the best debugging tool a job system can offer.</li>
+          <li><strong>Publish in two phases.</strong> Reserve, fill, fence, flag. Hold a slot only for the time of a copy, never for the time of a job.</li>
+          <li><strong>Pack state that changes together into one word.</strong> Counter plus sleeper handle in 32 bits lets one CAS do the work of a lock. But then read nothing through a pointer after the CAS that may let the owner go.</li>
+          <li><strong>Never let a worker wait on a worker.</strong> The DXT code runs inline on workers, the queue refuses to block a worker, and the blocking backend keeps waiting jobs off the pool. When the main or render thread must wait, lend its core to a helper.</li>
+          <li><strong>Count every path.</strong> The fallback queue and the sleeping counter both work, alone. The bug lives where the rare path forgets to do what the common one does. Write the invariant down, then check every path against it.</li>
+          <li><strong>Check what a name promises.</strong> A “single consumer” queue with up to ten consumers (eight workers plus two helpers), a “once per job” lock taken 256 times per texture, a cache-line flush that compiles to nothing: comments and type names are claims, and the code decides whether they hold.</li>
+        </ul>
+        <p>Back to the print shop. The editors never wait at the press: they put pages at the top of the stairs and walk away. When they need a hundred proofs at once they pin them to the rack, and if they must stand and wait, a freelancer is called in to use their desk. Most of the time, nobody waits for anybody. The few places where they do are exactly the places this chapter has spent its time on.</p>
+        <p><strong>Going further.</strong> The appendices take the pieces apart one by one:</p>
+        <ul class="appendix-list">
+          <li><a href="01a-job-queue.html"><span class="sec-num">1.A</span>The job queue, up close</a>: four counters in one word, rounds, priorities, full queues, and every copy a job goes through.</li>
+          <li><a href="01b-job-states.html"><span class="sec-num">1.B</span>Job states and the semaphore pool</a>: the four cases of <code>Wait</code>, follow-up jobs, and the two cracks traced step by step.</li>
+          <li><a href="01c-toolbox.html"><span class="sec-num">1.C</span>The C++ and Windows toolbox</a>: interlocked operations, <code>volatile</code>, barriers, SRW locks, condition variables, <code>Sleep(0)</code> and <code>SwitchToThread</code>.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Lùi lại và nhìn toàn cảnh. CRYENGINE chạy một khung hình trên ba loại luồng: một luồng chính ra quyết định, một luồng render nói chuyện với GPU trễ một khung, và một nhóm worker nhận những job nhỏ, sao chép được, từ một vòng ô cố định. Vật lý trôi song song trên luồng riêng. Nếu bạn đang viết một engine, đây là những ý tưởng tôi sẽ giữ lại:</p>
+        <ul>
+          <li><strong>Quy tắc thắng khóa.</strong> Bộ đệm lệnh render không có khóa vì chỉ luồng chính được ghi vào nó, và một assert nói rõ điều đó. Hãy quyết định ai được chạm vào từng mẩu dữ liệu, và bạn sẽ cần ít mutex hơn hẳn.</li>
+          <li><strong>Giới hạn khoảng cách giữa các luồng.</strong> Hai bộ đệm nghĩa là luồng chính đi trước nhiều nhất một khung. Con số đó quyết định độ trễ và bộ nhớ; hãy chọn nó có chủ ý.</li>
+          <li><strong>Biến job thành các byte thuần.</strong> Một con trỏ hàm cộng một khối tham số <code>memcpy</code> được có thể đi bất cứ đâu: vào một vòng ô, lên heap, hoặc thẳng vào một lời gọi khi job system tắt. Một công tắc toàn cục chạy mọi job tại chỗ là công cụ gỡ lỗi tốt nhất mà một job system có thể đưa ra.</li>
+          <li><strong>Công bố theo hai pha.</strong> Giữ chỗ, đổ đầy, hàng rào, lật cờ. Chỉ giữ một ô trong thời gian một lần sao chép, không bao giờ trong thời gian chạy job.</li>
+          <li><strong>Gói trạng thái thay đổi cùng nhau vào một word.</strong> Bộ đếm cộng handle của bên đang ngủ trong 32 bit cho phép một lệnh CAS làm việc của một cái khóa. Nhưng khi đó đừng đọc gì qua một con trỏ sau lệnh CAS có thể cho chủ sở hữu rời đi.</li>
+          <li><strong>Đừng bao giờ để worker chờ worker.</strong> Mã DXT chạy tại chỗ trên worker, hàng đợi từ chối chặn worker, và blocking backend giữ các job hay chờ ra khỏi nhóm worker. Khi luồng chính hay luồng render buộc phải chờ, hãy cho một luồng phụ mượn lõi của nó.</li>
+          <li><strong>Đếm mọi đường đi.</strong> Hàng đợi dự phòng và bộ đếm cho giấc ngủ, riêng từng cái, đều chạy đúng. Lỗi nằm ở chỗ đường hiếm quên làm điều mà đường thường làm. Hãy viết bất biến ra, rồi kiểm tra từng đường đi với nó.</li>
+          <li><strong>Kiểm tra điều một cái tên hứa hẹn.</strong> Một hàng đợi “một bên tiêu thụ” với tới mười bên tiêu thụ (tám worker cộng hai luồng phụ), một khóa “một lần mỗi job” bị lấy 256 lần cho mỗi texture, một lệnh đẩy dòng cache biên dịch ra không gì cả: chú thích và tên kiểu là những lời khẳng định, còn mã mới quyết định chúng có đúng không.</li>
+        </ul>
+        <p>Quay lại xưởng in. Các biên tập viên không bao giờ đứng chờ ở máy in: họ đặt trang ở đầu cầu thang rồi đi. Khi cần một trăm bản in thử cùng lúc, họ ghim chúng lên giá, và nếu buộc phải đứng chờ, một người làm tự do được gọi tới dùng bàn của họ. Phần lớn thời gian, không ai chờ ai. Vài chỗ mà họ có chờ chính là những chỗ chương này đã dành thời gian cho.</p>
+        <p><strong>Đi xa hơn.</strong> Các phụ lục tháo từng mảnh ra:</p>
+        <ul class="appendix-list">
+          <li><a href="01a-job-queue.html"><span class="sec-num">1.A</span>Cận cảnh hàng đợi job</a>: bốn bộ đếm trong một word, các vòng, độ ưu tiên, hàng đợi đầy, và mọi lần sao chép một job phải trải qua.</li>
+          <li><a href="01b-job-states.html"><span class="sec-num">1.B</span>Job state và bể semaphore</a>: bốn trường hợp của <code>Wait</code>, job nối tiếp, và hai vết nứt được lần theo từng bước.</li>
+          <li><a href="01c-toolbox.html"><span class="sec-num">1.C</span>Hộp đồ nghề C++ và Windows</a>: thao tác interlocked, <code>volatile</code>, hàng rào bộ nhớ, khóa SRW, condition variable, <code>Sleep(0)</code> và <code>SwitchToThread</code>.</li>
+        </ul>
+      </div>

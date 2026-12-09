@@ -1,0 +1,1063 @@
+
+      <h2 id="one-job"><span class="sec-num">1.3</span><span data-lang="en" class="lang-active ja-fallback">One job, start to finish</span><span data-lang="vi">Một job, từ đầu đến cuối</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The print shop’s freelancers pick work off a rack. In CRYENGINE the rack is a fixed array of 512-byte slots, and the work is a function pointer plus a copy of its arguments. To see every hop, I will follow one real job from the line that creates it to the line on a worker thread that runs it. The job decompresses a DXT texture, one row of 4×4 blocks at a time.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Những người làm tự do của xưởng in lấy việc từ một cái giá. Trong CRYENGINE, cái giá là một mảng cố định các ô 512 byte, còn “việc” là một con trỏ hàm cộng với một bản sao các đối số của nó. Để thấy từng chặng, tôi sẽ đi theo một job có thật, từ dòng tạo ra nó cho tới dòng trên luồng worker chạy nó. Job này giải nén một texture DXT, mỗi lần một hàng block 4×4.</p>
+      </div>
+
+      <h3 id="the-caller"><span class="sec-num">1.3.1</span><span data-lang="en" class="lang-active ja-fallback">The caller: decompressing a texture</span><span data-lang="vi">Bên gọi: giải nén một texture</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="fn-card">
+          <p class="fn-sig">bool CRenderer::DXTDecompress(const byte* sourceData, const size_t srcFileSize, byte* destinationData, int width, int height, int mips, ETEX_Format sourceFormat, bool bUseHW, int nDstBytesPerPix)</p>
+          <p class="fn-ctx"><b>File:</b> <code>RenderDll/Common/Renderer.cpp</code><br><b>Thread:</b> the caller’s; the job loop below checks whether that is a worker<br><b>Called by:</b> terrain texture baking (<code>Cry3DEngine/terrain_sector_tex.cpp:74</code>, <code>:128</code>, <code>:129</code>), <code>Textures/Texture.cpp:3643</code>, and an editor helper in <code>CryCore/Platform/WindowsUtils.h:110</code>.</p>
+          <dl>
+            <dt>sourceData, srcFileSize</dt><dd>The compressed blocks and their size.</dd>
+            <dt>destinationData</dt><dd>Output buffer, <code>width × height × nDstBytesPerPix</code> bytes.</dd>
+            <dt>width, height, mips</dt><dd>Size of the top mip in pixels, and the mip count.</dd>
+            <dt>sourceFormat</dt><dd>Which BC format the blocks use.</dd>
+            <dt>bUseHW</dt><dd>If <code>true</code>, the function returns <code>false</code> at once without decompressing (<code>Renderer.cpp:3233</code>); all callers above pass <code>false</code>.</dd>
+            <dt>nDstBytesPerPix</dt><dd>Output pixel size. Only 4 is supported; anything else returns <code>false</code>.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">bool CRenderer::DXTDecompress(const byte* sourceData, const size_t srcFileSize, byte* destinationData, int width, int height, int mips, ETEX_Format sourceFormat, bool bUseHW, int nDstBytesPerPix)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>RenderDll/Common/Renderer.cpp</code><br><b>Luồng:</b> luồng của bên gọi; vòng lặp job bên dưới kiểm tra xem đó có phải worker không<br><b>Được gọi bởi:</b> phần nướng texture địa hình (<code>Cry3DEngine/terrain_sector_tex.cpp:74</code>, <code>:128</code>, <code>:129</code>), <code>Textures/Texture.cpp:3643</code>, và một hàm tiện ích của editor trong <code>CryCore/Platform/WindowsUtils.h:110</code>.</p>
+          <dl>
+            <dt>sourceData, srcFileSize</dt><dd>Các block nén và kích thước của chúng.</dd>
+            <dt>destinationData</dt><dd>Bộ đệm đầu ra, <code>width × height × nDstBytesPerPix</code> byte.</dd>
+            <dt>width, height, mips</dt><dd>Kích thước mip cao nhất tính bằng pixel, và số mip.</dd>
+            <dt>sourceFormat</dt><dd>Định dạng BC mà các block dùng.</dd>
+            <dt>bUseHW</dt><dd>Nếu là <code>true</code>, hàm trả về <code>false</code> ngay mà không giải nén (<code>Renderer.cpp:3233</code>); mọi bên gọi ở trên đều truyền <code>false</code>.</dd>
+            <dt>nDstBytesPerPix</dt><dd>Kích thước pixel đầu ra. Chỉ hỗ trợ 4; giá trị khác trả về <code>false</code>.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (RenderDll/Common/Renderer.cpp)
+#define PROCESS_TEXTURES_IN_PARALLEL                  // line 38
+struct SCompressRowData                               // line 3064
+{
+    struct squish::sqio* pSqio;
+    byte*                destinationData;
+    const byte*          sourceData;
+    int row, width, height, blockWidth, blockHeight;
+    int pixelStride, rowStride, blockStride;
+    int sourceChannels, destinationChannels, offs;
+};
+void DXTDecompressRow(SCompressRowData data);         // line 3082
+DECLARE_JOB("DXTDecompressRow", TDXTDecompressRow,
+            DXTDecompressRow);                        // line 3222</code></pre>
+<pre><code>    // ... data.width, data.height, strides etc. filled in
+    if ((datatype == squish::sqio::DT_U8) &amp;&amp; (nDstBytesPerPix == 4))
+    {
+    #ifdef PROCESS_TEXTURES_IN_PARALLEL
+        JobManager::SJobState jobState;
+    #endif
+
+        for (int y = 0; y &lt; height; y += blockHeight)
+        {
+            data.row = y;
+    #ifdef PROCESS_TEXTURES_IN_PARALLEL
+            // if this is already running from a worker, we must not
+            // block it waiting for other jobs or we get a deadlock
+            // (this did happen, coming from voxel streaming)
+            if (!JobManager::IsWorkerThread())
+            {
+                TDXTDecompressRow compressJob(data);
+                compressJob.RegisterJobState(&amp;jobState);
+                compressJob.SetPriorityLevel(
+                    JobManager::eStreamPriority);
+                compressJob.Run();
+            }
+            else
+    #endif
+            DXTDecompressRow(data);
+        }
+
+    #ifdef PROCESS_TEXTURES_IN_PARALLEL
+        gEnv-&gt;pJobManager-&gt;WaitForJob(jobState);
+    #endif
+    }</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (RenderDll/Common/Renderer.cpp)
+#define PROCESS_TEXTURES_IN_PARALLEL                  // dòng 38
+struct SCompressRowData                               // dòng 3064
+{
+    struct squish::sqio* pSqio;
+    byte*                destinationData;
+    const byte*          sourceData;
+    int row, width, height, blockWidth, blockHeight;
+    int pixelStride, rowStride, blockStride;
+    int sourceChannels, destinationChannels, offs;
+};
+void DXTDecompressRow(SCompressRowData data);         // dòng 3082
+DECLARE_JOB("DXTDecompressRow", TDXTDecompressRow,
+            DXTDecompressRow);                        // dòng 3222</code></pre>
+<pre><code>    // ... đã điền data.width, data.height, các stride v.v.
+    if ((datatype == squish::sqio::DT_U8) &amp;&amp; (nDstBytesPerPix == 4))
+    {
+    #ifdef PROCESS_TEXTURES_IN_PARALLEL
+        JobManager::SJobState jobState;
+    #endif
+
+        for (int y = 0; y &lt; height; y += blockHeight)
+        {
+            data.row = y;
+    #ifdef PROCESS_TEXTURES_IN_PARALLEL
+            // nếu hàm này đã chạy từ một worker thì không được chặn
+            // worker đó để chờ job khác, nếu không sẽ deadlock
+            // (chuyện này đã xảy ra, từ phần streaming voxel)
+            if (!JobManager::IsWorkerThread())
+            {
+                TDXTDecompressRow compressJob(data);
+                compressJob.RegisterJobState(&amp;jobState);
+                compressJob.SetPriorityLevel(
+                    JobManager::eStreamPriority);
+                compressJob.Run();
+            }
+            else
+    #endif
+            DXTDecompressRow(data);
+        }
+
+    #ifdef PROCESS_TEXTURES_IN_PARALLEL
+        gEnv-&gt;pJobManager-&gt;WaitForJob(jobState);
+    #endif
+    }</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.8: One job per row of blocks, one job state for all of them (<code>RenderDll/Common/Renderer.cpp:3327</code>; the struct members are regrouped on fewer lines)</span><span data-lang="vi">Listing 1.8: Mỗi hàng block một job, một job state chung cho tất cả (<code>RenderDll/Common/Renderer.cpp:3327</code>; các thành viên struct được gom lại trên ít dòng hơn)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>This is the whole public job API in eight lines. A job type is declared once, at file scope, with <code>DECLARE_JOB</code>. A job object is built on the stack with the function’s arguments, given a priority and a job state, and launched with <code>Run()</code>. Many jobs can share one <code>SJobState</code>; it counts how many are still running, and <code>WaitForJob</code> returns when that count reaches zero (§1.4).</p>
+        <p>Read the comment, too. A worker thread that calls <code>WaitForJob</code> stops being a worker while it waits. If enough workers do that at the same time, nobody is left to run the jobs they wait for. The code avoids the problem the simplest way: on a worker it does the work inline. The comment says this deadlock did happen in practice.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a 1024 × 1024 terrain texture</p>
+          <ul>
+            <li><code>blockHeight = 4</code> (<code>Renderer.cpp:3309</code>), so the loop runs <code>1024 / 4 = 256</code> times and, on a non-worker thread, launches 256 jobs.</li>
+            <li>Each job decodes <code>1024 / 4 = 256</code> blocks of 4×4 pixels and writes <code>4 rows × 1024 px × 4 B = 16 KiB</code> of output.</li>
+            <li>All 256 go to the stream priority, whose queue has 4096 slots (§1.3.4), so they fit easily.</li>
+            <li>Note what <code>data</code> holds: <code>pSqio = &amp;sqio</code>, a pointer to a local variable of <code>DXTDecompress</code>. That is only safe because the function does not return before <code>WaitForJob</code>.</li>
+          </ul>
+          <p>Edge cases: if the thread is a worker, all 256 rows are decoded inline, one after another, and <code>WaitForJob</code> on the untouched state returns at once. With <code>sys_job_system_enable 0</code>, <code>Run()</code> executes each job immediately on the calling thread (§1.3.3).</p>
+        </div>
+        <p>A small aside: the function continues with an <code>else if</code> branch for <code>DT_F23</code>, high-range float data. A few lines earlier the code says <code>if (nDstBytesPerPix == 4) datatype = DT_U8; else return false;</code> (<code>Renderer.cpp:3295</code>), so by the time the branch is tested <code>datatype</code> is always <code>DT_U8</code>, and the branch can never run.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Đây là toàn bộ API job công khai trong tám dòng. Một kiểu job được khai báo một lần, ở phạm vi tệp, bằng <code>DECLARE_JOB</code>. Một đối tượng job được dựng trên stack với các đối số của hàm, được gán độ ưu tiên và một job state, rồi được phóng đi bằng <code>Run()</code>. Nhiều job có thể dùng chung một <code>SJobState</code>; nó đếm số job còn đang chạy, và <code>WaitForJob</code> trả về khi số đếm đó về 0 (§1.4).</p>
+        <p>Hãy đọc cả chú thích. Một luồng worker gọi <code>WaitForJob</code> thì thôi làm worker trong lúc chờ. Nếu đủ nhiều worker làm vậy cùng lúc, sẽ không còn ai chạy các job mà chúng đang chờ. Mã tránh vấn đề theo cách đơn giản nhất: trên worker, nó làm việc ngay tại chỗ. Chú thích nói deadlock này đã thực sự xảy ra.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một texture địa hình 1024 × 1024</p>
+          <ul>
+            <li><code>blockHeight = 4</code> (<code>Renderer.cpp:3309</code>), nên vòng lặp chạy <code>1024 / 4 = 256</code> lần và, trên một luồng không phải worker, phóng ra 256 job.</li>
+            <li>Mỗi job giải mã <code>1024 / 4 = 256</code> block 4×4 pixel và ghi <code>4 hàng × 1024 px × 4 B = 16 KiB</code> đầu ra.</li>
+            <li>Cả 256 job vào độ ưu tiên stream, mà hàng đợi có 4096 ô (§1.3.4), nên vừa thoải mái.</li>
+            <li>Để ý <code>data</code> chứa gì: <code>pSqio = &amp;sqio</code>, một con trỏ tới biến cục bộ của <code>DXTDecompress</code>. Việc này chỉ an toàn vì hàm không trả về trước <code>WaitForJob</code>.</li>
+          </ul>
+          <p>Trường hợp biên: nếu luồng là worker, cả 256 hàng được giải mã ngay tại chỗ, lần lượt từng hàng, và <code>WaitForJob</code> trên job state chưa hề được dùng trả về ngay. Với <code>sys_job_system_enable 0</code>, <code>Run()</code> thực thi mỗi job ngay trên luồng gọi (§1.3.3).</p>
+        </div>
+        <p>Một ghi chú nhỏ: hàm còn tiếp tục với một nhánh <code>else if</code> cho <code>DT_F23</code>, dữ liệu float dải cao. Vài dòng trước đó mã viết <code>if (nDstBytesPerPix == 4) datatype = DT_U8; else return false;</code> (<code>Renderer.cpp:3295</code>), nên khi tới chỗ kiểm tra nhánh thì <code>datatype</code> luôn là <code>DT_U8</code>, và nhánh đó không bao giờ chạy.</p>
+      </div>
+
+      <h3 id="declaring-a-job"><span class="sec-num">1.3.2</span><span data-lang="en" class="lang-active ja-fallback">What a job object is</span><span data-lang="vi">Đối tượng job là gì</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>DECLARE_JOB</code> is a <code>typedef</code>. It turns the function and the name into a class, <code>CGenericJob</code>, whose only interesting member is a 128-byte-aligned buffer that holds a functor, an <code>SJobFunction</code> with a <code>std::tuple</code> of the arguments. The constructor builds that functor in the buffer and tells the job delegator where it is and how big it is:</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>DECLARE_JOB</code> là một <code>typedef</code>. Nó biến hàm và tên thành một lớp, <code>CGenericJob</code>, mà thành viên đáng chú ý duy nhất là một bộ đệm căn lề 128 byte chứa một functor, một <code>SJobFunction</code> với một <code>std::tuple</code> các đối số. Hàm dựng tạo functor đó trong bộ đệm rồi báo cho job delegator biết nó nằm ở đâu và lớn bao nhiêu:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below
+// (CryCommon/CryThreading/IJobManager_JobDelegator.h)
+#define DECLARE_JOB(NAME, TYPE, FUNCTION)                         \
+  typedef ::JobManager::Detail::CGenericJob&lt;                      \
+    ::JobManager::Detail::SJobFunction&lt;decltype(&amp; FUNCTION),      \
+                                       (&amp; FUNCTION)&gt;,             \
+    COMPILE_TIME_STRING(NAME)&gt; TYPE;
+template&lt;typename R, typename ... T, R(* Func)(T ...)&gt;
+struct CRY_ALIGN(128) SJobFunction&lt;R (*)(T ...), Func&gt;
+{
+    CRY_ALIGN(16) std::tuple&lt;
+        typename std::remove_reference&lt;T&gt;::type ...&gt; m_Params;
+    void operator()() { JobManager::Detail::apply(Func, m_Params); }
+};
+template&lt;class TFuncType, typename Name = std::nullptr_t&gt;
+class CRY_ALIGN(128) CGenericJob: public CJobBase
+{
+    typedef typename std::aligned_storage&lt;sizeof(TFuncType),
+                                          128&gt;::type StorageType;
+    StorageType m_Storage;
+    static_assert(sizeof(StorageType) &lt;= SInfoBlock::scAvailParamSize,
+        "Too large parameter stack for the job function.");
+};
+// CJobBase holds CJobDelegator m_JobDelegator (IJobManager.h)</code></pre>
+<pre><code>    CGenericJob(T... t) // by value because we are going to
+                        // store them anyway
+    {
+        // ... static_assert on the parameter types
+        // Creates the function object in the buffer, which at
+        // later point gets bulk-copied to the job system without
+        // exposing the concrete type information. For that we use
+        // a fix sized buffer and placement new.
+        // The data are destructed after invocation, see void
+        // Invoke(void* p)
+        new(&amp;m_Storage)TFuncType(std::move(t)...);
+        MEMORY_RW_REORDERING_BARRIER;
+        m_JobDelegator.SetParamDataSize(
+            sizeof(CGenericJob::m_Storage));
+        m_JobDelegator.SetJobParamData((void*)&amp;m_Storage);
+        m_JobDelegator.SetDelegator(Invoke);
+        /*Safe, since GetJobHandle itself is thread safe and should
+          always return the same result for a job */
+        SetJobProgramData(gEnv-&gt;GetJobManager()-&gt;GetJobHandle(
+            Name::value, Invoke));
+    }
+    // ...
+    static void Invoke(void* p)
+    {
+        TFuncType* pFunc = reinterpret_cast&lt;TFuncType*&gt;(p);
+        (*pFunc)();
+        pFunc-&gt;~TFuncType();
+    }</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới
+// (CryCommon/CryThreading/IJobManager_JobDelegator.h)
+#define DECLARE_JOB(NAME, TYPE, FUNCTION)                         \
+  typedef ::JobManager::Detail::CGenericJob&lt;                      \
+    ::JobManager::Detail::SJobFunction&lt;decltype(&amp; FUNCTION),      \
+                                       (&amp; FUNCTION)&gt;,             \
+    COMPILE_TIME_STRING(NAME)&gt; TYPE;
+template&lt;typename R, typename ... T, R(* Func)(T ...)&gt;
+struct CRY_ALIGN(128) SJobFunction&lt;R (*)(T ...), Func&gt;
+{
+    CRY_ALIGN(16) std::tuple&lt;
+        typename std::remove_reference&lt;T&gt;::type ...&gt; m_Params;
+    void operator()() { JobManager::Detail::apply(Func, m_Params); }
+};
+template&lt;class TFuncType, typename Name = std::nullptr_t&gt;
+class CRY_ALIGN(128) CGenericJob: public CJobBase
+{
+    typedef typename std::aligned_storage&lt;sizeof(TFuncType),
+                                          128&gt;::type StorageType;
+    StorageType m_Storage;
+    static_assert(sizeof(StorageType) &lt;= SInfoBlock::scAvailParamSize,
+        "Too large parameter stack for the job function.");
+};
+// CJobBase chứa CJobDelegator m_JobDelegator (IJobManager.h)</code></pre>
+<pre><code>    CGenericJob(T... t) // nhận theo giá trị vì đằng nào
+                        // cũng phải lưu lại
+    {
+        // ... static_assert kiểm tra kiểu tham số
+        // Tạo đối tượng hàm trong bộ đệm, sau này bộ đệm được
+        // sao chép nguyên khối sang job system mà không lộ thông
+        // tin kiểu cụ thể. Vì vậy ta dùng một bộ đệm kích thước
+        // cố định và placement new.
+        // Dữ liệu bị hủy sau khi gọi, xem void
+        // Invoke(void* p)
+        new(&amp;m_Storage)TFuncType(std::move(t)...);
+        MEMORY_RW_REORDERING_BARRIER;
+        m_JobDelegator.SetParamDataSize(
+            sizeof(CGenericJob::m_Storage));
+        m_JobDelegator.SetJobParamData((void*)&amp;m_Storage);
+        m_JobDelegator.SetDelegator(Invoke);
+        /*An toàn, vì bản thân GetJobHandle an toàn luồng và luôn
+          trả về cùng kết quả cho một job */
+        SetJobProgramData(gEnv-&gt;GetJobManager()-&gt;GetJobHandle(
+            Name::value, Invoke));
+    }
+    // ...
+    static void Invoke(void* p)
+    {
+        TFuncType* pFunc = reinterpret_cast&lt;TFuncType*&gt;(p);
+        (*pFunc)();
+        pFunc-&gt;~TFuncType();
+    }</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.9: Type erasure by placement new: the job carries bytes and a function that knows what they are (<code>IJobManager_JobDelegator.h:51</code>, <code>:163</code>, <code>:262</code>, <code>:271</code>, <code>:280</code>)</span><span data-lang="vi">Listing 1.9: Xóa kiểu bằng placement new: job mang theo các byte và một hàm biết các byte đó là gì (<code>IJobManager_JobDelegator.h:51</code>, <code>:163</code>, <code>:262</code>, <code>:271</code>, <code>:280</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The trick is old and good: the job system never learns the type of the arguments. It moves raw bytes around and, at the end, calls <code>Invoke</code>, a static function of the concrete template instance, which casts the bytes back, calls the function and runs the destructor by hand. Everything the job needs is inside the bytes, so they can be copied with <code>memcpy</code>. That is also the rule you must obey as a user: the arguments must survive a <code>memcpy</code>, and the job must not outlive anything that they point to.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: how big is the DXT job?</p>
+          <ul>
+            <li><code>SCompressRowData</code> on a 64-bit build: 3 pointers × 8 B + 11 <code>int</code> × 4 B = 24 + 44 = 68 B, rounded up to the 8-byte alignment of the pointers: <strong>72 B</strong>.</li>
+            <li><code>std::tuple&lt;SCompressRowData&gt;</code> is the same 72 B. <code>SJobFunction</code> is declared <code>CRY_ALIGN(128)</code>, so its size rounds up to <strong>128 B</strong>.</li>
+            <li><code>StorageType</code> is <code>aligned_storage&lt;128, 128&gt;</code>, 128 B, well under the limit <code>scAvailParamSize = 448</code>.</li>
+            <li><code>SetParamDataSize(128)</code>; later <code>AddJob</code> stores <code>paramSize = 128 &gt;&gt; 4 = 8</code>, in 16-byte units.</li>
+          </ul>
+          <p>Edge case: a job with one <code>int</code> argument still occupies 128 B, because of the alignment. A job whose arguments exceed 384 B does not compile: its size rounds up to 512 B, which the <code>static_assert</code> rejects because only 448 B are available. So the real limit is 384 B, not 448.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">A small crack</p>
+          <p>The constructor calls <code>GetJobHandle</code> on every job it builds. In <code>JobManager.cpp:422</code> that function takes <code>m_JobManagerLock</code>, a <code>CryCriticalSection</code> that the header describes as protecting “non-performance critical parts”, and inserts the name into a <code>std::set</code> ordered by <code>strcmp</code>. The comment there says “this shouldn't create contention, since this functions is only called once per job”. Once per job <em>object</em> is true, but the DXT loop builds 256 of them, so it takes the global lock 256 times. The same lock also guards the semaphore pool of §1.4, so every thread that launches jobs contends with every thread that starts waiting. Nothing breaks; it is a cost hidden behind a comment.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Mẹo này cũ mà hay: job system không bao giờ biết kiểu của các đối số. Nó chỉ chuyển các byte thô đi khắp nơi và, ở cuối, gọi <code>Invoke</code>, một hàm tĩnh của đúng thể hiện template đó, hàm này ép các byte về lại kiểu cũ, gọi hàm, rồi tự tay chạy hàm hủy. Mọi thứ job cần đều nằm trong các byte, nên có thể sao chép bằng <code>memcpy</code>. Đó cũng là quy tắc bạn phải tuân theo khi dùng: các đối số phải chịu được một lần <code>memcpy</code>, và job không được sống lâu hơn bất cứ thứ gì chúng trỏ tới.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: job DXT lớn bao nhiêu?</p>
+          <ul>
+            <li><code>SCompressRowData</code> trên bản build 64 bit: 3 con trỏ × 8 B + 11 <code>int</code> × 4 B = 24 + 44 = 68 B, làm tròn lên theo căn lề 8 byte của con trỏ: <strong>72 B</strong>.</li>
+            <li><code>std::tuple&lt;SCompressRowData&gt;</code> cũng 72 B. <code>SJobFunction</code> được khai báo <code>CRY_ALIGN(128)</code>, nên kích thước làm tròn lên <strong>128 B</strong>.</li>
+            <li><code>StorageType</code> là <code>aligned_storage&lt;128, 128&gt;</code>, 128 B, dưới xa giới hạn <code>scAvailParamSize = 448</code>.</li>
+            <li><code>SetParamDataSize(128)</code>; sau đó <code>AddJob</code> lưu <code>paramSize = 128 &gt;&gt; 4 = 8</code>, theo đơn vị 16 byte.</li>
+          </ul>
+          <p>Trường hợp biên: một job chỉ có một đối số <code>int</code> vẫn chiếm 128 B, vì căn lề. Một job có đối số vượt 384 B thì không biên dịch được: kích thước của nó làm tròn lên 512 B, và <code>static_assert</code> từ chối vì chỉ có 448 B. Vậy giới hạn thật là 384 B, không phải 448.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ</p>
+          <p>Hàm dựng gọi <code>GetJobHandle</code> cho mọi job nó tạo. Trong <code>JobManager.cpp:422</code>, hàm đó lấy <code>m_JobManagerLock</code>, một <code>CryCriticalSection</code> mà header mô tả là bảo vệ “những phần không quan trọng về hiệu năng”, rồi chèn tên vào một <code>std::set</code> sắp theo <code>strcmp</code>. Chú thích ở đó viết “việc này không nên gây tranh chấp, vì hàm này chỉ được gọi một lần cho mỗi job”. Một lần cho mỗi <em>đối tượng</em> job thì đúng, nhưng vòng lặp DXT tạo 256 đối tượng, nên nó lấy khóa toàn cục 256 lần. Cùng khóa đó còn bảo vệ bể semaphore ở §1.4, nên mọi luồng phóng job đều tranh chấp với mọi luồng bắt đầu chờ. Không có gì hỏng; đó là một chi phí nấp sau một dòng chú thích.</p>
+        </div>
+      </div>
+
+      <h3 id="add-job"><span class="sec-num">1.3.3</span><span data-lang="en" class="lang-active ja-fallback">AddJob: choosing a path</span><span data-lang="vi">AddJob: chọn đường đi</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>Run()</code> is two inline hops: <code>CJobBase::Run</code> calls <code>m_JobDelegator.RunJob(handle)</code> (<code>IJobManager.h:803</code>), which calls <code>gEnv-&gt;GetJobManager()-&gt;AddJob(*this, handle)</code> (<code>:1082</code>). That is where the job is packed into a slot header and sent to a backend.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void JobManager::CJobManager::AddJob(JobManager::CJobDelegator&amp; crJob, const JobManager::TJobHandle cJobHandle)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CrySystem/JobManager/JobManager.cpp</code><br><b>Thread:</b> any thread that launches a job, including workers<br><b>Called by:</b> <code>CJobDelegator::RunJob</code>, i.e. every <code>Run()</code> and every <code>AddLambdaJob</code>.</p>
+          <dl>
+            <dt>crJob</dt><dd>The delegator inside the job object: parameter buffer and size, invoker, priority, job state, blocking flag.</dd>
+            <dt>cJobHandle</dt><dd>The registered name from <code>GetJobHandle</code>: string, job id, invoker index.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p><code>Run()</code> là hai chặng inline: <code>CJobBase::Run</code> gọi <code>m_JobDelegator.RunJob(handle)</code> (<code>IJobManager.h:803</code>), hàm này gọi <code>gEnv-&gt;GetJobManager()-&gt;AddJob(*this, handle)</code> (<code>:1082</code>). Đó là nơi job được đóng gói vào phần đầu của một ô rồi gửi tới một backend.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void JobManager::CJobManager::AddJob(JobManager::CJobDelegator&amp; crJob, const JobManager::TJobHandle cJobHandle)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CrySystem/JobManager/JobManager.cpp</code><br><b>Luồng:</b> bất kỳ luồng nào phóng job, kể cả worker<br><b>Được gọi bởi:</b> <code>CJobDelegator::RunJob</code>, tức là mọi <code>Run()</code> và mọi <code>AddLambdaJob</code>.</p>
+          <dl>
+            <dt>crJob</dt><dd>Delegator bên trong đối tượng job: bộ đệm tham số và kích thước, invoker, độ ưu tiên, job state, cờ blocking.</dd>
+            <dt>cJobHandle</dt><dd>Tên đã đăng ký lấy từ <code>GetJobHandle</code>: chuỗi, job id, chỉ số invoker.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (CrySystem/JobManager/JobManager.h)
+class CJobManager
+{
+    int m_nJobSystemEnabled = 1;    // sys_job_system_enable
+    ThreadBackEnd::CThreadBackEnd* m_pThreadBackEnd = nullptr;
+    BlockingBackEnd::CBlockingBackEnd* m_pBlockingBackEnd = nullptr;
+    // ...
+};</code></pre>
+<pre><code>void JobManager::CJobManager::AddJob(
+    JobManager::CJobDelegator&amp; crJob,
+    const JobManager::TJobHandle cJobHandle)
+{
+    // ...
+    JobManager::SInfoBlock infoBlock;
+
+    const uint32 cOrigParamSize = crJob.GetParamDataSize();
+    const uint8 cParamSize = cOrigParamSize &gt;&gt; 4;
+
+    //reset info block
+    infoBlock.pJobState = nullptr;
+    infoBlock.nflags = 0;
+    infoBlock.paramSize = cParamSize;
+    infoBlock.jobInvoker = crJob.GetGenericDelegator();
+    // ... profiler index
+
+    if (crJob.GetJobState())
+    {
+        infoBlock.SetJobState(crJob.GetJobState());
+        crJob.SetRunning();
+    }
+    // ...
+    // == When the job is filtered or job system is disabled,
+    //    execute directly == //
+    if (!InvokeAsJob(cJobHandle))
+    {
+        // ...
+        Invoker delegator = crJob.GetGenericDelegator();
+        const void* pParamMem = crJob.GetJobParamData();
+        {
+            // ...
+            // execute job function
+            (*delegator)((void*)pParamMem);
+        }
+
+        IF(infoBlock.GetJobState(), 1)
+        {
+            infoBlock.GetJobState()-&gt;SetStopped();
+        }
+    }
+    // == dispatch to the right BackEnd == //
+    // thread backend is preferred
+    else if (m_pThreadBackEnd &amp;&amp; !crJob.IsBlocking())
+    {
+        m_pThreadBackEnd-&gt;AddJob(crJob, cJobHandle, infoBlock);
+    }
+    else
+    {
+        CRY_ASSERT(m_pBlockingBackEnd);
+        m_pBlockingBackEnd-&gt;AddJob(crJob, cJobHandle, infoBlock);
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (CrySystem/JobManager/JobManager.h)
+class CJobManager
+{
+    int m_nJobSystemEnabled = 1;    // sys_job_system_enable
+    ThreadBackEnd::CThreadBackEnd* m_pThreadBackEnd = nullptr;
+    BlockingBackEnd::CBlockingBackEnd* m_pBlockingBackEnd = nullptr;
+    // ...
+};</code></pre>
+<pre><code>void JobManager::CJobManager::AddJob(
+    JobManager::CJobDelegator&amp; crJob,
+    const JobManager::TJobHandle cJobHandle)
+{
+    // ...
+    JobManager::SInfoBlock infoBlock;
+
+    const uint32 cOrigParamSize = crJob.GetParamDataSize();
+    const uint8 cParamSize = cOrigParamSize &gt;&gt; 4;
+
+    //đặt lại info block
+    infoBlock.pJobState = nullptr;
+    infoBlock.nflags = 0;
+    infoBlock.paramSize = cParamSize;
+    infoBlock.jobInvoker = crJob.GetGenericDelegator();
+    // ... chỉ số profiler
+
+    if (crJob.GetJobState())
+    {
+        infoBlock.SetJobState(crJob.GetJobState());
+        crJob.SetRunning();
+    }
+    // ...
+    // == Khi job bị lọc hoặc job system bị tắt,
+    //    thực thi trực tiếp == //
+    if (!InvokeAsJob(cJobHandle))
+    {
+        // ...
+        Invoker delegator = crJob.GetGenericDelegator();
+        const void* pParamMem = crJob.GetJobParamData();
+        {
+            // ...
+            // thực thi hàm job
+            (*delegator)((void*)pParamMem);
+        }
+
+        IF(infoBlock.GetJobState(), 1)
+        {
+            infoBlock.GetJobState()-&gt;SetStopped();
+        }
+    }
+    // == chuyển tới đúng BackEnd == //
+    // ưu tiên thread backend
+    else if (m_pThreadBackEnd &amp;&amp; !crJob.IsBlocking())
+    {
+        m_pThreadBackEnd-&gt;AddJob(crJob, cJobHandle, infoBlock);
+    }
+    else
+    {
+        CRY_ASSERT(m_pBlockingBackEnd);
+        m_pBlockingBackEnd-&gt;AddJob(crJob, cJobHandle, infoBlock);
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.10: Three ways out: run now, thread backend, blocking backend (<code>CrySystem/JobManager/JobManager.cpp:491</code>)</span><span data-lang="vi">Listing 1.10: Ba lối ra: chạy ngay, thread backend, blocking backend (<code>CrySystem/JobManager/JobManager.cpp:491</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three things to notice:</p>
+        <ul>
+          <li><strong>The job state is marked running before the job exists anywhere else.</strong> <code>SetRunning</code> increments the state’s counter on the launching thread, so a <code>WaitForJob</code> issued right after <code>Run()</code> can never see zero by mistake. Appendix 1.B shows the counter.</li>
+          <li><strong>The switch is global.</strong> <code>InvokeAsJob</code> returns <code>m_nJobSystemEnabled != 0</code> (plus a name filter in non-release builds, <code>JobManager.cpp:583</code>). With the job system off, every job runs inline on the launcher. That is the first thing to try when you suspect a threading bug.</li>
+          <li><strong><code>infoBlock</code> is a 512-byte local.</strong> Only its header is filled in here; its 448-byte parameter area is still uninitialised when it is passed on.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Ba điều cần để ý:</p>
+        <ul>
+          <li><strong>Job state được đánh dấu đang chạy trước khi job tồn tại ở bất cứ đâu khác.</strong> <code>SetRunning</code> tăng bộ đếm của job state ngay trên luồng phóng, nên một lệnh <code>WaitForJob</code> phát ra ngay sau <code>Run()</code> không bao giờ nhìn thấy số 0 do nhầm. Phụ lục 1.B trình bày bộ đếm này.</li>
+          <li><strong>Công tắc là toàn cục.</strong> <code>InvokeAsJob</code> trả về <code>m_nJobSystemEnabled != 0</code> (cộng thêm bộ lọc theo tên trong bản build không phải release, <code>JobManager.cpp:583</code>). Khi tắt job system, mọi job chạy ngay tại chỗ trên luồng phóng. Đó là thứ đầu tiên nên thử khi bạn nghi ngờ một lỗi đa luồng.</li>
+          <li><strong><code>infoBlock</code> là một biến cục bộ 512 byte.</strong> Ở đây chỉ phần đầu của nó được điền; vùng tham số 448 byte vẫn chưa được khởi tạo khi nó được chuyển tiếp.</li>
+        </ul>
+      </div>
+
+      <h3 id="queue-in-memory"><span class="sec-num">1.3.4</span><span data-lang="en" class="lang-active ja-fallback">The queue in memory</span><span data-lang="vi">Hàng đợi trong bộ nhớ</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Before following the job into the backend, look at where it is going. The thread backend owns one <code>SJobQueue</code>. For each of the four priorities it has an array of <code>SInfoBlock</code> slots and a parallel array of one-word slot states. Two 64-bit words, <code>push</code> and <code>pull</code>, each on its own 128-byte line, hold the four producer counters and the four consumer counters. Figure 1.4 draws all of it; Appendix 1.A takes it apart bit by bit.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trước khi theo job vào backend, hãy nhìn nơi nó sắp tới. Thread backend sở hữu một <code>SJobQueue</code>. Với mỗi độ ưu tiên trong bốn độ ưu tiên, nó có một mảng các ô <code>SInfoBlock</code> và một mảng song song các trạng thái ô, mỗi trạng thái một word. Hai word 64 bit, <code>push</code> và <code>pull</code>, mỗi word nằm trên một dòng 128 byte riêng, chứa bốn bộ đếm của bên sản xuất và bốn bộ đếm của bên tiêu thụ. Hình 1.4 vẽ toàn bộ; Phụ lục 1.A tháo nó ra từng bit.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 330" role="img" aria-label="Layout of the thread backend job queue">
+          <rect class="c-data" x="20" y="40" width="300" height="40" rx="4"/>
+          <rect class="c-data" x="20" y="90" width="300" height="40" rx="4"/>
+          <rect class="c-data" x="20" y="140" width="300" height="40" rx="4"/>
+          <rect class="c-data" x="20" y="190" width="300" height="40" rx="4"/>
+          <path class="ln dash" d="M95,40 V80 M170,40 V80 M245,40 V80"/>
+          <text class="t-mono t-s" x="28" y="65">High [4096]</text>
+          <text class="t-mono t-s" x="28" y="115">Regular [4096]</text>
+          <text class="t-mono t-s" x="28" y="165">Low [4096]</text>
+          <text class="t-mono t-s" x="28" y="215">Stream [4096]</text>
+          <rect class="box" x="360" y="40" width="300" height="190" rx="6"/>
+          <rect class="c-free" x="375" y="76" width="34" height="34" rx="2"/>
+          <rect class="c-data" x="409" y="76" width="236" height="34" rx="2"/>
+          <text class="t-mono t-s" x="392" y="97" text-anchor="middle">hdr</text>
+          <text class="t-mono t-s" x="527" y="97" text-anchor="middle">paramData[448]</text>
+          <text class="t-mono t-s" x="375" y="128">0</text>
+          <text class="t-mono t-s" x="400" y="128">48</text>
+          <text class="t-mono t-s" x="615" y="128">496</text>
+          <path class="ln dash" d="M320,60 L360,58"/>
+          <rect class="c-main" x="20" y="262" width="300" height="34" rx="4"/>
+          <rect class="c-wrk" x="360" y="262" width="300" height="34" rx="4"/>
+          <path class="ln dash" d="M95,262 V296 M170,262 V296 M245,262 V296 M435,262 V296 M510,262 V296 M585,262 V296"/>
+          <text class="t-mono t-s" x="57" y="284" text-anchor="middle">H</text>
+          <text class="t-mono t-s" x="132" y="284" text-anchor="middle">R</text>
+          <text class="t-mono t-s" x="207" y="284" text-anchor="middle">L</text>
+          <text class="t-mono t-s" x="282" y="284" text-anchor="middle">S</text>
+          <text class="t-mono t-s" x="397" y="284" text-anchor="middle">H</text>
+          <text class="t-mono t-s" x="472" y="284" text-anchor="middle">R</text>
+          <text class="t-mono t-s" x="547" y="284" text-anchor="middle">L</text>
+          <text class="t-mono t-s" x="622" y="284" text-anchor="middle">S</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b t-s" x="20" y="28">jobInfoBlocks: 4 × 4096 × 512 B = 8 MiB</text>
+            <text class="t-b t-s" x="360" y="28">One SInfoBlock (x64)</text>
+            <text class="t-s t-muted" x="375" y="62">512 B, aligned to 128</text>
+            <text class="t-s" x="375" y="152">hdr: state word, invoker,</text>
+            <text class="t-s" x="375" y="170">job state, next, 4 bytes,</text>
+            <text class="t-s" x="375" y="188">profiler index</text>
+            <text class="t-s t-muted" x="375" y="214">a DXT job uses 128 of 448 B</text>
+            <text class="t-b t-s" x="20" y="254">push.index (64 bit, own line)</text>
+            <text class="t-b t-s" x="360" y="254">pull.index (64 bit, own line)</text>
+            <text class="t-s t-muted" x="20" y="316">16 bits per priority, High in the top bits</text>
+            <text class="t-s t-muted" x="360" y="316">workers take the first priority with work</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="28">jobInfoBlocks: 4 × 4096 × 512 B = 8 MiB</text>
+            <text class="t-b t-s" x="360" y="28">Một SInfoBlock (x64)</text>
+            <text class="t-s t-muted" x="375" y="62">512 B, căn lề 128</text>
+            <text class="t-s" x="375" y="152">hdr: word trạng thái, invoker,</text>
+            <text class="t-s" x="375" y="170">job state, next, 4 byte,</text>
+            <text class="t-s" x="375" y="188">chỉ số profiler</text>
+            <text class="t-s t-muted" x="375" y="214">job DXT dùng 128 trên 448 B</text>
+            <text class="t-b t-s" x="20" y="254">push.index (64 bit, dòng riêng)</text>
+            <text class="t-b t-s" x="360" y="254">pull.index (64 bit, dòng riêng)</text>
+            <text class="t-s t-muted" x="20" y="316">16 bit mỗi độ ưu tiên, High ở bit cao</text>
+            <text class="t-s t-muted" x="360" y="316">worker lấy độ ưu tiên đầu tiên có việc</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.4: The thread backend’s queue. Purple is slot memory; the producer counters (blue, written by launching threads) and consumer counters (green, written by workers) live in separate cache lines.</span><span data-lang="vi">Hình 1.4: Hàng đợi của thread backend. Tím là bộ nhớ các ô; các bộ đếm của bên sản xuất (xanh dương, do luồng phóng job ghi) và của bên tiêu thụ (xanh lá, do worker ghi) nằm trên các dòng cache riêng.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: the bill for the rack</p>
+          <ul>
+            <li>Slot header on x64: state word 4 B (+4 padding), three pointers at offsets 8, 16 and 24, four <code>unsigned char</code> at 32–35, a 2-byte profiler index at 36–37 in profiling builds. <code>paramData</code> is <code>CRY_ALIGN(16)</code>, so it starts at <strong>48</strong>, not at the 64 that <code>scSizeOfJobQueueEntryHeader</code> suggests, and ends at 496. The 128-byte alignment pads the struct to <strong>512 B</strong>.</li>
+            <li>Thread backend: <code>4 priorities × 4096 slots × 512 B = 8,388,608 B = 8 MiB</code>, plus <code>4 × 4096 × 4 B = 64 KiB</code> of slot states.</li>
+            <li>Blocking backend (§1.7): <code>4 × 512 × 512 B = 1 MiB</code>.</li>
+            <li>One 16-bit counter counts 65,536 pushes before it wraps; with 4096 slots that is <code>65536 / 4096 = 16</code> laps of the ring, which is why a slot remembers a lap number from 0 to 15 (Appendix 1.A).</li>
+          </ul>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: hóa đơn cho cái giá</p>
+          <ul>
+            <li>Phần đầu ô trên x64: word trạng thái 4 B (+4 đệm), ba con trỏ ở offset 8, 16 và 24, bốn <code>unsigned char</code> ở 32–35, chỉ số profiler 2 byte ở 36–37 trong bản build có profiling. <code>paramData</code> là <code>CRY_ALIGN(16)</code>, nên nó bắt đầu ở <strong>48</strong>, không phải 64 như <code>scSizeOfJobQueueEntryHeader</code> gợi ý, và kết thúc ở 496. Căn lề 128 byte đệm struct lên <strong>512 B</strong>.</li>
+            <li>Thread backend: <code>4 độ ưu tiên × 4096 ô × 512 B = 8.388.608 B = 8 MiB</code>, cộng <code>4 × 4096 × 4 B = 64 KiB</code> trạng thái ô.</li>
+            <li>Blocking backend (§1.7): <code>4 × 512 × 512 B = 1 MiB</code>.</li>
+            <li>Một bộ đếm 16 bit đếm được 65.536 lần đẩy trước khi quay vòng; với 4096 ô đó là <code>65536 / 4096 = 16</code> vòng quanh mảng, và đó là lý do một ô nhớ một số vòng từ 0 đến 15 (Phụ lục 1.A).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="publishing"><span class="sec-num">1.3.5</span><span data-lang="en" class="lang-active ja-fallback">Publishing the job</span><span data-lang="vi">Công bố job</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="fn-card">
+          <p class="fn-sig">void JobManager::ThreadBackEnd::CThreadBackEnd::AddJob(JobManager::CJobDelegator&amp; crJob, const JobManager::TJobHandle cJobHandle, JobManager::SInfoBlock&amp; rInfoBlock)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp</code><br><b>Thread:</b> the launching thread<br><b>Called by:</b> <code>CJobManager::AddJob</code> (Listing 1.10), for every job that is not blocking while the job system is on.</p>
+          <dl>
+            <dt>crJob, cJobHandle</dt><dd>See §1.3.3.</dd>
+            <dt>rInfoBlock</dt><dd>The local header built in Listing 1.10.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">void JobManager::ThreadBackEnd::CThreadBackEnd::AddJob(JobManager::CJobDelegator&amp; crJob, const JobManager::TJobHandle cJobHandle, JobManager::SInfoBlock&amp; rInfoBlock)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp</code><br><b>Luồng:</b> luồng phóng job<br><b>Được gọi bởi:</b> <code>CJobManager::AddJob</code> (Listing 1.10), cho mọi job không blocking khi job system đang bật.</p>
+          <dl>
+            <dt>crJob, cJobHandle</dt><dd>Xem §1.3.3.</dd>
+            <dt>rInfoBlock</dt><dd>Phần đầu cục bộ dựng ở Listing 1.10.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below
+// (CrySystem/JobManager/PCBackEnd/ThreadBackEnd.h)
+class CThreadBackEnd final : public IBackend
+{
+    // job queue node where jobs are pushed into and from
+    JobManager::SJobQueue_ThreadBackEnd m_JobQueue;
+    // semaphore to count available jobs, to allow the workers
+    // to go sleeping instead of spinning when no work is required
+    detail::CWorkStatusSyncVar          m_Semaphore;
+    // ...
+};
+// ThreadBackEnd.cpp:13
+static UnboundMPSC&lt;JobManager::SInfoBlock*&gt; gFallbackInfoBlocks;</code></pre>
+<pre><code>    uint32 nJobPriority = crJob.GetPriorityLevel();
+    // ...
+    // Acquire Infoblock to use
+    uint32 jobSlot = ~0;
+    const bool bWaitForFreeJobSlot =
+        (JobManager::IsWorkerThread() == false) &amp;&amp;
+        (JobManager::IsBlockingWorkerThread() == false);
+    const bool hasJobSlot = m_JobQueue.GetJobSlot(jobSlot,
+        nJobPriority, bWaitForFreeJobSlot);
+    JobManager::SInfoBlock* pFallbackInfoBlock =
+        hasJobSlot ? nullptr : new JobManager::SInfoBlock();
+    // ...
+    // copy info block into job queue
+    JobManager::SInfoBlock&amp; rJobInfoBlock = pFallbackInfoBlock
+        ? *pFallbackInfoBlock
+        : m_JobQueue.jobInfoBlocks[nJobPriority][jobSlot];
+
+    // since we will use the whole InfoBlock, and it is aligned to
+    // 128 bytes, clear the cacheline, this is faster than a
+    // cachemiss on write
+    // ...
+    // first cache line needs to be persistent
+    ResetLine128(&amp;rJobInfoBlock, 128);
+    ResetLine128(&amp;rJobInfoBlock, 256);
+    ResetLine128(&amp;rJobInfoBlock, 384);
+
+    // Initialize the InfoBlock
+    rInfoBlock.AssignMembersTo(&amp;rJobInfoBlock);
+
+    JobManager::CJobManager::CopyJobParameter(
+        crJob.GetParamDataSize(), rJobInfoBlock.GetParamAddress(),
+        crJob.GetJobParamData());
+    // ... job id, profiler
+
+    // initialization finished, make all visible for worker threads
+    // the producing thread won't need the info block anymore,
+    // flush it from the cache
+    FlushLine128(&amp;rJobInfoBlock, 0);
+    // ... FlushLine128 at 128, 256, 384
+
+    MemoryBarrier();
+    IF_LIKELY (!pFallbackInfoBlock)
+    {
+        m_JobQueue.jobInfoBlockStates[nJobPriority][jobSlot]
+            .SetReady();
+    }
+    else
+    {
+        ThreadBackend::gFallbackInfoBlocks.enqueue(&amp;rJobInfoBlock);
+    }
+
+    // Release semaphore count to signal the workers that work is
+    // available
+    m_Semaphore.ReleaseAndSignal();</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới
+// (CrySystem/JobManager/PCBackEnd/ThreadBackEnd.h)
+class CThreadBackEnd final : public IBackend
+{
+    // nút hàng đợi job, nơi job được đẩy vào và lấy ra
+    JobManager::SJobQueue_ThreadBackEnd m_JobQueue;
+    // semaphore đếm số job có sẵn, để worker đi ngủ thay vì
+    // quay vòng khi không có việc
+    detail::CWorkStatusSyncVar          m_Semaphore;
+    // ...
+};
+// ThreadBackEnd.cpp:13
+static UnboundMPSC&lt;JobManager::SInfoBlock*&gt; gFallbackInfoBlocks;</code></pre>
+<pre><code>    uint32 nJobPriority = crJob.GetPriorityLevel();
+    // ...
+    // Lấy Infoblock để dùng
+    uint32 jobSlot = ~0;
+    const bool bWaitForFreeJobSlot =
+        (JobManager::IsWorkerThread() == false) &amp;&amp;
+        (JobManager::IsBlockingWorkerThread() == false);
+    const bool hasJobSlot = m_JobQueue.GetJobSlot(jobSlot,
+        nJobPriority, bWaitForFreeJobSlot);
+    JobManager::SInfoBlock* pFallbackInfoBlock =
+        hasJobSlot ? nullptr : new JobManager::SInfoBlock();
+    // ...
+    // sao chép info block vào hàng đợi job
+    JobManager::SInfoBlock&amp; rJobInfoBlock = pFallbackInfoBlock
+        ? *pFallbackInfoBlock
+        : m_JobQueue.jobInfoBlocks[nJobPriority][jobSlot];
+
+    // vì ta sẽ dùng cả InfoBlock, và nó căn lề 128 byte, hãy xóa
+    // dòng cache, việc này nhanh hơn một lần cache miss khi
+    // ghi
+    // ...
+    // dòng cache đầu tiên phải được giữ nguyên
+    ResetLine128(&amp;rJobInfoBlock, 128);
+    ResetLine128(&amp;rJobInfoBlock, 256);
+    ResetLine128(&amp;rJobInfoBlock, 384);
+
+    // Khởi tạo InfoBlock
+    rInfoBlock.AssignMembersTo(&amp;rJobInfoBlock);
+
+    JobManager::CJobManager::CopyJobParameter(
+        crJob.GetParamDataSize(), rJobInfoBlock.GetParamAddress(),
+        crJob.GetJobParamData());
+    // ... job id, profiler
+
+    // khởi tạo xong, làm mọi thứ hiện ra với các luồng worker
+    // luồng sản xuất không cần info block nữa,
+    // đẩy nó khỏi cache
+    FlushLine128(&amp;rJobInfoBlock, 0);
+    // ... FlushLine128 ở 128, 256, 384
+
+    MemoryBarrier();
+    IF_LIKELY (!pFallbackInfoBlock)
+    {
+        m_JobQueue.jobInfoBlockStates[nJobPriority][jobSlot]
+            .SetReady();
+    }
+    else
+    {
+        ThreadBackend::gFallbackInfoBlocks.enqueue(&amp;rJobInfoBlock);
+    }
+
+    // Nhả một đơn vị semaphore để báo cho worker là có
+    // việc
+    m_Semaphore.ReleaseAndSignal();</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.11: Reserve a slot, fill it, flip one flag, wake a worker (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:125</code>)</span><span data-lang="vi">Listing 1.11: Giữ một ô, đổ đầy nó, lật một cờ, đánh thức một worker (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:125</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>This is a classic two-phase publish, and the order of the steps is the whole design:</p>
+        <ol>
+          <li><strong>Reserve.</strong> <code>GetJobSlot</code> advances this priority’s counter in <code>push.index</code> with a 64-bit compare-and-swap. From that moment a worker can see that a job exists, even though its bytes are not there yet.</li>
+          <li><strong>Fill.</strong> The header and the parameters are copied into the slot.</li>
+          <li><strong>Publish.</strong> A full fence (<code>MemoryBarrier</code>), then one store, <code>SetReady()</code>, into the slot’s state word. A worker that has already claimed this slot spins until it sees <code>READY</code>, so it never reads half-written bytes.</li>
+          <li><strong>Wake.</strong> <code>ReleaseAndSignal</code> raises the count of available work, and wakes a worker if one sleeps (§1.5).</li>
+        </ol>
+        <p>Two details are worth a second look. First, <code>bWaitForFreeJobSlot</code>: a non-worker thread that finds the queue full waits for a slot, but a worker must not wait (it might be the thread that would free the slot), so it gets <code>false</code> back and the job goes to a heap-allocated <em>fallback</em> block instead. That path is rare, and §1.5 shows that it has a cost nobody intended. Second, the cache-line comments: on every platform <code>ResetLine128</code> and <code>FlushLine128</code> expand to <code>(void)(0)</code> (<code>CryCommon/CryMemory/MemoryAccess.h:23</code>). The comments describe an optimisation from an older platform that no longer happens; the code that matters is the fence and the flag.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Đây là một kiểu công bố hai pha kinh điển, và thứ tự các bước chính là toàn bộ thiết kế:</p>
+        <ol>
+          <li><strong>Giữ chỗ.</strong> <code>GetJobSlot</code> tăng bộ đếm của độ ưu tiên này trong <code>push.index</code> bằng một lệnh compare-and-swap 64 bit. Từ lúc đó một worker có thể thấy là có một job, dù các byte của nó chưa tới.</li>
+          <li><strong>Đổ đầy.</strong> Phần đầu và các tham số được sao chép vào ô.</li>
+          <li><strong>Công bố.</strong> Một hàng rào bộ nhớ đầy đủ (<code>MemoryBarrier</code>), rồi một lệnh ghi duy nhất, <code>SetReady()</code>, vào word trạng thái của ô. Worker nào đã giành được ô này sẽ quay vòng cho tới khi thấy <code>READY</code>, nên nó không bao giờ đọc các byte mới ghi một nửa.</li>
+          <li><strong>Đánh thức.</strong> <code>ReleaseAndSignal</code> tăng số đếm công việc có sẵn, và đánh thức một worker nếu có worker đang ngủ (§1.5).</li>
+        </ol>
+        <p>Hai chi tiết đáng nhìn lại. Thứ nhất, <code>bWaitForFreeJobSlot</code>: một luồng không phải worker gặp hàng đợi đầy sẽ chờ có ô, nhưng một worker thì không được chờ (biết đâu chính nó là luồng sẽ giải phóng ô), nên nó nhận lại <code>false</code> và job đi vào một block <em>dự phòng</em> (fallback) cấp phát trên heap. Đường đi này hiếm, và §1.5 cho thấy nó có một cái giá không ai muốn. Thứ hai, các chú thích về dòng cache: trên mọi nền tảng, <code>ResetLine128</code> và <code>FlushLine128</code> khai triển thành <code>(void)(0)</code> (<code>CryCommon/CryMemory/MemoryAccess.h:23</code>). Các chú thích mô tả một tối ưu của một nền tảng cũ, nay không còn xảy ra; phần mã thực sự quan trọng là hàng rào và cờ.</p>
+      </div>
+
+      <h3 id="worker-loop"><span class="sec-num">1.3.6</span><span data-lang="en" class="lang-active ja-fallback">The worker loop</span><span data-lang="vi">Vòng lặp của worker</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="fn-card">
+          <p class="fn-sig">void JobManager::ThreadBackEnd::CThreadBackEndWorkerThread::ThreadEntry()</p>
+          <p class="fn-ctx"><b>File:</b> <code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp</code><br><b>Thread:</b> each <code>JobSystem_Worker_N</code> thread, for its whole life<br><b>Called by:</b> the thread manager, once, when <code>CThreadBackEnd::Init</code> spawns the worker.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">void JobManager::ThreadBackEnd::CThreadBackEndWorkerThread::ThreadEntry()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp</code><br><b>Luồng:</b> mỗi luồng <code>JobSystem_Worker_N</code>, suốt đời của nó<br><b>Được gọi bởi:</b> trình quản lý luồng, một lần, khi <code>CThreadBackEnd::Init</code> tạo worker.</p>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below
+// (CrySystem/JobManager/PCBackEnd/ThreadBackEnd.h)
+class CThreadBackEndWorkerThread : public IThread
+{
+    detail::CWorkStatusSyncVar&amp;          m_rWorkSyncVar; // §1.5
+    JobManager::SJobQueue_ThreadBackEnd&amp; m_rJobQueue;
+    // helper workers only, §1.6
+    STempWorkerInfo*                     m_pTempWorkerInfo;
+    volatile bool                        m_bStop;
+    // ...
+};</code></pre>
+<pre><code>    do
+    {
+        SInfoBlock infoBlock;
+        // ... helper workers park here until kicked (§1.6)
+
+        JobManager::SInfoBlock* pFallbackInfoBlock = nullptr;
+        IF_UNLIKELY(ThreadBackend::gFallbackInfoBlocks.dequeue(
+                        pFallbackInfoBlock))
+        {
+            // ... copy it into infoBlock, delete it
+        }
+        else
+        {
+            // ...
+            uint attemptToGetJobCount = 0;
+            do
+            {
+                // Check if we have a job or we failed often enough
+                // to believe that there is no more work available.
+                // ...
+                if (hasJob || attemptToGetJobCount++ &gt; 5)
+                {
+                    break;
+                }
+                // ... 64-bit atomic loads of pull and push index
+                // spin if the updated push ptr didn't reach us yet
+                if (currentPushIndex == currentPullIndex)
+                {
+                    continue;
+                }
+                // compute priority level from difference between
+                // push/pull
+                if (!JobManager::SJobQueuePos::IncreasePullIndex(
+                        currentPullIndex, currentPushIndex,
+                        newPullIndex, nPriorityLevel, /* sizes */))
+                {
+                    continue;
+                }
+                // stop spinning when we successfully got the index
+                hasJob = CryInterlockedCompareExchange64(
+                    alias_cast&lt;volatile int64*&gt;(
+                        &amp;m_rJobQueue.pull.index),
+                    newPullIndex, currentPullIndex)
+                    == currentPullIndex;
+            } while (true);
+
+            if (hasJob)
+            {
+                // We got a job, reduce the counter
+                m_rWorkSyncVar.Aquire();
+            }
+            else
+            {
+                // ... We failed to get a job. Check if there is
+                //     still work available or wait for new work
+                m_rWorkSyncVar.Wait();
+                // Try acquire work
+                continue;
+            }
+            // ... nJobSlot = extracted index &amp; (4096 - 1)
+            // 2. Wait till the produces has finished writing all
+            //    data to the SInfoBlock
+            // ...
+            while (!pJobInfoBlockState-&gt;IsReady())
+            {
+                CrySleep(0);
+            }
+            // 3. Get a local copy of the info block as as soon as
+            //    it is ready to be used
+            // ... AssignMembersTo + CopyJobParameter into infoBlock
+            // 4. Remark the job state as suspended
+            MemoryBarrier();
+            pJobInfoBlockState-&gt;SetNotReady();
+            // 5. Mark the jobslot as free again
+            MemoryBarrier();
+            pCurrentJobSlot-&gt;Release(/* 65536 / 4096 = 16 */);
+        }
+        // ... profiling
+        // call delegator function to invoke job entry
+        (*infoBlock.jobInvoker)(infoBlock.GetParamAddress());
+        // ...
+        IF (infoBlock.GetJobState(), 1)
+        {
+            SJobState* pJobState = infoBlock.GetJobState();
+            pJobState-&gt;SetStopped();
+        }
+        // ...
+    }
+    while (m_bStop == false);</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới
+// (CrySystem/JobManager/PCBackEnd/ThreadBackEnd.h)
+class CThreadBackEndWorkerThread : public IThread
+{
+    detail::CWorkStatusSyncVar&amp;          m_rWorkSyncVar; // §1.5
+    JobManager::SJobQueue_ThreadBackEnd&amp; m_rJobQueue;
+    // chỉ dành cho worker trợ giúp, §1.6
+    STempWorkerInfo*                     m_pTempWorkerInfo;
+    volatile bool                        m_bStop;
+    // ...
+};</code></pre>
+<pre><code>    do
+    {
+        SInfoBlock infoBlock;
+        // ... worker trợ giúp đỗ ở đây cho tới khi được gọi (§1.6)
+
+        JobManager::SInfoBlock* pFallbackInfoBlock = nullptr;
+        IF_UNLIKELY(ThreadBackend::gFallbackInfoBlocks.dequeue(
+                        pFallbackInfoBlock))
+        {
+            // ... sao chép vào infoBlock, delete nó
+        }
+        else
+        {
+            // ...
+            uint attemptToGetJobCount = 0;
+            do
+            {
+                // Kiểm tra xem đã có job chưa, hoặc đã thất bại đủ
+                // nhiều để tin rằng không còn việc.
+                // ...
+                if (hasJob || attemptToGetJobCount++ &gt; 5)
+                {
+                    break;
+                }
+                // ... đọc nguyên tử 64 bit chỉ số pull và push
+                // quay vòng nếu con trỏ push mới chưa tới ta
+                if (currentPushIndex == currentPullIndex)
+                {
+                    continue;
+                }
+                // tính độ ưu tiên từ hiệu giữa
+                // push/pull
+                if (!JobManager::SJobQueuePos::IncreasePullIndex(
+                        currentPullIndex, currentPushIndex,
+                        newPullIndex, nPriorityLevel, /* sizes */))
+                {
+                    continue;
+                }
+                // thôi quay khi đã lấy được chỉ số
+                hasJob = CryInterlockedCompareExchange64(
+                    alias_cast&lt;volatile int64*&gt;(
+                        &amp;m_rJobQueue.pull.index),
+                    newPullIndex, currentPullIndex)
+                    == currentPullIndex;
+            } while (true);
+
+            if (hasJob)
+            {
+                // Đã có job, giảm bộ đếm
+                m_rWorkSyncVar.Aquire();
+            }
+            else
+            {
+                // ... Không lấy được job. Kiểm tra xem còn việc
+                //     không, hoặc chờ việc mới
+                m_rWorkSyncVar.Wait();
+                // Thử lấy việc lần nữa
+                continue;
+            }
+            // ... nJobSlot = chỉ số trích ra &amp; (4096 - 1)
+            // 2. Chờ tới khi bên sản xuất ghi xong mọi dữ liệu
+            //    vào SInfoBlock
+            // ...
+            while (!pJobInfoBlockState-&gt;IsReady())
+            {
+                CrySleep(0);
+            }
+            // 3. Lấy một bản sao cục bộ của info block ngay khi
+            //    nó sẵn sàng
+            // ... AssignMembersTo + CopyJobParameter vào infoBlock
+            // 4. Đánh dấu lại trạng thái là chưa sẵn sàng
+            MemoryBarrier();
+            pJobInfoBlockState-&gt;SetNotReady();
+            // 5. Đánh dấu ô job là trống trở lại
+            MemoryBarrier();
+            pCurrentJobSlot-&gt;Release(/* 65536 / 4096 = 16 */);
+        }
+        // ... profiling
+        // gọi hàm delegator để vào điểm bắt đầu của job
+        (*infoBlock.jobInvoker)(infoBlock.GetParamAddress());
+        // ...
+        IF (infoBlock.GetJobState(), 1)
+        {
+            SJobState* pJobState = infoBlock.GetJobState();
+            pJobState-&gt;SetStopped();
+        }
+        // ...
+    }
+    while (m_bStop == false);</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.12: The worker: claim an index, wait for the bytes, copy them out, free the slot, run (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:266</code>; the profiling code is cut and the long argument list of <code>IncreasePullIndex</code> is shortened to a comment)</span><span data-lang="vi">Listing 1.12: Worker: giành một chỉ số, chờ các byte, sao chép chúng ra, trả ô, chạy (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:266</code>; mã profiling bị cắt và danh sách đối số dài của <code>IncreasePullIndex</code> được rút gọn thành chú thích)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The worker mirrors the producer. It claims an index with a compare-and-swap on <code>pull.index</code>; <code>IncreasePullIndex</code> picks the highest priority whose pull counter is behind its push counter, so high-priority jobs always go first. It waits (with <code>CrySleep(0)</code>) until the producer has published the bytes, copies the slot into the local <code>infoBlock</code>, and gives the slot back <em>before</em> running the job. The slot is busy only for the time of a copy, not for the time of the job; that is why 4096 slots per priority are plenty.</p>
+        <p>Then it calls the invoker on its private copy and, if the job has a state, calls <code>SetStopped</code>, which decrements the state’s counter and may wake a waiting thread (§1.4). Figure 1.5 shows the life of one slot.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Worker là hình ảnh phản chiếu của bên sản xuất. Nó giành một chỉ số bằng compare-and-swap trên <code>pull.index</code>; <code>IncreasePullIndex</code> chọn độ ưu tiên cao nhất có bộ đếm pull đang chậm hơn bộ đếm push, nên job ưu tiên cao luôn đi trước. Nó chờ (bằng <code>CrySleep(0)</code>) cho tới khi bên sản xuất công bố xong các byte, sao chép ô vào <code>infoBlock</code> cục bộ, và trả ô <em>trước</em> khi chạy job. Ô chỉ bận trong thời gian một lần sao chép, không phải trong thời gian chạy job; đó là lý do 4096 ô mỗi độ ưu tiên là thừa đủ.</p>
+        <p>Rồi nó gọi invoker trên bản sao riêng của mình và, nếu job có job state, gọi <code>SetStopped</code>, hàm giảm bộ đếm của job state và có thể đánh thức một luồng đang chờ (§1.4). Hình 1.5 cho thấy vòng đời của một ô.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 236" role="img" aria-label="Life cycle of one job queue slot">
+          <defs>
+            <marker id="ahm-1-5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+            <marker id="ahw-1-5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-wrk"/></marker>
+          </defs>
+          <rect class="c-free" x="20" y="70" width="110" height="56" rx="6"/>
+          <rect class="c-main" x="190" y="70" width="110" height="56" rx="6"/>
+          <rect class="c-data" x="360" y="70" width="110" height="56" rx="6"/>
+          <rect class="c-wrk" x="530" y="70" width="130" height="56" rx="6"/>
+          <path class="ln-main" d="M132,98 H186" marker-end="url(#ahm-1-5)"/>
+          <path class="ln-main" d="M302,98 H356" marker-end="url(#ahm-1-5)"/>
+          <path class="ln-wrk" d="M472,98 H526" marker-end="url(#ahw-1-5)"/>
+          <path class="ln-wrk" d="M595,128 V180 H75 V130" marker-end="url(#ahw-1-5)"/>
+          <text class="t-mono t-s" x="75" y="118" text-anchor="middle">round r</text>
+          <text class="t-mono t-s" x="415" y="118" text-anchor="middle">READY</text>
+          <text class="t-mono t-s" x="335" y="198" text-anchor="middle">Release(): round r+1, NOT_READY</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b t-s" x="75" y="96" text-anchor="middle">free</text>
+            <text class="t-b t-s" x="245" y="96" text-anchor="middle">reserved</text>
+            <text class="t-s t-muted" x="245" y="114" text-anchor="middle">being filled</text>
+            <text class="t-b t-s" x="415" y="96" text-anchor="middle">published</text>
+            <text class="t-b t-s" x="595" y="96" text-anchor="middle">copied out</text>
+            <text class="t-s t-muted" x="595" y="114" text-anchor="middle">by one worker</text>
+            <text class="t-s" x="159" y="62" text-anchor="middle">push CAS</text>
+            <text class="t-s" x="329" y="62" text-anchor="middle">fence, SetReady</text>
+            <text class="t-s" x="499" y="62" text-anchor="middle">pull CAS</text>
+            <text class="t-s t-muted" x="20" y="28">blue: launching thread</text>
+            <text class="t-s t-muted" x="20" y="46">green: worker</text>
+            <text class="t-s t-muted" x="335" y="222" text-anchor="middle">the job then runs from the worker’s private copy</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="75" y="96" text-anchor="middle">trống</text>
+            <text class="t-b t-s" x="245" y="96" text-anchor="middle">đã giữ chỗ</text>
+            <text class="t-s t-muted" x="245" y="114" text-anchor="middle">đang đổ đầy</text>
+            <text class="t-b t-s" x="415" y="96" text-anchor="middle">đã công bố</text>
+            <text class="t-b t-s" x="595" y="96" text-anchor="middle">đã sao ra</text>
+            <text class="t-s t-muted" x="595" y="114" text-anchor="middle">bởi một worker</text>
+            <text class="t-s" x="159" y="62" text-anchor="middle">push CAS</text>
+            <text class="t-s" x="329" y="62" text-anchor="middle">fence, SetReady</text>
+            <text class="t-s" x="499" y="62" text-anchor="middle">pull CAS</text>
+            <text class="t-s t-muted" x="20" y="28">xanh dương: luồng phóng job</text>
+            <text class="t-s t-muted" x="20" y="46">xanh lá: worker</text>
+            <text class="t-s t-muted" x="335" y="222" text-anchor="middle">sau đó job chạy từ bản sao riêng của worker</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.5: One slot goes round the cycle once per lap of the ring. The round number stored in the slot tells a producer whether the previous lap’s job has been copied out yet.</span><span data-lang="vi">Hình 1.5: Một ô đi hết vòng này mỗi lần hàng đợi quay một vòng. Số vòng lưu trong ô cho bên sản xuất biết job của vòng trước đã được sao ra chưa.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: two workers, one DXT job</p>
+          <p>The main thread has pushed the first DXT job into stream slot 0; it is in round 0 and still being filled. <code>push</code>’s stream counter is 1, <code>pull</code>’s is 0.</p>
+          <ul>
+            <li><strong>Worker A</strong> loads both words, sees a difference in the stream field, and CASes <code>pull</code> from 0 to 1: success. It calls <code>Aquire()</code>, computes slot <code>0 &amp; 4095 = 0</code>, and finds it not ready yet, so it calls <code>CrySleep(0)</code> and looks again.</li>
+            <li><strong>Worker B</strong> loads the words at the same time and tries the same CAS from 0 to 1. It fails, because A got there first, so it reloads, finds <code>push == pull</code>, and after six attempts in total gives up and calls <code>Wait()</code>.</li>
+            <li><strong>Main thread</strong> finishes copying, issues the fence and <code>SetReady()</code>.</li>
+            <li><strong>Worker A</strong> sees <code>READY</code>, copies the header fields and the whole 448-byte parameter area, then the 128 bytes of parameters once more, sets the slot <code>NOT_READY</code>, and calls <code>Release</code>, which moves the slot to round 1. Then it decodes row 0.</li>
+          </ul>
+          <p>Edge case: when the producer comes back to slot 0 on its next lap (push stream counter 4096, so round <code>4096 / 4096 = 1</code>), it finds round 1 and the slot is free. Had worker A not yet released it, the slot would still say round 0, the producer would see “round + 1 = mine”, and a non-worker thread would wait.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: hai worker, một job DXT</p>
+          <p>Luồng chính đã đẩy job DXT đầu tiên vào ô stream số 0; ô đang ở vòng 0 và vẫn đang được đổ đầy. Bộ đếm stream của <code>push</code> là 1, của <code>pull</code> là 0.</p>
+          <ul>
+            <li><strong>Worker A</strong> đọc cả hai word, thấy trường stream chênh nhau, và CAS <code>pull</code> từ 0 lên 1: thành công. Nó gọi <code>Aquire()</code>, tính ô <code>0 &amp; 4095 = 0</code>, và thấy ô chưa sẵn sàng, nên gọi <code>CrySleep(0)</code> rồi nhìn lại.</li>
+            <li><strong>Worker B</strong> đọc các word cùng lúc và thử đúng lệnh CAS từ 0 lên 1. Nó thất bại, vì A tới trước, nên nó đọc lại, thấy <code>push == pull</code>, và sau tổng cộng sáu lần thử thì bỏ cuộc và gọi <code>Wait()</code>.</li>
+            <li><strong>Luồng chính</strong> sao chép xong, đặt hàng rào và gọi <code>SetReady()</code>.</li>
+            <li><strong>Worker A</strong> thấy <code>READY</code>, sao chép các trường phần đầu và cả vùng tham số 448 byte, rồi sao chép 128 byte tham số thêm một lần nữa, đặt ô về <code>NOT_READY</code>, và gọi <code>Release</code>, hàm chuyển ô sang vòng 1. Rồi nó giải mã hàng 0.</li>
+          </ul>
+          <p>Trường hợp biên: khi bên sản xuất quay lại ô 0 ở vòng kế tiếp (bộ đếm stream của push là 4096, nên vòng <code>4096 / 4096 = 1</code>), nó thấy vòng 1 và ô đang trống. Nếu worker A chưa trả ô, ô vẫn ghi vòng 0, bên sản xuất sẽ thấy “vòng + 1 = vòng của tôi”, và một luồng không phải worker sẽ phải chờ.</p>
+        </div>
+      </div>

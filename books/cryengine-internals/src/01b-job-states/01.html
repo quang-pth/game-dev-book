@@ -1,0 +1,546 @@
+
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>§1.4 showed the job state from the outside: a word with a counter and a semaphore handle, a fast path that costs one load, and two cracks. This appendix walks through the code that makes it work: the handle, the counting, the four cases of <code>Wait</code>, the pool of 16 semaphores, and follow-up jobs. It ends by tracing both cracks instruction by instruction, because a bug is only convincing when you can replay it. The code is in <code>CryCommon/CryThreading/IJobManager.h</code> and <code>CrySystem/JobManager/JobManager.cpp</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>§1.4 đã cho thấy job state từ bên ngoài: một word chứa bộ đếm và handle semaphore, một đường nhanh tốn đúng một lần đọc, và hai vết nứt. Phụ lục này đi qua phần mã làm nó chạy: handle, việc đếm, bốn trường hợp của <code>Wait</code>, bể 16 semaphore, và job nối tiếp. Cuối cùng nó lần theo cả hai vết nứt từng lệnh một, vì một lỗi chỉ thuyết phục khi bạn có thể diễn lại nó. Mã nằm trong <code>CryCommon/CryThreading/IJobManager.h</code> và <code>CrySystem/JobManager/JobManager.cpp</code>.</p>
+      </div>
+
+      <h2 id="b-handle"><span class="sec-num">1.B.1</span><span data-lang="en" class="lang-active ja-fallback">A handle to a shared counter</span><span data-lang="vi">Một handle tới một bộ đếm dùng chung</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>SJobState</code> is documented as a “condition variable-alike object … Has reference semantic, copies of the job state refer to the same object” (<code>IJobManager.h:276</code>). Its constructor allocates an <code>SJobStateImpl</code> on the heap; the handle holds it in a <code>_smart_ptr</code>, CRYENGINE’s intrusive reference-counted pointer, and the impl derives from <code>CMultiThreadRefCount</code>, so copies on different threads can add and drop references safely (declarations in Listing 1.13).</p>
+        <p>So creating a job state costs a heap allocation, even on the stack as in <code>DXTDecompress</code>. What you gain is that a state can be copied into a lambda, stored in a member, or passed around, and all copies see the same counter. What the job system does <em>not</em> do is hold a reference itself: the info block stores a raw <code>SJobState*</code> to whatever handle you registered (Listing 1.10). That detail is the root of §1.B.6.</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>SJobState</code> được mô tả là một “đối tượng giống condition variable … có ngữ nghĩa tham chiếu, các bản sao của job state trỏ tới cùng một đối tượng” (<code>IJobManager.h:276</code>). Hàm dựng của nó cấp phát một <code>SJobStateImpl</code> trên heap; handle giữ nó trong một <code>_smart_ptr</code>, con trỏ đếm tham chiếu kiểu xâm nhập của CRYENGINE, và impl kế thừa <code>CMultiThreadRefCount</code>, nên các bản sao trên những luồng khác nhau có thể thêm và bớt tham chiếu một cách an toàn (khai báo ở Listing 1.13).</p>
+        <p>Vậy tạo một job state tốn một lần cấp phát heap, kể cả khi nó nằm trên stack như trong <code>DXTDecompress</code>. Đổi lại, một job state có thể được sao vào lambda, lưu vào thành viên, hay truyền đi khắp nơi, và mọi bản sao đều thấy cùng một bộ đếm. Điều mà job system <em>không</em> làm là tự giữ một tham chiếu: info block lưu một con trỏ thô <code>SJobState*</code> tới đúng cái handle bạn đã đăng ký (Listing 1.10). Chi tiết đó là gốc rễ của §1.B.6.</p>
+      </div>
+
+      <h2 id="b-counting"><span class="sec-num">1.B.2</span><span data-lang="en" class="lang-active ja-fallback">Counting up and down</span><span data-lang="vi">Đếm lên và đếm xuống</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Both directions are CAS loops on the whole 32-bit word, so a change to the counter never loses a semaphore handle that a waiter installed at the same moment, and vice versa:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Cả hai chiều đều là vòng CAS trên toàn bộ word 32 bit, nên một thay đổi trên bộ đếm không bao giờ làm mất handle semaphore mà một bên chờ vừa cài cùng lúc, và ngược lại:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: SJobSyncVariable, see Listing 1.13</code></pre>
+<pre><code>inline void JobManager::SJobSyncVariable::SetRunning(uint16 count)
+    volatile
+{
+    SyncVar currentValue;
+    SyncVar newValue;
+
+    do
+    {
+        // volatile read
+        currentValue.wordValue = syncVar.wordValue;
+
+        newValue = currentValue;
+        newValue.nRunningCounter += count;
+
+        if (newValue.nRunningCounter == 0)
+        {
+            CRY_ASSERT(0, "JobManager: Atomic counter overflow");
+        }
+    }
+    while (CryInterlockedCompareExchange(
+               (volatile LONG*)&amp;syncVar.wordValue,
+               newValue.wordValue, currentValue.wordValue)
+           != currentValue.wordValue);
+}
+
+// in SetStopped, the first loop:
+    do
+    {
+        // volatile read
+        currentValue.wordValue = syncVar.wordValue;
+
+        if (currentValue.nRunningCounter == 0)
+        {
+            CRY_ASSERT(0, "JobManager: Atomic counter underflow");
+            // Force for potential stability problem, should not
+            // happen.
+            newValue.nRunningCounter = 1;
+        }
+
+        newValue = currentValue;
+        newValue.nRunningCounter -= count;
+        // ... CAS
+    }</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: SJobSyncVariable, xem Listing 1.13</code></pre>
+<pre><code>inline void JobManager::SJobSyncVariable::SetRunning(uint16 count)
+    volatile
+{
+    SyncVar currentValue;
+    SyncVar newValue;
+
+    do
+    {
+        // đọc volatile
+        currentValue.wordValue = syncVar.wordValue;
+
+        newValue = currentValue;
+        newValue.nRunningCounter += count;
+
+        if (newValue.nRunningCounter == 0)
+        {
+            CRY_ASSERT(0, "JobManager: Atomic counter overflow");
+        }
+    }
+    while (CryInterlockedCompareExchange(
+               (volatile LONG*)&amp;syncVar.wordValue,
+               newValue.wordValue, currentValue.wordValue)
+           != currentValue.wordValue);
+}
+
+// trong SetStopped, vòng lặp đầu tiên:
+    do
+    {
+        // đọc volatile
+        currentValue.wordValue = syncVar.wordValue;
+
+        if (currentValue.nRunningCounter == 0)
+        {
+            CRY_ASSERT(0, "JobManager: Atomic counter underflow");
+            // Ép giá trị phòng vấn đề ổn định, lẽ ra không
+            // xảy ra.
+            newValue.nRunningCounter = 1;
+        }
+
+        newValue = currentValue;
+        newValue.nRunningCounter -= count;
+        // ... CAS
+    }</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.B.1: The counter goes up on the launching thread and down on the worker (<code>IJobManager.h:1236</code> and <code>:1265</code>)</span><span data-lang="vi">Listing 1.B.1: Bộ đếm tăng trên luồng phóng job và giảm trên worker (<code>IJobManager.h:1236</code> và <code>:1265</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Look at the underflow branch. It assigns <code>newValue.nRunningCounter = 1</code>, and the very next statement, <code>newValue = currentValue</code>, overwrites the whole of <code>newValue</code>. The “force” never happens: on underflow the counter goes from 0 to 65535, and the word becomes non-zero, so a later <code>WaitForJob</code> on that state can wait for jobs that do not exist. The assert catches it in debug builds; in release the stability fix the comment promises is a dead store. Moving the assignment after the copy (or returning early) would make it do what it says.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: limits of a 16-bit counter</p>
+          <ul>
+            <li>One state can count at most 65,535 jobs in flight. The DXT loop on a 4096-pixel-high texture launches <code>4096 / 4 = 1024</code>, far below.</li>
+            <li>Launching the 65,536th while all are still running wraps the counter to 0 and fires “Atomic counter overflow”. In release the CAS still stores 0, so the state looks idle and <code>WaitForJob</code> returns at once, with 65,536 jobs still running.</li>
+            <li>One <code>SetStopped</code> too many on an idle state: 0 → 65535 as described above.</li>
+          </ul>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy nhìn nhánh tràn dưới. Nó gán <code>newValue.nRunningCounter = 1</code>, và ngay câu lệnh kế tiếp, <code>newValue = currentValue</code>, ghi đè toàn bộ <code>newValue</code>. Việc “ép” không bao giờ xảy ra: khi tràn dưới, bộ đếm đi từ 0 lên 65535, và word trở thành khác 0, nên một lần <code>WaitForJob</code> sau đó trên job state ấy có thể chờ những job không hề tồn tại. Assert bắt được lỗi trong bản build debug; trong bản release, cách sửa cho ổn định mà chú thích hứa hẹn chỉ là một lần ghi chết. Dời phép gán xuống sau lần sao chép (hoặc trả về sớm) sẽ khiến nó làm đúng điều nó nói.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: giới hạn của một bộ đếm 16 bit</p>
+          <ul>
+            <li>Một job state đếm được tối đa 65.535 job đang chạy. Vòng lặp DXT trên một texture cao 4096 pixel phóng <code>4096 / 4 = 1024</code> job, còn xa mới tới.</li>
+            <li>Phóng job thứ 65.536 khi tất cả vẫn đang chạy sẽ làm bộ đếm quay về 0 và nổ “Atomic counter overflow”. Trong bản release, lệnh CAS vẫn ghi 0, nên job state trông như đang rảnh và <code>WaitForJob</code> trả về ngay, trong khi 65.536 job vẫn đang chạy.</li>
+            <li>Thừa một lần <code>SetStopped</code> trên một job state đang rảnh: 0 → 65535 như mô tả ở trên.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h2 id="b-wait"><span class="sec-num">1.B.3</span><span data-lang="en" class="lang-active ja-fallback">Wait: four cases</span><span data-lang="vi">Wait: bốn trường hợp</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>SJobSyncVariable::Wait</code> (<code>IJobManager.h:1147</code>) is where a thread goes to sleep. It always allocates a semaphore first, before it knows whether it will need it, and then reads the word:</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>SJobSyncVariable::Wait</code> (<code>IJobManager.h:1147</code>) là nơi một luồng đi ngủ. Nó luôn cấp phát một semaphore trước, khi chưa biết có cần hay không, rồi mới đọc word:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: SJobSyncVariable, see Listing 1.13;
+// pJobManager-&gt;AllocateSemaphore etc., see Listing 1.B.3</code></pre>
+<pre><code>    if (!NeedsToWait())
+        return;
+    // ...
+    TSemaphoreHandle semaphoreHandle =
+        gEnv-&gt;GetJobManager()-&gt;AllocateSemaphore(this);
+retry:
+    // volatile read
+    currentValue.wordValue = syncVar.wordValue;
+
+    if (currentValue.wordValue != 0)
+    {
+        // there is already a semaphore, wait for this one
+        if (currentValue.semaphoreHandle)
+        {
+            // ... (long comment on the race this prevents)
+            if (pJobManager-&gt;AddRefSemaphore(
+                    currentValue.semaphoreHandle, this))
+            {
+                // ... Acquire() on it, then DeallocateSemaphore
+            }
+        }
+        else // no semaphore found
+        {
+            newValue = currentValue;
+            newValue.semaphoreHandle = semaphoreHandle;
+            resValue.wordValue = CryInterlockedCompareExchange(
+                (volatile LONG*)&amp;syncVar.wordValue,
+                newValue.wordValue, currentValue.wordValue);
+
+            // four case are now possible:
+            //a) job has finished -&gt; we only need to free our
+            //   semaphore
+            //b) we succeeded setting our semaphore, thus wait for it
+            //c) another waiter has set it's sempahore wait for the
+            //   other one
+            //d) another thread has increased/decreased the num
+            //   runner variable, we need to do the run again
+            // ... a): nothing; b): Acquire() on ours;
+            //     c): AddRef + Acquire() on theirs; d): goto retry
+        }
+    }
+
+    // mark an old semaphore as stopped, in case we didn't use use
+    // (if we did use it, this is a nop)
+    pJobManager-&gt;GetSemaphore(semaphoreHandle, this)-&gt;SetStopped();
+    pJobManager-&gt;DeallocateSemaphore(semaphoreHandle, this);</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: SJobSyncVariable, xem Listing 1.13;
+// pJobManager-&gt;AllocateSemaphore v.v., xem Listing 1.B.3</code></pre>
+<pre><code>    if (!NeedsToWait())
+        return;
+    // ...
+    TSemaphoreHandle semaphoreHandle =
+        gEnv-&gt;GetJobManager()-&gt;AllocateSemaphore(this);
+retry:
+    // đọc volatile
+    currentValue.wordValue = syncVar.wordValue;
+
+    if (currentValue.wordValue != 0)
+    {
+        // đã có semaphore, chờ trên cái đó
+        if (currentValue.semaphoreHandle)
+        {
+            // ... (chú thích dài về tình huống tranh chấp cần tránh)
+            if (pJobManager-&gt;AddRefSemaphore(
+                    currentValue.semaphoreHandle, this))
+            {
+                // ... Acquire() trên nó, rồi DeallocateSemaphore
+            }
+        }
+        else // chưa có semaphore
+        {
+            newValue = currentValue;
+            newValue.semaphoreHandle = semaphoreHandle;
+            resValue.wordValue = CryInterlockedCompareExchange(
+                (volatile LONG*)&amp;syncVar.wordValue,
+                newValue.wordValue, currentValue.wordValue);
+
+            // giờ có bốn trường hợp:
+            //a) job đã xong -&gt; ta chỉ cần trả
+            //   semaphore của ta
+            //b) đã cài được semaphore của ta, vậy chờ trên nó
+            //c) một bên chờ khác đã cài semaphore của họ, chờ trên
+            //   cái đó
+            //d) luồng khác vừa tăng/giảm số job đang chạy, phải
+            //   chạy lại
+            // ... a): không làm gì; b): Acquire() trên của ta;
+            //     c): AddRef + Acquire() trên của họ; d): goto retry
+        }
+    }
+
+    // đánh dấu semaphore cũ là đã dừng, phòng khi ta không dùng
+    // (nếu đã dùng thì đây là no-op)
+    pJobManager-&gt;GetSemaphore(semaphoreHandle, this)-&gt;SetStopped();
+    pJobManager-&gt;DeallocateSemaphore(semaphoreHandle, this);</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.B.2: Borrow first, then install or join (<code>IJobManager.h:1146</code>; the bodies of the four cases are summarised in the last comment)</span><span data-lang="vi">Listing 1.B.2: Mượn trước, rồi cài hoặc nhập hội (<code>IJobManager.h:1146</code>; thân của bốn trường hợp được tóm trong chú thích cuối)</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 270" role="img" aria-label="The four outcomes of the waiter's compare-and-swap">
+          <defs>
+            <marker id="ah-1-b-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="230" y="14" width="220" height="44" rx="6"/>
+          <rect class="c-free" x="10" y="150" width="150" height="70" rx="6"/>
+          <rect class="c-wrk" x="180" y="150" width="150" height="70" rx="6"/>
+          <rect class="c-data" x="350" y="150" width="150" height="70" rx="6"/>
+          <rect class="c-warn" x="520" y="150" width="150" height="70" rx="6"/>
+          <path class="ln" d="M340,60 V100 H85 V146" marker-end="url(#ah-1-b-1)"/>
+          <path class="ln" d="M255,100 V146" marker-end="url(#ah-1-b-1)"/>
+          <path class="ln" d="M425,100 V146" marker-end="url(#ah-1-b-1)"/>
+          <path class="ln" d="M340,100 H595 V146" marker-end="url(#ah-1-b-1)"/>
+          <path class="ln dash" d="M670,185 H676 V36 H454" marker-end="url(#ah-1-b-1)"/>
+          <text class="t-mono t-s" x="340" y="34" text-anchor="middle">CAS(word, +our handle)</text>
+          <text class="t-mono t-s" x="85" y="172" text-anchor="middle">a) res == 0</text>
+          <text class="t-mono t-s" x="255" y="172" text-anchor="middle">b) res == cur</text>
+          <text class="t-mono t-s" x="425" y="172" text-anchor="middle">c) res.handle</text>
+          <text class="t-mono t-s" x="595" y="172" text-anchor="middle">d) otherwise</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s t-muted" x="340" y="50" text-anchor="middle">word ≠ 0, no handle yet</text>
+            <text class="t-s" x="85" y="192" text-anchor="middle">jobs finished:</text>
+            <text class="t-s" x="85" y="208" text-anchor="middle">just return ours</text>
+            <text class="t-s" x="255" y="192" text-anchor="middle">installed: sleep</text>
+            <text class="t-s" x="255" y="208" text-anchor="middle">on our semaphore</text>
+            <text class="t-s" x="425" y="192" text-anchor="middle">someone else did:</text>
+            <text class="t-s" x="425" y="208" text-anchor="middle">AddRef, sleep on it</text>
+            <text class="t-s" x="595" y="192" text-anchor="middle">counter moved:</text>
+            <text class="t-s" x="595" y="208" text-anchor="middle">goto retry</text>
+            <text class="t-s t-muted" x="10" y="252">In every case the waiter still owns its own pool slot until the last two lines run.</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s t-muted" x="340" y="50" text-anchor="middle">word ≠ 0, chưa có handle</text>
+            <text class="t-s" x="85" y="192" text-anchor="middle">job đã xong:</text>
+            <text class="t-s" x="85" y="208" text-anchor="middle">chỉ trả của ta</text>
+            <text class="t-s" x="255" y="192" text-anchor="middle">đã cài: ngủ trên</text>
+            <text class="t-s" x="255" y="208" text-anchor="middle">semaphore của ta</text>
+            <text class="t-s" x="425" y="192" text-anchor="middle">người khác cài:</text>
+            <text class="t-s" x="425" y="208" text-anchor="middle">AddRef, ngủ trên đó</text>
+            <text class="t-s" x="595" y="192" text-anchor="middle">bộ đếm đổi:</text>
+            <text class="t-s" x="595" y="208" text-anchor="middle">goto retry</text>
+            <text class="t-s t-muted" x="10" y="252">Trong mọi trường hợp, bên chờ vẫn sở hữu ô của mình trong bể cho tới khi hai dòng cuối chạy.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.B.1: The waiter’s CAS has four outcomes. Only b) and c) sleep; d) loops back.</span><span data-lang="vi">Hình 1.B.1: Lệnh CAS của bên chờ có bốn kết cục. Chỉ b) và c) đi ngủ; d) quay lại từ đầu.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Why <code>AddRefSemaphore</code> before sleeping on someone else’s semaphore? The comment in the code describes the race: waiter A installs its semaphore and sleeps; the jobs finish and A is released, returns the semaphore to the pool, and the slot is handed to a third thread for a different job state; meanwhile waiter B, who read A’s handle a moment ago, now sleeps on a semaphore that belongs to someone else’s wait. <code>AddRefSemaphore</code> takes <code>m_JobManagerLock</code> and succeeds only if the slot is still owned by this same sync variable (<code>CRY_VERIFY(m_pOwner == pOwner)</code>), so B either joins A’s wait in time or learns that A has already been released, which means the jobs are done.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Vì sao phải <code>AddRefSemaphore</code> trước khi ngủ trên semaphore của người khác? Chú thích trong mã mô tả tình huống tranh chấp: bên chờ A cài semaphore của mình rồi ngủ; các job xong và A được thả, trả semaphore về bể, và ô đó được trao cho một luồng thứ ba cho một job state khác; trong lúc đó bên chờ B, người vừa đọc handle của A, giờ lại ngủ trên một semaphore thuộc về lần chờ của người khác. <code>AddRefSemaphore</code> lấy <code>m_JobManagerLock</code> và chỉ thành công nếu ô vẫn thuộc về đúng sync variable này (<code>CRY_VERIFY(m_pOwner == pOwner)</code>), nên B hoặc kịp nhập hội vào lần chờ của A, hoặc biết rằng A đã được thả, nghĩa là các job đã xong.</p>
+      </div>
+
+      <h2 id="b-pool"><span class="sec-num">1.B.4</span><span data-lang="en" class="lang-active ja-fallback">The semaphore pool</span><span data-lang="vi">Bể semaphore</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The “semaphores” are not OS semaphores. Each is an <code>SJobFinishedConditionVariable</code>: a <code>CryMutex</code>, a <code>CryConditionVariable</code>, a finished flag, a reference count and an owner pointer (<code>IJobManager.h:37</code>). <code>Acquire</code> waits while the flag is 0; <code>Release</code> sets it to 1 under the mutex and notifies all. The job manager owns 16 of them:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Các “semaphore” này không phải semaphore của OS. Mỗi cái là một <code>SJobFinishedConditionVariable</code>: một <code>CryMutex</code>, một <code>CryConditionVariable</code>, một cờ đã xong, một bộ đếm tham chiếu và một con trỏ chủ sở hữu (<code>IJobManager.h:37</code>). <code>Acquire</code> chờ khi cờ bằng 0; <code>Release</code> đặt cờ thành 1 dưới mutex rồi đánh thức tất cả. Job manager sở hữu 16 cái như vậy:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (CrySystem/JobManager/JobManager.h)
+class CJobManager
+{
+    // lock to protect non-performance critical parts of the
+    // jobmanager
+    CryCriticalSection m_JobManagerLock;
+    enum { nSemaphorePoolSize = 16 };
+    SJobFinishedConditionVariable m_JobSemaphorePool[
+        nSemaphorePoolSize];
+    uint32 m_nCurrentSemaphoreIndex;
+    // ...
+};</code></pre>
+<pre><code>JobManager::TSemaphoreHandle JobManager::CJobManager::
+    AllocateSemaphore(volatile const void* pOwner)
+{
+    // ... static checks
+    AUTO_LOCK(m_JobManagerLock);
+    int nSpinCount = 0;
+    for (;; ) // normally we should never spin here, if we do,
+              // increase the semaphore pool size
+    {
+        CRY_ASSERT_MESSAGE(nSpinCount &lt;= 10, "there is a logic flaw
+            which causes not finished syncvars to be returned to the
+            pool");
+        uint32 nIndex = (++m_nCurrentSemaphoreIndex) %
+                        nSemaphorePoolSize;
+        SJobFinishedConditionVariable* pSemaphore =
+            &amp;m_JobSemaphorePool[nIndex];
+        if (pSemaphore-&gt;HasOwner())
+        {
+            nSpinCount++;
+            continue;
+        }
+
+        // set owner and increase ref counter
+        pSemaphore-&gt;SetRunning();
+        pSemaphore-&gt;SetOwner(pOwner);
+        pSemaphore-&gt;AddRef(pOwner);
+        return JobManager::Detail::IndexToSemaphoreHandle(nIndex);
+    }
+}
+
+void JobManager::CJobManager::DeallocateSemaphore(
+    JobManager::TSemaphoreHandle nSemaphoreHandle,
+    volatile const void* pOwner)
+{
+    AUTO_LOCK(m_JobManagerLock);
+    // ... index from handle
+    if (pSemaphore-&gt;DecRef(pOwner) == 0)
+    {
+        CRY_ASSERT(!pSemaphore-&gt;IsRunning());
+        pSemaphore-&gt;ClearOwner(pOwner);
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (CrySystem/JobManager/JobManager.h)
+class CJobManager
+{
+    // khóa bảo vệ những phần không quan trọng về hiệu năng của
+    // jobmanager
+    CryCriticalSection m_JobManagerLock;
+    enum { nSemaphorePoolSize = 16 };
+    SJobFinishedConditionVariable m_JobSemaphorePool[
+        nSemaphorePoolSize];
+    uint32 m_nCurrentSemaphoreIndex;
+    // ...
+};</code></pre>
+<pre><code>JobManager::TSemaphoreHandle JobManager::CJobManager::
+    AllocateSemaphore(volatile const void* pOwner)
+{
+    // ... kiểm tra lúc biên dịch
+    AUTO_LOCK(m_JobManagerLock);
+    int nSpinCount = 0;
+    for (;; ) // bình thường không bao giờ phải quay ở đây, nếu có,
+              // hãy tăng kích thước bể semaphore
+    {
+        CRY_ASSERT_MESSAGE(nSpinCount &lt;= 10, "there is a logic flaw
+            which causes not finished syncvars to be returned to the
+            pool");
+        uint32 nIndex = (++m_nCurrentSemaphoreIndex) %
+                        nSemaphorePoolSize;
+        SJobFinishedConditionVariable* pSemaphore =
+            &amp;m_JobSemaphorePool[nIndex];
+        if (pSemaphore-&gt;HasOwner())
+        {
+            nSpinCount++;
+            continue;
+        }
+
+        // đặt chủ sở hữu và tăng bộ đếm tham chiếu
+        pSemaphore-&gt;SetRunning();
+        pSemaphore-&gt;SetOwner(pOwner);
+        pSemaphore-&gt;AddRef(pOwner);
+        return JobManager::Detail::IndexToSemaphoreHandle(nIndex);
+    }
+}
+
+void JobManager::CJobManager::DeallocateSemaphore(
+    JobManager::TSemaphoreHandle nSemaphoreHandle,
+    volatile const void* pOwner)
+{
+    AUTO_LOCK(m_JobManagerLock);
+    // ... chỉ số từ handle
+    if (pSemaphore-&gt;DecRef(pOwner) == 0)
+    {
+        CRY_ASSERT(!pSemaphore-&gt;IsRunning());
+        pSemaphore-&gt;ClearOwner(pOwner);
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.B.3: A round-robin pool under one lock (<code>CrySystem/JobManager/JobManager.cpp:1253</code> and <code>:1283</code>; the assert message string is wrapped)</span><span data-lang="vi">Listing 1.B.3: Một bể xoay vòng dưới một khóa (<code>CrySystem/JobManager/JobManager.cpp:1253</code> và <code>:1283</code>; chuỗi thông báo của assert được ngắt dòng)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: handles and salt</p>
+          <ul>
+            <li><code>m_nCurrentSemaphoreIndex</code> is 18. The next allocation tries <code>19 % 16 = 3</code>; if slot 3 is free it returns <code>3 | 0x8000 = 0x8003</code>.</li>
+            <li>Without the salt, slot 0 would give handle 0, which the sync word uses to mean “nobody sleeps”. With it, the smallest handle is <code>0x8000</code>, and <code>SemaphoreHandleToIndex</code> strips the bit again.</li>
+            <li>Two waiters on the same state: A allocates slot 3 and installs it (case b, ref 1). B allocates slot 4 for itself, sees <code>0x8003</code> in the word, <code>AddRef</code>s slot 3 (ref 2) and sleeps on it. On release both wake; each calls <code>DeallocateSemaphore</code> on slot 3, ref 2 → 1 → 0, and the second clears the owner. B then also returns slot 4.</li>
+          </ul>
+          <p>Edge case: <code>nSpinCount</code> above 10 only triggers an assert. The loop itself never gives up.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: handle và muối</p>
+          <ul>
+            <li><code>m_nCurrentSemaphoreIndex</code> đang là 18. Lần cấp phát tiếp theo thử <code>19 % 16 = 3</code>; nếu ô 3 trống, nó trả về <code>3 | 0x8000 = 0x8003</code>.</li>
+            <li>Không có muối, ô 0 sẽ cho handle 0, giá trị mà word đồng bộ dùng để nói “không ai ngủ”. Có muối, handle nhỏ nhất là <code>0x8000</code>, và <code>SemaphoreHandleToIndex</code> bỏ bit đó đi.</li>
+            <li>Hai bên chờ trên cùng job state: A cấp phát ô 3 và cài nó (trường hợp b, ref 1). B cấp phát ô 4 cho chính mình, thấy <code>0x8003</code> trong word, <code>AddRef</code> ô 3 (ref 2) rồi ngủ trên đó. Khi được nhả, cả hai thức dậy; mỗi bên gọi <code>DeallocateSemaphore</code> trên ô 3, ref 2 → 1 → 0, và bên thứ hai xóa chủ sở hữu. Sau đó B trả cả ô 4.</li>
+          </ul>
+          <p>Trường hợp biên: <code>nSpinCount</code> vượt 10 chỉ kích hoạt một assert. Bản thân vòng lặp không bao giờ bỏ cuộc.</p>
+        </div>
+      </div>
+
+      <h2 id="b-follow-up"><span class="sec-num">1.B.5</span><span data-lang="en" class="lang-active ja-fallback">Follow-up jobs</span><span data-lang="vi">Job nối tiếp</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A job state can carry one follow-up job. <code>RegisterPostJob</code> stores a heap copy in <code>m_pImpl-&gt;m_pFollowUpJob</code> (<code>IJobManager.h:1443</code>); the last <code>SetStopped</code> calls <code>RunPostJob</code>, which moves the job out of the state (“job is cleared after the scope to prevent infinite chaining”) and runs it. Listing 1.14 shows the order: the follow-up job is launched <em>before</em> the waiter is released, and the comment explains why: so that if the follow-up registers on the same state, the counter goes up again before any sleeping waiter is woken, and a chain of jobs can be waited on as one. That holds only for sleepers: a waiter that reads the word on the fast path between the decrementing CAS and <code>RunPostJob</code> sees 0 and returns before the chain has started (<code>IJobManager.h:1279-1289</code>, <code>JobManager.cpp:357</code>).</p>
+        <p>It is a neat feature, and nobody uses it. A search of the whole tree finds one call of <code>RegisterPostJob</code> outside its own header: a unit test, <code>UnitTests/CrySystemUnitTest/JobTests.cpp:282</code>. In the engine, <code>m_pFollowUpJob</code> is always null. That matters for the next section.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một job state có thể mang theo một job nối tiếp. <code>RegisterPostJob</code> lưu một bản sao trên heap vào <code>m_pImpl-&gt;m_pFollowUpJob</code> (<code>IJobManager.h:1443</code>); lần <code>SetStopped</code> cuối cùng gọi <code>RunPostJob</code>, hàm chuyển job ra khỏi job state (“job bị xóa sau phạm vi để tránh chuỗi vô tận”) rồi chạy nó. Listing 1.14 cho thấy thứ tự: job nối tiếp được phóng <em>trước</em> khi bên chờ được thả, và chú thích giải thích lý do: để nếu job nối tiếp đăng ký vào cùng job state thì bộ đếm tăng lại trước khi bên chờ nào đang ngủ được đánh thức, và cả một chuỗi job có thể được chờ như một. Điều đó chỉ đúng với bên đang ngủ: một bên chờ đọc word trên đường nhanh vào giữa lệnh CAS giảm bộ đếm và <code>RunPostJob</code> sẽ thấy 0 và trả về trước khi chuỗi bắt đầu (<code>IJobManager.h:1279-1289</code>, <code>JobManager.cpp:357</code>).</p>
+        <p>Đó là một tính năng gọn gàng, và không ai dùng nó. Tìm khắp cây mã chỉ thấy một lời gọi <code>RegisterPostJob</code> ngoài header của chính nó: một unit test, <code>UnitTests/CrySystemUnitTest/JobTests.cpp:282</code>. Trong engine, <code>m_pFollowUpJob</code> luôn là null. Điều đó quan trọng cho mục tiếp theo.</p>
+      </div>
+
+      <h2 id="b-use-after-free"><span class="sec-num">1.B.6</span><span data-lang="en" class="lang-active ja-fallback">The use after free, step by step</span><span data-lang="vi">Use after free, từng bước một</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Take the DXT loop of §1.3 with two rows left and no waiter asleep yet. The word is <code>0x00000002</code>. Figure 1.B.2 lays the interleaving out on two threads.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Lấy vòng lặp DXT ở §1.3 khi còn hai hàng và chưa có bên chờ nào ngủ. Word là <code>0x00000002</code>. Hình 1.B.2 trải cách xen kẽ ra trên hai luồng.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 290" role="img" aria-label="Timeline of the use after free in SetStopped">
+          <rect class="lane" x="10" y="40" width="320" height="236" rx="4"/>
+          <rect class="lane" x="350" y="40" width="320" height="236" rx="4"/>
+          <rect class="c-wrk" x="20" y="54" width="300" height="34" rx="4"/>
+          <rect class="c-wrk" x="20" y="98" width="300" height="34" rx="4"/>
+          <rect class="c-main" x="360" y="142" width="300" height="34" rx="4"/>
+          <rect class="c-main" x="360" y="186" width="300" height="34" rx="4"/>
+          <rect class="c-warn" x="20" y="230" width="300" height="34" rx="4"/>
+          <text class="t-mono t-s" x="30" y="76">job 255: CAS 0x2 → 0x1</text>
+          <text class="t-mono t-s" x="30" y="120">job 256: CAS 0x1 → 0x0</text>
+          <text class="t-mono t-s" x="370" y="164">NeedsToWait(): word == 0</text>
+          <text class="t-mono t-s" x="370" y="208">return; ~SJobState(); delete impl</text>
+          <text class="t-mono t-s" x="30" y="252">pPostCallback-&gt;RunPostJob()</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b t-s" x="20" y="30">Worker (SetStopped)</text>
+            <text class="t-b t-s" x="360" y="30">Main thread (WaitForJob)</text>
+            <text class="t-s t-muted" x="370" y="250">jobState’s stack slot</text>
+            <text class="t-s t-muted" x="370" y="266">is reused by the next call</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="30">Worker (SetStopped)</text>
+            <text class="t-b t-s" x="360" y="30">Luồng chính (WaitForJob)</text>
+            <text class="t-s t-muted" x="370" y="250">ô stack của jobState</text>
+            <text class="t-s t-muted" x="370" y="266">bị lời gọi kế tiếp dùng lại</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.B.2: Time runs downwards. After the worker’s CAS (green) the main thread may leave and free the state; the worker’s next read (red) goes through a pointer to a dead stack slot.</span><span data-lang="vi">Hình 1.B.2: Thời gian chạy từ trên xuống. Sau lệnh CAS của worker (xanh lá), luồng chính có thể rời đi và giải phóng job state; lần đọc tiếp theo của worker (đỏ) đi qua một con trỏ tới một ô stack đã chết.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ol>
+          <li>The worker finishing the last row runs the first loop of <code>SetStopped</code>: CAS <code>0x00000001 → 0x00000000</code> succeeds. <code>newValue.nRunningCounter</code> is 0, so it does not return.</li>
+          <li>The main thread calls <code>WaitForJob</code>: <code>NeedsToWait()</code> reads 0 and returns <code>true</code> at once. <code>DXTDecompress</code> returns. The handle <code>jobState</code> is destroyed; its <code>_smart_ptr</code> drops the last reference and deletes the <code>SJobStateImpl</code>, which contains the very <code>SJobSyncVariable</code> whose member function the worker is executing.</li>
+          <li>The worker executes <code>if (pPostCallback) pPostCallback-&gt;RunPostJob();</code>. <code>pPostCallback</code> points into the main thread’s returned stack frame. <code>RunPostJob</code> loads <code>m_pImpl</code> from there, then <code>m_pFollowUpJob</code> from what that points to.</li>
+        </ol>
+        <p>Why does nothing crash in practice? If the main thread has not yet reused that stack slot, <code>m_pImpl</code> still holds the old pointer, and the freed impl usually still holds a null follow-up pointer (§1.B.5), so <code>RunPostJob</code> does nothing. If the slot has been reused, <code>m_pImpl</code> is whatever the next function stored there, and the worker dereferences it. The window is the few instructions between the CAS and the load, so it takes a preemption at exactly that point. The semaphore path is safe: when a waiter has installed a handle, the word is still non-zero after the first CAS and the waiter sleeps until the release at the end of the function, after <code>RunPostJob</code>.</p>
+        <p>Reading <code>m_pFollowUpJob</code> into a local before the decrementing CAS is not enough: the <code>unique_ptr</code> still belongs to the impl, so the waiter could destroy the impl, and the follow-up job with it, while the last finisher runs it through the raw pointer (<code>IJobManager.h:327</code>, <code>:1418</code>). Nor can the job be moved out before the CAS, because only the last finisher may take it. The fix that closes the hole is to have the info block hold a reference to the impl (a <code>_smart_ptr</code>) rather than a raw pointer to the handle, so the impl outlives the last <code>SetStopped</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <ol>
+          <li>Worker làm xong hàng cuối chạy vòng lặp đầu của <code>SetStopped</code>: CAS <code>0x00000001 → 0x00000000</code> thành công. <code>newValue.nRunningCounter</code> bằng 0, nên nó không trả về.</li>
+          <li>Luồng chính gọi <code>WaitForJob</code>: <code>NeedsToWait()</code> đọc được 0 và trả về <code>true</code> ngay. <code>DXTDecompress</code> trả về. Handle <code>jobState</code> bị hủy; <code>_smart_ptr</code> của nó thả tham chiếu cuối cùng và xóa <code>SJobStateImpl</code>, đối tượng chứa chính <code>SJobSyncVariable</code> mà worker đang thực thi hàm thành viên của nó.</li>
+          <li>Worker thực thi <code>if (pPostCallback) pPostCallback-&gt;RunPostJob();</code>. <code>pPostCallback</code> trỏ vào khung stack đã trả về của luồng chính. <code>RunPostJob</code> đọc <code>m_pImpl</code> từ đó, rồi đọc <code>m_pFollowUpJob</code> từ nơi nó trỏ tới.</li>
+        </ol>
+        <p>Vì sao thực tế không có gì sập? Nếu luồng chính chưa dùng lại ô stack đó, <code>m_pImpl</code> vẫn giữ con trỏ cũ, và impl đã giải phóng thường vẫn còn con trỏ job nối tiếp bằng null (§1.B.5), nên <code>RunPostJob</code> không làm gì. Nếu ô đã bị dùng lại, <code>m_pImpl</code> là bất cứ thứ gì hàm kế tiếp đã ghi vào đó, và worker giải tham chiếu nó. Cửa sổ chỉ là vài lệnh giữa lệnh CAS và lần đọc, nên cần một lần bị chiếm quyền đúng tại điểm đó. Đường có semaphore thì an toàn: khi một bên chờ đã cài handle, word vẫn khác 0 sau lệnh CAS đầu tiên và bên chờ ngủ cho tới lần nhả ở cuối hàm, sau <code>RunPostJob</code>.</p>
+        <p>Đọc <code>m_pFollowUpJob</code> vào một biến cục bộ trước lệnh CAS giảm bộ đếm là chưa đủ: <code>unique_ptr</code> vẫn thuộc về impl, nên bên chờ có thể hủy impl, kéo theo job nối tiếp, trong khi bên xong cuối cùng đang chạy nó qua con trỏ thô (<code>IJobManager.h:327</code>, <code>:1418</code>). Cũng không thể chuyển job ra trước lệnh CAS, vì chỉ bên xong cuối cùng mới được lấy nó. Cách bịt được lỗ hổng là để info block giữ một tham chiếu tới impl (một <code>_smart_ptr</code>) thay vì một con trỏ thô tới handle, để impl sống lâu hơn lần <code>SetStopped</code> cuối cùng.</p>
+      </div>
+
+      <h2 id="b-pool-exhaustion"><span class="sec-num">1.B.7</span><span data-lang="en" class="lang-active ja-fallback">The pool deadlock, step by step</span><span data-lang="vi">Deadlock của bể, từng bước một</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: seventeen waiters</p>
+          <ol>
+            <li>Threads T1…T16 each call <code>WaitForJob</code> on states whose jobs are still running. Each allocates one pool slot (Listing 1.B.2, first line) and sleeps in case b) or c). All 16 slots now have an owner.</li>
+            <li>T17 calls <code>WaitForJob</code>. <code>AllocateSemaphore</code> takes <code>m_JobManagerLock</code> and loops: every slot <code>HasOwner()</code>. It spins, holding the lock.</li>
+            <li>A worker finishes T1’s last job and calls <code>Release()</code> on T1’s semaphore. <code>GetSemaphore</code> takes no lock (<code>JobManager.cpp:1311</code>), so T1 wakes.</li>
+            <li>T1 calls <code>DeallocateSemaphore</code>, which needs <code>m_JobManagerLock</code>. T17 holds it. T1 blocks, so its slot is never freed.</li>
+            <li>Every other waiter that wakes blocks the same way. Any thread that constructs a job blocks in <code>GetJobHandle</code>; any producer that finds a full queue blocks in <code>AllocateSemaphore</code>. T17 spins forever.</li>
+          </ol>
+          <p>Who can be a waiter? The main and render threads, any worker that waits (code like <code>DXTDecompress</code> avoids that, but not all code does), the blocking worker, physics, streaming and loading threads, and every producer stuck on a full queue (§1.A.4). Sixteen at once is a lot, which is why this has not been noticed, but nothing in the design prevents it. A pool that grows, or an allocation that waits on a condition variable instead of spinning under the lock, would remove the cliff.</p>
+        </div>
+        <p>Both cracks have the same shape as the ones in §1.5: the common path is right, and the bug lives in a path that someone assumed could not happen. The comments even say so: “should not happen”, “normally we should never spin here”. When you write a comment like that, make the code survive the case anyway.</p>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: mười bảy bên chờ</p>
+          <ol>
+            <li>Các luồng T1…T16 mỗi luồng gọi <code>WaitForJob</code> trên những job state có job vẫn đang chạy. Mỗi luồng cấp phát một ô trong bể (Listing 1.B.2, dòng đầu) rồi ngủ ở trường hợp b) hoặc c). Giờ cả 16 ô đều có chủ.</li>
+            <li>T17 gọi <code>WaitForJob</code>. <code>AllocateSemaphore</code> lấy <code>m_JobManagerLock</code> rồi lặp: ô nào cũng <code>HasOwner()</code>. Nó quay vòng, trong khi giữ khóa.</li>
+            <li>Một worker làm xong job cuối của T1 và gọi <code>Release()</code> trên semaphore của T1. <code>GetSemaphore</code> không lấy khóa nào (<code>JobManager.cpp:1311</code>), nên T1 thức dậy.</li>
+            <li>T1 gọi <code>DeallocateSemaphore</code>, hàm cần <code>m_JobManagerLock</code>. T17 đang giữ nó. T1 bị chặn, nên ô của nó không bao giờ được giải phóng.</li>
+            <li>Mọi bên chờ khác khi thức dậy đều bị chặn y như vậy. Luồng nào dựng job cũng bị chặn trong <code>GetJobHandle</code>; bên sản xuất nào gặp hàng đợi đầy cũng bị chặn trong <code>AllocateSemaphore</code>. T17 quay mãi.</li>
+          </ol>
+          <p>Ai có thể là bên chờ? Luồng chính và luồng render, worker nào có chờ (mã như <code>DXTDecompress</code> tránh việc đó, nhưng không phải mã nào cũng vậy), worker blocking, các luồng vật lý, streaming và tải màn, và mọi bên sản xuất kẹt vì hàng đợi đầy (§1.A.4). Mười sáu cùng lúc là nhiều, nên lỗi này chưa ai để ý, nhưng không có gì trong thiết kế ngăn nó xảy ra. Một bể có thể lớn lên, hoặc một lần cấp phát chờ trên condition variable thay vì quay vòng dưới khóa, sẽ xóa bỏ vách đá này.</p>
+        </div>
+        <p>Cả hai vết nứt có cùng hình dạng với những vết ở §1.5: đường thường thì đúng, còn lỗi nằm trong một đường mà ai đó cho rằng không thể xảy ra. Chính chú thích cũng nói vậy: “lẽ ra không xảy ra”, “bình thường không bao giờ phải quay ở đây”. Khi bạn viết một chú thích như thế, hãy làm cho mã vẫn sống sót trong trường hợp đó.</p>
+      </div>

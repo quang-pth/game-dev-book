@@ -1,0 +1,744 @@
+
+      <h2 id="two-command-buffers"><span class="sec-num">1.2</span><span data-lang="en" class="lang-active ja-fallback">The main thread and the render thread: two command buffers</span><span data-lang="vi">Luồng chính và luồng render: hai bộ đệm lệnh</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The newspaper’s staircase is a pair of byte arrays. The main thread appends commands to one of them while the render thread executes the other; once per frame they swap. Everything else in this section is detail around that swap: what a command looks like, who may write one, and how each side waits for the other.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Cầu thang của tòa soạn là một cặp mảng byte. Luồng chính nối thêm lệnh vào một mảng trong khi luồng render thực thi mảng kia; mỗi khung hình chúng hoán đổi một lần. Mọi thứ khác trong mục này là chi tiết xoay quanh lần hoán đổi đó: một lệnh trông thế nào, ai được phép ghi lệnh, và mỗi bên chờ bên kia ra sao.</p>
+      </div>
+
+      <h3 id="render-thread-data"><span class="sec-num">1.2.1</span><span data-lang="en" class="lang-active ja-fallback">The data</span><span data-lang="vi">Dữ liệu</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>All of it lives in one structure, <code>SRenderThread</code>, owned by the renderer as <code>CRenderer::m_pRT</code>. These are the members the rest of the section uses:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Tất cả nằm trong một cấu trúc, <code>SRenderThread</code>, do renderer sở hữu dưới tên <code>CRenderer::m_pRT</code>. Đây là các thành viên mà phần còn lại của mục này dùng tới:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used in this section (RenderDll/Common/RenderThread.h)
+struct CRY_ALIGN(128) SRenderThread
+{
+    struct SRenderThreadLambdaCallback
+    {
+        std::function&lt;void()&gt; callback;
+        ERenderCommandFlags   flags;
+    };
+    // index of the buffer the main thread appends to
+    int m_nCurThreadFill;
+    // index of the buffer the render thread executes
+    int m_nCurThreadProcess;
+    // RT_COMMAND_BUF_COUNT is 2 (CryCore/Platform/platform.h)
+    TArray&lt;byte&gt; m_Commands[RT_COMMAND_BUF_COUNT];
+    // commands held back while a level loads, under a lock
+    TArray&lt;byte&gt; m_CommandsLoading;
+    CryCriticalSectionNonRecursive m_CommandsLoadingLock;
+    // pool for the callbacks; its lock is an SRW lock
+    // on Windows (a pthread mutex on POSIX)
+    stl::TPoolAllocator&lt;SRenderThreadLambdaCallback,
+                        PoolSyncCriticalSection&gt;
+        m_lambdaCallbacksPool;
+    // true while a filled buffer waits for the render thread
+    std::atomic&lt;bool&gt; m_nFlush;
+    std::atomic&lt;bool&gt; m_bQuit;
+    // Windows, consoles, mobile: USE_LOCKS_FOR_FLUSH_SYNC
+    std::mutex              m_LockFlushStore;
+    std::condition_variable m_FlushCondition;
+};</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng trong mục này (RenderDll/Common/RenderThread.h)
+struct CRY_ALIGN(128) SRenderThread
+{
+    struct SRenderThreadLambdaCallback
+    {
+        std::function&lt;void()&gt; callback;
+        ERenderCommandFlags   flags;
+    };
+    // chỉ số bộ đệm mà luồng chính nối lệnh vào
+    int m_nCurThreadFill;
+    // chỉ số bộ đệm mà luồng render thực thi
+    int m_nCurThreadProcess;
+    // RT_COMMAND_BUF_COUNT bằng 2 (CryCore/Platform/platform.h)
+    TArray&lt;byte&gt; m_Commands[RT_COMMAND_BUF_COUNT];
+    // lệnh bị giữ lại trong lúc tải màn, có khóa bảo vệ
+    TArray&lt;byte&gt; m_CommandsLoading;
+    CryCriticalSectionNonRecursive m_CommandsLoadingLock;
+    // bể cho các callback; khóa của nó là SRW lock
+    // trên Windows (pthread mutex trên POSIX)
+    stl::TPoolAllocator&lt;SRenderThreadLambdaCallback,
+                        PoolSyncCriticalSection&gt;
+        m_lambdaCallbacksPool;
+    // true khi có một bộ đệm đầy đang chờ luồng render
+    std::atomic&lt;bool&gt; m_nFlush;
+    std::atomic&lt;bool&gt; m_bQuit;
+    // Windows, console, di động: USE_LOCKS_FOR_FLUSH_SYNC
+    std::mutex              m_LockFlushStore;
+    std::condition_variable m_FlushCondition;
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.2: The state shared by the main and render threads (<code>RenderDll/Common/RenderThread.h:89</code>)</span><span data-lang="vi">Listing 1.2: Trạng thái dùng chung giữa luồng chính và luồng render (<code>RenderDll/Common/RenderThread.h:89</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>SRenderThread::Init</code> sets <code>m_nCurThreadFill = 0</code> and, when it creates the render thread, <code>m_nCurThreadProcess = 1</code>. It reserves 300 KB for each buffer, with the comment “300 to stop growing in MP levels” (<code>RenderThread.cpp:144</code>). The header notes that the count “can be enhanced to triple buffering”, but in 5.7.1 it is two, so the main thread can be at most one frame ahead.</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>SRenderThread::Init</code> đặt <code>m_nCurThreadFill = 0</code> và, khi tạo luồng render, đặt <code>m_nCurThreadProcess = 1</code>. Nó dành sẵn 300 KB cho mỗi bộ đệm, kèm chú thích “300 để không phải nới rộng trong các màn multiplayer” (<code>RenderThread.cpp:144</code>). Header ghi rằng con số này “có thể nâng lên ba bộ đệm”, nhưng trong 5.7.1 nó là hai, nên luồng chính chạy trước nhiều nhất một khung hình.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 210" role="img" aria-label="Two command buffers that swap once per frame">
+          <defs>
+            <marker id="ahm-1-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+            <marker id="ahd-1-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-dev"/></marker>
+            <marker id="ah-1-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="20" width="150" height="56" rx="8"/>
+          <rect class="c-dev" x="510" y="20" width="150" height="56" rx="8"/>
+          <rect class="c-data" x="215" y="16" width="250" height="30" rx="4"/>
+          <rect class="c-data" x="215" y="58" width="250" height="30" rx="4"/>
+          <rect class="c-free" x="395" y="16" width="70" height="30" rx="4"/>
+          <path class="ln-main" d="M172,31 H211" marker-end="url(#ahm-1-2)"/>
+          <path class="ln-dev" d="M508,73 H469" marker-end="url(#ahd-1-2)"/>
+          <text class="t-mono t-s" x="225" y="35">m_Commands[0]</text>
+          <text class="t-mono t-s" x="225" y="77">m_Commands[1]</text>
+          <rect class="box" x="215" y="120" width="250" height="74" rx="6"/>
+          <path class="ln" d="M340,92 V116" marker-end="url(#ah-1-2)"/>
+          <text class="t-mono t-s" x="225" y="142">process = fill;</text>
+          <text class="t-mono t-s" x="225" y="160">fill = (process + 1) &amp; 1;</text>
+          <text class="t-mono t-s" x="225" y="178">m_Commands[fill].SetUse(0);</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="95" y="44" text-anchor="middle">Main thread</text>
+            <text class="t-s t-muted" x="95" y="62" text-anchor="middle">appends (fill)</text>
+            <text class="t-b" x="585" y="44" text-anchor="middle">Render thread</text>
+            <text class="t-s t-muted" x="585" y="62" text-anchor="middle">executes (process)</text>
+            <text class="t-s t-muted" x="430" y="35" text-anchor="middle">free</text>
+            <text class="t-s" x="480" y="138">once per frame,</text>
+            <text class="t-s" x="480" y="156">on the main thread,</text>
+            <text class="t-s" x="480" y="174">after the render thread</text>
+            <text class="t-s" x="480" y="192">has finished</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="95" y="44" text-anchor="middle">Luồng chính</text>
+            <text class="t-s t-muted" x="95" y="62" text-anchor="middle">nối lệnh (fill)</text>
+            <text class="t-b" x="585" y="44" text-anchor="middle">Luồng render</text>
+            <text class="t-s t-muted" x="585" y="62" text-anchor="middle">thực thi (process)</text>
+            <text class="t-s t-muted" x="430" y="35" text-anchor="middle">trống</text>
+            <text class="t-s" x="480" y="138">mỗi khung một lần,</text>
+            <text class="t-s" x="480" y="156">trên luồng chính,</text>
+            <text class="t-s" x="480" y="174">sau khi luồng render</text>
+            <text class="t-s" x="480" y="192">đã làm xong</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.2: The main thread grows one buffer while the render thread walks the other. During play, the swap at the bottom is the only moment the two indices change (<code>Init</code>, <code>FlushAndWait</code> and shutdown also write them).</span><span data-lang="vi">Hình 1.2: Luồng chính làm dài một bộ đệm trong khi luồng render đi dọc bộ đệm kia. Trong lúc chơi, lần hoán đổi ở dưới là lúc duy nhất hai chỉ số thay đổi (<code>Init</code>, <code>FlushAndWait</code> và lúc tắt máy cũng ghi chúng).</span></figcaption>
+      </figure>
+
+      <h3 id="recording-a-command"><span class="sec-num">1.2.2</span><span data-lang="en" class="lang-active ja-fallback">Recording a command</span><span data-lang="vi">Ghi một lệnh</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Older parts of the renderer have their own command codes (<code>eRC_BeginFrame</code>, <code>eRC_EndFrame</code>, <code>eRC_FlashRender</code> …), each with hand-written serialisation. Almost everything else goes through one generic command, <code>eRC_LambdaCall</code>: you give the render thread a lambda, and it runs it later. The source has about seventy calls of the function that does this.</p>
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;typename RenderThreadCallback&gt;<br>void SRenderThread::ExecuteRenderThreadCommand(RenderThreadCallback&amp;&amp; callback, ERenderCommandFlags flags)</p>
+          <p class="fn-ctx"><b>File:</b> <code>RenderDll/Common/RenderThread.h</code><br><b>Thread:</b> any; it records only from the main thread (asserted), runs the callback at once on the render thread, and defers it when a <code>*_defer</code> flag names the calling thread<br><b>Called by:</b> renderer code through <code>CRenderer::ExecuteRenderThreadCommand</code>, e.g. once per scene view per frame from <code>SubmitRenderViewForRendering</code> (§1.2.4).</p>
+          <dl>
+            <dt>callback</dt><dd>Any callable without parameters. It is copied into a <code>std::function&lt;void()&gt;</code>, so whatever it captures by value travels with the command and lives until the render thread has run it.</dd>
+            <dt>flags</dt><dd>Bit set of <code>ERenderCommandFlags</code>: <code>None</code>; <code>FlushAndWait</code> (block until the render thread has executed it, §1.2.5); <code>SkipDuringLoading</code>; three <code>*_defer</code> bits (render-loading, level-loading and main thread) that send the command to a separate loading list; and <code>LevelLoadingThread_executeDirect</code>, which runs it at once on the level-loading thread.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Những phần cũ của renderer có mã lệnh riêng (<code>eRC_BeginFrame</code>, <code>eRC_EndFrame</code>, <code>eRC_FlashRender</code> …), mỗi mã có phần tuần tự hóa viết tay. Gần như mọi thứ còn lại đi qua một lệnh chung duy nhất, <code>eRC_LambdaCall</code>: bạn đưa cho luồng render một lambda, và nó chạy lambda đó sau. Mã nguồn có khoảng bảy mươi chỗ gọi hàm làm việc này.</p>
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;typename RenderThreadCallback&gt;<br>void SRenderThread::ExecuteRenderThreadCommand(RenderThreadCallback&amp;&amp; callback, ERenderCommandFlags flags)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>RenderDll/Common/RenderThread.h</code><br><b>Luồng:</b> bất kỳ; nó chỉ ghi lệnh từ luồng chính (có assert), chạy callback ngay nếu đang ở luồng render, và hoãn lại khi một bit <code>*_defer</code> khớp với luồng gọi<br><b>Được gọi bởi:</b> mã renderer qua <code>CRenderer::ExecuteRenderThreadCommand</code>, ví dụ mỗi khung hình một lần cho mỗi view cảnh từ <code>SubmitRenderViewForRendering</code> (§1.2.4).</p>
+          <dl>
+            <dt>callback</dt><dd>Một đối tượng gọi được, không tham số. Nó được sao chép vào một <code>std::function&lt;void()&gt;</code>, nên mọi thứ nó bắt theo giá trị sẽ đi theo lệnh và sống cho tới khi luồng render chạy xong.</dd>
+            <dt>flags</dt><dd>Tập bit <code>ERenderCommandFlags</code>: <code>None</code>; <code>FlushAndWait</code> (chặn cho tới khi luồng render thực thi xong, §1.2.5); <code>SkipDuringLoading</code>; ba bit <code>*_defer</code> (luồng tải render, luồng tải level và luồng chính) đưa lệnh sang một danh sách tải riêng; và <code>LevelLoadingThread_executeDirect</code>, chạy lệnh ngay trên luồng tải level.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: see Listing 1.2</code></pre>
+<pre><code>template&lt;typename RenderThreadCallback&gt;
+inline void SRenderThread::ExecuteRenderThreadCommand(
+    RenderThreadCallback&amp;&amp; callback, ERenderCommandFlags flags)
+{
+    // ... deferPostLoading: true on the render-loading,
+    //     level-loading or main thread when flags hold
+    //     the matching *_defer bit
+    const bool executeDirect = !deferPostLoading &amp;&amp;
+        (IsRenderThread() || (IsLevelLoadingThread() &amp;&amp;
+        uint32(flags &amp;
+          ERenderCommandFlags::LevelLoadingThread_executeDirect)
+          != 0));
+
+    if (executeDirect)
+    {
+        FUNCTION_PROFILER_RENDERER();
+        callback();
+        return;
+    }
+
+    if (deferPostLoading)
+    {
+        // ... same as below, but into m_CommandsLoading,
+        //     under m_CommandsLoadingLock
+    }
+    else
+    {
+        CRY_ASSERT(IsMainThread());
+//      AUTO_LOCK_T(CryCriticalSectionNonRecursive, m_CommandsLock);
+        byte* p = AddCommandTo(eRC_LambdaCall, sizeof(void*),
+                               m_Commands[m_nCurThreadFill]);
+        void* pCallbackPtr = ::new(m_lambdaCallbacksPool.Allocate())
+            SRenderThreadLambdaCallback{ callback, flags };
+        AddPointer(p, pCallbackPtr);
+        EndCommandTo(p, m_Commands[m_nCurThreadFill]);
+    }
+
+    if (uint32(flags &amp; ERenderCommandFlags::FlushAndWait) != 0)
+    {
+        FlushAndWait();
+    }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: xem Listing 1.2</code></pre>
+<pre><code>template&lt;typename RenderThreadCallback&gt;
+inline void SRenderThread::ExecuteRenderThreadCommand(
+    RenderThreadCallback&amp;&amp; callback, ERenderCommandFlags flags)
+{
+    // ... deferPostLoading: true trên luồng tải render,
+    //     luồng tải level hoặc luồng chính khi flags có
+    //     bit *_defer tương ứng
+    const bool executeDirect = !deferPostLoading &amp;&amp;
+        (IsRenderThread() || (IsLevelLoadingThread() &amp;&amp;
+        uint32(flags &amp;
+          ERenderCommandFlags::LevelLoadingThread_executeDirect)
+          != 0));
+
+    if (executeDirect)
+    {
+        FUNCTION_PROFILER_RENDERER();
+        callback();
+        return;
+    }
+
+    if (deferPostLoading)
+    {
+        // ... giống bên dưới, nhưng ghi vào m_CommandsLoading,
+        //     dưới khóa m_CommandsLoadingLock
+    }
+    else
+    {
+        CRY_ASSERT(IsMainThread());
+//      AUTO_LOCK_T(CryCriticalSectionNonRecursive, m_CommandsLock);
+        byte* p = AddCommandTo(eRC_LambdaCall, sizeof(void*),
+                               m_Commands[m_nCurThreadFill]);
+        void* pCallbackPtr = ::new(m_lambdaCallbacksPool.Allocate())
+            SRenderThreadLambdaCallback{ callback, flags };
+        AddPointer(p, pCallbackPtr);
+        EndCommandTo(p, m_Commands[m_nCurThreadFill]);
+    }
+
+    if (uint32(flags &amp; ERenderCommandFlags::FlushAndWait) != 0)
+    {
+        FlushAndWait();
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.3: Recording a lambda for the render thread (<code>RenderDll/Common/RenderThread.h:444</code>)</span><span data-lang="vi">Listing 1.3: Ghi một lambda cho luồng render (<code>RenderDll/Common/RenderThread.h:444</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Look at the commented-out lock. The buffer the main thread fills has no lock at all, because only one thread is allowed to write it, and the <code>CRY_ASSERT(IsMainThread())</code> states that rule. That is the cheapest synchronisation there is: a rule about who may touch the data, checked in every build that is not <code>_RELEASE</code>. The only lock left on this path is inside the callback pool, because the render thread frees callbacks into the same pool while the main thread allocates new ones.</p>
+        <p>The command itself is tiny. It is written by <code>AddCommandTo</code>:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy nhìn cái khóa bị chú thích hóa. Bộ đệm mà luồng chính ghi vào không có khóa nào cả, vì chỉ một luồng được phép ghi nó, và <code>CRY_ASSERT(IsMainThread())</code> phát biểu quy tắc đó. Đây là kiểu đồng bộ rẻ nhất: một quy tắc về ai được chạm vào dữ liệu, được kiểm tra trong mọi bản build không phải <code>_RELEASE</code>. Khóa duy nhất còn lại trên đường đi này nằm trong bể callback, vì luồng render trả callback về chính bể đó trong khi luồng chính xin callback mới.</p>
+        <p>Bản thân lệnh rất nhỏ. Nó được ghi bởi <code>AddCommandTo</code>:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>inline byte* AddCommandTo(ERenderCommand eRC, size_t nParamBytes,
+                          TArray&lt;byte&gt;&amp; queue)
+{
+    uint32 cmdSize = sizeof(uint32) + nParamBytes;
+#if !defined(_RELEASE)
+    cmdSize += sizeof(uint32);
+#endif
+    byte* ptr = queue.Grow(cmdSize);
+    AddDWORD(ptr, eRC);
+#if !defined(_RELEASE)
+    // Processed flag
+    AddDWORD(ptr, 0);
+#endif
+    return ptr;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>inline byte* AddCommandTo(ERenderCommand eRC, size_t nParamBytes,
+                          TArray&lt;byte&gt;&amp; queue)
+{
+    uint32 cmdSize = sizeof(uint32) + nParamBytes;
+#if !defined(_RELEASE)
+    cmdSize += sizeof(uint32);
+#endif
+    byte* ptr = queue.Grow(cmdSize);
+    AddDWORD(ptr, eRC);
+#if !defined(_RELEASE)
+    // Cờ "đã xử lý"
+    AddDWORD(ptr, 0);
+#endif
+    return ptr;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.4: The header of every render command (<code>RenderDll/Common/RenderThread.h:226</code>)</span><span data-lang="vi">Listing 1.4: Phần đầu của mọi lệnh render (<code>RenderDll/Common/RenderThread.h:226</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: how many lambdas fit in 300 KB</p>
+          <p>For <code>eRC_LambdaCall</code>, <code>nParamBytes = sizeof(void*) = 8</code> on a 64-bit build.</p>
+          <ul>
+            <li><strong>Release:</strong> <code>4 + 8 = 12</code> bytes per command. <code>300 × 1024 / 12 = 25,600</code> lambdas before the array has to grow.</li>
+            <li><strong>Debug and profile:</strong> <code>4 + 4 + 8 = 16</code> bytes, so <code>307,200 / 16 = 19,200</code>. The extra word is the “processed” flag: <code>ProcessCommands</code> asserts that it is 0 and sets it to 1, which catches a buffer that is executed twice.</li>
+          </ul>
+          <p>The 12 or 16 bytes are only the ticket. The lambda itself lives in an <code>SRenderThreadLambdaCallback</code> from the pool, and whatever the lambda captures lives inside its <code>std::function</code>; whether that needs a further heap allocation depends on the size of the captures and on the standard library. The pointer is stored with <code>StoreUnaligned</code> because commands are only 4-byte aligned.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: 300 KB chứa được bao nhiêu lambda</p>
+          <p>Với <code>eRC_LambdaCall</code>, <code>nParamBytes = sizeof(void*) = 8</code> trên bản build 64 bit.</p>
+          <ul>
+            <li><strong>Release:</strong> <code>4 + 8 = 12</code> byte mỗi lệnh. <code>300 × 1024 / 12 = 25.600</code> lambda trước khi mảng phải nới rộng.</li>
+            <li><strong>Debug và profile:</strong> <code>4 + 4 + 8 = 16</code> byte, nên <code>307.200 / 16 = 19.200</code>. Word thêm vào là cờ “đã xử lý”: <code>ProcessCommands</code> assert rằng nó bằng 0 rồi đặt thành 1, nhờ vậy bắt được một bộ đệm bị thực thi hai lần.</li>
+          </ul>
+          <p>12 hay 16 byte chỉ là tấm vé. Bản thân lambda nằm trong một <code>SRenderThreadLambdaCallback</code> lấy từ bể, còn những gì lambda bắt được nằm trong <code>std::function</code> của nó; việc có cần thêm một lần cấp phát heap hay không tùy vào kích thước những thứ được bắt và vào thư viện chuẩn. Con trỏ được lưu bằng <code>StoreUnaligned</code> vì các lệnh chỉ căn lề 4 byte.</p>
+        </div>
+      </div>
+
+      <h3 id="the-handshake"><span class="sec-num">1.2.3</span><span data-lang="en" class="lang-active ja-fallback">The handshake</span><span data-lang="vi">Cái bắt tay</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>One boolean, <code>m_nFlush</code>, carries the whole protocol. The main thread sets it to <code>true</code> to say “a buffer is ready for you”; the render thread sets it back to <code>false</code> to say “I have finished it”. The swap happens on the main thread, at the end of every frame, in <code>SyncMainWithRender</code>:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một biến boolean, <code>m_nFlush</code>, gánh toàn bộ giao thức. Luồng chính đặt nó thành <code>true</code> để nói “có một bộ đệm sẵn sàng cho anh”; luồng render đặt lại thành <code>false</code> để nói “tôi làm xong rồi”. Việc hoán đổi xảy ra trên luồng chính, ở cuối mỗi khung hình, trong <code>SyncMainWithRender</code>:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: see Listing 1.2</code></pre>
+<pre><code>// main thread, end of frame (via RC_EndFrame)
+void SRenderThread::SyncMainWithRender(bool bFrameToFrame)
+{
+    // ...
+    if (!IsMultithreaded())
+    {
+        // ... no render thread: nothing to swap
+        return;
+    }
+
+    WaitFlushFinishedCond();
+    // ... frame statistics, gRenDev-&gt;SyncMainWithRender()
+    gRenDev-&gt;m_nRenderThreadFrameID = gRenDev-&gt;GetMainFrameID();
+
+    m_nCurThreadProcess = m_nCurThreadFill;
+    m_nCurThreadFill    = (m_nCurThreadProcess + 1) &amp; 1;
+    gRenDev-&gt;m_nProcessThreadID = threadID(m_nCurThreadProcess);
+    gRenDev-&gt;m_nFillThreadID    = threadID(m_nCurThreadFill);
+    m_Commands[m_nCurThreadFill].SetUse(0);
+    // ...
+    SignalFlushCond();      // m_nFlush = true, notify_all
+}
+
+// Must be executed from main thread
+void SRenderThread::WaitFlushFinishedCond()
+{
+    // ... (USE_LOCKS_FOR_FLUSH_SYNC branch)
+    while (true)
+    {
+        {
+            // ... profiler marker
+            std::unique_lock&lt;std::mutex&gt; lk(m_LockFlushStore);
+            auto NotFlushed = [this]() {
+                return m_nFlush.load() == false; };
+            if (m_FlushCondition.wait_for(lk,
+                    std::chrono::milliseconds(10), NotFlushed))
+                break;
+        }
+        // If the RenderThread issues messages (rare occasion,
+        // e.g. setting window-styles)
+#if CRY_PLATFORM_WINDOWS
+        const CRY_HWND hWnd = GetRenderWindowHandle();
+        if (hWnd &amp;&amp; gEnv-&gt;pSystem)
+        {
+            gEnv-&gt;pSystem-&gt;PumpWindowMessage(true, hWnd);
+        }
+#endif
+    }
+    // ...
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: xem Listing 1.2</code></pre>
+<pre><code>// luồng chính, cuối khung hình (qua RC_EndFrame)
+void SRenderThread::SyncMainWithRender(bool bFrameToFrame)
+{
+    // ...
+    if (!IsMultithreaded())
+    {
+        // ... không có luồng render: không có gì để đổi
+        return;
+    }
+
+    WaitFlushFinishedCond();
+    // ... thống kê khung hình, gRenDev-&gt;SyncMainWithRender()
+    gRenDev-&gt;m_nRenderThreadFrameID = gRenDev-&gt;GetMainFrameID();
+
+    m_nCurThreadProcess = m_nCurThreadFill;
+    m_nCurThreadFill    = (m_nCurThreadProcess + 1) &amp; 1;
+    gRenDev-&gt;m_nProcessThreadID = threadID(m_nCurThreadProcess);
+    gRenDev-&gt;m_nFillThreadID    = threadID(m_nCurThreadFill);
+    m_Commands[m_nCurThreadFill].SetUse(0);
+    // ...
+    SignalFlushCond();      // m_nFlush = true, notify_all
+}
+
+// Phải chạy trên luồng chính
+void SRenderThread::WaitFlushFinishedCond()
+{
+    // ... (nhánh USE_LOCKS_FOR_FLUSH_SYNC)
+    while (true)
+    {
+        {
+            // ... điểm đánh dấu profiler
+            std::unique_lock&lt;std::mutex&gt; lk(m_LockFlushStore);
+            auto NotFlushed = [this]() {
+                return m_nFlush.load() == false; };
+            if (m_FlushCondition.wait_for(lk,
+                    std::chrono::milliseconds(10), NotFlushed))
+                break;
+        }
+        // Nếu luồng render phát ra thông điệp cửa sổ (hiếm,
+        // ví dụ khi đặt kiểu cửa sổ)
+#if CRY_PLATFORM_WINDOWS
+        const CRY_HWND hWnd = GetRenderWindowHandle();
+        if (hWnd &amp;&amp; gEnv-&gt;pSystem)
+        {
+            gEnv-&gt;pSystem-&gt;PumpWindowMessage(true, hWnd);
+        }
+#endif
+    }
+    // ...
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.5: The main thread’s half of the handshake (<code>RenderDll/Common/RenderThread.cpp:794</code> and <code>:937</code>)</span><span data-lang="vi">Listing 1.5: Nửa cái bắt tay của luồng chính (<code>RenderDll/Common/RenderThread.cpp:794</code> và <code>:937</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The main thread does not sleep until it is woken. It sleeps for at most 10 ms, and between naps, on Windows, it pumps the messages of the render window. The comment gives the reason: the render thread sometimes issues window messages. A likely scenario is a window-style change made from the render thread on a window that the main thread owns: Windows delivers such a message to the owning thread and makes the sender wait for it, so if the owner were blocked on a condition variable, both threads would wait forever. Pumping messages every 10 ms breaks that cycle.</p>
+        <p>The render thread’s half is a loop that waits for the flag, executes the buffer and clears the flag:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Luồng chính không ngủ cho tới khi được đánh thức. Nó ngủ tối đa 10 ms, và giữa các giấc ngủ, trên Windows, nó bơm các thông điệp của cửa sổ render. Chú thích nói lý do: luồng render đôi khi phát ra thông điệp cửa sổ. Một kịch bản có khả năng là luồng render đổi kiểu của một cửa sổ mà luồng chính sở hữu: Windows giao thông điệp đó cho luồng sở hữu và bắt bên gửi chờ, nên nếu bên sở hữu đang bị chặn trên một condition variable thì cả hai luồng sẽ chờ nhau mãi. Bơm thông điệp mỗi 10 ms phá vỡ vòng tròn đó.</p>
+        <p>Nửa của luồng render là một vòng lặp chờ cờ, thực thi bộ đệm rồi xóa cờ:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: see Listing 1.2</code></pre>
+<pre><code>// render thread: the body of CRenderThread::ThreadEntry
+void SRenderThread::Process()
+{
+    do
+    {
+        // ...
+        WaitFlushCond();
+        // ...
+        // Quick early out, throw all pending commands away
+        if (m_bQuit)
+        {
+            SignalFlushFinishedCond();
+            break;//put it here to safely shut down
+        }
+
+        if (m_eVideoThreadMode == eVTM_Disabled)
+        {
+            // ...
+            ProcessCommands();       // walks m_Commands[process]
+            SignalFlushFinishedCond();
+            // ...
+        }
+        // ... loading-screen mode, see §1.2.4
+    }
+    // Late out, don't wait for MT/RT toggle (it won't happen
+    // when quitting)
+    while (!m_bQuit.load());
+}
+
+// Must be executed from render thread
+void SRenderThread::WaitFlushCond()
+{
+    // ... (USE_LOCKS_FOR_FLUSH_SYNC branch)
+    std::unique_lock&lt;std::mutex&gt; lk(m_LockFlushStore);
+    auto FlushedOrQuit = [this]() {
+        return m_nFlush.load() == true || m_bQuit.load() == true; };
+    m_FlushCondition.wait(lk, FlushedOrQuit);
+}
+
+inline void SignalFlushFinishedCond()
+{
+    // ... (USE_LOCKS_FOR_FLUSH_SYNC #ifdefs)
+    std::lock_guard&lt;std::mutex&gt; lk(m_LockFlushStore);
+    m_nFlush.store(false);
+    m_FlushCondition.notify_all();
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: xem Listing 1.2</code></pre>
+<pre><code>// luồng render: thân của CRenderThread::ThreadEntry
+void SRenderThread::Process()
+{
+    do
+    {
+        // ...
+        WaitFlushCond();
+        // ...
+        // Thoát sớm, vứt hết các lệnh còn treo
+        if (m_bQuit)
+        {
+            SignalFlushFinishedCond();
+            break;//đặt ở đây để tắt máy an toàn
+        }
+
+        if (m_eVideoThreadMode == eVTM_Disabled)
+        {
+            // ...
+            ProcessCommands();       // đi dọc m_Commands[process]
+            SignalFlushFinishedCond();
+            // ...
+        }
+        // ... chế độ màn hình tải, xem §1.2.4
+    }
+    // Thoát muộn, không chờ việc bật tắt MT/RT (sẽ không xảy ra
+    // khi đang thoát)
+    while (!m_bQuit.load());
+}
+
+// Phải chạy trên luồng render
+void SRenderThread::WaitFlushCond()
+{
+    // ... (nhánh USE_LOCKS_FOR_FLUSH_SYNC)
+    std::unique_lock&lt;std::mutex&gt; lk(m_LockFlushStore);
+    auto FlushedOrQuit = [this]() {
+        return m_nFlush.load() == true || m_bQuit.load() == true; };
+    m_FlushCondition.wait(lk, FlushedOrQuit);
+}
+
+inline void SignalFlushFinishedCond()
+{
+    // ... (các #ifdef USE_LOCKS_FOR_FLUSH_SYNC)
+    std::lock_guard&lt;std::mutex&gt; lk(m_LockFlushStore);
+    m_nFlush.store(false);
+    m_FlushCondition.notify_all();
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.6: The render thread’s half of the handshake (<code>RenderDll/Common/RenderThread.cpp:603</code>, <code>:980</code> and <code>RenderThread.h:155</code>)</span><span data-lang="vi">Listing 1.6: Nửa cái bắt tay của luồng render (<code>RenderDll/Common/RenderThread.cpp:603</code>, <code>:980</code> và <code>RenderThread.h:155</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Both waits use a predicate, so a spurious wake-up or a notification that arrives before the wait is harmless: the waiter re-checks <code>m_nFlush</code> under the mutex. Notice too that the flag is a <code>std::atomic&lt;bool&gt;</code> and is also written under the mutex. Code like this is easy to get wrong, and this part of the engine gets it right.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Cả hai chỗ chờ đều dùng một vị từ (predicate), nên một lần thức dậy giả hay một thông báo đến trước khi bắt đầu chờ đều vô hại: bên chờ kiểm tra lại <code>m_nFlush</code> dưới mutex. Để ý thêm rằng cờ là một <code>std::atomic&lt;bool&gt;</code> và cũng được ghi dưới mutex. Kiểu mã này rất dễ viết sai, và phần này của engine viết đúng.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 222" role="img" aria-label="Timeline of three frames through two buffers">
+          <rect class="lane" x="110" y="30" width="560" height="54" rx="4"/>
+          <rect class="lane" x="110" y="120" width="560" height="54" rx="4"/>
+          <rect class="c-main" x="114" y="38" width="170" height="38" rx="4"/>
+          <rect class="c-main" x="294" y="38" width="190" height="38" rx="4"/>
+          <rect class="c-main" x="534" y="38" width="132" height="38" rx="4"/>
+          <rect class="c-warn" x="486" y="38" width="46" height="38" rx="4"/>
+          <rect class="c-dev" x="292" y="128" width="236" height="38" rx="4"/>
+          <rect class="c-dev" x="534" y="128" width="132" height="38" rx="4"/>
+          <path class="ln dash" d="M287,22 V182"/>
+          <path class="ln dash" d="M532,22 V182"/>
+          <text class="t-mono t-s" x="199" y="61" text-anchor="middle">fill 0</text>
+          <text class="t-mono t-s" x="389" y="61" text-anchor="middle">fill 1</text>
+          <text class="t-mono t-s" x="600" y="61" text-anchor="middle">fill 0</text>
+          <text class="t-mono t-s" x="410" y="151" text-anchor="middle">process 0</text>
+          <text class="t-mono t-s" x="600" y="151" text-anchor="middle">process 1</text>
+          <text class="t-mono t-s" x="287" y="200" text-anchor="middle">swap</text>
+          <text class="t-mono t-s" x="532" y="200" text-anchor="middle">swap</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b t-s" x="10" y="61">Main</text>
+            <text class="t-b t-s" x="10" y="151">Render</text>
+            <text class="t-s" x="199" y="18" text-anchor="middle">frame 0</text>
+            <text class="t-s" x="389" y="18" text-anchor="middle">frame 1</text>
+            <text class="t-s" x="600" y="18" text-anchor="middle">frame 2</text>
+            <text class="t-s t-muted" x="200" y="151" text-anchor="middle">idle (nothing yet)</text>
+            <text class="t-s t-warn" x="509" y="98" text-anchor="middle">waits</text>
+            <text class="t-s t-muted" x="390" y="214" text-anchor="middle">render still busy with buffer 0</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="10" y="61">Chính</text>
+            <text class="t-b t-s" x="10" y="151">Render</text>
+            <text class="t-s" x="199" y="18" text-anchor="middle">khung 0</text>
+            <text class="t-s" x="389" y="18" text-anchor="middle">khung 1</text>
+            <text class="t-s" x="600" y="18" text-anchor="middle">khung 2</text>
+            <text class="t-s t-muted" x="200" y="151" text-anchor="middle">rảnh (chưa có gì)</text>
+            <text class="t-s t-warn" x="509" y="98" text-anchor="middle">chờ</text>
+            <text class="t-s t-muted" x="390" y="214" text-anchor="middle">render vẫn bận với bộ đệm 0</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.3: Three frames. The main thread records frame 1 while the render thread executes frame 0; at the second swap the render thread is still busy, so the main thread waits (red).</span><span data-lang="vi">Hình 1.3: Ba khung hình. Luồng chính ghi khung 1 trong khi luồng render thực thi khung 0; ở lần hoán đổi thứ hai luồng render vẫn bận, nên luồng chính phải chờ (đỏ).</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: the indices over three frames</p>
+          <p>Start (render thread created): <code>fill = 0</code>, <code>process = 1</code>, <code>m_nFlush = false</code>, both buffers empty.</p>
+          <ul>
+            <li><strong>Frame 0, main thread:</strong> records into buffer 0. At the end, <code>WaitFlushFinishedCond</code> returns at once (the flag is already <code>false</code>). Swap: <code>process = 0</code>, <code>fill = (0 + 1) &amp; 1 = 1</code>, buffer 1 cleared, flag set to <code>true</code>.</li>
+            <li><strong>Render thread:</strong> wakes up, executes buffer 0, sets the flag to <code>false</code>.</li>
+            <li><strong>Frame 1, main thread:</strong> records into buffer 1 at the same time. At the end it finds the flag still <code>true</code> if the render thread has not finished buffer 0, and waits in 10 ms slices. Then <code>process = 1</code>, <code>fill = 0</code>, buffer 0 cleared, flag <code>true</code>.</li>
+            <li><strong>Frame 2:</strong> the main thread records into buffer 0 again while the render thread executes buffer 1.</li>
+          </ul>
+          <p>Edge case, no render thread (<code>r_MultiThreaded 0</code>, one CPU, or a dedicated server): <code>m_nRenderThread == m_nMainThread</code>, so <code>IsRenderThread()</code> is true on the main thread, every <code>ExecuteRenderThreadCommand</code> runs its lambda immediately (unless it carries <code>MainThread_defer</code>, which still goes to the loading list), and <code>SyncMainWithRender</code> returns before touching the indices.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: các chỉ số qua ba khung hình</p>
+          <p>Khởi đầu (đã tạo luồng render): <code>fill = 0</code>, <code>process = 1</code>, <code>m_nFlush = false</code>, cả hai bộ đệm rỗng.</p>
+          <ul>
+            <li><strong>Khung 0, luồng chính:</strong> ghi vào bộ đệm 0. Ở cuối, <code>WaitFlushFinishedCond</code> trả về ngay (cờ đã là <code>false</code>). Hoán đổi: <code>process = 0</code>, <code>fill = (0 + 1) &amp; 1 = 1</code>, xóa bộ đệm 1, đặt cờ thành <code>true</code>.</li>
+            <li><strong>Luồng render:</strong> thức dậy, thực thi bộ đệm 0, đặt cờ về <code>false</code>.</li>
+            <li><strong>Khung 1, luồng chính:</strong> đồng thời ghi vào bộ đệm 1. Ở cuối, nếu luồng render chưa xong bộ đệm 0 thì cờ vẫn là <code>true</code>, và luồng chính chờ theo từng lát 10 ms. Sau đó <code>process = 1</code>, <code>fill = 0</code>, xóa bộ đệm 0, cờ <code>true</code>.</li>
+            <li><strong>Khung 2:</strong> luồng chính lại ghi vào bộ đệm 0 trong khi luồng render thực thi bộ đệm 1.</li>
+          </ul>
+          <p>Trường hợp biên, không có luồng render (<code>r_MultiThreaded 0</code>, một CPU, hoặc server chuyên dụng): <code>m_nRenderThread == m_nMainThread</code>, nên <code>IsRenderThread()</code> đúng ngay trên luồng chính, mọi <code>ExecuteRenderThreadCommand</code> chạy lambda của nó tức thì (trừ lệnh mang <code>MainThread_defer</code>, vẫn đi vào danh sách tải), và <code>SyncMainWithRender</code> trả về trước khi chạm vào các chỉ số.</p>
+        </div>
+      </div>
+
+      <h3 id="a-frame-end-to-end"><span class="sec-num">1.2.4</span><span data-lang="en" class="lang-active ja-fallback">A frame, end to end</span><span data-lang="vi">Một khung hình, từ đầu tới cuối</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>What does the render thread actually receive for a frame? Not thousands of draw commands. The 3D engine, on the main thread and in jobs, fills a <code>CRenderView</code>: the lists of render items for one camera. When it is done, the renderer hands the whole view over in one lambda:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Luồng render thực sự nhận được gì cho một khung hình? Không phải hàng nghìn lệnh vẽ. 3D engine, trên luồng chính và trong các job, đổ đầy một <code>CRenderView</code>: các danh sách render item cho một camera. Khi xong, renderer chuyển toàn bộ view sang trong một lambda:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (RenderDll/Common/Renderer.h)
+class CRenderer
+{
+    SRenderThread* m_pRT;   // the structure of Listing 1.2
+    // ...
+};</code></pre>
+<pre><code>void CD3D9Renderer::SubmitRenderViewForRendering(int nFlags,
+    const SRenderingPassInfo&amp; passInfo)
+{
+    ASSERT_IS_MAIN_THREAD(m_pRT)
+    _smart_ptr&lt;CRenderView&gt; pRenderView = passInfo.GetRenderView();
+
+    // Writing to this render view from this thread should be done.
+    pRenderView-&gt;SwitchUsageMode(CRenderView::eUsageModeWritingDone);
+    // ... pre-process items, stereo context
+
+    ExecuteRenderThreadCommand([=]()
+    {
+        // ...
+        if (m_pRT-&gt;IsRenderThread() &amp;&amp; m_pRT-&gt;m_eVideoThreadMode ==
+                SRenderThread::eVTM_Disabled)
+        {
+            RT_PreRenderScene(pRenderView);
+            // ... stereo or mono
+            RT_RenderScene(pRenderView);
+            RT_PostRenderScene(pRenderView);
+        }
+        // ... else: loading screen, light clean-up only
+    }, ERenderCommandFlags::None);
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (RenderDll/Common/Renderer.h)
+class CRenderer
+{
+    SRenderThread* m_pRT;   // cấu trúc của Listing 1.2
+    // ...
+};</code></pre>
+<pre><code>void CD3D9Renderer::SubmitRenderViewForRendering(int nFlags,
+    const SRenderingPassInfo&amp; passInfo)
+{
+    ASSERT_IS_MAIN_THREAD(m_pRT)
+    _smart_ptr&lt;CRenderView&gt; pRenderView = passInfo.GetRenderView();
+
+    // Luồng này đã ghi xong vào render view.
+    pRenderView-&gt;SwitchUsageMode(CRenderView::eUsageModeWritingDone);
+    // ... tiền xử lý item, ngữ cảnh stereo
+
+    ExecuteRenderThreadCommand([=]()
+    {
+        // ...
+        if (m_pRT-&gt;IsRenderThread() &amp;&amp; m_pRT-&gt;m_eVideoThreadMode ==
+                SRenderThread::eVTM_Disabled)
+        {
+            RT_PreRenderScene(pRenderView);
+            // ... stereo hoặc mono
+            RT_RenderScene(pRenderView);
+            RT_PostRenderScene(pRenderView);
+        }
+        // ... ngược lại: màn hình tải, chỉ dọn dẹp nhẹ
+    }, ERenderCommandFlags::None);
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.7: A whole scene view crosses to the render thread in one lambda (<code>RenderDll/XRenderD3D9/D3DRendPipeline.cpp:671</code>)</span><span data-lang="vi">Listing 1.7: Cả một view cảnh sang luồng render trong một lambda (<code>RenderDll/XRenderD3D9/D3DRendPipeline.cpp:671</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three ideas meet in these few lines:</p>
+        <ul>
+          <li><strong>Ownership travels with the command.</strong> The lambda captures <code>pRenderView</code>, a reference-counted pointer, by value. The view stays alive until the render thread has run the lambda and the pool has destroyed it, however far the main thread has moved on.</li>
+          <li><strong>The view has a mode.</strong> <code>SwitchUsageMode(eUsageModeWritingDone)</code> is a promise that the main thread will not write the view again. In <code>RenderView.cpp:299</code> that switch also starts a job, <code>"JobRenderViewPostWrite"</code>, which finishes preparing the view in the background.</li>
+          <li><strong>The render thread waits for jobs too.</strong> <code>RT_RenderScene</code> switches the view to <code>eUsageModeReading</code> under a profiler label <code>WaitForRenderView</code>, and that switch calls <code>Wait()</code> on the post-write and sort jobs (<code>RenderView.cpp:310</code>). So the render thread is one of the threads that can stop and wait on the job system, which is why §1.6 treats it specially.</li>
+        </ul>
+        <p>The frame is closed by <code>CD3D9Renderer::EndFrame</code>, which calls <code>RC_EndFrame(!m_bStartLevelLoading)</code>. During normal play the argument is <code>true</code> and the main thread always syncs. While a level loads it is <code>false</code>, and <code>RC_EndFrame</code> returns early if the render thread is still busy (<code>CheckFlushCond()</code>); the main thread then keeps appending to the same buffer instead of waiting. Loading also has its own mode (<code>eVTM_RequestStart</code>): the render thread starts a second thread for loading and loops, presenting a loading screen with <code>RT_PresentFast</code>, until the mode ends. Meanwhile, loading threads queue deferred commands into <code>m_CommandsLoading</code>, which <code>RC_EndFrame</code> later appends to the fill buffer (<code>RenderThread.cpp:286</code>). That mode is beyond this chapter.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Ba ý tưởng gặp nhau trong mấy dòng này:</p>
+        <ul>
+          <li><strong>Quyền sở hữu đi theo lệnh.</strong> Lambda bắt <code>pRenderView</code>, một con trỏ đếm tham chiếu, theo giá trị. View còn sống cho tới khi luồng render chạy xong lambda và bể hủy nó, bất kể luồng chính đã đi xa tới đâu.</li>
+          <li><strong>View có chế độ.</strong> <code>SwitchUsageMode(eUsageModeWritingDone)</code> là lời hứa rằng luồng chính sẽ không ghi vào view nữa. Trong <code>RenderView.cpp:299</code>, lần chuyển chế độ này còn khởi động một job, <code>"JobRenderViewPostWrite"</code>, để hoàn tất việc chuẩn bị view ở hậu trường.</li>
+          <li><strong>Luồng render cũng chờ job.</strong> <code>RT_RenderScene</code> chuyển view sang <code>eUsageModeReading</code> dưới nhãn profiler <code>WaitForRenderView</code>, và lần chuyển đó gọi <code>Wait()</code> trên các job post-write và sắp xếp (<code>RenderView.cpp:310</code>). Vậy luồng render là một trong những luồng có thể dừng lại chờ job system, và đó là lý do §1.6 đối xử đặc biệt với nó.</li>
+        </ul>
+        <p>Khung hình được đóng bởi <code>CD3D9Renderer::EndFrame</code>, hàm gọi <code>RC_EndFrame(!m_bStartLevelLoading)</code>. Khi chơi bình thường đối số là <code>true</code> và luồng chính luôn đồng bộ. Trong lúc tải màn nó là <code>false</code>, và <code>RC_EndFrame</code> trả về sớm nếu luồng render còn bận (<code>CheckFlushCond()</code>); khi đó luồng chính tiếp tục nối vào cùng bộ đệm thay vì chờ. Việc tải màn còn có chế độ riêng (<code>eVTM_RequestStart</code>): luồng render khởi động một luồng thứ hai cho việc tải rồi chạy vòng lặp, trình chiếu màn hình tải bằng <code>RT_PresentFast</code>, cho tới khi chế độ kết thúc. Trong lúc đó, các luồng tải xếp các lệnh bị hoãn vào <code>m_CommandsLoading</code>, và <code>RC_EndFrame</code> sau đó nối chúng vào bộ đệm fill (<code>RenderThread.cpp:286</code>). Chế độ đó nằm ngoài chương này.</p>
+      </div>
+
+      <h3 id="flush-and-wait"><span class="sec-num">1.2.5</span><span data-lang="en" class="lang-active ja-fallback">FlushAndWait: syncing twice</span><span data-lang="vi">FlushAndWait: đồng bộ hai lần</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Sometimes the main thread needs a result now: a shader quality changed (<code>Renderer.cpp:1305</code> passes <code>FlushAndWait</code> for <code>SetShaderQuality</code>). It then calls <code>FlushAndWait</code>, whose body is two calls of <code>SyncMainWithRender()</code>, with the comment “Execute twice to make the Process-/Fill-ThreadID toggle invisible too the outside” (sic) (<code>RenderThread.cpp:787</code>).</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: why twice</p>
+          <p>Say the main thread is filling buffer 1 (<code>fill = 1</code>, <code>process = 0</code>) and has just recorded a command that must run now.</p>
+          <ul>
+            <li><strong>First sync:</strong> wait until the render thread has finished buffer 0. Swap: <code>process = 1</code>, <code>fill = 0</code>, clear buffer 0, signal. The render thread starts on buffer 1, which holds our command.</li>
+            <li><strong>Second sync:</strong> wait until the render thread has finished buffer 1. Now the result exists. Swap: <code>process = 0</code>, <code>fill = 1</code>, clear buffer 1, signal. The render thread runs buffer 0, which was cleared in the first sync and is empty, so it finishes at once.</li>
+          </ul>
+          <p>Afterwards <code>fill</code> is 1 again, as before the call; code that kept per-buffer data indexed by the fill index sees no change. The price is a full stop: the main thread waits for the rest of the previous frame and for everything recorded so far in this one. If the render thread does not exist, <code>FlushAndWait</code> returns at once (<code>if (!m_pThread) return;</code>), because the command already ran when it was recorded.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>Treat every <code>FlushAndWait</code>, and every <code>ExecuteRenderThreadCommand</code> with the <code>FlushAndWait</code> flag, as a frame-sized hitch. They are fine in menus, settings and loading; inside the frame, record the command and read the result a frame later.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Đôi khi luồng chính cần kết quả ngay: một mức chất lượng shader được đổi (<code>Renderer.cpp:1305</code> truyền <code>FlushAndWait</code> cho <code>SetShaderQuality</code>). Khi đó nó gọi <code>FlushAndWait</code>, mà thân hàm là hai lần gọi <code>SyncMainWithRender()</code>, kèm chú thích “Chạy hai lần để việc đảo chỉ số Process/Fill không lộ ra ngoài” (<code>RenderThread.cpp:787</code>).</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: vì sao hai lần</p>
+          <p>Giả sử luồng chính đang ghi bộ đệm 1 (<code>fill = 1</code>, <code>process = 0</code>) và vừa ghi một lệnh cần chạy ngay.</p>
+          <ul>
+            <li><strong>Lần đồng bộ thứ nhất:</strong> chờ tới khi luồng render xong bộ đệm 0. Hoán đổi: <code>process = 1</code>, <code>fill = 0</code>, xóa bộ đệm 0, báo hiệu. Luồng render bắt đầu bộ đệm 1, nơi chứa lệnh của ta.</li>
+            <li><strong>Lần đồng bộ thứ hai:</strong> chờ tới khi luồng render xong bộ đệm 1. Bây giờ kết quả đã có. Hoán đổi: <code>process = 0</code>, <code>fill = 1</code>, xóa bộ đệm 1, báo hiệu. Luồng render chạy bộ đệm 0, đã bị xóa ở lần thứ nhất và đang rỗng, nên xong ngay.</li>
+          </ul>
+          <p>Sau đó <code>fill</code> lại là 1, như trước lời gọi; mã nào giữ dữ liệu theo từng bộ đệm, đánh chỉ số bằng chỉ số fill, sẽ không thấy gì thay đổi. Cái giá là một lần dừng hẳn: luồng chính chờ phần còn lại của khung trước và mọi thứ đã ghi trong khung này. Nếu không có luồng render, <code>FlushAndWait</code> trả về ngay (<code>if (!m_pThread) return;</code>), vì lệnh đã chạy ngay lúc được ghi.</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Hãy coi mỗi <code>FlushAndWait</code>, và mỗi <code>ExecuteRenderThreadCommand</code> mang cờ <code>FlushAndWait</code>, là một cú khựng cỡ một khung hình. Chúng ổn trong menu, phần cài đặt và màn tải; bên trong khung hình, hãy ghi lệnh rồi đọc kết quả ở khung sau.</p>
+        </div>
+      </div>
