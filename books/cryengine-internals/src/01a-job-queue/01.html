@@ -1,0 +1,445 @@
+
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>§1.3 followed one job through the queue and drew the queue as a rack of slots with two counters. This appendix opens the counters. Almost the whole queue is three ideas: four 16-bit counters packed into one 64-bit word, so that one compare-and-swap moves any of them; a lap number stored in every slot, so that a producer knows whether the slot’s previous job has been copied out; and a heap fallback for the one thread that must never wait. All code is in <code>CryCommon/CryThreading/IJobManager.h</code> and <code>CrySystem/JobManager/JobStructs.h</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>§1.3 đã theo một job đi qua hàng đợi và vẽ hàng đợi như một giá ô với hai bộ đếm. Phụ lục này mở các bộ đếm ra. Gần như toàn bộ hàng đợi là ba ý tưởng: bốn bộ đếm 16 bit gói vào một word 64 bit, để một lệnh compare-and-swap dịch được bất kỳ bộ đếm nào; một số vòng lưu trong mỗi ô, để bên sản xuất biết job trước đó của ô đã được sao ra chưa; và một đường dự phòng trên heap cho loại luồng không bao giờ được chờ. Toàn bộ mã nằm trong <code>CryCommon/CryThreading/IJobManager.h</code> và <code>CrySystem/JobManager/JobStructs.h</code>.</p>
+      </div>
+
+      <h2 id="a-one-word"><span class="sec-num">1.A.1</span><span data-lang="en" class="lang-active ja-fallback">One word, four counters</span><span data-lang="vi">Một word, bốn bộ đếm</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>SJobQueuePos::index</code> is a <code>volatile uint64</code>. It is split into <code>eBitsPerPriorityLevel = 64 / 4 = 16</code> bits per priority, high priority in the top 16 bits and stream priority in the bottom 16. To add one job to a priority, the code adds 1 at that field’s position and masks off any carry, so a full field wraps to zero instead of spilling into its neighbour:</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>SJobQueuePos::index</code> là một <code>volatile uint64</code>. Nó được chia thành <code>eBitsPerPriorityLevel = 64 / 4 = 16</code> bit cho mỗi độ ưu tiên, ưu tiên cao ở 16 bit trên cùng và ưu tiên stream ở 16 bit dưới cùng. Để thêm một job vào một độ ưu tiên, mã cộng 1 tại vị trí của trường đó rồi che đi mọi bit nhớ, nên một trường đầy sẽ quay về 0 thay vì tràn sang trường bên cạnh:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (IJobManager.h:574)
+struct CRY_ALIGN(16) SJobQueuePos
+{
+    JobManager::SInfoBlock* jobQueue[JobManager::eNumPriorityLevel];
+    JobManager::detail::SJobQueueSlotState*
+        jobQueueStates[JobManager::eNumPriorityLevel];
+    volatile uint64 index;
+    static const uint64 eBitsPerPriorityLevel = 64 / 4;    // 16
+    // eMaskStreamPriority  = 0x000000000000FFFF
+    // eMaskLowPriority     = 0x00000000FFFF0000
+    // eMaskRegularPriority = 0x0000FFFF00000000
+    // eMaskHighPriority    = 0xFFFF000000000000
+};</code></pre>
+<pre><code>    ILINE static uint64 IncreaseIndex(uint64 currentIndex,
+                                      uint32 nPriorityLevel)
+    {
+        uint64 nIncrease = 1ULL;
+        uint64 nMask = 0;
+        switch (nPriorityLevel)
+        {
+        case eHighPriority:
+            nIncrease &lt;&lt;= eBitsPerPriorityLevel;
+            nIncrease &lt;&lt;= eBitsPerPriorityLevel;
+            nIncrease &lt;&lt;= eBitsPerPriorityLevel;
+            nMask = eMaskHighPriority;
+            break;
+        // ... regular: shift twice, low: once, stream: not at all
+        }
+
+        // increase counter while preventing overflow
+        // extract all bits for this priority only
+        uint64 nCurrentValue = currentIndex &amp; nMask;
+        // extract all bits of other priorities (they shouldn't
+        // change)
+        uint64 nCurrentValueCleared = currentIndex &amp; ~nMask;
+        // increase value by one (already at the right bit position)
+        nCurrentValue += nIncrease;
+        // mask out again to handle overflow
+        nCurrentValue &amp;= nMask;
+        // add new value to other priorities
+        uint64 nNewCurrentValue = nCurrentValueCleared | nCurrentValue;
+        return nNewCurrentValue;
+    }</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (IJobManager.h:574)
+struct CRY_ALIGN(16) SJobQueuePos
+{
+    JobManager::SInfoBlock* jobQueue[JobManager::eNumPriorityLevel];
+    JobManager::detail::SJobQueueSlotState*
+        jobQueueStates[JobManager::eNumPriorityLevel];
+    volatile uint64 index;
+    static const uint64 eBitsPerPriorityLevel = 64 / 4;    // 16
+    // eMaskStreamPriority  = 0x000000000000FFFF
+    // eMaskLowPriority     = 0x00000000FFFF0000
+    // eMaskRegularPriority = 0x0000FFFF00000000
+    // eMaskHighPriority    = 0xFFFF000000000000
+};</code></pre>
+<pre><code>    ILINE static uint64 IncreaseIndex(uint64 currentIndex,
+                                      uint32 nPriorityLevel)
+    {
+        uint64 nIncrease = 1ULL;
+        uint64 nMask = 0;
+        switch (nPriorityLevel)
+        {
+        case eHighPriority:
+            nIncrease &lt;&lt;= eBitsPerPriorityLevel;
+            nIncrease &lt;&lt;= eBitsPerPriorityLevel;
+            nIncrease &lt;&lt;= eBitsPerPriorityLevel;
+            nMask = eMaskHighPriority;
+            break;
+        // ... regular: dịch hai lần, low: một lần, stream: không dịch
+        }
+
+        // tăng bộ đếm mà không để tràn
+        // lấy riêng các bit của độ ưu tiên này
+        uint64 nCurrentValue = currentIndex &amp; nMask;
+        // lấy các bit của những độ ưu tiên khác (chúng không được
+        // thay đổi)
+        uint64 nCurrentValueCleared = currentIndex &amp; ~nMask;
+        // cộng thêm một (đã ở đúng vị trí bit)
+        nCurrentValue += nIncrease;
+        // che lại lần nữa để xử lý tràn
+        nCurrentValue &amp;= nMask;
+        // ghép giá trị mới với các độ ưu tiên khác
+        uint64 nNewCurrentValue = nCurrentValueCleared | nCurrentValue;
+        return nNewCurrentValue;
+    }</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.A.1: Add one to a 16-bit field without disturbing the other three (<code>IJobManager.h:682</code>; the mask values are computed from the definitions at <code>:588</code>, and the trailing comments are moved above their lines)</span><span data-lang="vi">Listing 1.A.1: Cộng một vào một trường 16 bit mà không động tới ba trường kia (<code>IJobManager.h:682</code>; giá trị các mặt nạ được tính từ định nghĩa ở <code>:588</code>, và các chú thích cuối dòng được dời lên trên dòng của chúng)</span></figcaption>
+      </figure>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 190" role="img" aria-label="Bit layout of the push and pull index">
+          <rect class="c-data" x="40" y="40" width="150" height="44" rx="3"/>
+          <rect class="c-data" x="190" y="40" width="150" height="44" rx="3"/>
+          <rect class="c-data" x="340" y="40" width="150" height="44" rx="3"/>
+          <rect class="c-data" x="490" y="40" width="150" height="44" rx="3"/>
+          <text class="t-mono t-s" x="40" y="32">63</text>
+          <text class="t-mono t-s" x="190" y="32">47</text>
+          <text class="t-mono t-s" x="340" y="32">31</text>
+          <text class="t-mono t-s" x="490" y="32">15</text>
+          <text class="t-mono t-s" x="630" y="32">0</text>
+          <text class="t-mono t-b" x="115" y="67" text-anchor="middle">High</text>
+          <text class="t-mono t-b" x="265" y="67" text-anchor="middle">Regular</text>
+          <text class="t-mono t-b" x="415" y="67" text-anchor="middle">Low</text>
+          <text class="t-mono t-b" x="565" y="67" text-anchor="middle">Stream</text>
+          <text class="t-mono t-s" x="565" y="110" text-anchor="middle">0xFFFF + 1 → 0x0000</text>
+          <text class="t-mono t-s" x="415" y="110" text-anchor="middle">unchanged</text>
+          <text class="t-mono t-s" x="40" y="150">counter → slot = counter &amp; 4095, round = counter / 4096</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s t-muted" x="40" y="176">The same layout is used for push (producers) and pull (workers), each on its own 128-byte line.</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s t-muted" x="40" y="176">Cùng bố cục này dùng cho push (bên sản xuất) và pull (worker), mỗi word trên một dòng 128 byte riêng.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.A.1: Four 16-bit counters in one word. A carry out of the stream field is masked off, so the low field is never touched.</span><span data-lang="vi">Hình 1.A.1: Bốn bộ đếm 16 bit trong một word. Bit nhớ ra khỏi trường stream bị che đi, nên trường low không bao giờ bị chạm tới.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: one push at the edge</p>
+          <p>Let <code>push.index = 0x0002_0005_0000_FFFF</code>: 2 high, 5 regular, 0 low and 65,535 stream pushes so far.</p>
+          <ul>
+            <li>Push a stream job: <code>nMask = 0xFFFF</code>, <code>nIncrease = 1</code>. Field value <code>0xFFFF + 1 = 0x1_0000</code>, masked to <code>0x0000</code>. New index <code>0x0002_0005_0000_0000</code>: the low field is still 0.</li>
+            <li>Push a regular job: <code>nIncrease = 1 &lt;&lt; 32</code>. New index <code>0x0002_0006_0000_0000</code>.</li>
+            <li>Slot and round for the stream push just made: counter <code>0xFFFF = 65535</code>, slot <code>65535 &amp; 4095 = 4095</code>, round <code>65535 / 4096 = 15</code>. The next stream push has counter 0: slot 0, round 0.</li>
+          </ul>
+          <p>Why pack them at all? Because one 64-bit load gives the worker a consistent snapshot of all four pull counters, and one CAS both claims a slot and advances its counter (§1.A.2). That saves loads and locked instructions. It does not make priority strict: the push counters live in another word, so a high-priority job can still arrive between the worker’s read and its CAS. Four separate pull counters, each with its own CAS, would also work without a lock; they would just cost more loads per attempt.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một lần đẩy ở mép</p>
+          <p>Cho <code>push.index = 0x0002_0005_0000_FFFF</code>: tới giờ đã đẩy 2 job high, 5 regular, 0 low và 65.535 stream.</p>
+          <ul>
+            <li>Đẩy một job stream: <code>nMask = 0xFFFF</code>, <code>nIncrease = 1</code>. Giá trị trường <code>0xFFFF + 1 = 0x1_0000</code>, che còn <code>0x0000</code>. Chỉ số mới <code>0x0002_0005_0000_0000</code>: trường low vẫn là 0.</li>
+            <li>Đẩy một job regular: <code>nIncrease = 1 &lt;&lt; 32</code>. Chỉ số mới <code>0x0002_0006_0000_0000</code>.</li>
+            <li>Ô và vòng cho lần đẩy stream vừa rồi: bộ đếm <code>0xFFFF = 65535</code>, ô <code>65535 &amp; 4095 = 4095</code>, vòng <code>65535 / 4096 = 15</code>. Lần đẩy stream kế tiếp có bộ đếm 0: ô 0, vòng 0.</li>
+          </ul>
+          <p>Vì sao phải gói chúng lại? Vì một lần đọc 64 bit cho worker một ảnh chụp nhất quán của cả bốn bộ đếm pull, và một lệnh CAS vừa giành ô vừa tăng bộ đếm của nó (§1.A.2). Điều đó tiết kiệm số lần đọc và số lệnh có khóa. Nó không làm độ ưu tiên trở nên nghiêm ngặt: các bộ đếm push nằm trong một word khác, nên một job ưu tiên cao vẫn có thể tới giữa lần đọc và lệnh CAS của worker. Bốn bộ đếm pull riêng, mỗi cái một lệnh CAS, cũng chạy được mà không cần khóa; chỉ là mỗi lần thử tốn nhiều lần đọc hơn.</p>
+        </div>
+      </div>
+
+      <h2 id="a-priority"><span class="sec-num">1.A.2</span><span data-lang="en" class="lang-active ja-fallback">Which priority goes first</span><span data-lang="vi">Độ ưu tiên nào đi trước</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A worker loads both words and calls <code>IncreasePullIndex</code>. For each priority it splits both counters into slot and round, then decides whether the pull side is behind the push side. The four tests are identical except for the field; here is the first:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một worker đọc cả hai word rồi gọi <code>IncreasePullIndex</code>. Với mỗi độ ưu tiên, nó tách cả hai bộ đếm thành ô và vòng, rồi xét xem phía pull có đang chậm hơn phía push không. Bốn phép kiểm tra giống hệt nhau trừ trường; đây là phép đầu tiên:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: see Listing 1.A.1</code></pre>
+<pre><code>    // ... for each priority P:
+    //     nPushExtractedP = ExtractIndex(currentPushIndex, P)
+    //     nRoundPushP     = nPushExtractedP / nJobQueueSizeP
+    //     nPushJobSlotP   = nPushExtractedP &amp; (nJobQueueSizeP - 1)
+    //     and the same for the pull index
+    //NOTE: if this shows in the profiler, find a lockless variant
+    //      of it
+    if (((nRoundPushHighPriority == nRoundPullHighPriority) &amp;&amp;
+         nPullJobSlotHighPriority &lt; nPushJobSlotHighPriority) ||
+        ((nRoundPushHighPriority != nRoundPullHighPriority) &amp;&amp;
+         nPullJobSlotHighPriority &gt;= nPushJobSlotHighPriority))
+    {
+        rPriorityLevel = eHighPriority;
+        rNewPullIndex = IncreaseIndex(currentPullIndex, eHighPriority);
+    }
+    else if (/* the same test for regular */)
+    // ... then low, then stream
+    else
+    {
+        rNewPullIndex = ~0;
+        return false;
+    }
+    return true;</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: xem Listing 1.A.1</code></pre>
+<pre><code>    // ... với mỗi độ ưu tiên P:
+    //     nPushExtractedP = ExtractIndex(currentPushIndex, P)
+    //     nRoundPushP     = nPushExtractedP / nJobQueueSizeP
+    //     nPushJobSlotP   = nPushExtractedP &amp; (nJobQueueSizeP - 1)
+    //     và tương tự cho chỉ số pull
+    //NOTE: nếu hàm này hiện lên trong profiler, hãy tìm một biến
+    //      thể không khóa
+    if (((nRoundPushHighPriority == nRoundPullHighPriority) &amp;&amp;
+         nPullJobSlotHighPriority &lt; nPushJobSlotHighPriority) ||
+        ((nRoundPushHighPriority != nRoundPullHighPriority) &amp;&amp;
+         nPullJobSlotHighPriority &gt;= nPushJobSlotHighPriority))
+    {
+        rPriorityLevel = eHighPriority;
+        rNewPullIndex = IncreaseIndex(currentPullIndex, eHighPriority);
+    }
+    else if (/* cùng phép thử cho regular */)
+    // ... rồi low, rồi stream
+    else
+    {
+        rNewPullIndex = ~0;
+        return false;
+    }
+    return true;</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.A.2: The first priority with pending work wins (<code>IJobManager.h:610</code>; the 16 extraction lines are summarised in the leading comment)</span><span data-lang="vi">Listing 1.A.2: Độ ưu tiên đầu tiên còn việc sẽ thắng (<code>IJobManager.h:610</code>; 16 dòng trích xuất được tóm lại trong chú thích đầu)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The test reads: in the same round, there is work if the pull slot is before the push slot; in different rounds (the producer has wrapped and the worker has not), there is work if the pull slot is at or past the push slot. The worker then claims the job with a single 64-bit CAS of the whole pull word (Listing 1.12). If another worker claimed in between, the pull word has changed, the CAS fails and the worker recomputes from fresh values. Producers, however, change only the push word (<code>JobStructs.h:152</code>), so a high-priority job pushed between the worker’s read and its CAS does not make the CAS fail: the worker still claims the lower-priority job it chose (<code>ThreadBackEnd.cpp:338-339</code>, <code>:358</code>). Priority is decided from the values at the moment of the read; it is a preference, not a guarantee.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: three tests and a wrap</p>
+          <ul>
+            <li>push stream 300, pull stream 296: same round 0, slots 296 &lt; 300. Work: the worker claims counter 296 (slot 296) and pull becomes 297.</li>
+            <li>push stream 4100, pull stream 4090: rounds 1 and 0 differ; slots 4 and 4090; <code>4090 &gt;= 4</code>. Work: claim slot 4090.</li>
+            <li>push stream 4096, pull stream 0: rounds 1 and 0, slots 0 and 0, <code>0 &gt;= 0</code>. Work: the queue holds exactly 4096 jobs, all of them pending.</li>
+            <li>push regular 7 = pull regular 7, but push stream 10 &gt; pull stream 9: the high and regular tests fail, low fails, stream succeeds.</li>
+          </ul>
+          <p>Edge case: priorities are strict. As long as high or regular jobs keep arriving, stream jobs wait. The DXT jobs of §1.3 run at stream priority, so a frame full of regular jobs pushes them back. That is the intended trade, but it is worth knowing when a texture seems slow to appear.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Phép thử nói: cùng một vòng thì có việc nếu ô pull đứng trước ô push; khác vòng (bên sản xuất đã quay vòng mà worker chưa) thì có việc nếu ô pull ở tại hoặc sau ô push. Worker sau đó giành job bằng một lệnh CAS 64 bit trên cả word pull (Listing 1.12). Nếu một worker khác giành job ở giữa, word pull đã đổi, lệnh CAS thất bại và worker tính lại từ giá trị mới. Tuy nhiên bên sản xuất chỉ đổi word push (<code>JobStructs.h:152</code>), nên một job ưu tiên cao được đẩy vào giữa lần đọc và lệnh CAS của worker không làm CAS thất bại: worker vẫn giành job ưu tiên thấp hơn mà nó đã chọn (<code>ThreadBackEnd.cpp:338-339</code>, <code>:358</code>). Độ ưu tiên được quyết định từ giá trị tại lúc đọc; nó là một sự ưu tiên chọn, không phải một bảo đảm.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ba phép thử và một lần quay vòng</p>
+          <ul>
+            <li>push stream 300, pull stream 296: cùng vòng 0, ô 296 &lt; 300. Có việc: worker giành bộ đếm 296 (ô 296) và pull thành 297.</li>
+            <li>push stream 4100, pull stream 4090: vòng 1 và 0 khác nhau; ô 4 và 4090; <code>4090 &gt;= 4</code>. Có việc: giành ô 4090.</li>
+            <li>push stream 4096, pull stream 0: vòng 1 và 0, ô 0 và 0, <code>0 &gt;= 0</code>. Có việc: hàng đợi chứa đúng 4096 job, tất cả đều đang chờ.</li>
+            <li>push regular 7 = pull regular 7, nhưng push stream 10 &gt; pull stream 9: phép thử high và regular thất bại, low thất bại, stream thành công.</li>
+          </ul>
+          <p>Trường hợp biên: độ ưu tiên là tuyệt đối. Chừng nào job high hay regular còn tiếp tục tới, job stream phải chờ. Các job DXT ở §1.3 chạy ở ưu tiên stream, nên một khung hình đầy job regular sẽ đẩy chúng lùi lại. Đó là sự đánh đổi có chủ đích, nhưng đáng biết khi một texture có vẻ hiện lên chậm.</p>
+        </div>
+      </div>
+
+      <h2 id="a-rounds"><span class="sec-num">1.A.3</span><span data-lang="en" class="lang-active ja-fallback">Rounds: why a slot remembers a lap</span><span data-lang="vi">Vòng: vì sao một ô nhớ số vòng</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The push counter tells a producer <em>which</em> slot to use, but not whether that slot is free: the worker that claimed the slot one lap earlier may still be copying it out. So every slot carries a 32-bit state word, <code>SInfoBlockState</code>, with a 16-bit semaphore handle and a 16-bit round number. A worker’s <code>Release</code> (Listing 1.12, step 5) advances the round by one, wrapping at <code>nMaxValue = 65536 / 4096 = 16</code>. Before writing, the producer compares the slot’s round with the round of its own push:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Bộ đếm push cho bên sản xuất biết dùng ô <em>nào</em>, nhưng không cho biết ô đó có trống không: worker đã giành ô đó ở vòng trước có thể vẫn đang sao nó ra. Vì vậy mỗi ô mang một word trạng thái 32 bit, <code>SInfoBlockState</code>, gồm một handle semaphore 16 bit và một số vòng 16 bit. Hàm <code>Release</code> của worker (Listing 1.12, bước 5) tăng số vòng thêm một, quay về 0 ở <code>nMaxValue = 65536 / 4096 = 16</code>. Trước khi ghi, bên sản xuất so số vòng của ô với số vòng của lần đẩy của chính nó:</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Declarations used below (IJobManager.h:469)
+struct SInfoBlockState
+{
+    union
+    {
+        struct
+        {
+            TSemaphoreHandle nSemaphoreHandle;
+            uint16           nRoundID;   // "we have 15 bits, thus
+                                         // 32k full job queue
+                                         // iterations are safe"
+        };
+        volatile LONG nValue;            // value for easy CAS
+    };
+};</code></pre>
+<pre><code>    void IsInUse(uint32 nRoundIdToCheckOrg, bool&amp; rWait,
+                 bool&amp; rRetry, uint32 nMaxValue) volatile const
+    {
+        //!&lt; Clamp nRoundID to 15 bit.
+        uint32 nRoundIdToCheck = nRoundIdToCheckOrg &amp; 0x7FFF;
+        uint32 nLoadedRoundID = nRoundID;
+        uint32 nNextLoadedRoundID = ((nLoadedRoundID + 1) &amp; 0x7FFF);
+        nNextLoadedRoundID = nNextLoadedRoundID &gt;= nMaxValue ?
+                             0 : nNextLoadedRoundID;
+
+        if (nLoadedRoundID == nRoundIdToCheck)  // job slot free
+        {
+            rWait = false;
+            rRetry = false;
+        }
+        // job slot need to be worked on by worker
+        else if (nNextLoadedRoundID == nRoundIdToCheck)
+        {
+            rWait = true;
+            rRetry = false;
+        }
+        else   // producer was suspended long enough that the worker
+        {      // overtook it
+            rWait = false;
+            rRetry = true;
+        }
+    }</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo dùng bên dưới (IJobManager.h:469)
+struct SInfoBlockState
+{
+    union
+    {
+        struct
+        {
+            TSemaphoreHandle nSemaphoreHandle;
+            uint16           nRoundID;   // "ta có 15 bit, nên 32k
+                                         // vòng trọn hàng đợi job
+                                         // là an toàn"
+        };
+        volatile LONG nValue;            // giá trị để CAS cho dễ
+    };
+};</code></pre>
+<pre><code>    void IsInUse(uint32 nRoundIdToCheckOrg, bool&amp; rWait,
+                 bool&amp; rRetry, uint32 nMaxValue) volatile const
+    {
+        //!&lt; Kẹp nRoundID về 15 bit.
+        uint32 nRoundIdToCheck = nRoundIdToCheckOrg &amp; 0x7FFF;
+        uint32 nLoadedRoundID = nRoundID;
+        uint32 nNextLoadedRoundID = ((nLoadedRoundID + 1) &amp; 0x7FFF);
+        nNextLoadedRoundID = nNextLoadedRoundID &gt;= nMaxValue ?
+                             0 : nNextLoadedRoundID;
+
+        if (nLoadedRoundID == nRoundIdToCheck)  // ô job đang trống
+        {
+            rWait = false;
+            rRetry = false;
+        }
+        // ô job còn phải chờ worker xử lý
+        else if (nNextLoadedRoundID == nRoundIdToCheck)
+        {
+            rWait = true;
+            rRetry = false;
+        }
+        else   // bên sản xuất bị treo đủ lâu để worker vượt
+        {      // qua nó
+            rWait = false;
+            rRetry = true;
+        }
+    }</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.A.3: Free, wait, or start again (<code>IJobManager.h:482</code>; trailing comments moved above or wrapped)</span><span data-lang="vi">Listing 1.A.3: Trống, chờ, hay làm lại từ đầu (<code>IJobManager.h:482</code>; chú thích cuối dòng được dời lên hoặc ngắt dòng)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>GetJobSlot</code> (<code>JobStructs.h:96</code>) wraps this in a loop: load the push word, compute the next index, slot and round, call <code>IsInUse</code>; on <em>retry</em> start over; on <em>wait</em> either give up (worker threads, §1.A.4) or block in <code>SInfoBlock::Wait</code>; then try to CAS the push word. If the CAS fails, another producer took the index, and the loop starts over with fresh values.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the three answers</p>
+          <p>A producer’s push lands on stream counter 4100: slot <code>4100 &amp; 4095 = 4</code>, round <code>4100 / 4096 = 1</code>. It reads slot 4’s round:</p>
+          <ul>
+            <li><strong>Slot says 1.</strong> A worker has released the job pushed at counter 4 (round 0), which moved the slot to round 1. Equal: the slot is free.</li>
+            <li><strong>Slot says 0.</strong> The job at counter 4 was claimed or is still queued, and has not been released. <code>0 + 1 = 1</code> equals ours: wait.</li>
+            <li><strong>Slot says 2.</strong> Nothing in round 1 can see round 2 unless this producer was preempted between loading the push word and this check while a whole lap went by. Neither equal nor next: retry with a fresh push word.</li>
+          </ul>
+          <p>Edge case: the comment promises 15 bits and “32k full job queue iterations”, but <code>nMaxValue</code> limits the round to 16 values for the thread backend (128 for the blocking backend). What really protects a preempted producer is the final CAS on the 64-bit push word, which fails if any push happened in between. It would only succeed wrongly if exactly 65,536 pushes, all on this priority and none on the other three, happened during one preemption, which leaves the word bit-for-bit identical. That is a theoretical hole, not a practical one.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p><code>GetJobSlot</code> (<code>JobStructs.h:96</code>) bọc việc này trong một vòng lặp: đọc word push, tính chỉ số kế tiếp, ô và vòng, gọi <code>IsInUse</code>; nếu <em>retry</em> thì làm lại từ đầu; nếu <em>wait</em> thì hoặc bỏ cuộc (luồng worker, §1.A.4) hoặc chặn trong <code>SInfoBlock::Wait</code>; rồi thử CAS word push. Nếu CAS thất bại, một bên sản xuất khác đã lấy chỉ số đó, và vòng lặp làm lại với giá trị mới.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ba câu trả lời</p>
+          <p>Lần đẩy của một bên sản xuất rơi vào bộ đếm stream 4100: ô <code>4100 &amp; 4095 = 4</code>, vòng <code>4100 / 4096 = 1</code>. Nó đọc số vòng của ô 4:</p>
+          <ul>
+            <li><strong>Ô ghi 1.</strong> Một worker đã trả job đẩy ở bộ đếm 4 (vòng 0), việc đó chuyển ô sang vòng 1. Bằng nhau: ô đang trống.</li>
+            <li><strong>Ô ghi 0.</strong> Job ở bộ đếm 4 đã bị giành hoặc vẫn đang xếp hàng, và chưa được trả. <code>0 + 1 = 1</code> bằng vòng của ta: chờ.</li>
+            <li><strong>Ô ghi 2.</strong> Không có gì ở vòng 1 có thể thấy vòng 2, trừ khi bên sản xuất này bị chiếm quyền giữa lúc đọc word push và lúc kiểm tra, trong khi cả một vòng trôi qua. Không bằng, cũng không phải vòng kế: thử lại với word push mới.</li>
+          </ul>
+          <p>Trường hợp biên: chú thích hứa 15 bit và “32k vòng trọn hàng đợi”, nhưng <code>nMaxValue</code> giới hạn số vòng ở 16 giá trị cho thread backend (128 cho blocking backend). Thứ thực sự bảo vệ một bên sản xuất bị chiếm quyền là lệnh CAS cuối trên word push 64 bit, lệnh này thất bại nếu có bất kỳ lần đẩy nào xảy ra ở giữa. Nó chỉ thành công sai khi đúng 65.536 lần đẩy, tất cả ở độ ưu tiên này và không lần nào ở ba độ ưu tiên kia, xảy ra trong một lần bị chiếm quyền, khiến word giống hệt từng bit. Đó là một lỗ hổng lý thuyết, không phải thực tế.</p>
+        </div>
+      </div>
+
+      <h2 id="a-full-queue"><span class="sec-num">1.A.4</span><span data-lang="en" class="lang-active ja-fallback">When the queue is full</span><span data-lang="vi">Khi hàng đợi đầy</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A full queue means 4096 jobs of one priority are pushed and not yet released. What happens next depends on who is pushing (<code>JobStructs.h:140</code> and <code>ThreadBackEnd.cpp:135</code>):</p>
+        <ul>
+          <li>When asserts are compiled in, <code>CRY_ASSERT(false, "JobManager: Exceeded job queue size ...")</code> fires first, so you hear about it during development; in release it compiles away.</li>
+          <li><strong>A thread that is not a worker</strong> calls <code>SInfoBlock::Wait</code> (<code>IJobManager.h:1344</code>). It borrows a semaphore from the same pool of 16 that job-state waiters use (§1.4), installs its handle in the slot’s state word with a CAS, and sleeps until the worker’s <code>Release</code> sees the handle and releases it. So a producer stuck on a full queue also counts towards the seventeen waiters of §1.4.</li>
+          <li><strong>A worker</strong> (regular or blocking) gets <code>false</code> back and allocates a fresh 512-byte <code>SInfoBlock</code> with <code>new</code>, fills it and pushes the pointer onto <code>gFallbackInfoBlocks</code>. A worker must not sleep here: if every worker waited for a slot, nobody would free one.</li>
+        </ul>
+        <p>Every worker checks the fallback queue before the ring, so fallback jobs jump the queue regardless of priority. §1.5 showed the two problems this path brings: the missing <code>Aquire()</code> and the single-consumer queue with many consumers.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hàng đợi đầy nghĩa là 4096 job của một độ ưu tiên đã được đẩy mà chưa được trả. Chuyện gì xảy ra tiếp phụ thuộc vào ai đang đẩy (<code>JobStructs.h:140</code> và <code>ThreadBackEnd.cpp:135</code>):</p>
+        <ul>
+          <li>Khi assert được biên dịch vào, <code>CRY_ASSERT(false, "JobManager: Exceeded job queue size ...")</code> nổ trước, nên bạn sẽ biết chuyện ngay khi phát triển; trong bản release nó biến mất.</li>
+          <li><strong>Một luồng không phải worker</strong> gọi <code>SInfoBlock::Wait</code> (<code>IJobManager.h:1344</code>). Nó mượn một semaphore từ chính bể 16 cái mà các bên chờ job state dùng (§1.4), cài handle vào word trạng thái của ô bằng CAS, rồi ngủ cho tới khi <code>Release</code> của worker thấy handle và nhả nó. Vậy một bên sản xuất kẹt vì hàng đợi đầy cũng tính vào mười bảy bên chờ ở §1.4.</li>
+          <li><strong>Một worker</strong> (thường hoặc blocking) nhận lại <code>false</code> và cấp phát một <code>SInfoBlock</code> 512 byte mới bằng <code>new</code>, đổ đầy nó rồi đẩy con trỏ vào <code>gFallbackInfoBlocks</code>. Worker không được ngủ ở đây: nếu mọi worker đều chờ ô trống, sẽ không ai giải phóng ô nào.</li>
+        </ul>
+        <p>Mọi worker kiểm tra hàng đợi dự phòng trước vòng ô, nên job dự phòng chen lên trước bất kể độ ưu tiên. §1.5 đã chỉ ra hai vấn đề mà đường đi này mang theo: thiếu lời gọi <code>Aquire()</code>, và hàng đợi một bên tiêu thụ với nhiều bên tiêu thụ.</p>
+      </div>
+
+      <h2 id="a-copies"><span class="sec-num">1.A.5</span><span data-lang="en" class="lang-active ja-fallback">Every copy a job goes through</span><span data-lang="vi">Mọi lần sao chép mà một job trải qua</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two functions do the copying. <code>SInfoBlock::AssignMembersTo</code> (<code>IJobManager.h:532</code>) copies the header fields and then <code>memcpy(pDest-&gt;paramData, paramData, sizeof(paramData))</code>, all 448 bytes, whatever the job’s size. <code>CJobManager::CopyJobParameter</code> (<code>JobManager.h:245</code>) copies exactly the job’s parameter size. Both are called on the way in (Listing 1.11) and again on the way out (Listing 1.12).</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the bytes moved for one DXT job</p>
+          <ol>
+            <li><code>CJobManager::AddJob</code> builds a local <code>infoBlock</code>; only the header is set.</li>
+            <li>Into the slot, <code>AssignMembersTo</code>: 448 B of the local’s <em>uninitialised</em> parameter area.</li>
+            <li>Into the slot, <code>CopyJobParameter</code>: the real 128 B from the job object, overwriting the first 128 B of step 2.</li>
+            <li>Out of the slot, on the worker, <code>AssignMembersTo</code>: 448 B into the worker’s local <code>infoBlock</code>.</li>
+            <li>Out of the slot, <code>CopyJobParameter</code>: the same 128 B again.</li>
+          </ol>
+          <p>Total: <code>448 + 128 + 448 + 128 = 1,152 B</code> of <code>memcpy</code> for 128 B of payload, nine times the useful data. Steps 2 and 4 copy 320 B of garbage each. On the producer’s side, step 2 also writes all eight 64-byte cache lines of the slot, where a 128-byte job starting at offset 48 needs three. The worker’s copy-out is deliberate, since it frees the slot before the job runs (§1.3.6); the 448-byte copies are just a generic helper used where a sized one would do.</p>
+          <p>Edge case: the largest legal job has 384 B of parameters (its 128-byte-aligned size cannot reach 448, §1.3.2). Then the total is <code>448 + 384 + 448 + 384 = 1,664 B</code> for 384 B of payload, and steps 2 and 4 copy only 64 B of garbage each; the waste is mostly the duplicate.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Hai hàm làm việc sao chép. <code>SInfoBlock::AssignMembersTo</code> (<code>IJobManager.h:532</code>) sao chép các trường phần đầu rồi <code>memcpy(pDest-&gt;paramData, paramData, sizeof(paramData))</code>, đủ 448 byte, bất kể job lớn bao nhiêu. <code>CJobManager::CopyJobParameter</code> (<code>JobManager.h:245</code>) sao chép đúng kích thước tham số của job. Cả hai được gọi lúc vào (Listing 1.11) và một lần nữa lúc ra (Listing 1.12).</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: số byte di chuyển cho một job DXT</p>
+          <ol>
+            <li><code>CJobManager::AddJob</code> dựng một <code>infoBlock</code> cục bộ; chỉ phần đầu được đặt.</li>
+            <li>Vào ô, <code>AssignMembersTo</code>: 448 B từ vùng tham số <em>chưa khởi tạo</em> của biến cục bộ.</li>
+            <li>Vào ô, <code>CopyJobParameter</code>: 128 B thật từ đối tượng job, ghi đè 128 B đầu của bước 2.</li>
+            <li>Ra khỏi ô, trên worker, <code>AssignMembersTo</code>: 448 B vào <code>infoBlock</code> cục bộ của worker.</li>
+            <li>Ra khỏi ô, <code>CopyJobParameter</code>: lại đúng 128 B đó.</li>
+          </ol>
+          <p>Tổng: <code>448 + 128 + 448 + 128 = 1.152 B</code> <code>memcpy</code> cho 128 B dữ liệu, gấp chín lần phần có ích. Bước 2 và 4 mỗi bước sao chép 320 B rác. Phía bên sản xuất, bước 2 còn ghi cả tám dòng cache 64 byte của ô, trong khi một job 128 byte bắt đầu ở offset 48 chỉ cần ba. Việc worker sao ra là có chủ ý, vì nó trả ô trước khi job chạy (§1.3.6); các lần sao chép 448 byte chỉ là một hàm dùng chung được dùng ở chỗ lẽ ra nên dùng hàm có kích thước.</p>
+          <p>Trường hợp biên: job hợp lệ lớn nhất có 384 B tham số (kích thước căn lề 128 byte của nó không thể đạt 448, §1.3.2). Khi đó tổng là <code>448 + 384 + 448 + 384 = 1.664 B</code> cho 384 B dữ liệu, và bước 2 và 4 mỗi bước chỉ sao chép 64 B rác; phần phí chủ yếu là bản trùng.</p>
+        </div>
+      </div>
+
+      <h2 id="a-borrow"><span class="sec-num">1.A.6</span><span data-lang="en" class="lang-active ja-fallback">What to borrow</span><span data-lang="vi">Nên học lấy gì</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><strong>Pack counters that one decision reads together.</strong> One load gives a consistent snapshot of four queues and one CAS claims from any of them, for the cost of a few bit masks. Do not mistake it for strict priority: the push side lives in a different word.</li>
+          <li><strong>Keep the producer and consumer words apart.</strong> <code>push</code> and <code>pull</code> are each <code>CRY_ALIGN(128)</code>, so producers and workers do not fight over one cache line.</li>
+          <li><strong>Separate “claimed” from “ready”.</strong> The index says a job exists; the slot flag says its bytes are complete. That split is what lets producers reserve with a CAS and fill at leisure.</li>
+          <li><strong>Give rare paths the same bookkeeping as common ones.</strong> The fallback path is the only part of this design with bugs, because it was written as an exception.</li>
+          <li><strong>Copy what you use.</strong> Pass the job’s size to every copy; a 128-byte job should cost 128-byte copies.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>Gói các bộ đếm mà một quyết định đọc cùng lúc.</strong> Một lần đọc cho ảnh chụp nhất quán của bốn hàng đợi và một lệnh CAS giành job từ bất kỳ hàng nào, với cái giá là vài mặt nạ bit. Đừng nhầm nó với độ ưu tiên nghiêm ngặt: phía push nằm ở một word khác.</li>
+          <li><strong>Tách word của bên sản xuất và bên tiêu thụ.</strong> <code>push</code> và <code>pull</code> đều <code>CRY_ALIGN(128)</code>, nên bên sản xuất và worker không tranh nhau một dòng cache.</li>
+          <li><strong>Tách “đã giành” khỏi “đã sẵn sàng”.</strong> Chỉ số nói rằng job tồn tại; cờ của ô nói rằng các byte đã đủ. Chính sự tách bạch đó cho phép bên sản xuất giữ chỗ bằng CAS rồi thong thả đổ đầy.</li>
+          <li><strong>Cho đường hiếm cùng sổ sách như đường thường.</strong> Đường dự phòng là phần duy nhất của thiết kế này có lỗi, vì nó được viết như một ngoại lệ.</li>
+          <li><strong>Sao chép đúng phần mình dùng.</strong> Truyền kích thước job cho mọi lần sao chép; một job 128 byte chỉ nên tốn những lần sao chép 128 byte.</li>
+        </ul>
+      </div>

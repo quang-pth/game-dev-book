@@ -1,0 +1,338 @@
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A newspaper is made twice every night. Upstairs, the editors are still writing tomorrow’s pages; downstairs, the press is printing the pages the editors finished an hour ago. Neither floor waits for the other, as long as there is a clear rule for handing the plates down the stairs. And when a story is late, the editor in chief does not stand idle while waiting for it: a freelancer is called in to help with the next one.</p>
+        <p>Your PC probably has eight or sixteen hardware threads. How many of them does CRYENGINE keep busy, and how does it stop them from simply waiting for each other?</p>
+        <p>This chapter opens the C++ source of CRYENGINE 5.7.1 and answers that question from the code. We will follow a frame from the main thread to the render thread, then a single job from the line that declares it to the worker that runs it and the thread that waits for it. On the way you will see a design that is very different from the “one message queue and one device thread” you may know from smaller engines: CRYENGINE pushes almost everything through a job system with fixed-size slots, and spends a lot of care on the moment one thread has to wait for another.</p>
+        <p>How to read this chapter:</p>
+        <ul>
+          <li>All paths are relative to <code>Code/CryEngine/</code> of the source tree; the thread configuration file lives in <code>Engine/Config/</code>. Excerpts are shortened, re-indented and re-wrapped to fit the page; every cut is marked <code>// ...</code>.</li>
+          <li>Before each important function you will find a <strong>function card</strong>: which thread runs it, who calls it and when, and what each parameter means. A parameter explained once is not explained again.</li>
+          <li>When a listing shows the body of a member function, the declarations of the members it uses are printed <strong>above it</strong>, in a dashed box.</li>
+          <li>Code that computes something (thread counts, sizes, indices) comes with a green <strong>worked example</strong> with real numbers from the engine.</li>
+          <li>Red “small crack” boxes describe bugs and races. Each one names the lines involved and the exact interleaving or input that triggers it.</li>
+          <li>Three appendices go deeper: the job queue (1.A), job states and the semaphore pool (1.B), and the C++ and Windows features the code relies on (1.C).</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Một tờ báo được làm hai lần mỗi đêm. Trên lầu, ban biên tập vẫn đang viết các trang của ngày mai; dưới lầu, máy in đang in những trang mà ban biên tập đã xong từ một giờ trước. Không tầng nào phải chờ tầng nào, miễn là có một quy tắc rõ ràng để chuyền các bản in xuống cầu thang. Và khi một bài bị trễ, tổng biên tập không đứng không trong lúc chờ: một cộng tác viên được gọi vào giúp bài kế tiếp.</p>
+        <p>Máy PC của bạn có lẽ có tám hoặc mười sáu luồng phần cứng. CRYENGINE giữ cho bao nhiêu luồng trong số đó bận rộn, và nó làm cách nào để chúng không chỉ ngồi chờ nhau?</p>
+        <p>Chương này mở mã nguồn C++ của CRYENGINE 5.7.1 và trả lời câu hỏi đó bằng chính mã nguồn. Chúng ta sẽ đi theo một khung hình từ luồng chính sang luồng render, rồi theo một job duy nhất từ dòng khai báo nó, tới worker chạy nó, tới luồng đứng chờ nó. Trên đường đi bạn sẽ thấy một thiết kế rất khác với kiểu “một hàng đợi thông điệp và một luồng thiết bị” mà bạn có thể đã biết ở các engine nhỏ hơn: CRYENGINE đẩy gần như mọi thứ qua một job system với các ô kích thước cố định, và dành rất nhiều công sức cho khoảnh khắc một luồng buộc phải chờ luồng khác.</p>
+        <p>Cách đọc chương này:</p>
+        <ul>
+          <li>Mọi đường dẫn đều tính từ thư mục <code>Code/CryEngine/</code> của kho mã; tệp cấu hình luồng nằm trong <code>Engine/Config/</code>. Các đoạn trích được rút gọn, thụt lề và xuống dòng lại cho vừa trang; chỗ nào lược bớt đều có dấu <code>// ...</code>.</li>
+          <li>Trước mỗi hàm quan trọng có một <strong>thẻ hàm</strong>: hàm chạy trên luồng nào, ai gọi nó và khi nào, từng tham số nghĩa là gì. Tham số nào đã giải thích thì không giải thích lại.</li>
+          <li>Khi một listing cho thấy thân của một hàm thành viên, khai báo của các thành viên mà nó dùng được in <strong>ngay phía trên</strong>, trong một khung viền đứt.</li>
+          <li>Đoạn mã nào có tính toán (số luồng, kích thước, chỉ số) đều đi kèm một hộp <strong>ví dụ cụ thể</strong> màu xanh lá với con số thật lấy từ engine.</li>
+          <li>Các hộp đỏ “vết nứt nhỏ” mô tả lỗi và tranh chấp dữ liệu (data race). Mỗi hộp chỉ rõ các dòng liên quan và đúng thứ tự xen kẽ hay đầu vào gây ra lỗi.</li>
+          <li>Ba phụ lục đi sâu hơn: hàng đợi job (1.A), trạng thái job và bể semaphore (1.B), và các tính năng C++ cùng Windows mà mã nguồn dựa vào (1.C).</li>
+        </ul>
+      </div>
+
+      <h2 id="how-many-threads"><span class="sec-num">1.1</span><span data-lang="en" class="lang-active ja-fallback">How many threads?</span><span data-lang="vi">Có bao nhiêu luồng?</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Let us count first. Figure 1.1 shows the threads a CRYENGINE game creates on a PC with default settings, and the channels between the ones this chapter is about. Every box is a real thread with a real name; you will meet each name again in the thread configuration file at the end of this section.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trước hết hãy đếm. Hình 1.1 cho thấy các luồng mà một game CRYENGINE tạo ra trên PC với thiết lập mặc định, cùng các kênh nối giữa những luồng mà chương này bàn tới. Mỗi hộp là một luồng thật với một cái tên thật; bạn sẽ gặp lại từng cái tên trong tệp cấu hình luồng ở cuối mục này.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 296" role="img" aria-label="Thread map of CRYENGINE 5.7.1 on a PC">
+          <defs>
+            <marker id="ahm-1-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+            <marker id="ahd-1-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-dev"/></marker>
+            <marker id="ahw-1-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-wrk"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="16" width="190" height="74" rx="8"/>
+          <rect class="c-data" x="245" y="28" width="190" height="50" rx="6"/>
+          <rect class="c-dev" x="470" y="16" width="190" height="74" rx="8"/>
+          <path class="ln-main" d="M212,53 H241" marker-end="url(#ahm-1-1)"/>
+          <path class="ln-dev" d="M466,53 H439" marker-end="url(#ahd-1-1)"/>
+          <rect class="box" x="20" y="122" width="190" height="56" rx="6"/>
+          <path class="ln-main dash" d="M115,92 V118" marker-end="url(#ahm-1-1)"/>
+          <rect class="c-data" x="245" y="122" width="415" height="56" rx="6"/>
+          <path class="ln-main" d="M200,92 V106 H300 V118" marker-end="url(#ahm-1-1)"/>
+          <rect class="box" x="20" y="210" width="190" height="72" rx="6"/>
+          <rect class="c-wrk" x="245" y="210" width="180" height="72" rx="8"/>
+          <rect class="c-off" x="435" y="210" width="110" height="72" rx="8"/>
+          <rect class="c-wrk" x="555" y="210" width="105" height="72" rx="8"/>
+          <path class="ln-wrk" d="M335,180 V206" marker-end="url(#ahw-1-1)"/>
+          <path class="ln-wrk dash" d="M490,180 V206" marker-end="url(#ahw-1-1)"/>
+          <text class="t-mono t-s" x="340" y="49" text-anchor="middle">m_Commands[2]</text>
+          <text class="t-mono t-s" x="340" y="67" text-anchor="middle">fill / process</text>
+          <text class="t-mono t-s" x="128" y="114">RequestStep</text>
+          <text class="t-mono t-s" x="252" y="102" text-anchor="middle">AddJob</text>
+          <text class="t-mono t-s" x="335" y="256" text-anchor="middle">JobSystem_Worker_i</text>
+          <text class="t-mono t-s" x="335" y="274" text-anchor="middle">N = min(8, max(hw − 2, 1))</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="115" y="42" text-anchor="middle">Main thread</text>
+            <text class="t-s" x="115" y="61" text-anchor="middle">game logic, 3D engine</text>
+            <text class="t-s t-muted" x="115" y="78" text-anchor="middle">builds frame N</text>
+            <text class="t-b" x="565" y="42" text-anchor="middle">Render thread</text>
+            <text class="t-s" x="565" y="61" text-anchor="middle">GPU API calls</text>
+            <text class="t-s t-muted" x="565" y="78" text-anchor="middle">draws frame N − 1</text>
+            <text class="t-b" x="115" y="145" text-anchor="middle">Physics thread</text>
+            <text class="t-s t-muted" x="115" y="164" text-anchor="middle">asked each frame, rarely waited</text>
+            <text class="t-b" x="452" y="144" text-anchor="middle">Job queue</text>
+            <text class="t-s" x="452" y="163" text-anchor="middle">4 priorities × 4096 slots × 512 bytes</text>
+            <text class="t-b" x="115" y="234" text-anchor="middle">Other named threads</text>
+            <text class="t-s t-muted" x="115" y="253" text-anchor="middle">streaming IO, audio,</text>
+            <text class="t-s t-muted" x="115" y="270" text-anchor="middle">network, log, …</text>
+            <text class="t-b" x="335" y="236" text-anchor="middle">Workers × N</text>
+            <text class="t-b" x="490" y="234" text-anchor="middle">Helpers × 2</text>
+            <text class="t-s t-muted" x="490" y="253" text-anchor="middle">asleep until</text>
+            <text class="t-s t-muted" x="490" y="270" text-anchor="middle">main/render waits</text>
+            <text class="t-b" x="607" y="234" text-anchor="middle">Blocking</text>
+            <text class="t-s t-muted" x="607" y="253" text-anchor="middle">1 thread,</text>
+            <text class="t-s t-muted" x="607" y="270" text-anchor="middle">own queue</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="115" y="42" text-anchor="middle">Luồng chính</text>
+            <text class="t-s" x="115" y="61" text-anchor="middle">logic game, 3D engine</text>
+            <text class="t-s t-muted" x="115" y="78" text-anchor="middle">dựng khung hình N</text>
+            <text class="t-b" x="565" y="42" text-anchor="middle">Luồng render</text>
+            <text class="t-s" x="565" y="61" text-anchor="middle">gọi API đồ họa</text>
+            <text class="t-s t-muted" x="565" y="78" text-anchor="middle">vẽ khung hình N − 1</text>
+            <text class="t-b" x="115" y="145" text-anchor="middle">Luồng vật lý</text>
+            <text class="t-s t-muted" x="115" y="164" text-anchor="middle">được nhờ mỗi khung, hiếm khi bị chờ</text>
+            <text class="t-b" x="452" y="144" text-anchor="middle">Hàng đợi job</text>
+            <text class="t-s" x="452" y="163" text-anchor="middle">4 mức ưu tiên × 4096 ô × 512 byte</text>
+            <text class="t-b" x="115" y="234" text-anchor="middle">Các luồng có tên khác</text>
+            <text class="t-s t-muted" x="115" y="253" text-anchor="middle">IO streaming, âm thanh,</text>
+            <text class="t-s t-muted" x="115" y="270" text-anchor="middle">mạng, log, …</text>
+            <text class="t-b" x="335" y="236" text-anchor="middle">Worker × N</text>
+            <text class="t-b" x="490" y="234" text-anchor="middle">Luồng phụ × 2</text>
+            <text class="t-s t-muted" x="490" y="253" text-anchor="middle">ngủ cho tới khi</text>
+            <text class="t-s t-muted" x="490" y="270" text-anchor="middle">chính/render chờ</text>
+            <text class="t-b" x="607" y="234" text-anchor="middle">Blocking</text>
+            <text class="t-s t-muted" x="607" y="253" text-anchor="middle">1 luồng,</text>
+            <text class="t-s t-muted" x="607" y="270" text-anchor="middle">hàng đợi riêng</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.1: The threads of CRYENGINE 5.7.1 on a PC with default settings. Colours used throughout this chapter: blue is the main thread, orange the render thread, green the job workers, purple queues and buffers, dashed a thread that exists but sleeps until it is needed.</span><span data-lang="vi">Hình 1.1: Các luồng của CRYENGINE 5.7.1 trên PC với thiết lập mặc định. Màu dùng suốt chương: xanh dương là luồng chính, cam là luồng render, xanh lá là các worker của job system, tím là hàng đợi và bộ đệm, viền đứt là luồng có tồn tại nhưng ngủ cho tới khi cần.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three relationships carry almost all of the load, and they get one section each:</p>
+        <ul>
+          <li>The <strong>main thread</strong> runs the game and the 3D engine for frame N while the <strong>render thread</strong> turns frame N − 1 into GPU calls. They hand work over through two command buffers that swap once per frame (§1.2).</li>
+          <li>Any thread can cut work into <strong>jobs</strong> and push them into a queue. A pool of <strong>worker</strong> threads pulls them out (§1.3 to §1.5), two <strong>helper</strong> threads join in when the main or render thread has to wait (§1.6), and one extra thread takes the jobs that are allowed to block (§1.7).</li>
+          <li>The <strong>physics thread</strong> is asked to advance the world by the frame time; the main thread waits for it only when physics is forced to run in sync (<code>bForceSyncPhysics</code>), and a caller that pauses it spins until the current step ends (§1.8).</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Ba mối quan hệ gánh gần như toàn bộ tải, và mỗi mối quan hệ có một mục riêng:</p>
+        <ul>
+          <li><strong>Luồng chính</strong> chạy game và 3D engine cho khung hình N trong khi <strong>luồng render</strong> biến khung hình N − 1 thành các lời gọi GPU. Hai luồng chuyền việc cho nhau qua hai bộ đệm lệnh, hoán đổi mỗi khung hình một lần (§1.2).</li>
+          <li>Luồng nào cũng có thể cắt việc thành các <strong>job</strong> và đẩy chúng vào một hàng đợi. Một nhóm luồng <strong>worker</strong> kéo chúng ra (§1.3 tới §1.5), hai <strong>luồng phụ</strong> nhảy vào khi luồng chính hay luồng render phải chờ (§1.6), và một luồng nữa nhận các job được phép bị chặn (§1.7).</li>
+          <li><strong>Luồng vật lý</strong> được nhờ đẩy thế giới tiến lên một khoảng bằng thời gian của khung hình; luồng chính chỉ chờ nó khi vật lý bị ép chạy đồng bộ (<code>bForceSyncPhysics</code>), và nơi gọi tạm dừng nó sẽ quay vòng chờ bước hiện tại xong (§1.8).</li>
+        </ul>
+      </div>
+
+      <h3 id="on-by-default"><span class="sec-num">1.1.1</span><span data-lang="en" class="lang-active ja-fallback">What is switched on by default</span><span data-lang="vi">Cái gì được bật mặc định</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two build flags can strip parts of this out (<code>STRIP_RENDER_THREAD</code> removes the render thread, <code>EXCLUDE_PHYSICS_THREAD</code> turns the physics thread off by default), but neither is defined in a normal PC build. The console variables that control it are registered in <code>CrySystem/SystemInit.cpp</code> and <code>RenderDll/Common/RendererCVars.cpp</code>, and their defaults turn everything on:</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Variable</th><th>Default</th><th>Effect</th></tr></thead>
+            <tbody>
+              <tr><td><code>r_MultiThreaded</code></td><td>1</td><td>Separate render thread, if the machine reports more than one CPU and this is not a dedicated server</td></tr>
+              <tr><td><code>sys_job_system_enable</code></td><td>1</td><td>0 runs every job immediately on the thread that adds it</td></tr>
+              <tr><td><code>sys_job_system_max_worker</code></td><td>8 on PC, 4 on consoles and mobile</td><td>Upper limit on the persistent workers; <code>mobile.cfg</code> lowers it to 2</td></tr>
+              <tr><td><code>sys_job_system_worker_boost_enabled</code></td><td>1</td><td>The main and render threads wake a helper while they wait for a job</td></tr>
+              <tr><td><code>sys_physics_enable_MT</code></td><td>1</td><td>Physics steps on its own thread (not on a dedicated server)</td></tr>
+              <tr><td><code>sys_job_system_filter</code></td><td>empty</td><td>Comma list of job names to run inline instead (non-release builds only)</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Two details are worth remembering. <code>sys_job_system_enable</code> and the filter are re-read every frame (<code>CSystem::RenderJobStats</code> in <code>SystemRender.cpp</code>), so you can turn the job system off at run time and watch a frame execute on one thread, which is a useful way to tell a threading bug from a logic bug. And <code>r_MultiThreaded</code> is flagged <code>VF_REQUIRE_APP_RESTART</code>: whether a render thread exists is decided once, in <code>SRenderThread::Init</code> (which creates the thread object; <code>StartRenderThread</code> spawns it later), and never toggled.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Có hai cờ build có thể bỏ bớt một phần (<code>STRIP_RENDER_THREAD</code> bỏ luồng render, <code>EXCLUDE_PHYSICS_THREAD</code> làm luồng vật lý mặc định tắt), nhưng không cờ nào được định nghĩa trong bản build PC thông thường. Các biến console điều khiển nó được đăng ký trong <code>CrySystem/SystemInit.cpp</code> và <code>RenderDll/Common/RendererCVars.cpp</code>, và giá trị mặc định của chúng bật tất cả:</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Biến</th><th>Mặc định</th><th>Tác dụng</th></tr></thead>
+            <tbody>
+              <tr><td><code>r_MultiThreaded</code></td><td>1</td><td>Có luồng render riêng, nếu máy báo có hơn một CPU và đây không phải server chuyên dụng (dedicated server)</td></tr>
+              <tr><td><code>sys_job_system_enable</code></td><td>1</td><td>0 thì mọi job chạy ngay trên luồng đã thêm nó</td></tr>
+              <tr><td><code>sys_job_system_max_worker</code></td><td>8 trên PC, 4 trên console và di động</td><td>Giới hạn trên của số worker thường trực; <code>mobile.cfg</code> hạ xuống 2</td></tr>
+              <tr><td><code>sys_job_system_worker_boost_enabled</code></td><td>1</td><td>Luồng chính và luồng render đánh thức một luồng phụ trong lúc chờ một job</td></tr>
+              <tr><td><code>sys_physics_enable_MT</code></td><td>1</td><td>Vật lý chạy trên luồng riêng (trừ server chuyên dụng)</td></tr>
+              <tr><td><code>sys_job_system_filter</code></td><td>rỗng</td><td>Danh sách tên job, cách nhau bởi dấu phẩy, sẽ chạy tại chỗ thay vì làm job (chỉ bản build không phải release)</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Có hai chi tiết đáng nhớ. <code>sys_job_system_enable</code> và bộ lọc được đọc lại mỗi khung hình (<code>CSystem::RenderJobStats</code> trong <code>SystemRender.cpp</code>), nên bạn có thể tắt job system lúc đang chạy và xem một khung hình thực thi trên một luồng; đó là một cách hữu ích để phân biệt lỗi đa luồng với lỗi logic. Còn <code>r_MultiThreaded</code> mang cờ <code>VF_REQUIRE_APP_RESTART</code>: việc có luồng render hay không được quyết định một lần, trong <code>SRenderThread::Init</code> (hàm này tạo đối tượng luồng; <code>StartRenderThread</code> khởi chạy nó sau), và không bao giờ bật tắt lại.</p>
+      </div>
+
+      <h3 id="counting-workers"><span class="sec-num">1.1.2</span><span data-lang="en" class="lang-active ja-fallback">Counting the workers</span><span data-lang="vi">Đếm số worker</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The workers are created once, when <code>CSystem::Initialize</code> calls <code>JobManager::Init</code> with the value of <code>sys_job_system_max_worker</code>. The job manager hands that number to its thread backend:</p>
+        <div class="fn-card">
+          <p class="fn-sig">bool CThreadBackEnd::Init(uint32 nSysMaxWorker)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp</code><br><b>Thread:</b> main, during engine start-up<br><b>Called by:</b> <code>CJobManager::Init</code>, once; the console variables are registered just before it (<code>CreateSystemVars</code>).</p>
+          <dl>
+            <dt>nSysMaxWorker</dt><dd>The value of <code>sys_job_system_max_worker</code>: an upper limit on persistent workers. 0 means “one per available core”.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Các worker được tạo một lần, khi <code>CSystem::Initialize</code> gọi <code>JobManager::Init</code> với giá trị của <code>sys_job_system_max_worker</code>. Job manager chuyển con số đó cho backend luồng của nó:</p>
+        <div class="fn-card">
+          <p class="fn-sig">bool CThreadBackEnd::Init(uint32 nSysMaxWorker)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp</code><br><b>Luồng:</b> luồng chính, lúc engine khởi động<br><b>Được gọi bởi:</b> <code>CJobManager::Init</code>, một lần; các biến console được đăng ký ngay trước đó (<code>CreateSystemVars</code>).</p>
+          <dl>
+            <dt>nSysMaxWorker</dt><dd>Giá trị của <code>sys_job_system_max_worker</code>: giới hạn trên cho số worker thường trực. 0 nghĩa là “mỗi lõi khả dụng một worker”.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>bool CThreadBackEnd::Init(uint32 nSysMaxWorker)
+{
+    const int numTempWorkerThreads = 2;
+    // find out how many workers to create
+    // ... (Durango and Orbis: numAvailableCores = 4)
+    const int numPhysicalCores =
+        static_cast&lt;int&gt;(std::thread::hardware_concurrency());
+    // ...
+    // 2 cores are reserved for main thread and render thread,
+    // and we still make sure at least one persistent worker
+    // thread is created
+    const uint32 numAvailableCores =
+        std::max(numPhysicalCores - 2, 1);
+
+    uint32 numPersistentWorkerThreads = 0;
+    if (nSysMaxWorker)
+        numPersistentWorkerThreads =
+            std::min(nSysMaxWorker, numAvailableCores);
+    else
+        numPersistentWorkerThreads = numAvailableCores;
+
+    if (numPersistentWorkerThreads == 0)
+        return false;
+
+    m_nNumWorkerThreads =
+        numPersistentWorkerThreads + numTempWorkerThreads;
+    m_arrWorkerThreads.resize(m_nNumWorkerThreads);
+
+    for (uint32 i = 0; i &lt; m_nNumWorkerThreads; ++i)
+    {
+        const bool isTempWorker = i &gt;= numPersistentWorkerThreads;
+        m_arrWorkerThreads[i] = new CThreadBackEndWorkerThread(
+            this, m_Semaphore, m_JobQueue, i, isTempWorker);
+
+        const char* name = !isTempWorker ? "Worker" : "Helper";
+        if (!gEnv-&gt;pThreadManager-&gt;SpawnThread(m_arrWorkerThreads[i],
+                "JobSystem_%s_%u", name, i))
+        // ...
+    }
+    // ...
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>bool CThreadBackEnd::Init(uint32 nSysMaxWorker)
+{
+    const int numTempWorkerThreads = 2;
+    // tìm xem cần tạo bao nhiêu worker
+    // ... (Durango và Orbis: numAvailableCores = 4)
+    const int numPhysicalCores =
+        static_cast&lt;int&gt;(std::thread::hardware_concurrency());
+    // ...
+    // dành 2 lõi cho luồng chính và luồng render,
+    // và vẫn bảo đảm tạo ít nhất một worker
+    // thường trực
+    const uint32 numAvailableCores =
+        std::max(numPhysicalCores - 2, 1);
+
+    uint32 numPersistentWorkerThreads = 0;
+    if (nSysMaxWorker)
+        numPersistentWorkerThreads =
+            std::min(nSysMaxWorker, numAvailableCores);
+    else
+        numPersistentWorkerThreads = numAvailableCores;
+
+    if (numPersistentWorkerThreads == 0)
+        return false;
+
+    m_nNumWorkerThreads =
+        numPersistentWorkerThreads + numTempWorkerThreads;
+    m_arrWorkerThreads.resize(m_nNumWorkerThreads);
+
+    for (uint32 i = 0; i &lt; m_nNumWorkerThreads; ++i)
+    {
+        const bool isTempWorker = i &gt;= numPersistentWorkerThreads;
+        m_arrWorkerThreads[i] = new CThreadBackEndWorkerThread(
+            this, m_Semaphore, m_JobQueue, i, isTempWorker);
+
+        const char* name = !isTempWorker ? "Worker" : "Helper";
+        if (!gEnv-&gt;pThreadManager-&gt;SpawnThread(m_arrWorkerThreads[i],
+                "JobSystem_%s_%u", name, i))
+        // ...
+    }
+    // ...
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.1: How many workers and helpers the thread backend creates (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:36</code>)</span><span data-lang="vi">Listing 1.1: Backend luồng tạo bao nhiêu worker và luồng phụ (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:36</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The rule is “every hardware thread except two, capped by the console variable, plus two helpers”. The two helpers are ordinary workers that park themselves until someone wakes them; §1.6 shows who does.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: workers on five machines</p>
+          <p>Take the PC default <code>nSysMaxWorker = 8</code>. With <code>hw</code> the value of <code>hardware_concurrency()</code>:</p>
+          <ul>
+            <li><strong>hw = 2</strong>: <code>max(2 − 2, 1) = 1</code> available, <code>min(8, 1) = 1</code> worker, plus 2 helpers: 3 threads. Index 0 is <code>JobSystem_Worker_0</code>; 1 and 2 are <code>JobSystem_Helper_1</code> and <code>JobSystem_Helper_2</code>.</li>
+            <li><strong>hw = 4</strong>: <code>max(2, 1) = 2</code>, <code>min(8, 2) = 2</code> workers, plus 2 helpers: 4 threads.</li>
+            <li><strong>hw = 8</strong>: 6 available, 6 workers, plus 2 helpers: 8 threads.</li>
+            <li><strong>hw = 16</strong>: 14 available, but <code>min(8, 14) = 8</code> workers, plus 2 helpers: 10 threads. Six hardware threads get no worker.</li>
+            <li><strong>hw = 32</strong>: still 8 workers and 2 helpers. Setting <code>sys_job_system_max_worker = 0</code> lifts the cap: <code>32 − 2 = 30</code> workers plus 2 helpers.</li>
+          </ul>
+          <p>Edge cases: if <code>hardware_concurrency()</code> returns 0 (the standard allows it when the value is unknown), the code logs a warning and <code>max(−2, 1) = 1</code> still gives one worker. With <code>mobile.cfg</code>’s value of 2 on an 8-thread phone: <code>min(2, 6) = 2</code> workers plus 2 helpers. The helpers are named by their index, so on a 16-thread PC they are <code>JobSystem_Helper_8</code> and <code>JobSystem_Helper_9</code>.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Quy tắc là “mọi luồng phần cứng trừ hai, bị chặn trên bởi biến console, cộng thêm hai luồng phụ”. Hai luồng phụ là những worker bình thường, tự đỗ lại cho tới khi có ai đánh thức; §1.6 cho thấy ai làm việc đó.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: số worker trên năm cỗ máy</p>
+          <p>Lấy giá trị mặc định trên PC <code>nSysMaxWorker = 8</code>. Gọi <code>hw</code> là giá trị của <code>hardware_concurrency()</code>:</p>
+          <ul>
+            <li><strong>hw = 2</strong>: <code>max(2 − 2, 1) = 1</code> lõi khả dụng, <code>min(8, 1) = 1</code> worker, cộng 2 luồng phụ: 3 luồng. Chỉ số 0 là <code>JobSystem_Worker_0</code>; 1 và 2 là <code>JobSystem_Helper_1</code> và <code>JobSystem_Helper_2</code>.</li>
+            <li><strong>hw = 4</strong>: <code>max(2, 1) = 2</code>, <code>min(8, 2) = 2</code> worker, cộng 2 luồng phụ: 4 luồng.</li>
+            <li><strong>hw = 8</strong>: 6 khả dụng, 6 worker, cộng 2 luồng phụ: 8 luồng.</li>
+            <li><strong>hw = 16</strong>: 14 khả dụng, nhưng <code>min(8, 14) = 8</code> worker, cộng 2 luồng phụ: 10 luồng. Sáu luồng phần cứng không có worker nào.</li>
+            <li><strong>hw = 32</strong>: vẫn 8 worker và 2 luồng phụ. Đặt <code>sys_job_system_max_worker = 0</code> thì bỏ giới hạn: <code>32 − 2 = 30</code> worker cộng 2 luồng phụ.</li>
+          </ul>
+          <p>Trường hợp biên: nếu <code>hardware_concurrency()</code> trả về 0 (chuẩn cho phép khi không biết giá trị), mã ghi một cảnh báo và <code>max(−2, 1) = 1</code> vẫn cho một worker. Với giá trị 2 của <code>mobile.cfg</code> trên một điện thoại 8 luồng: <code>min(2, 6) = 2</code> worker cộng 2 luồng phụ. Luồng phụ được đặt tên theo chỉ số, nên trên một PC 16 luồng chúng là <code>JobSystem_Helper_8</code> và <code>JobSystem_Helper_9</code>.</p>
+        </div>
+      </div>
+
+      <h3 id="counting-cpus"><span class="sec-num">1.1.3</span><span data-lang="en" class="lang-active ja-fallback">Four ways to count a CPU</span><span data-lang="vi">Bốn cách đếm một CPU</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The variable in Listing 1.1 is called <code>numPhysicalCores</code>, but <code>std::thread::hardware_concurrency()</code> reports how many threads the hardware can run at once, which on a CPU with simultaneous multithreading is the logical count. That is not the only place the engine asks the question, and the answers come from different functions:</p>
+        <ul>
+          <li>The <strong>thread backend</strong> uses <code>hardware_concurrency() − 2</code>, as above.</li>
+          <li>The <strong>job manager’s constructor</strong> (<code>JobManager.cpp:333</code>) computes <code>CCpuFeatures::GetLogicalCPUCount() − 1</code>, stores it in <code>m_nRegularWorkerThreads</code>, allocates an array of that many pointers and passes it to the blocking backend. Nothing ever reads that array: the functions that would use it, <code>AddBlockingFallbackJob</code> and <code>DoWorkProducerConsumerQueue</code>, are declared in <code>BlockingBackEnd.h</code> and defined nowhere.</li>
+          <li>The <strong>render thread</strong> is created only if <code>gEnv-&gt;pi.numCoresAvailableToProcess &gt; 1</code>, a value set from <code>CCpuFeatures::GetCPUCount()</code> (<code>SystemInit.cpp:2761</code>).</li>
+          <li>The <strong>thread configuration</strong> (§1.1.4) uses <code>GetLogicalCPUCount()</code> to choose between sections such as <code>PC_8</code>.</li>
+        </ul>
+        <p>None of this is wrong on a normal desktop, but it is a pattern to avoid in your own engine: decide once, at start-up, how many hardware threads you are going to use, and give every subsystem that number.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Biến trong Listing 1.1 tên là <code>numPhysicalCores</code>, nhưng <code>std::thread::hardware_concurrency()</code> báo số luồng mà phần cứng chạy được cùng lúc, mà trên CPU có đa luồng đồng thời (SMT) thì đó là số lõi logic. Đó không phải chỗ duy nhất engine đặt câu hỏi này, và các câu trả lời đến từ những hàm khác nhau:</p>
+        <ul>
+          <li><strong>Backend luồng</strong> dùng <code>hardware_concurrency() − 2</code>, như trên.</li>
+          <li><strong>Hàm dựng của job manager</strong> (<code>JobManager.cpp:333</code>) tính <code>CCpuFeatures::GetLogicalCPUCount() − 1</code>, lưu vào <code>m_nRegularWorkerThreads</code>, cấp phát một mảng chừng ấy con trỏ rồi đưa cho backend blocking. Không ai đọc mảng đó: các hàm lẽ ra dùng nó, <code>AddBlockingFallbackJob</code> và <code>DoWorkProducerConsumerQueue</code>, được khai báo trong <code>BlockingBackEnd.h</code> nhưng không được định nghĩa ở đâu cả.</li>
+          <li><strong>Luồng render</strong> chỉ được tạo nếu <code>gEnv-&gt;pi.numCoresAvailableToProcess &gt; 1</code>, một giá trị lấy từ <code>CCpuFeatures::GetCPUCount()</code> (<code>SystemInit.cpp:2761</code>).</li>
+          <li><strong>Cấu hình luồng</strong> (§1.1.4) dùng <code>GetLogicalCPUCount()</code> để chọn giữa các mục như <code>PC_8</code>.</li>
+        </ul>
+        <p>Trên một máy để bàn bình thường thì không có gì sai, nhưng đây là một kiểu mẫu nên tránh trong engine của bạn: quyết định một lần, lúc khởi động, bạn sẽ dùng bao nhiêu luồng phần cứng, rồi đưa con số đó cho mọi hệ thống con.</p>
+      </div>
+
+      <h3 id="threads-have-names"><span class="sec-num">1.1.4</span><span data-lang="en" class="lang-active ja-fallback">Threads have names, and names have settings</span><span data-lang="vi">Luồng có tên, và tên có thiết lập</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Every engine thread is started the same way: an object that implements <code>IThread::ThreadEntry()</code> is handed to <code>gEnv-&gt;pThreadManager-&gt;SpawnThread(task, "name")</code>. The first thing the new thread does, before it runs any engine code, is look its own name up in <code>Engine/Config/engine_core.thread_config</code> and apply what it finds: affinity mask, priority, priority boost and, at creation, stack size (<code>CrySystem/SystemThreading.cpp:160</code>).</p>
+        <p>On PC the file mostly leaves scheduling to Windows. The <code>PC_Common</code> section gives threads a default affinity of <code>-1</code> (“any core”) and normal priority, and changes mostly stack sizes: 512 KB for <code>RenderThread</code>, 256 KB for <code>JobSystem_Worker_*</code>, 64 KB by default. It adjusts a few priorities (above normal for the streaming IO threads and <code>RenderLoadingThread</code>, below normal for <code>LogThread</code> and <code>AudioMainThread</code>, highest for <code>GFxVideo_SoundUpdate</code>) and pins exactly one thread, <code>LevelLoadingThread</code>, to <code>Affinity="1"</code>. The Xbox One section (<code>Durango</code>) shows the other philosophy: the main thread is pinned to core 0, the render thread to core 4, the first three workers are restricted to cores 1 to 3, and the helpers may run on cores 0 to 4 at below-normal priority. On a fixed machine you can afford to plan; on a PC you cannot know what else is running.</p>
+        <p>This is a small idea with a large payoff, and you can take it home directly: give every thread a stable, descriptive name, and keep its scheduling settings in data rather than in code. Profilers, crash dumps and the configuration file can then all refer to the same thread. §1.9 comes back to this file, because its wildcard rules hide a small surprise.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mọi luồng của engine đều được khởi động theo cùng một cách: một đối tượng hiện thực <code>IThread::ThreadEntry()</code> được đưa cho <code>gEnv-&gt;pThreadManager-&gt;SpawnThread(task, "tên")</code>. Việc đầu tiên luồng mới làm, trước khi chạy bất kỳ mã engine nào, là tra tên của chính nó trong <code>Engine/Config/engine_core.thread_config</code> và áp dụng những gì tìm thấy: mặt nạ affinity (lõi được phép chạy), độ ưu tiên, priority boost và, lúc tạo, kích thước stack (<code>CrySystem/SystemThreading.cpp:160</code>).</p>
+        <p>Trên PC, tệp này phần lớn để Windows tự lập lịch. Mục <code>PC_Common</code> cho các luồng affinity mặc định <code>-1</code> (“lõi nào cũng được”) và độ ưu tiên bình thường, và chủ yếu thay đổi kích thước stack: 512 KB cho <code>RenderThread</code>, 256 KB cho <code>JobSystem_Worker_*</code>, 64 KB mặc định. Nó chỉnh vài độ ưu tiên (trên mức bình thường cho các luồng IO streaming và <code>RenderLoadingThread</code>, dưới mức bình thường cho <code>LogThread</code> và <code>AudioMainThread</code>, cao nhất cho <code>GFxVideo_SoundUpdate</code>) và ghim đúng một luồng, <code>LevelLoadingThread</code>, với <code>Affinity="1"</code>. Mục Xbox One (<code>Durango</code>) cho thấy triết lý còn lại: luồng chính bị ghim vào lõi 0, luồng render vào lõi 4, ba worker đầu chỉ được chạy trên các lõi 1 tới 3, còn luồng phụ được chạy trên lõi 0 tới 4 với độ ưu tiên dưới mức bình thường. Trên một cỗ máy cố định bạn có thể lập kế hoạch; trên PC bạn không thể biết còn gì khác đang chạy.</p>
+        <p>Đây là một ý tưởng nhỏ mà lợi lớn, và bạn có thể mang về dùng ngay: đặt cho mỗi luồng một cái tên ổn định, có nghĩa, và giữ thiết lập lập lịch của nó trong dữ liệu thay vì trong mã. Khi đó profiler, crash dump và tệp cấu hình đều nói về cùng một luồng. §1.9 sẽ quay lại tệp này, vì các quy tắc wildcard của nó giấu một điều bất ngờ nhỏ.</p>
+      </div>
