@@ -1,0 +1,436 @@
+
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>§2.7 and §2.8 followed the two common paths through the state record: an End without a Begin, and a Begin with a matching End. The three functions that move the record, <code>BeginTransitionBarrier</code>, <code>EndTransitionBarrier</code> and <code>TransitionBarrier</code>, have more branches than that. This appendix lists all of them, in the order the code tests them, and then walks through five call sequences, one for each branch that a reader of the chapter might meet. All code is in <code>DX12/API/DX12Resource.cpp</code>; “incompatible” always means the relaxed rule of §2.6.2.</p>
+      </div>
+      <div data-lang="vi">
+        <p>§2.7 và §2.8 đã theo hai đường thường gặp qua bản ghi trạng thái: một End không có Begin, và một Begin với End khớp. Ba hàm di chuyển bản ghi, <code>BeginTransitionBarrier</code>, <code>EndTransitionBarrier</code> và <code>TransitionBarrier</code>, có nhiều nhánh hơn thế. Phụ lục này liệt kê tất cả, theo đúng thứ tự mã kiểm tra chúng, rồi đi qua năm chuỗi lời gọi, mỗi chuỗi cho một nhánh mà người đọc chương có thể gặp. Toàn bộ mã nằm trong <code>DX12/API/DX12Resource.cpp</code>; “không tương thích” luôn có nghĩa theo quy tắc nới lỏng ở §2.6.2.</p>
+      </div>
+
+      <h2 id="a-guards"><span class="sec-num">2.A.1</span><span data-lang="en" class="lang-active ja-fallback">The guards in front</span><span data-lang="vi">Các lớp chặn phía trước</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Each function first deals with the situations in which the shared state record does not apply. The order matters, because the first test that matches returns:</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Test</th><th>Begin</th><th>End</th><th>TransitionBarrier</th></tr></thead>
+            <tbody>
+              <tr><td>Resource has initial data waiting (§2.8.3)</td><td>2nd: <code>InitDeferred</code>, then return (<code>:738-762</code>)</td><td>not tested</td><td>1st: <code>InitDeferred</code>, then go on (<code>:495-496</code>)</td></tr>
+              <tr><td>Upload or readback heap (“off card”)</td><td>3rd: return (<code>:768-771</code>)</td><td>2nd: return (<code>:877-880</code>)</td><td>2nd: return (<code>:497-498</code>)</td></tr>
+              <tr><td>Subresource mode (§2.10)</td><td>1st: leave it, with one barrier per subresource not already in the target state, return (<code>:728-732</code>)</td><td>1st: the same (<code>:863-867</code>)</td><td>3rd: the same, return <code>-1</code> (<code>:500-504</code>)</td></tr>
+              <tr><td>Something else announced</td><td>4th: repair (<code>:774-790</code>)</td><td>3rd: repair (<code>:883-899</code>)</td><td>4th: End the announced state first (<code>:507-515</code>)</td></tr>
+            </tbody>
+          </table>
+          <figcaption class="figure-caption">Table 2.A.1: Early exits and repairs, in the order each function tests them.</figcaption>
+        </figure>
+        <p>The repairs in the last row are compiled in, because <code>DX12_BARRIER_VERIFICATION</code> is defined (<code>:12</code>); only their error messages are compiled out. Note that End does not look at the initial data. On the paths of §2.7 it does not need to: the Prepare functions call <code>InitDeferred</code> themselves for a resource whose upload is still deferred, before <code>Prepare*Usage</code> reaches End (<code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp:211-214</code>, <code>:299-302</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mỗi hàm trước tiên xử lý các tình huống mà bản ghi trạng thái dùng chung không áp dụng. Thứ tự quan trọng, vì phép thử đầu tiên khớp sẽ trả về:</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Phép thử</th><th>Begin</th><th>End</th><th>TransitionBarrier</th></tr></thead>
+            <tbody>
+              <tr><td>Tài nguyên còn dữ liệu ban đầu đang chờ (§2.8.3)</td><td>thứ 2: <code>InitDeferred</code>, rồi trả về (<code>:738-762</code>)</td><td>không kiểm tra</td><td>thứ 1: <code>InitDeferred</code>, rồi đi tiếp (<code>:495-496</code>)</td></tr>
+              <tr><td>Heap upload hoặc readback (“off card”)</td><td>thứ 3: trả về (<code>:768-771</code>)</td><td>thứ 2: trả về (<code>:877-880</code>)</td><td>thứ 2: trả về (<code>:497-498</code>)</td></tr>
+              <tr><td>Chế độ subresource (§2.10)</td><td>thứ 1: rời chế độ, với một barrier cho mỗi subresource chưa ở trạng thái đích, trả về (<code>:728-732</code>)</td><td>thứ 1: như vậy (<code>:863-867</code>)</td><td>thứ 3: như vậy, trả về <code>-1</code> (<code>:500-504</code>)</td></tr>
+              <tr><td>Một trạng thái khác đang được báo trước</td><td>thứ 4: sửa (<code>:774-790</code>)</td><td>thứ 3: sửa (<code>:883-899</code>)</td><td>thứ 4: End trạng thái đã báo trước trước đã (<code>:507-515</code>)</td></tr>
+            </tbody>
+          </table>
+          <figcaption class="figure-caption">Bảng 2.A.1: Các lối thoát sớm và các lần sửa, theo thứ tự mỗi hàm kiểm tra.</figcaption>
+        </figure>
+        <p>Các lần sửa ở hàng cuối được biên dịch, vì <code>DX12_BARRIER_VERIFICATION</code> được định nghĩa (<code>:12</code>); chỉ có thông báo lỗi của chúng bị loại khỏi bản biên dịch. Lưu ý End không nhìn tới dữ liệu ban đầu. Trên các đường ở §2.7 nó không cần: các hàm Prepare tự gọi <code>InitDeferred</code> cho tài nguyên mà lần upload còn đang hoãn, trước khi <code>Prepare*Usage</code> tới End (<code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp:211-214</code>, <code>:299-302</code>).</p>
+      </div>
+
+      <h2 id="a-branches"><span class="sec-num">2.A.2</span><span data-lang="en" class="lang-active ja-fallback">The three-way branch</span><span data-lang="vi">Nhánh ba ngả</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>After the guards, all three functions have the same skeleton: a promotion branch that never runs (<code>IsPromotableState</code> is <code>false</code>, §2.12.3), a branch for incompatible states, and a branch for a UAV that stays a UAV. Here is Begin’s version.</p>
+        <div class="fn-card">
+          <p class="fn-sig">D3D12_RESOURCE_STATES CResource::BeginTransitionBarrier(CCommandList* pCmdList, D3D12_RESOURCE_STATES desiredState)</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Thread:</b> the thread recording <code>pCmdList</code><br><b>Called by:</b> <code>CCommandList::BeginResourceStateTransition</code> (<code>DX12/API/DX12CommandList.hpp:466-468</code>), which <code>UpdateSubresources</code> uses for uploads (<code>DX12/API/DX12CommandList.cpp:1172</code>) and the explicit early barriers use when enabled (<code>DeviceCommandListCommon_D3D12.cpp:443</code>); and the emulated device context, through the views and buffers it binds (<code>DX12/Device/CCryDX12DeviceContext.cpp:747</code>, <code>:973</code>, <code>:1002</code>, <code>:1076</code>, <code>:1238</code>, <code>:1279</code>).</p>
+          <dl>
+            <dt>pCmdList</dt><dd>The list that receives the barrier (see §2.6.3).</dd>
+            <dt>desiredState</dt><dd>The state to announce.</dd>
+            <dt>returns</dt><dd>The current state before the call, or the current state if a guard returned early.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Sau các lớp chặn, cả ba hàm có cùng một bộ khung: một nhánh thăng trạng thái không bao giờ chạy (<code>IsPromotableState</code> là <code>false</code>, §2.12.3), một nhánh cho trạng thái không tương thích, và một nhánh cho UAV vẫn là UAV. Đây là phiên bản của Begin.</p>
+        <div class="fn-card">
+          <p class="fn-sig">D3D12_RESOURCE_STATES CResource::BeginTransitionBarrier(CCommandList* pCmdList, D3D12_RESOURCE_STATES desiredState)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Luồng:</b> luồng đang ghi <code>pCmdList</code><br><b>Được gọi bởi:</b> <code>CCommandList::BeginResourceStateTransition</code> (<code>DX12/API/DX12CommandList.hpp:466-468</code>), mà <code>UpdateSubresources</code> dùng khi upload (<code>DX12/API/DX12CommandList.cpp:1172</code>) và các barrier sớm tường minh dùng khi được bật (<code>DeviceCommandListCommon_D3D12.cpp:443</code>); và device context giả lập, qua các view và buffer nó bind (<code>DX12/Device/CCryDX12DeviceContext.cpp:747</code>, <code>:973</code>, <code>:1002</code>, <code>:1076</code>, <code>:1238</code>, <code>:1279</code>).</p>
+          <dl>
+            <dt>pCmdList</dt><dd>List nhận barrier (xem §2.6.3).</dd>
+            <dt>desiredState</dt><dd>Trạng thái cần báo trước.</dd>
+            <dt>giá trị trả về</dt><dd>Trạng thái hiện tại trước lời gọi, hoặc trạng thái hiện tại nếu một lớp chặn đã trả về sớm.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>D3D12_RESOURCE_STATES m_eCurrentState;
+D3D12_RESOURCE_STATES m_eAnnouncedState;
+
+template&lt;const bool bCheckCVar = true&gt;
+ILINE bool IsConcurrentWritable() const
+{
+    return m_bConcurrentWritable &amp;
+        !(bCheckCVar &amp;&amp; !GetCVarD3D12AsynchronousComputeValue());
+}</code></pre>
+<pre><code>D3D12_RESOURCE_STATES CResource::BeginTransitionBarrier(
+    CCommandList* pCmdList, D3D12_RESOURCE_STATES desiredState)
+{
+    // ...
+    D3D12_RESOURCE_STATES ePreviousState = m_eCurrentState;
+    if (IsPromotableState(m_eCurrentState, desiredState))
+    {
+        // ...
+        m_eAnnouncedState = desiredState;
+    }
+    else if (IsIncompatibleState(m_eCurrentState, desiredState))
+    {
+#if defined(DX12_BARRIER_VERIFICATION)
+        if (m_eAnnouncedState == desiredState)
+        {
+            DX12_BARRIER_ERROR("A resource has been bound at least "
+                "TWICE! Please clean-up the high-level layer.");
+            return m_eCurrentState;
+        }
+#endif
+        // ...
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        barrierDesc.Flags = D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY;
+        barrierDesc.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrierDesc.Transition.pResource = m_pD3D12Resource;
+        barrierDesc.Transition.Subresource =
+            D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        barrierDesc.Transition.StateBefore = m_eCurrentState;
+        barrierDesc.Transition.StateAfter = desiredState;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+        //  m_CurrentState = (D3D12_RESOURCE_STATES)-1;
+        m_eAnnouncedState = desiredState;
+        // ...
+    }
+    else if ((desiredState == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) &amp;&amp;
+             !IsConcurrentWritable())
+    {
+        // ...
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        barrierDesc.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+        barrierDesc.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        barrierDesc.UAV.pResource = m_pD3D12Resource;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+        // ...
+        m_eAnnouncedState = desiredState;
+        // ...
+    }
+
+    return ePreviousState;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>D3D12_RESOURCE_STATES m_eCurrentState;
+D3D12_RESOURCE_STATES m_eAnnouncedState;
+
+template&lt;const bool bCheckCVar = true&gt;
+ILINE bool IsConcurrentWritable() const
+{
+    return m_bConcurrentWritable &amp;
+        !(bCheckCVar &amp;&amp; !GetCVarD3D12AsynchronousComputeValue());
+}</code></pre>
+<pre><code>D3D12_RESOURCE_STATES CResource::BeginTransitionBarrier(
+    CCommandList* pCmdList, D3D12_RESOURCE_STATES desiredState)
+{
+    // ...
+    D3D12_RESOURCE_STATES ePreviousState = m_eCurrentState;
+    if (IsPromotableState(m_eCurrentState, desiredState))
+    {
+        // ...
+        m_eAnnouncedState = desiredState;
+    }
+    else if (IsIncompatibleState(m_eCurrentState, desiredState))
+    {
+#if defined(DX12_BARRIER_VERIFICATION)
+        if (m_eAnnouncedState == desiredState)
+        {
+            DX12_BARRIER_ERROR("A resource has been bound at least "
+                "TWICE! Please clean-up the high-level layer.");
+            return m_eCurrentState;
+        }
+#endif
+        // ...
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        barrierDesc.Flags = D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY;
+        barrierDesc.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrierDesc.Transition.pResource = m_pD3D12Resource;
+        barrierDesc.Transition.Subresource =
+            D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        barrierDesc.Transition.StateBefore = m_eCurrentState;
+        barrierDesc.Transition.StateAfter = desiredState;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+        //  m_CurrentState = (D3D12_RESOURCE_STATES)-1;
+        m_eAnnouncedState = desiredState;
+        // ...
+    }
+    else if ((desiredState == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) &amp;&amp;
+             !IsConcurrentWritable())
+    {
+        // ...
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        barrierDesc.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+        barrierDesc.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        barrierDesc.UAV.pResource = m_pD3D12Resource;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+        // ...
+        m_eAnnouncedState = desiredState;
+        // ...
+    }
+
+    return ePreviousState;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.A.1: The three-way branch of Begin (<code>DX12/API/DX12Resource.cpp:793-846</code>; members <code>DX12Resource.hpp:208-212</code>, <code>:403-404</code>)</span><span data-lang="vi">Listing 2.A.1: Nhánh ba ngả của Begin (<code>DX12/API/DX12Resource.cpp:793-846</code>; thành viên <code>DX12Resource.hpp:208-212</code>, <code>:403-404</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The commented-out line is worth a look: it would have set the current state to “unknown” while a transition is in flight. As shipped, the old state stays current until the End, which is what lets <code>NeedsTransitionBarrier</code> and the repairs compare against it. <code>IsConcurrentWritable</code> is <code>false</code> unless the resource was marked so <em>and</em> <code>r_D3D12AsynchronousCompute</code> is on; its default is 0 (§2.5.1), so in a stock run every UAV-after-UAV use gets a UAV barrier.</p>
+        <p>Table 2.A.2 puts the three functions side by side. The columns are the branches; “announced” is <code>m_eAnnouncedState</code> at the moment of the call, after the guards.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th></th><th>incompatible(cur, des)</th><th>des is UAV, not concurrent</th><th>otherwise</th></tr></thead>
+            <tbody>
+              <tr><td><b>Begin</b></td><td>announced = des: nothing (<code>:805-809</code>). Else <code>BEGIN_ONLY</code> cur→des; announced = des (<code>:815-825</code>)</td><td>UAV barrier now; announced = des (<code>:834-841</code>)</td><td>nothing</td></tr>
+              <tr><td><b>End</b></td><td>nothing announced: <code>TransitionBarrier(des)</code>, a full barrier (<code>:916-921</code>). Else <code>END_ONLY</code> cur→des; cur = des; announced cleared (<code>:928-938</code>)</td><td>nothing announced: <code>TransitionBarrier(des)</code>, a UAV barrier (<code>:945-950</code>). Else announced cleared, no barrier (<code>:954-966</code>)</td><td>nothing</td></tr>
+              <tr><td><b>Transition­Barrier­Static</b></td><td>full barrier cur→des; cur = des (<code>:459-468</code>)</td><td>UAV barrier (<code>:478-483</code>)</td><td>nothing</td></tr>
+            </tbody>
+          </table>
+          <figcaption class="figure-caption">Table 2.A.2: What each function records after its guards.</figcaption>
+        </figure>
+        <p>Two cells explain most of the chapter. End’s “nothing announced” cells are the everyday path of §2.7.3: with early barriers off, the only Begin a Prepare can cause is the one <code>InitDeferred</code> records on a resource’s first use after a deferred upload (§2.8.3); every other End finds nothing announced and hands over to <code>TransitionBarrier</code>. And End’s UAV cell explains why a UAV that stays a UAV gets its barrier from Begin <em>or</em> from End, never from both: Begin records it and announces, End sees the announcement and only clears it.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Dòng bị chú thích đi đáng để nhìn: nó lẽ ra sẽ đặt trạng thái hiện tại thành “không biết” trong khi một lần chuyển đang diễn ra. Như mã được phát hành, trạng thái cũ vẫn là trạng thái hiện tại cho tới End, và chính điều đó cho phép <code>NeedsTransitionBarrier</code> và các lần sửa so sánh với nó. <code>IsConcurrentWritable</code> là <code>false</code> trừ khi tài nguyên được đánh dấu như vậy <em>và</em> <code>r_D3D12AsynchronousCompute</code> được bật; mặc định của nó là 0 (§2.5.1), nên trong một lần chạy gốc, mọi lần dùng UAV nối tiếp UAV đều nhận một UAV barrier.</p>
+        <p>Bảng 2.A.2 đặt ba hàm cạnh nhau. Các cột là các nhánh; “báo trước” là <code>m_eAnnouncedState</code> tại thời điểm gọi, sau các lớp chặn.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th></th><th>không tương thích(cur, des)</th><th>des là UAV, không ghi đồng thời</th><th>còn lại</th></tr></thead>
+            <tbody>
+              <tr><td><b>Begin</b></td><td>báo trước = des: không làm gì (<code>:805-809</code>). Ngược lại <code>BEGIN_ONLY</code> cur→des; báo trước = des (<code>:815-825</code>)</td><td>UAV barrier ngay; báo trước = des (<code>:834-841</code>)</td><td>không làm gì</td></tr>
+              <tr><td><b>End</b></td><td>chưa báo trước gì: <code>TransitionBarrier(des)</code>, một barrier đầy đủ (<code>:916-921</code>). Ngược lại <code>END_ONLY</code> cur→des; cur = des; xóa báo trước (<code>:928-938</code>)</td><td>chưa báo trước gì: <code>TransitionBarrier(des)</code>, một UAV barrier (<code>:945-950</code>). Ngược lại xóa báo trước, không có barrier (<code>:954-966</code>)</td><td>không làm gì</td></tr>
+              <tr><td><b>Transition­Barrier­Static</b></td><td>barrier đầy đủ cur→des; cur = des (<code>:459-468</code>)</td><td>UAV barrier (<code>:478-483</code>)</td><td>không làm gì</td></tr>
+            </tbody>
+          </table>
+          <figcaption class="figure-caption">Bảng 2.A.2: Mỗi hàm ghi gì sau các lớp chặn của nó.</figcaption>
+        </figure>
+        <p>Hai ô giải thích phần lớn chương. Các ô “chưa báo trước gì” của End là đường thường ngày ở §2.7.3: khi barrier sớm tắt, lần Begin duy nhất mà một Prepare có thể gây ra là lần <code>InitDeferred</code> ghi ở lần dùng đầu tiên của tài nguyên sau một lần upload hoãn lại (§2.8.3); mọi End khác đều thấy chưa có gì được báo trước và chuyển cho <code>TransitionBarrier</code>. Và ô UAV của End giải thích vì sao một UAV vẫn là UAV nhận barrier của nó từ Begin <em>hoặc</em> từ End, không bao giờ từ cả hai: Begin ghi barrier và báo trước, End thấy lời báo trước và chỉ xóa nó.</p>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 420" role="img" aria-label="Decision flow of EndTransitionBarrier">
+          <defs>
+            <marker id="ahm-2-a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+          </defs>
+          <rect class="c-main" x="85" y="14" width="140" height="34" rx="8"/>
+          <text class="t-mono" x="155" y="36" text-anchor="middle">End(des)</text>
+          <rect class="box" x="20" y="70" width="270" height="40" rx="6"/>
+          <rect class="box" x="20" y="130" width="270" height="40" rx="6"/>
+          <rect class="box" x="20" y="190" width="270" height="40" rx="6"/>
+          <rect class="box" x="20" y="250" width="270" height="40" rx="6"/>
+          <rect class="box" x="20" y="310" width="270" height="40" rx="6"/>
+          <rect class="c-free" x="20" y="366" width="270" height="30" rx="6"/>
+          <rect class="c-data" x="340" y="70" width="320" height="40" rx="6"/>
+          <rect class="c-off" x="340" y="130" width="320" height="40" rx="6"/>
+          <rect class="c-warn" x="340" y="190" width="320" height="40" rx="6"/>
+          <rect class="c-main" x="340" y="250" width="320" height="40" rx="6"/>
+          <rect class="c-main" x="340" y="310" width="320" height="40" rx="6"/>
+          <path class="ln-main" d="M155,48 V68" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M155,110 V128" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M155,170 V188" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M155,230 V248" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M155,290 V308" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M155,350 V364" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M290,90 H338" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M290,150 H338" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M290,210 H338" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M290,270 H338" marker-end="url(#ahm-2-a1)"/>
+          <path class="ln-main" d="M290,330 H338" marker-end="url(#ahm-2-a1)"/>
+          <text class="t-mono t-s" x="350" y="95">:863-867</text>
+          <text class="t-mono t-s" x="350" y="155">:877-880</text>
+          <text class="t-mono t-s" x="350" y="215">:883-899</text>
+          <text class="t-mono t-s" x="350" y="275">:913-938</text>
+          <text class="t-mono t-s" x="350" y="335">:942-966</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="32" y="94">subresource mode?</text>
+            <text class="t-s" x="32" y="154">upload or readback heap?</text>
+            <text class="t-s" x="32" y="214">announced A, and A ≠ des?</text>
+            <text class="t-s" x="32" y="274">incompatible(cur, des)?</text>
+            <text class="t-s" x="32" y="334">des = UAV, not concurrent?</text>
+            <text class="t-s" x="32" y="386">otherwise: nothing</text>
+            <text class="t-s t-muted" x="296" y="84">yes</text>
+            <text class="t-s t-muted" x="296" y="144">yes</text>
+            <text class="t-s t-muted" x="296" y="204">yes</text>
+            <text class="t-s t-muted" x="296" y="264">yes</text>
+            <text class="t-s t-muted" x="296" y="324">yes</text>
+            <text class="t-s t-muted" x="162" y="124">no</text>
+            <text class="t-s" x="410" y="95">barriers for differing subresources; one state</text>
+            <text class="t-s" x="410" y="155">return; no barrier</text>
+            <text class="t-s" x="410" y="208">A incompatible: End(A), Transition(des)</text>
+            <text class="t-s" x="410" y="223">else des := A, go on</text>
+            <text class="t-s" x="410" y="268">announced: END_ONLY</text>
+            <text class="t-s" x="410" y="283">none: full barrier (everyday)</text>
+            <text class="t-s" x="410" y="328">announced: clear it, no barrier</text>
+            <text class="t-s" x="410" y="343">none: UAV barrier</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="32" y="94">chế độ subresource?</text>
+            <text class="t-s" x="32" y="154">heap upload hoặc readback?</text>
+            <text class="t-s" x="32" y="214">đã báo trước A, và A ≠ des?</text>
+            <text class="t-s" x="32" y="274">không tương thích(cur, des)?</text>
+            <text class="t-s" x="32" y="334">des = UAV, không ghi đồng thời?</text>
+            <text class="t-s" x="32" y="386">còn lại: không làm gì</text>
+            <text class="t-s t-muted" x="296" y="84">có</text>
+            <text class="t-s t-muted" x="296" y="144">có</text>
+            <text class="t-s t-muted" x="296" y="204">có</text>
+            <text class="t-s t-muted" x="296" y="264">có</text>
+            <text class="t-s t-muted" x="296" y="324">có</text>
+            <text class="t-s t-muted" x="162" y="124">không</text>
+            <text class="t-s" x="410" y="95">barrier cho subresource lệch; một trạng thái</text>
+            <text class="t-s" x="410" y="155">trả về; không barrier</text>
+            <text class="t-s" x="410" y="208">A không tương thích: End(A), Transition(des)</text>
+            <text class="t-s" x="410" y="223">ngược lại des := A, đi tiếp</text>
+            <text class="t-s" x="410" y="268">đã báo trước: END_ONLY</text>
+            <text class="t-s" x="410" y="283">chưa: barrier đầy đủ (thường ngày)</text>
+            <text class="t-s" x="410" y="328">đã báo trước: xóa, không barrier</text>
+            <text class="t-s" x="410" y="343">chưa: UAV barrier</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.A.1: <code>EndTransitionBarrier</code> as a flow. Each “yes” box returns, except “else des := A”, which falls through to the next test.</span><span data-lang="vi">Hình 2.A.1: <code>EndTransitionBarrier</code> dưới dạng lưu đồ. Mỗi ô “có” đều trả về, trừ “ngược lại des := A”, vốn đi tiếp xuống phép thử kế tiếp.</span></figcaption>
+      </figure>
+
+      <h2 id="a-views"><span class="sec-num">2.A.3</span><span data-lang="en" class="lang-active ja-fallback">Views that cover part of a resource</span><span data-lang="vi">View chỉ phủ một phần tài nguyên</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Each function has an overload taking a <code>CView</code>. When the view maps the whole resource, the overload simply calls the plain function. When it does not, the three overloads behave very differently:</p>
+        <ul>
+          <li><strong>Begin</strong> does nothing and returns the desired state (<code>:849-859</code>). A partial view is never announced.</li>
+          <li><strong>End</strong> calls <code>TransitionBarrier(view, …)</code> (<code>:974-984</code>), which switches the resource into subresource mode if it is not already there (<code>:529-532</code>) and records one barrier per subresource of the view (§2.10.1).</li>
+          <li><strong>NeedsTransitionBarrier</strong>, outside subresource mode, compares with <code>!=</code> (<code>:683</code>), not with the relaxed rule.</li>
+        </ul>
+        <p>So split barriers are only ever used for whole resources. A partial view goes straight from the shared record to per-subresource states at its first End, and from then on uses exact comparisons (§2.10.2).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mỗi hàm có một bản nạp chồng nhận một <code>CView</code>. Khi view ánh xạ toàn bộ tài nguyên, bản nạp chồng chỉ gọi hàm thường. Khi không, ba bản nạp chồng hành xử rất khác nhau:</p>
+        <ul>
+          <li><strong>Begin</strong> không làm gì và trả về trạng thái mong muốn (<code>:849-859</code>). Một view một phần không bao giờ được báo trước.</li>
+          <li><strong>End</strong> gọi <code>TransitionBarrier(view, …)</code> (<code>:974-984</code>), hàm này chuyển tài nguyên sang chế độ subresource nếu chưa ở đó (<code>:529-532</code>) và ghi một barrier cho mỗi subresource của view (§2.10.1).</li>
+          <li><strong>NeedsTransitionBarrier</strong>, ngoài chế độ subresource, so sánh bằng <code>!=</code> (<code>:683</code>), không theo quy tắc nới lỏng.</li>
+        </ul>
+        <p>Vậy split barrier chỉ được dùng cho toàn bộ tài nguyên. Một view một phần đi thẳng từ bản ghi dùng chung sang trạng thái theo từng subresource ở lần End đầu tiên, và từ đó dùng phép so sánh chính xác (§2.10.2).</p>
+      </div>
+
+      <h2 id="a-sequences"><span class="sec-num">2.A.4</span><span data-lang="en" class="lang-active ja-fallback">Five sequences</span><span data-lang="vi">Năm chuỗi lời gọi</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Each sequence starts from a settled record with nothing announced, uses the default settings (fusion on, verification on), and ends at the next flush. State values are those of Table 2.1.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a render target read as a texture</p>
+          <p>Current <code>0x4</code> (render target); the pass reads it with desired state <code>0xC0</code>.</p>
+          <ol>
+            <li>Prepare: <code>NeedsTransitionBarrier(0xC0, true)</code>: <code>0x4 &amp; 0xC0 = 0 ≠ 0xC0</code>, incompatible, so true (<code>:655-657</code>). <code>TrackResourceUsage</code> calls End(<code>0xC0</code>).</li>
+            <li>End: incompatible, nothing announced, so <code>TransitionBarrier(0xC0)</code> (<code>:921</code>), which records a full barrier <code>0x4→0xC0</code>. Current is now <code>0xC0</code>.</li>
+            <li>Set: the assertion <code>!NeedsTransitionBarrier(0xC0)</code> holds. Track calls End(<code>0xC0</code>) again: compatible, not UAV, nothing.</li>
+          </ol>
+          <p>One barrier. Edge case: if Set binds the texture for the pixel shader only (<code>0x80</code>), End is still a no-op, because <code>0xC0</code> contains <code>0x80</code>.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Worked example: a UAV that stays a UAV</p>
+          <p>Current <code>0x8</code>, not concurrent-writable; a compute pass writes it through a view of the whole buffer.</p>
+          <ol>
+            <li>Prepare: <code>PrepareResourceUAVUsage</code> asks <code>NeedsTransitionBarrier(view, 0x8, true)</code> (<code>DX12/API/DX12CommandList.hpp:540</code>). The states are compatible, but <code>bPrepare</code> is true and the resource is not concurrent-writable, so true (<code>:657</code>). End(<code>0x8</code>) takes the UAV branch with nothing announced and calls <code>TransitionBarrier</code> (<code>:950</code>), which records UAV barrier #1 (<code>:478-483</code>).</li>
+            <li>Set: the assertion passes <code>bPrepare = false</code>, so it holds (<code>DeviceCommandListCommon_D3D12.cpp:922</code>). <code>TrackResourceUAVUsage</code> (<code>:929</code>) calls End(<code>0x8</code>) again: same branch, nothing announced, UAV barrier #2.</li>
+            <li>Fusion: barrier #2 has the same resource as #1, so if #1 is still pending it is dropped (<code>DX12/API/DX12CommandList.cpp:288-299</code>, <code>:329</code>).</li>
+          </ol>
+          <p>One barrier reaches the GPU if no flush falls between Prepare and Set, two otherwise. With <code>r_D3D12BatchResourceBarriers</code> at 1, both would always reach it.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Worked example: bound twice</p>
+          <p>Current <code>0x80</code>. The emulated context binds a texture as a render target, and binds it again before the draw. Each bind calls Begin(<code>0x4</code>).</p>
+          <ol>
+            <li>First Begin: incompatible, nothing announced: <code>BEGIN_ONLY 0x80→0x4</code>, announced <code>0x4</code>.</li>
+            <li>Second Begin: the repair at <code>:774</code> does not fire, because announced equals desired. Still incompatible (current is still <code>0x80</code>); announced equals desired, so return without a barrier (<code>:805-809</code>).</li>
+            <li>The draw’s End(<code>0x4</code>): <code>END_ONLY 0x80→0x4</code>, which fusion merges with the pending <code>BEGIN_ONLY</code> into one full barrier (§2.9.2).</li>
+          </ol>
+          <p>One barrier, as if the texture had been bound once.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Worked example: announced one state, used in another</p>
+          <p>Current <code>0x4</code>. Begin(<code>0xC0</code>) has run, then the resource is used as a copy source: End(<code>0x800</code>).</p>
+          <ol>
+            <li>Begin: <code>BEGIN_ONLY 0x4→0xC0</code>, announced <code>0xC0</code>.</li>
+            <li>End(<code>0x800</code>): announced ≠ desired, so the repair at <code>:883</code>. <code>0xC0 &amp; 0x800 = 0 ≠ 0x800</code>: incompatible, so End(<code>0xC0</code>) first (<code>:890</code>), which records <code>END_ONLY 0x4→0xC0</code>; fusion turns the pair into a full <code>0x4→0xC0</code>.</li>
+            <li>Then <code>TransitionBarrier(0x800)</code> (<code>:891</code>): a full barrier <code>0xC0→0x800</code>. It matches the pending full barrier on the same resource, so fusion joins them into <code>0x4→0x800</code> (<code>DX12/API/DX12CommandList.cpp:309-314</code>).</li>
+          </ol>
+          <p>One barrier, <code>0x4→0x800</code>. Edge case: had the use been a compatible read, say End(<code>0x80</code>), the repair would have replaced the desired state by the announced <code>0xC0</code> (<code>:895</code>) and ended the split normally, leaving the record in <code>0xC0</code>, a superset of what was asked.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Worked example: a partial view after a split</p>
+          <p>A texture with 3 mips, current <code>0x4</code>, announced <code>0xC0</code> by a Begin for the whole resource. A pass then writes mip 1 through a UAV view: End(view, <code>0x8</code>).</p>
+          <ol>
+            <li>The view does not map the whole resource, so <code>TransitionBarrier(view, 0x8)</code> (<code>:982</code>). The resource enters subresource mode (<code>:531</code>): every subresource starts in the old current state <code>0x4</code>, not the announced <code>0xC0</code>, and the announcement is cleared (<code>:992-995</code>).</li>
+            <li>One barrier for mip 1, <code>0x4→0x8</code>. Fusion does not touch the pending <code>BEGIN_ONLY</code>, because its subresource field is “all” and the new barrier’s is 1 (<code>DX12/API/DX12CommandList.cpp:305-307</code>).</li>
+          </ol>
+          <p>Nothing in the record remembers the pending <code>BEGIN_ONLY</code> any more, so no <code>END_ONLY</code> will follow it. Whether a stock frame ever produces this sequence is the open question of §2.10.1.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Mỗi chuỗi bắt đầu từ một bản ghi ổn định chưa báo trước gì, dùng thiết lập mặc định (bật hợp nhất, bật kiểm tra), và kết thúc ở lần xả kế tiếp. Giá trị trạng thái là các giá trị ở Bảng 2.1.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một render target được đọc như texture</p>
+          <p>Hiện tại <code>0x4</code> (render target); pass đọc nó với trạng thái mong muốn <code>0xC0</code>.</p>
+          <ol>
+            <li>Prepare: <code>NeedsTransitionBarrier(0xC0, true)</code>: <code>0x4 &amp; 0xC0 = 0 ≠ 0xC0</code>, không tương thích, nên true (<code>:655-657</code>). <code>TrackResourceUsage</code> gọi End(<code>0xC0</code>).</li>
+            <li>End: không tương thích, chưa báo trước gì, nên <code>TransitionBarrier(0xC0)</code> (<code>:921</code>), hàm này ghi một barrier đầy đủ <code>0x4→0xC0</code>. Trạng thái hiện tại giờ là <code>0xC0</code>.</li>
+            <li>Set: assert <code>!NeedsTransitionBarrier(0xC0)</code> đúng. Track gọi End(<code>0xC0</code>) lần nữa: tương thích, không phải UAV, không làm gì.</li>
+          </ol>
+          <p>Một barrier. Trường hợp biên: nếu Set bind texture chỉ cho pixel shader (<code>0x80</code>), End vẫn không làm gì, vì <code>0xC0</code> chứa <code>0x80</code>.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một UAV vẫn là UAV</p>
+          <p>Hiện tại <code>0x8</code>, không ghi đồng thời được; một compute pass ghi nó qua một view phủ toàn bộ buffer.</p>
+          <ol>
+            <li>Prepare: <code>PrepareResourceUAVUsage</code> hỏi <code>NeedsTransitionBarrier(view, 0x8, true)</code> (<code>DX12/API/DX12CommandList.hpp:540</code>). Hai trạng thái tương thích, nhưng <code>bPrepare</code> là true và tài nguyên không ghi đồng thời được, nên true (<code>:657</code>). End(<code>0x8</code>) đi vào nhánh UAV khi chưa báo trước gì và gọi <code>TransitionBarrier</code> (<code>:950</code>), hàm này ghi UAV barrier #1 (<code>:478-483</code>).</li>
+            <li>Set: assert truyền <code>bPrepare = false</code>, nên nó đúng (<code>DeviceCommandListCommon_D3D12.cpp:922</code>). <code>TrackResourceUAVUsage</code> (<code>:929</code>) gọi End(<code>0x8</code>) lần nữa: cùng nhánh, chưa báo trước gì, UAV barrier #2.</li>
+            <li>Hợp nhất: barrier #2 có cùng tài nguyên với #1, nên nếu #1 vẫn đang chờ thì #2 bị bỏ (<code>DX12/API/DX12CommandList.cpp:288-299</code>, <code>:329</code>).</li>
+          </ol>
+          <p>Một barrier tới GPU nếu không có lần xả nào rơi vào giữa Prepare và Set, hai barrier trong trường hợp ngược lại. Với <code>r_D3D12BatchResourceBarriers</code> bằng 1, cả hai luôn tới GPU.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: bind hai lần</p>
+          <p>Hiện tại <code>0x80</code>. Device context giả lập bind một texture làm render target, rồi bind lại lần nữa trước lệnh vẽ. Mỗi lần bind gọi Begin(<code>0x4</code>).</p>
+          <ol>
+            <li>Begin thứ nhất: không tương thích, chưa báo trước gì: <code>BEGIN_ONLY 0x80→0x4</code>, báo trước <code>0x4</code>.</li>
+            <li>Begin thứ hai: lần sửa ở <code>:774</code> không kích hoạt, vì trạng thái báo trước bằng trạng thái mong muốn. Vẫn không tương thích (hiện tại vẫn là <code>0x80</code>); báo trước bằng mong muốn, nên trả về mà không có barrier (<code>:805-809</code>).</li>
+            <li>End(<code>0x4</code>) của lệnh vẽ: <code>END_ONLY 0x80→0x4</code>, được hợp nhất với <code>BEGIN_ONLY</code> đang chờ thành một barrier đầy đủ (§2.9.2).</li>
+          </ol>
+          <p>Một barrier, như thể texture chỉ được bind một lần.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: báo trước một trạng thái, dùng ở trạng thái khác</p>
+          <p>Hiện tại <code>0x4</code>. Begin(<code>0xC0</code>) đã chạy, rồi tài nguyên được dùng làm nguồn sao chép: End(<code>0x800</code>).</p>
+          <ol>
+            <li>Begin: <code>BEGIN_ONLY 0x4→0xC0</code>, báo trước <code>0xC0</code>.</li>
+            <li>End(<code>0x800</code>): báo trước ≠ mong muốn, nên vào lần sửa ở <code>:883</code>. <code>0xC0 &amp; 0x800 = 0 ≠ 0x800</code>: không tương thích, nên End(<code>0xC0</code>) trước (<code>:890</code>), ghi <code>END_ONLY 0x4→0xC0</code>; hợp nhất biến cặp này thành một barrier đầy đủ <code>0x4→0xC0</code>.</li>
+            <li>Rồi <code>TransitionBarrier(0x800)</code> (<code>:891</code>): một barrier đầy đủ <code>0xC0→0x800</code>. Nó khớp với barrier đầy đủ đang chờ trên cùng tài nguyên, nên hợp nhất nối chúng thành <code>0x4→0x800</code> (<code>DX12/API/DX12CommandList.cpp:309-314</code>).</li>
+          </ol>
+          <p>Một barrier, <code>0x4→0x800</code>. Trường hợp biên: nếu lần dùng là một lần đọc tương thích, chẳng hạn End(<code>0x80</code>), lần sửa sẽ thay trạng thái mong muốn bằng trạng thái đã báo trước <code>0xC0</code> (<code>:895</code>) và kết thúc lần split bình thường, để bản ghi ở <code>0xC0</code>, một tập lớn hơn thứ được yêu cầu.</p>
+        </div>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một view một phần sau một lần split</p>
+          <p>Một texture có 3 mip, hiện tại <code>0x4</code>, được một lần Begin cho toàn bộ tài nguyên báo trước <code>0xC0</code>. Sau đó một pass ghi mip 1 qua một UAV view: End(view, <code>0x8</code>).</p>
+          <ol>
+            <li>View không ánh xạ toàn bộ tài nguyên, nên <code>TransitionBarrier(view, 0x8)</code> (<code>:982</code>). Tài nguyên vào chế độ subresource (<code>:531</code>): mọi subresource bắt đầu ở trạng thái hiện tại cũ <code>0x4</code>, không phải trạng thái đã báo trước <code>0xC0</code>, và lời báo trước bị xóa (<code>:992-995</code>).</li>
+            <li>Một barrier cho mip 1, <code>0x4→0x8</code>. Hợp nhất không đụng tới <code>BEGIN_ONLY</code> đang chờ, vì trường subresource của nó là “tất cả” còn của barrier mới là 1 (<code>DX12/API/DX12CommandList.cpp:305-307</code>).</li>
+          </ol>
+          <p>Không còn gì trong bản ghi nhớ tới <code>BEGIN_ONLY</code> đang chờ, nên sẽ không có <code>END_ONLY</code> nào theo sau nó. Một khung hình của game gốc có bao giờ tạo ra chuỗi này không, đó là câu hỏi mở ở §2.10.1.</p>
+        </div>
+      </div>

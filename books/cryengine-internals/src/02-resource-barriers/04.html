@@ -1,0 +1,539 @@
+      <h2 id="queues"><span class="sec-num">2.11</span><span data-lang="en" class="lang-active ja-fallback">Other queues and other threads</span><span data-lang="vi">Hàng đợi khác và luồng khác</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Everything so far happened on one command list. Two parts of the code record barriers elsewhere: three functions of the emulated context that move uploads and copies to the copy queue, and a copy recorded on job threads. Both show how the single shared record of D1 is kept true when more than one list is involved. Together they are CRYENGINE’s answer to <strong>D6</strong>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mọi thứ tới giờ đều diễn ra trên một command list. Có hai phần của mã ghi barrier ở nơi khác: ba hàm của device context giả lập chuyển các lần upload và sao chép sang hàng đợi copy, và một lần sao chép được ghi trên các luồng job. Cả hai cho thấy bản ghi dùng chung duy nhất của D1 được giữ đúng ra sao khi có nhiều hơn một list tham gia. Gộp lại, chúng là câu trả lời của CRYENGINE cho <strong>D6</strong>.</p>
+      </div>
+
+      <h3 id="select-queue"><span class="sec-num">2.11.1</span><span data-lang="en" class="lang-active ja-fallback">Which queue may record a transition</span><span data-lang="vi">Hàng đợi nào được ghi một lần chuyển trạng thái</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Figure 2.2 drew the table. The function that uses it is small:</p>
+        <div class="fn-card">
+          <p class="fn-sig">int CResource::SelectQueueForTransitionBarrier(int altQueue, int desiredQueue, D3D12_RESOURCE_STATES desiredState) const</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Thread:</b> the thread recording the copy or upload<br><b>Called by:</b> three functions of <code>CCryDX12DeviceContext</code>: <code>CopySubresourcesRegion1</code> and <code>CopyResource1</code>, twice per cross-queue copy (<code>DX12/Device/CCryDX12DeviceContext.cpp:2356-2357</code>, <code>:2552-2553</code>), and <code>UpdateSubresource1</code>, once (<code>:2712</code>).</p>
+          <dl>
+            <dt>altQueue</dt><dd>The fallback queue, <code>CMDQUEUE_GRAPHICS</code> in all five calls.</dd>
+            <dt>desiredQueue</dt><dd>The queue the caller would like, for example <code>CMDQUEUE_COPY</code>.</dd>
+            <dt>desiredState</dt><dd>The state the resource is about to need.</dd>
+            <dt>return</dt><dd>A queue index (<code>CMDQUEUE_*</code>, <code>DX12/API/DX12CommandListFence.hpp:9-12</code>): <code>desiredQueue</code> if its command-list type may use every bit of the merged state; otherwise, at the first bit it may not use, <code>altQueue</code> if that queue’s type may use the bit, else graphics. Later bits are not checked against <code>altQueue</code>; with graphics as <code>altQueue</code>, whose row is all true, that never matters.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Hình 2.2 đã vẽ cái bảng. Hàm dùng nó thì nhỏ:</p>
+        <div class="fn-card">
+          <p class="fn-sig">int CResource::SelectQueueForTransitionBarrier(int altQueue, int desiredQueue, D3D12_RESOURCE_STATES desiredState) const</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Luồng:</b> luồng đang ghi lần sao chép hoặc upload<br><b>Được gọi bởi:</b> ba hàm của <code>CCryDX12DeviceContext</code>: <code>CopySubresourcesRegion1</code> và <code>CopyResource1</code>, hai lần cho mỗi lần sao chép giữa các hàng đợi (<code>DX12/Device/CCryDX12DeviceContext.cpp:2356-2357</code>, <code>:2552-2553</code>), và <code>UpdateSubresource1</code>, một lần (<code>:2712</code>).</p>
+          <dl>
+            <dt>altQueue</dt><dd>Hàng đợi dự phòng, là <code>CMDQUEUE_GRAPHICS</code> ở cả năm lời gọi.</dd>
+            <dt>desiredQueue</dt><dd>Hàng đợi bên gọi muốn, ví dụ <code>CMDQUEUE_COPY</code>.</dd>
+            <dt>desiredState</dt><dd>Trạng thái mà tài nguyên sắp cần.</dd>
+            <dt>giá trị trả về</dt><dd>Một chỉ số hàng đợi (<code>CMDQUEUE_*</code>, <code>DX12/API/DX12CommandListFence.hpp:9-12</code>): <code>desiredQueue</code> nếu loại command list của nó dùng được mọi bit của trạng thái gộp; nếu không, tại bit đầu tiên nó không dùng được, là <code>altQueue</code> nếu loại của hàng đợi đó dùng được bit này, còn không thì là đồ họa. Các bit sau không được kiểm tra với <code>altQueue</code>; khi <code>altQueue</code> là đồ họa, có hàng toàn true, điều đó không bao giờ quan trọng.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>static D3D12_COMMAND_LIST_TYPE m_MapQueueType[CMDQUEUE_NUM];</code></pre>
+<pre><code>int CResource::SelectQueueForTransitionBarrier(int altQueue,
+    int desiredQueue, D3D12_RESOURCE_STATES desiredState) const
+{
+    static bool validTable[4][14] =
+    {
+        // ...
+    };
+
+    bool (&amp;    altTable)[14] =
+        validTable[CCommandListPool::m_MapQueueType[    altQueue]];
+    bool (&amp;desiredTable)[14] =
+        validTable[CCommandListPool::m_MapQueueType[desiredQueue]];
+
+    D3D12_RESOURCE_STATES mergedState = desiredState;
+    if (!HasSubresourceTransitionBarriers())
+    {
+        mergedState |= GetMergedState();
+    }
+    else
+    {
+        for (auto subresourceState : m_SubresourceStates)
+            mergedState |= subresourceState;
+    }
+
+    uint32 stateOffset = 0;
+    while (mergedState)
+    {
+        // Move the cursor after the set bit
+        uint32 z = countTrailingZeros32(uint32(mergedState));
+
+        stateOffset = stateOffset + z;
+
+        if (!desiredTable[stateOffset])
+        {
+            if (!altTable[stateOffset])
+            {
+                return CMDQUEUE_GRAPHICS;
+            }
+
+            return altQueue;
+        }
+
+        mergedState = D3D12_RESOURCE_STATES(mergedState &gt;&gt; (z + 1));
+        stateOffset = stateOffset + 1;
+    }
+
+    return desiredQueue;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>static D3D12_COMMAND_LIST_TYPE m_MapQueueType[CMDQUEUE_NUM];</code></pre>
+<pre><code>int CResource::SelectQueueForTransitionBarrier(int altQueue,
+    int desiredQueue, D3D12_RESOURCE_STATES desiredState) const
+{
+    static bool validTable[4][14] =
+    {
+        // ...
+    };
+
+    bool (&amp;    altTable)[14] =
+        validTable[CCommandListPool::m_MapQueueType[    altQueue]];
+    bool (&amp;desiredTable)[14] =
+        validTable[CCommandListPool::m_MapQueueType[desiredQueue]];
+
+    D3D12_RESOURCE_STATES mergedState = desiredState;
+    if (!HasSubresourceTransitionBarriers())
+    {
+        mergedState |= GetMergedState();
+    }
+    else
+    {
+        for (auto subresourceState : m_SubresourceStates)
+            mergedState |= subresourceState;
+    }
+
+    uint32 stateOffset = 0;
+    while (mergedState)
+    {
+        // Dời con trỏ ra sau bit đang bật
+        uint32 z = countTrailingZeros32(uint32(mergedState));
+
+        stateOffset = stateOffset + z;
+
+        if (!desiredTable[stateOffset])
+        {
+            if (!altTable[stateOffset])
+            {
+                return CMDQUEUE_GRAPHICS;
+            }
+
+            return altQueue;
+        }
+
+        mergedState = D3D12_RESOURCE_STATES(mergedState &gt;&gt; (z + 1));
+        stateOffset = stateOffset + 1;
+    }
+
+    return desiredQueue;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.12: Choosing a queue for a transition (<code>DX12/API/DX12Resource.cpp:575-626</code>; the table rows are drawn in Figure 2.2; member of <code>CCommandListPool</code>, <code>DX12/API/DX12CommandList.hpp:322</code>)</span><span data-lang="vi">Listing 2.12: Chọn hàng đợi cho một lần chuyển trạng thái (<code>DX12/API/DX12Resource.cpp:575-626</code>; các hàng của bảng được vẽ ở Hình 2.2; thành viên của <code>CCommandListPool</code>, <code>DX12/API/DX12CommandList.hpp:322</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>m_MapQueueType</code> maps a queue to a command-list type (<code>DX12/API/DX12CommandList.cpp:1218-1223</code>): graphics to <code>DIRECT</code>, and copy to <code>COPY</code> at the default <code>r_D3D12HardwareCopyQueue = 2</code>. The loop visits the set bits of <code>mergedState</code> from the lowest up. <code>countTrailingZeros32</code> gives the distance to the next set bit; the state is then shifted past it, and <code>stateOffset</code> keeps the absolute bit index. The first bit that the desired queue’s type may not touch decides: fall back to <code>altQueue</code> if its type may, else to graphics.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: three resources, one question</p>
+          <p>The question in each case is <code>SelectQueueForTransitionBarrier(GRAPHICS, COPY, …)</code> with the default <code>r_D3D12HardwareCopyQueue = 2</code>, so the desired table is the COPY row: true only at bits 10 and 11.</p>
+          <ul>
+            <li><strong>A texture in <code>0xC0</code>, about to be a copy source.</strong> <code>mergedState = 0x800 | 0xC0 = 0x8C0</code>. First set bit: <code>ctz(0x8C0) = 6</code>, offset 6 (NPSR). The COPY row is false there; the DIRECT row is true, so the answer is <code>GRAPHICS</code>.</li>
+            <li><strong>The same texture after it has been put in <code>COMMON</code>.</strong> <code>mergedState = 0x800</code>. <code>ctz = 11</code>, offset 11, true in the COPY row. Shift by 12: zero, the loop ends. Answer: <code>COPY</code>.</li>
+            <li><strong>An upload buffer as a copy source.</strong> Its state is fixed at <code>GENERIC_READ</code>, so <code>mergedState = 0x800 | 0xAC3 = 0xAC3</code>. <code>ctz = 0</code>, offset 0 (VCB), false in the COPY row: <code>GRAPHICS</code>.</li>
+          </ul>
+          <p>Edge case: a resource in <code>COMMON</code> asked about <code>COMMON</code> has <code>mergedState = 0</code>; the loop never runs and the desired queue wins, because <code>COMMON</code> is legal everywhere. The table has 14 columns, so a state bit at 14 or above would index past it; the engine uses none (§2.2.2).</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p><code>m_MapQueueType</code> ánh xạ một hàng đợi sang một loại command list (<code>DX12/API/DX12CommandList.cpp:1218-1223</code>): đồ họa sang <code>DIRECT</code>, và copy sang <code>COPY</code> với mặc định <code>r_D3D12HardwareCopyQueue = 2</code>. Vòng lặp đi qua các bit đang bật của <code>mergedState</code> từ thấp lên. <code>countTrailingZeros32</code> cho khoảng cách tới bit bật kế tiếp; trạng thái sau đó được dịch qua bit đó, và <code>stateOffset</code> giữ chỉ số bit tuyệt đối. Bit đầu tiên mà loại hàng đợi mong muốn không được chạm tới sẽ quyết định: lùi về <code>altQueue</code> nếu loại của nó được chạm, nếu không thì về đồ họa.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ba tài nguyên, một câu hỏi</p>
+          <p>Câu hỏi trong mỗi trường hợp là <code>SelectQueueForTransitionBarrier(GRAPHICS, COPY, …)</code> với mặc định <code>r_D3D12HardwareCopyQueue = 2</code>, nên bảng mong muốn là hàng COPY: chỉ đúng ở bit 10 và 11.</p>
+          <ul>
+            <li><strong>Một texture ở <code>0xC0</code>, sắp làm nguồn sao chép.</strong> <code>mergedState = 0x800 | 0xC0 = 0x8C0</code>. Bit bật đầu tiên: <code>ctz(0x8C0) = 6</code>, vị trí 6 (NPSR). Hàng COPY sai ở đó; hàng DIRECT đúng, nên câu trả lời là <code>GRAPHICS</code>.</li>
+            <li><strong>Cùng texture đó sau khi được đưa về <code>COMMON</code>.</strong> <code>mergedState = 0x800</code>. <code>ctz = 11</code>, vị trí 11, đúng ở hàng COPY. Dịch 12: bằng không, vòng lặp kết thúc. Câu trả lời: <code>COPY</code>.</li>
+            <li><strong>Một upload buffer làm nguồn sao chép.</strong> Trạng thái của nó cố định ở <code>GENERIC_READ</code>, nên <code>mergedState = 0x800 | 0xAC3 = 0xAC3</code>. <code>ctz = 0</code>, vị trí 0 (VCB), sai ở hàng COPY: <code>GRAPHICS</code>.</li>
+          </ul>
+          <p>Trường hợp biên: một tài nguyên ở <code>COMMON</code> được hỏi về <code>COMMON</code> có <code>mergedState = 0</code>; vòng lặp không chạy lần nào và hàng đợi mong muốn thắng, vì <code>COMMON</code> hợp lệ ở mọi nơi. Bảng có 14 cột, nên một bit trạng thái từ 14 trở lên sẽ đánh chỉ số ra ngoài bảng; engine không dùng bit nào như vậy (§2.2.2).</p>
+        </div>
+      </div>
+
+      <h3 id="copy-handoff"><span class="sec-num">2.11.2</span><span data-lang="en" class="lang-active ja-fallback">The copy hand-off</span><span data-lang="vi">Bàn giao cho hàng đợi copy</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three functions of the emulated context share one pattern: <code>CopySubresourcesRegion1</code> and <code>CopyResource1</code> for copies, and <code>UpdateSubresource1</code> for uploads of CPU data (<code>DX12/Device/CCryDX12DeviceContext.cpp:2315</code>, <code>:2518</code>, <code>:2675</code>). The device layer reaches them through its <code>CopyImpl</code> overloads: whole-resource copies through <code>CopyResource</code>, which forwards to <code>CopyResource1</code> (<code>:1536</code>), region copies through <code>CopySubresourcesRegion1</code>, and every upload from CPU memory through <code>UpdateSubresource</code> or <code>UpdateSubresource1</code> (<code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp:1019-1059</code>, <code>:1061-1123</code>, <code>:1126-1162</code>). The two copy functions take the copy queue when one side of the copy is off-card, an upload or readback heap: <code>bGfx = !(src off-card || dst off-card)</code> (<code>:2349</code>, <code>:2545</code>). <code>UpdateSubresource1</code> takes it for every resource that is not a back buffer (<code>:2702</code>). All three also require that the copy queue is not mapped to a direct list, which holds while <code>r_D3D12HardwareCopyQueue</code> is not 0; its default is 2 (<code>:2354</code>, <code>:2710</code>; <code>RenderDll/Common/RendererCVars.cpp:2797</code>). The steps below follow <code>CopySubresourcesRegion1</code>; <code>UpdateSubresource1</code> does the same for its one destination, with a temporary upload buffer as the source (<code>:2712-2797</code>). The off-card side never transitions (§2.6.3), so all the work is for the on-card side:</p>
+        <ol>
+          <li>Choose <code>activeQueue</code> with the function above, for the source and then the destination.</li>
+          <li>On <code>activeQueue</code>, transition the on-card resource to <code>COMMON</code>, which every queue type may use.</li>
+          <li>Submit the graphics list if it holds the source’s last write or the destination’s last use, and the compute list likewise (<code>:2373-2380</code>).</li>
+          <li>On the copy list: <code>COMMON→COPY_SOURCE</code> or <code>COPY_DEST</code>, flush, copy, then back to <code>COMMON</code>; submit the copy list (<code>:2382-2458</code>).</li>
+          <li>Optionally, with <code>DX12_COPY_REVERTSTATE_MARKER</code>, transition back to the state before the copy on <code>activeQueue</code> (<code>:2460-2474</code>).</li>
+        </ol>
+        <p>Step 3 is the part that is easy to get wrong. The copy list records the fence values of the work it must wait for (appendix 2.B), and <code>CCommandList::Submit</code> makes its queue wait on them before executing (<code>DX12/API/DX12CommandList.cpp:207-229</code>). If the graphics work that last wrote the resource were still sitting in an open, unsubmitted list, the copy queue would wait for a fence that nobody will signal; the engine’s own assertion calls that <q>deadlock imminent</q> (<code>DX12/API/DX12CommandList.hpp:150-186</code>). <code>CCommandScheduler::SubmitCommands(queue, wait, fence)</code> submits a list only if it is in use and its current fence value is that fence (<code>DX12/API/DX12CommandScheduler.cpp:122-132</code>, <code>DX12CommandScheduler.hpp:27-30</code>), which is exactly the case where the copy would otherwise wait for unsubmitted work.</p>
+        <p>Step 4 ends in <code>COMMON</code> on purpose or by luck; the code does not say. Either way it matches the decay rule of §2.2.5: a resource used on a copy queue decays to <code>COMMON</code> when the list finishes, so leaving it in <code>COPY_DEST</code> would make the record disagree with the GPU.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Ba hàm của device context giả lập có chung một khuôn mẫu: <code>CopySubresourcesRegion1</code> và <code>CopyResource1</code> cho sao chép, và <code>UpdateSubresource1</code> cho upload dữ liệu từ CPU (<code>DX12/Device/CCryDX12DeviceContext.cpp:2315</code>, <code>:2518</code>, <code>:2675</code>). Lớp device tới được chúng qua các bản nạp chồng <code>CopyImpl</code>: sao chép toàn bộ tài nguyên qua <code>CopyResource</code>, hàm này chuyển tiếp sang <code>CopyResource1</code> (<code>:1536</code>), sao chép theo vùng qua <code>CopySubresourcesRegion1</code>, và mọi lần upload từ bộ nhớ CPU qua <code>UpdateSubresource</code> hoặc <code>UpdateSubresource1</code> (<code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp:1019-1059</code>, <code>:1061-1123</code>, <code>:1126-1162</code>). Hai hàm sao chép dùng hàng đợi copy khi một phía của lần sao chép nằm ngoài card, tức heap upload hoặc readback: <code>bGfx = !(src off-card || dst off-card)</code> (<code>:2349</code>, <code>:2545</code>). <code>UpdateSubresource1</code> dùng nó cho mọi tài nguyên không phải back buffer (<code>:2702</code>). Cả ba còn đòi hàng đợi copy không bị ánh xạ sang một list direct, điều đúng khi <code>r_D3D12HardwareCopyQueue</code> khác 0; mặc định của nó là 2 (<code>:2354</code>, <code>:2710</code>; <code>RenderDll/Common/RendererCVars.cpp:2797</code>). Các bước dưới đây theo <code>CopySubresourcesRegion1</code>; <code>UpdateSubresource1</code> làm điều tương tự cho đích duy nhất của nó, với một upload buffer tạm làm nguồn (<code>:2712-2797</code>). Phía ngoài card không bao giờ chuyển trạng thái (§2.6.3), nên mọi việc là cho phía trong card:</p>
+        <ol>
+          <li>Chọn <code>activeQueue</code> bằng hàm ở trên, cho nguồn rồi cho đích.</li>
+          <li>Trên <code>activeQueue</code>, chuyển tài nguyên trong card về <code>COMMON</code>, trạng thái mà mọi loại hàng đợi đều dùng được.</li>
+          <li>Submit list đồ họa nếu nó giữ lần ghi cuối của nguồn hoặc lần dùng cuối của đích, list compute cũng vậy (<code>:2373-2380</code>).</li>
+          <li>Trên list copy: <code>COMMON→COPY_SOURCE</code> hoặc <code>COPY_DEST</code>, xả, sao chép, rồi về lại <code>COMMON</code>; submit list copy (<code>:2382-2458</code>).</li>
+          <li>Tùy chọn, với <code>DX12_COPY_REVERTSTATE_MARKER</code>, chuyển về trạng thái trước lần sao chép trên <code>activeQueue</code> (<code>:2460-2474</code>).</li>
+        </ol>
+        <p>Bước 3 là phần dễ làm sai. List copy ghi lại các giá trị fence của công việc nó phải chờ (phụ lục 2.B), và <code>CCommandList::Submit</code> bắt hàng đợi của nó chờ các giá trị đó trước khi thực thi (<code>DX12/API/DX12CommandList.cpp:207-229</code>). Nếu công việc đồ họa ghi tài nguyên lần cuối vẫn còn nằm trong một list đang mở, chưa submit, hàng đợi copy sẽ chờ một fence mà không ai báo hiệu; chính assert của engine gọi đó là <q>deadlock imminent</q> (sắp deadlock, <code>DX12/API/DX12CommandList.hpp:150-186</code>). <code>CCommandScheduler::SubmitCommands(queue, wait, fence)</code> chỉ submit một list nếu nó đang được dùng và giá trị fence hiện tại của nó đúng là fence đó (<code>DX12/API/DX12CommandScheduler.cpp:122-132</code>, <code>DX12CommandScheduler.hpp:27-30</code>), tức đúng trường hợp lần sao chép lẽ ra sẽ phải chờ công việc chưa submit.</p>
+        <p>Bước 4 kết thúc ở <code>COMMON</code>, có chủ ý hay tình cờ thì mã không nói. Dù sao nó cũng khớp quy tắc rơi trạng thái ở §2.2.5: tài nguyên dùng trên hàng đợi copy rơi về <code>COMMON</code> khi list chạy xong, nên để nó ở <code>COPY_DEST</code> sẽ làm bản ghi lệch với GPU.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 236" role="img" aria-label="The copy hand-off between the graphics queue and the copy queue">
+          <defs>
+            <marker id="ahd-2-8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-dev"/></marker>
+          </defs>
+          <rect class="c-wrk" x="14" y="44" width="116" height="40" rx="5"/>
+          <rect class="c-dev" x="140" y="44" width="104" height="40" rx="5"/>
+          <rect class="c-dev" x="556" y="44" width="110" height="40" rx="5"/>
+          <rect class="c-dev" x="190" y="144" width="70" height="40" rx="5"/>
+          <rect class="c-wrk" x="268" y="144" width="100" height="40" rx="5"/>
+          <rect class="c-main" x="376" y="144" width="70" height="40" rx="5"/>
+          <rect class="c-wrk" x="454" y="144" width="96" height="40" rx="5"/>
+          <rect class="c-dev" x="556" y="144" width="110" height="40" rx="5"/>
+          <text class="t-mono t-s" x="72" y="68" text-anchor="middle">0xC0→COMMON</text>
+          <text class="t-mono t-s" x="192" y="68" text-anchor="middle">Submit (g)</text>
+          <text class="t-mono t-s" x="225" y="168" text-anchor="middle">wait g</text>
+          <text class="t-mono t-s" x="318" y="168" text-anchor="middle">COMMON→CP_S</text>
+          <text class="t-mono t-s" x="411" y="168" text-anchor="middle">copy</text>
+          <text class="t-mono t-s" x="502" y="168" text-anchor="middle">CP_S→COMMON</text>
+          <text class="t-mono t-s" x="611" y="168" text-anchor="middle">Submit (c)</text>
+          <path class="ln-dev" d="M210,84 L224,141" marker-end="url(#ahd-2-8)"/>
+          <path class="ln-dev" d="M611,144 V87" marker-end="url(#ahd-2-8)"/>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s t-muted" x="14" y="34">graphics queue</text>
+            <text class="t-s t-muted" x="14" y="134">copy queue</text>
+            <text class="t-s" x="611" y="62" text-anchor="middle">next submit</text>
+            <text class="t-s" x="611" y="77" text-anchor="middle">waits for c</text>
+            <text class="t-s" x="232" y="112">fence g</text>
+            <text class="t-s" x="620" y="120">fence c</text>
+            <text class="t-s t-muted" x="14" y="214">Green: barriers; orange: submissions and waits; blue: the copy itself.</text>
+            <text class="t-s t-muted" x="14" y="230">The texture is the copy source; the readback destination never transitions.</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s t-muted" x="14" y="34">hàng đợi đồ họa</text>
+            <text class="t-s t-muted" x="14" y="134">hàng đợi copy</text>
+            <text class="t-s" x="611" y="62" text-anchor="middle">lần submit sau</text>
+            <text class="t-s" x="611" y="77" text-anchor="middle">chờ c</text>
+            <text class="t-s" x="232" y="112">fence g</text>
+            <text class="t-s" x="620" y="120">fence c</text>
+            <text class="t-s t-muted" x="14" y="214">Xanh lá: barrier; cam: submit và chờ; xanh dương: chính lần sao chép.</text>
+            <text class="t-s t-muted" x="14" y="230">Texture là nguồn sao chép; đích readback không bao giờ chuyển trạng thái.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.8: Reading a texture back through the copy queue (<code>DX12/Device/CCryDX12DeviceContext.cpp:2356-2474</code>). The return to <code>0xC0</code> with REVERTSTATE is not drawn.</span><span data-lang="vi">Hình 2.8: Đọc ngược một texture qua hàng đợi copy (<code>DX12/Device/CCryDX12DeviceContext.cpp:2356-2474</code>). Lần quay về <code>0xC0</code> với REVERTSTATE không được vẽ.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: reading a texture back</p>
+          <p>A texture in <code>0xC0</code> is copied into a readback buffer, with <code>DX12_COPY_REVERTSTATE_MARKER</code>. <code>bGfx</code> is false because the destination is off-card.</p>
+          <ul>
+            <li>Source: <code>Select(GRAPHICS, COPY, COPY_SOURCE)</code> gives <code>GRAPHICS</code> (first case of the previous example). Destination, a readback buffer in <code>COPY_DEST</code>: <code>Select(GRAPHICS, GRAPHICS, COPY_DEST)</code> gives <code>GRAPHICS</code>, since the desired queue is now graphics. <code>activeQueue = GRAPHICS</code>.</li>
+            <li>Graphics list: <code>0xC0→COMMON</code> for the texture. The readback buffer: <code>NeedsTransitionBarrier</code> returns false for off-card resources, nothing.</li>
+            <li>Submissions: the graphics list is submitted if it holds the texture’s last write; so is the compute list.</li>
+            <li>Copy list: <code>COMMON→COPY_SOURCE</code>, flush, <code>CopyTextureRegion</code> with a footprint for the buffer, then <code>COPY_SOURCE→COMMON</code>. Submit the copy list.</li>
+            <li>Revert, on the graphics list: <code>COMMON→0xC0</code>.</li>
+          </ul>
+          <p>Four transitions on two queues, two or three submissions. If the texture had already been in <code>COMMON</code>, <code>activeQueue</code> would have been <code>COPY</code> and the first barrier would not be needed. Edge case: the branch that picks <code>COMPUTE</code> as the copy queue, <code>copyQueue = bCpy ? CMDQUEUE_COPY : CMDQUEUE_COMPUTE</code> (<code>:2351</code>), is unreachable on this path. The path requires <code>!bGfx</code>, and <code>bCpy</code> is defined as exactly <code>!bGfx</code> (<code>:2349-2350</code>). <code>UpdateSubresource1</code> is different: for <code>DXGI_FORMAT_A8_UNORM</code> resources it uses the compute queue as its copy queue unless <code>r_D3D12HardwareCopyQueue</code> is 5, with a comment naming an AMD copy-queue bug (<code>:2706-2708</code>).</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: đọc ngược một texture</p>
+          <p>Một texture ở <code>0xC0</code> được sao chép vào một readback buffer, kèm <code>DX12_COPY_REVERTSTATE_MARKER</code>. <code>bGfx</code> sai vì đích nằm ngoài card.</p>
+          <ul>
+            <li>Nguồn: <code>Select(GRAPHICS, COPY, COPY_SOURCE)</code> cho <code>GRAPHICS</code> (trường hợp đầu của ví dụ trước). Đích, một readback buffer ở <code>COPY_DEST</code>: <code>Select(GRAPHICS, GRAPHICS, COPY_DEST)</code> cho <code>GRAPHICS</code>, vì hàng đợi mong muốn giờ là đồ họa. <code>activeQueue = GRAPHICS</code>.</li>
+            <li>List đồ họa: <code>0xC0→COMMON</code> cho texture. Readback buffer: <code>NeedsTransitionBarrier</code> trả về false với tài nguyên ngoài card, không làm gì.</li>
+            <li>Submit: list đồ họa được submit nếu nó giữ lần ghi cuối của texture; list compute cũng vậy.</li>
+            <li>List copy: <code>COMMON→COPY_SOURCE</code>, xả, <code>CopyTextureRegion</code> với một footprint cho buffer, rồi <code>COPY_SOURCE→COMMON</code>. Submit list copy.</li>
+            <li>Quay về, trên list đồ họa: <code>COMMON→0xC0</code>.</li>
+          </ul>
+          <p>Bốn lần chuyển trên hai hàng đợi, hai hoặc ba lần submit. Nếu texture vốn đã ở <code>COMMON</code>, <code>activeQueue</code> sẽ là <code>COPY</code> và barrier đầu tiên không cần nữa. Trường hợp biên: nhánh chọn <code>COMPUTE</code> làm hàng đợi sao chép, <code>copyQueue = bCpy ? CMDQUEUE_COPY : CMDQUEUE_COMPUTE</code> (<code>:2351</code>), không bao giờ tới được trên đường này. Đường này đòi <code>!bGfx</code>, mà <code>bCpy</code> được định nghĩa đúng bằng <code>!bGfx</code> (<code>:2349-2350</code>). <code>UpdateSubresource1</code> thì khác: với tài nguyên <code>DXGI_FORMAT_A8_UNORM</code>, nó dùng hàng đợi compute làm hàng đợi sao chép trừ khi <code>r_D3D12HardwareCopyQueue</code> bằng 5, kèm một chú thích nhắc tới một lỗi hàng đợi copy của AMD (<code>:2706-2708</code>).</p>
+        </div>
+      </div>
+
+      <h3 id="fences-pointer"><span class="sec-num">2.11.3</span><span data-lang="en" class="lang-active ja-fallback">Fences, briefly</span><span data-lang="vi">Fence, nói ngắn gọn</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Every <code>Track*Usage</code>, and every <code>Prepare*Usage</code> that records a barrier (<code>DX12/API/DX12CommandList.hpp:533-544</code>), also updates <code>m_FenceValues[access][queue]</code> on the resource: before the use, the list collects the fence values it must wait for (<code>MaxResourceFenceValue</code>); after it, it stamps its own fence value on the resource (<code>SetResourceFenceValue</code>). This is a second ledger next to the state record, kept with atomics so that several threads may stamp it (<code>DX12/API/DX12Resource.hpp:249-286</code>, <code>DX12/API/DX12CommandListFence.hpp:48-60</code>). Barriers order work inside one queue; these values order work between queues. Appendix 2.B reads them line by line.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mỗi <code>Track*Usage</code>, và mỗi <code>Prepare*Usage</code> có ghi barrier (<code>DX12/API/DX12CommandList.hpp:533-544</code>), còn cập nhật <code>m_FenceValues[truy cập][hàng đợi]</code> trên tài nguyên: trước lần dùng, list gom các giá trị fence nó phải chờ (<code>MaxResourceFenceValue</code>); sau đó, nó đóng dấu giá trị fence của chính nó lên tài nguyên (<code>SetResourceFenceValue</code>). Đây là một cuốn sổ thứ hai bên cạnh bản ghi trạng thái, dùng atomic để nhiều luồng cùng đóng dấu được (<code>DX12/API/DX12Resource.hpp:249-286</code>, <code>DX12/API/DX12CommandListFence.hpp:48-60</code>). Barrier sắp thứ tự công việc bên trong một hàng đợi; các giá trị này sắp thứ tự công việc giữa các hàng đợi. Phụ lục 2.B đọc chúng từng dòng.</p>
+      </div>
+
+      <h3 id="job-thread-copy"><span class="sec-num">2.11.4</span><span data-lang="en" class="lang-active ja-fallback">A copy recorded on job threads</span><span data-lang="vi">Một lần sao chép được ghi trên luồng job</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The state record is a plain member, not an atomic, and nothing in Listings 2.4 to 2.11 takes a lock. So what happens when a list is recorded on another thread? The device layer has one answer, in the texture overload of its copy function. <code>CSceneRenderPass::ResolvePass</code> copies rectangles from the HDR target into the scene target with the flag <code>D3D11_COPY_NO_OVERWRITE_CONC</code>, and a comment beside it: <q>This is being done from job threads</q> (<code>GraphicsPipeline/Common/SceneRenderPass.cpp:286-312</code>; it is called from <code>RenderDll/Common/RenderItemDrawer.cpp:60</code>). That flag carries <code>DX12_COPY_CONCURRENT_MARKER</code> (<code>RenderDll/StdAfx.h:839</code>), and the copy function takes a separate branch for it.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CDeviceCopyCommandInterfaceImpl::CopyImpl(CDeviceTexture* pSrc, CDeviceTexture* pDst, const SResourceRegionMapping&amp; region)</p>
+          <p class="fn-ctx"><b>File:</b> <code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp</code><br><b>Thread:</b> the thread recording this command list; for the concurrent flag, a job thread<br><b>Called by:</b> <code>CDeviceCopyCommandInterface::Copy</code> for texture-to-texture copies, for example from <code>ResolvePass</code>.</p>
+          <dl>
+            <dt>pSrc, pDst</dt><dd>Source and destination textures.</dd>
+            <dt>region</dt><dd>Offsets, extent and <code>Flags</code>; only <code>DX12_COPY_CONCURRENT_MARKER</code> in the flags selects the branch below. Without it, the copy goes to the emulated context of §2.11.2.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Bản ghi trạng thái là một thành viên thường, không phải atomic, và không có gì trong các Listing 2.4 tới 2.11 lấy khóa. Vậy chuyện gì xảy ra khi một list được ghi trên luồng khác? Lớp device có một câu trả lời, trong bản nạp chồng cho texture của hàm sao chép. <code>CSceneRenderPass::ResolvePass</code> sao chép các hình chữ nhật từ HDR target sang scene target với cờ <code>D3D11_COPY_NO_OVERWRITE_CONC</code>, kèm một chú thích bên cạnh: <q>This is being done from job threads</q> (việc này được làm từ các luồng job, <code>GraphicsPipeline/Common/SceneRenderPass.cpp:286-312</code>; nó được gọi từ <code>RenderDll/Common/RenderItemDrawer.cpp:60</code>). Cờ đó mang <code>DX12_COPY_CONCURRENT_MARKER</code> (<code>RenderDll/StdAfx.h:839</code>), và hàm sao chép rẽ sang một nhánh riêng cho nó.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CDeviceCopyCommandInterfaceImpl::CopyImpl(CDeviceTexture* pSrc, CDeviceTexture* pDst, const SResourceRegionMapping&amp; region)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp</code><br><b>Luồng:</b> luồng đang ghi command list này; với cờ đồng thời, là một luồng job<br><b>Được gọi bởi:</b> <code>CDeviceCopyCommandInterface::Copy</code> cho các lần sao chép từ texture sang texture, ví dụ từ <code>ResolvePass</code>.</p>
+          <dl>
+            <dt>pSrc, pDst</dt><dd>Texture nguồn và đích.</dd>
+            <dt>region</dt><dd>Vị trí, kích thước và <code>Flags</code>; chỉ <code>DX12_COPY_CONCURRENT_MARKER</code> trong các cờ mới chọn nhánh bên dưới. Không có nó, lần sao chép đi tới context giả lập ở §2.11.2.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// TransitionBarrierStatic: Listing 2.5. GetState(): the shared
+// m_eCurrentState, read but never written in this branch.</code></pre>
+<pre><code>if (region.Flags &amp; DX12_COPY_CONCURRENT_MARKER)
+{
+    // ... rDstResource, rSrcResource from pDst, pSrc
+    D3D12_RESOURCE_STATES prevDstState = rDstResource.GetState(),
+                          dstState = prevDstState;
+    D3D12_RESOURCE_STATES prevSrcState = rSrcResource.GetState(),
+                          srcState = prevSrcState;
+
+    GetDX12CommandList()-&gt;MaxResourceFenceValue(rDstResource,
+                                                CMDTYPE_ANY);
+    GetDX12CommandList()-&gt;MaxResourceFenceValue(rSrcResource,
+                                                CMDTYPE_WRITE);
+
+    rDstResource.TransitionBarrierStatic(GetDX12CommandList(),
+        D3D12_RESOURCE_STATE_COPY_DEST, dstState);
+    rSrcResource.TransitionBarrierStatic(GetDX12CommandList(),
+        D3D12_RESOURCE_STATE_COPY_SOURCE, srcState);
+
+    GetDX12CommandList()-&gt;PendingResourceBarriers();
+    // ... CopyTextureRegion(dst, src, box)
+    GetDX12CommandList()-&gt;SetResourceFenceValue(rDstResource,
+                                                CMDTYPE_WRITE);
+    GetDX12CommandList()-&gt;SetResourceFenceValue(rSrcResource,
+                                                CMDTYPE_READ);
+
+    rDstResource.TransitionBarrierStatic(GetDX12CommandList(),
+        prevDstState, dstState);
+    rSrcResource.TransitionBarrierStatic(GetDX12CommandList(),
+        prevSrcState, srcState);
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// TransitionBarrierStatic: Listing 2.5. GetState(): m_eCurrentState
+// dùng chung, nhánh này đọc nhưng không bao giờ ghi.</code></pre>
+<pre><code>if (region.Flags &amp; DX12_COPY_CONCURRENT_MARKER)
+{
+    // ... rDstResource, rSrcResource lấy từ pDst, pSrc
+    D3D12_RESOURCE_STATES prevDstState = rDstResource.GetState(),
+                          dstState = prevDstState;
+    D3D12_RESOURCE_STATES prevSrcState = rSrcResource.GetState(),
+                          srcState = prevSrcState;
+
+    GetDX12CommandList()-&gt;MaxResourceFenceValue(rDstResource,
+                                                CMDTYPE_ANY);
+    GetDX12CommandList()-&gt;MaxResourceFenceValue(rSrcResource,
+                                                CMDTYPE_WRITE);
+
+    rDstResource.TransitionBarrierStatic(GetDX12CommandList(),
+        D3D12_RESOURCE_STATE_COPY_DEST, dstState);
+    rSrcResource.TransitionBarrierStatic(GetDX12CommandList(),
+        D3D12_RESOURCE_STATE_COPY_SOURCE, srcState);
+
+    GetDX12CommandList()-&gt;PendingResourceBarriers();
+    // ... CopyTextureRegion(dst, src, box)
+    GetDX12CommandList()-&gt;SetResourceFenceValue(rDstResource,
+                                                CMDTYPE_WRITE);
+    GetDX12CommandList()-&gt;SetResourceFenceValue(rSrcResource,
+                                                CMDTYPE_READ);
+
+    rDstResource.TransitionBarrierStatic(GetDX12CommandList(),
+        prevDstState, dstState);
+    rSrcResource.TransitionBarrierStatic(GetDX12CommandList(),
+        prevSrcState, srcState);
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.13: The concurrent copy (<code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp:1080-1112</code>)</span><span data-lang="vi">Listing 2.13: Lần sao chép đồng thời (<code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp:1080-1112</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>This is why <code>TransitionBarrierStatic</code> takes the state by reference. The branch copies the shared state into locals, transitions the locals to the copy states, copies, and transitions them back. The shared record is never written: as far as every other list is concerned, the resource is in the state it was in before. The price is a round trip of barriers on every concurrent copy, and the rule that whoever records such a copy must be sure nobody changes the resource’s state between reading it and executing the list. The code relies on that rule; I could not find where it is enforced.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a resolve with three rectangles</p>
+          <p>The HDR target is in <code>RENDER_TARGET</code> (<code>0x4</code>), the scene target in <code>0xC0</code>. <code>ResolvePass</code> has three screen rectangles, so it calls <code>Copy</code> three times on one command list.</p>
+          <ul>
+            <li><strong>Copy 1.</strong> Locals: dst <code>0xC0</code>, src <code>0x4</code>. Pending: dst <code>0xC0→COPY_DEST</code>, src <code>RT→COPY_SOURCE</code>. Flush: 2 barriers. Copy. Pending: dst <code>COPY_DEST→0xC0</code>, src <code>COPY_SOURCE→RT</code>.</li>
+            <li><strong>Copy 2.</strong> Locals start again from <code>0xC0</code> and <code>0x4</code>. Dst <code>0xC0→COPY_DEST</code> meets the pending <code>COPY_DEST→0xC0</code>: rule 2 gives <code>COPY_DEST→COPY_DEST</code>, rule 3 removes it. The same for the source. The flush finds 0 pending, no call. Copy. Two return barriers pending again.</li>
+            <li><strong>Copy 3.</strong> As copy 2.</li>
+            <li>The two return barriers reach the GPU at the next flush of that list.</li>
+          </ul>
+          <p>Total: 4 barriers for 3 copies, and still 4 for any number of copies of at least one. Without the fusion of §2.9 (<code>r_D3D12BatchResourceBarriers</code> below 2) it would be <code>4 × 3 = 12</code>.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Đây là lý do <code>TransitionBarrierStatic</code> nhận trạng thái theo tham chiếu. Nhánh này chép trạng thái dùng chung vào biến cục bộ, chuyển các biến cục bộ sang trạng thái sao chép, sao chép, rồi chuyển chúng về. Bản ghi dùng chung không bao giờ bị ghi: với mọi list khác, tài nguyên vẫn ở trạng thái như trước. Cái giá là một vòng barrier đi rồi về cho mỗi lần sao chép đồng thời, và quy tắc rằng ai ghi lần sao chép như vậy phải chắc chắn không ai đổi trạng thái tài nguyên giữa lúc đọc nó và lúc list được thực thi. Mã dựa vào quy tắc đó; tôi không tìm thấy chỗ nào áp đặt nó.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một lần resolve với ba hình chữ nhật</p>
+          <p>HDR target ở <code>RENDER_TARGET</code> (<code>0x4</code>), scene target ở <code>0xC0</code>. <code>ResolvePass</code> có ba hình chữ nhật trên màn hình, nên nó gọi <code>Copy</code> ba lần trên cùng một command list.</p>
+          <ul>
+            <li><strong>Lần sao chép 1.</strong> Biến cục bộ: đích <code>0xC0</code>, nguồn <code>0x4</code>. Đang chờ: đích <code>0xC0→COPY_DEST</code>, nguồn <code>RT→COPY_SOURCE</code>. Xả: 2 barrier. Sao chép. Đang chờ: đích <code>COPY_DEST→0xC0</code>, nguồn <code>COPY_SOURCE→RT</code>.</li>
+            <li><strong>Lần sao chép 2.</strong> Biến cục bộ lại bắt đầu từ <code>0xC0</code> và <code>0x4</code>. Đích <code>0xC0→COPY_DEST</code> gặp <code>COPY_DEST→0xC0</code> đang chờ: quy tắc 2 cho <code>COPY_DEST→COPY_DEST</code>, quy tắc 3 xóa nó. Nguồn cũng vậy. Lần xả thấy 0 mục đang chờ, không có lời gọi. Sao chép. Lại có hai barrier quay về đang chờ.</li>
+            <li><strong>Lần sao chép 3.</strong> Như lần 2.</li>
+            <li>Hai barrier quay về tới GPU ở lần xả kế tiếp của list đó.</li>
+          </ul>
+          <p>Tổng cộng: 4 barrier cho 3 lần sao chép, và vẫn là 4 cho bất kỳ số lần sao chép nào từ một trở lên. Không có việc hợp nhất ở §2.9 (<code>r_D3D12BatchResourceBarriers</code> nhỏ hơn 2) thì sẽ là <code>4 × 3 = 12</code>.</p>
+        </div>
+      </div>
+
+      <h2 id="lifetime"><span class="sec-num">2.12</span><span data-lang="en" class="lang-active ja-fallback">Birth, death and reuse</span><span data-lang="vi">Sinh ra, chết đi và tái sử dụng</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The last decision, <strong>D8</strong>, is about the edges of a resource’s life. Birth was covered in §2.6.1 and §2.8.3: the record starts in the creation state, and upload and readback heaps are pinned. This section is about death, and about the memory that outlives it.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Quyết định cuối cùng, <strong>D8</strong>, nói về hai đầu của đời một tài nguyên. Lúc sinh đã được nói ở §2.6.1 và §2.8.3: bản ghi bắt đầu ở trạng thái lúc tạo, còn heap upload và readback bị ghim cố định. Mục này nói về cái chết, và về vùng nhớ sống lâu hơn nó.</p>
+      </div>
+
+      <h3 id="destructor"><span class="sec-num">2.12.1</span><span data-lang="en" class="lang-active ja-fallback">Returning to the initial state</span><span data-lang="vi">Trở về trạng thái ban đầu</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Resources created with <code>D3D11_RESOURCE_MISC_HIFREQ_HEAP</code> are <em>reusable</em> (<code>DX12/Resource/Misc/CCryDX12Buffer.cpp:211</code> and the texture classes). <code>CGpuBuffer::Create</code> adds that flag to every buffer it makes: the test that would withhold it compares <code>m_eMapMode</code> with <code>D3D11_MAP_WRITE_DISCARD</code>, a value the lines just above never assign (<code>DevBuffer.cpp:4337-4344</code>), and temporary textures get it too (<code>RenderDll/Common/Textures/Texture.cpp:140</code>). When a reusable resource dies, its destructor puts it back in the state it was created in, so that the next owner finds what it expects.</p>
+        <div class="fn-card">
+          <p class="fn-sig">CResource::~CResource()</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Thread:</b> whichever thread drops the last reference; it records into the scheduler’s graphics command list without taking a lock<br><b>Called by:</b> the owning <code>CCryDX12Resource</code> wrapper when it is destroyed.</p>
+          <dl>
+            <dt>(none)</dt><dd>It reads <code>m_eCurrentState</code>, <code>m_eInitialState</code>, <code>m_bReusableResource</code> and the fence values.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Tài nguyên tạo với <code>D3D11_RESOURCE_MISC_HIFREQ_HEAP</code> là tài nguyên <em>tái sử dụng được</em> (<code>DX12/Resource/Misc/CCryDX12Buffer.cpp:211</code> và các lớp texture). <code>CGpuBuffer::Create</code> thêm cờ đó cho mọi buffer nó tạo: phép thử lẽ ra giữ cờ lại so <code>m_eMapMode</code> với <code>D3D11_MAP_WRITE_DISCARD</code>, một giá trị mà các dòng ngay phía trên không bao giờ gán (<code>DevBuffer.cpp:4337-4344</code>), và texture tạm thời cũng nhận nó (<code>RenderDll/Common/Textures/Texture.cpp:140</code>). Khi một tài nguyên tái sử dụng được chết đi, hàm hủy đưa nó về trạng thái lúc tạo, để chủ kế tiếp thấy đúng thứ mình chờ đợi.</p>
+        <div class="fn-card">
+          <p class="fn-sig">CResource::~CResource()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Luồng:</b> luồng nào bỏ tham chiếu cuối cùng; nó ghi vào command list đồ họa của scheduler mà không lấy khóa<br><b>Được gọi bởi:</b> lớp bọc <code>CCryDX12Resource</code> sở hữu nó, khi lớp bọc bị hủy.</p>
+          <dl>
+            <dt>(không có)</dt><dd>Nó đọc <code>m_eCurrentState</code>, <code>m_eInitialState</code>, <code>m_bReusableResource</code> và các giá trị fence.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>CSwapChain* m_pSwapChainOwner;
+// ...
+bool m_bReusableResource;
+// ...
+D3D12_RESOURCE_STATES m_eInitialState;
+D3D12_RESOURCE_STATES m_eCurrentState;</code></pre>
+<pre><code>CResource::~CResource()
+{
+    const auto&amp; fVals = GetFenceValues(CMDTYPE_ANY);
+    const bool bResuable = !m_pSwapChainOwner &amp;&amp; m_bReusableResource;
+
+    if (bResuable &amp;&amp; (m_eInitialState != m_eCurrentState))
+    {
+        auto&amp; pCmdScheduler = GetDevice()-&gt;GetScheduler();
+        auto* pCmdList =
+            pCmdScheduler.GetCommandList(CMDQUEUE_GRAPHICS);
+        // ...
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        // ...
+        barrierDesc.Transition.StateBefore = m_eCurrentState;
+        barrierDesc.Transition.StateAfter = m_eInitialState;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+
+        // Issuing a transition-barrier is a modification and needs
+        // to be tracked
+        FVAL64 uVals[CMDQUEUE_NUM];
+
+        uVals[CMDQUEUE_GRAPHICS] = std::max(
+            fVals[CMDQUEUE_COMPUTE].load(),
+            pCmdScheduler.GetFenceManager()
+                .GetCurrentValue(CMDQUEUE_GRAPHICS));
+        uVals[CMDQUEUE_COMPUTE] = fVals[CMDQUEUE_COMPUTE].load();
+        uVals[CMDQUEUE_COPY] = fVals[CMDQUEUE_COPY].load();
+
+        GetDevice()-&gt;ReleaseLater(uVals, m_pD3D12Resource, bResuable);
+    }
+    else if (!m_pSwapChainOwner)
+    {
+        GetDevice()-&gt;ReleaseLater(fVals, m_pD3D12Resource, bResuable);
+    }
+
+    GetDevice()-&gt;ReleaseLater(fVals, m_pD3D12UploadBuffer);
+    GetDevice()-&gt;ReleaseLater(fVals, m_pD3D12DownloadBuffer);
+    // ...
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>CSwapChain* m_pSwapChainOwner;
+// ...
+bool m_bReusableResource;
+// ...
+D3D12_RESOURCE_STATES m_eInitialState;
+D3D12_RESOURCE_STATES m_eCurrentState;</code></pre>
+<pre><code>CResource::~CResource()
+{
+    const auto&amp; fVals = GetFenceValues(CMDTYPE_ANY);
+    const bool bResuable = !m_pSwapChainOwner &amp;&amp; m_bReusableResource;
+
+    if (bResuable &amp;&amp; (m_eInitialState != m_eCurrentState))
+    {
+        auto&amp; pCmdScheduler = GetDevice()-&gt;GetScheduler();
+        auto* pCmdList =
+            pCmdScheduler.GetCommandList(CMDQUEUE_GRAPHICS);
+        // ...
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        // ...
+        barrierDesc.Transition.StateBefore = m_eCurrentState;
+        barrierDesc.Transition.StateAfter = m_eInitialState;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+
+        // Phát một transition barrier là một lần sửa đổi và cần
+        // được theo dõi
+        FVAL64 uVals[CMDQUEUE_NUM];
+
+        uVals[CMDQUEUE_GRAPHICS] = std::max(
+            fVals[CMDQUEUE_COMPUTE].load(),
+            pCmdScheduler.GetFenceManager()
+                .GetCurrentValue(CMDQUEUE_GRAPHICS));
+        uVals[CMDQUEUE_COMPUTE] = fVals[CMDQUEUE_COMPUTE].load();
+        uVals[CMDQUEUE_COPY] = fVals[CMDQUEUE_COPY].load();
+
+        GetDevice()-&gt;ReleaseLater(uVals, m_pD3D12Resource, bResuable);
+    }
+    else if (!m_pSwapChainOwner)
+    {
+        GetDevice()-&gt;ReleaseLater(fVals, m_pD3D12Resource, bResuable);
+    }
+
+    GetDevice()-&gt;ReleaseLater(fVals, m_pD3D12UploadBuffer);
+    GetDevice()-&gt;ReleaseLater(fVals, m_pD3D12DownloadBuffer);
+    // ...
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.14: The destructor restores the creation state (<code>DX12/API/DX12Resource.cpp:152-188</code>; members <code>DX12Resource.hpp:394-403</code>)</span><span data-lang="vi">Listing 2.14: Hàm hủy khôi phục trạng thái lúc tạo (<code>DX12/API/DX12Resource.cpp:152-188</code>; thành viên <code>DX12Resource.hpp:394-403</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The barrier goes into the graphics list’s pending list like any other and reaches the GPU at the next flush. The fence values handed to <code>ReleaseLater</code> include the graphics list now being recorded, because the comment is right: the barrier is a write, and the memory must not be reused before it has run. One detail I cannot explain: the graphics slot is the larger of the current graphics value and the resource’s <em>compute</em> value (<code>CMDQUEUE_COMPUTE</code> is 1, <code>DX12/API/DX12CommandListFence.hpp:10</code>), so the resource’s own graphics value is never read on this path. No comment says whether that index is intended. <code>ReleaseLater</code> puts a reusable resource into the recycle heap, keyed by a hash of its heap properties, heap flags and description: at once if it counts as GPU-only or is already unused, otherwise via a release heap once its fence values have completed (<code>DX12/API/DX12Device.cpp:1202-1290</code>, <code>:1019-1035</code>). The GPU-only test compares the heap type with <code>D3D11_USAGE_DEFAULT</code> (<code>:1230</code>), a Direct3D 11 constant equal to 0 (<code>DX12/Includes/d3d11_structs.h:176</code>), whereas the Direct3D 12 default heap type is 1. Unless <code>GetHeapProperties</code> reports something other than the default type, that shortcut never fires, and reusable memory simply reaches the recycle heap later.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a temporary render target</p>
+          <p>A temporary texture is created as a render target, so its creation state, and <code>m_eInitialState</code>, is <code>RENDER_TARGET</code>. Its last use was as a pixel-shader input: <code>m_eCurrentState = 0x80</code>. On destruction <code>0x4 ≠ 0x80</code>, so the destructor records <code>PSR→RT</code> on the graphics list and releases the memory with a graphics slot no lower than the current graphics fence value. A later temporary texture with the same description asks for <code>RENDER_TARGET</code>, can receive this <code>ID3D12Resource</code> once its fences have completed and it has reached the recycle heap; it gets whichever object is at the front of that hash’s list (<code>DX12/API/DX12Device.cpp:986</code>, §2.12.2). Its record says <code>RENDER_TARGET</code>, which is now true. Edge case: had the texture already been in <code>RENDER_TARGET</code> at death, the first branch would be skipped and the <code>else</code> branch would release it with its own fence values, without a barrier.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Barrier đi vào danh sách đang chờ của list đồ họa như mọi barrier khác và tới GPU ở lần xả kế tiếp. Các giá trị fence chuyển cho <code>ReleaseLater</code> bao gồm cả list đồ họa đang được ghi, vì chú thích nói đúng: barrier là một lần ghi, và vùng nhớ không được tái sử dụng trước khi nó chạy xong. Có một chi tiết tôi không giải thích được: ô đồ họa là giá trị lớn hơn giữa giá trị đồ họa hiện tại và giá trị <em>compute</em> của tài nguyên (<code>CMDQUEUE_COMPUTE</code> bằng 1, <code>DX12/API/DX12CommandListFence.hpp:10</code>), nên giá trị đồ họa riêng của tài nguyên không bao giờ được đọc trên đường này. Không có chú thích nào cho biết chỉ số đó có chủ ý hay không. <code>ReleaseLater</code> đưa một tài nguyên tái sử dụng được vào recycle heap, với khóa là giá trị băm của thuộc tính heap, cờ heap và mô tả của nó: ngay lập tức nếu nó được coi là chỉ dùng trên GPU hoặc đã không còn được dùng, nếu không thì qua một release heap khi các giá trị fence của nó đã hoàn thành (<code>DX12/API/DX12Device.cpp:1202-1290</code>, <code>:1019-1035</code>). Phép thử “chỉ dùng trên GPU” so loại heap với <code>D3D11_USAGE_DEFAULT</code> (<code>:1230</code>), một hằng số Direct3D 11 bằng 0 (<code>DX12/Includes/d3d11_structs.h:176</code>), trong khi loại heap mặc định của Direct3D 12 là 1. Trừ khi <code>GetHeapProperties</code> báo một loại khác loại mặc định, lối tắt đó không bao giờ kích hoạt, và vùng nhớ tái sử dụng được chỉ tới recycle heap muộn hơn.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một render target tạm thời</p>
+          <p>Một texture tạm thời được tạo làm render target, nên trạng thái lúc tạo, cũng là <code>m_eInitialState</code>, là <code>RENDER_TARGET</code>. Lần dùng cuối của nó là đầu vào pixel shader: <code>m_eCurrentState = 0x80</code>. Khi hủy, <code>0x4 ≠ 0x80</code>, nên hàm hủy ghi <code>PSR→RT</code> lên list đồ họa và giải phóng vùng nhớ với ô đồ họa không thấp hơn giá trị fence đồ họa hiện tại. Một texture tạm thời sau đó có cùng mô tả yêu cầu <code>RENDER_TARGET</code>, có thể nhận lại <code>ID3D12Resource</code> này khi các fence của nó đã hoàn thành và nó đã vào recycle heap; nó nhận đối tượng nào đang đứng đầu danh sách của giá trị băm đó (<code>DX12/API/DX12Device.cpp:986</code>, §2.12.2). Bản ghi của nó nói <code>RENDER_TARGET</code>, giờ là đúng. Trường hợp biên: nếu lúc chết texture vốn đã ở <code>RENDER_TARGET</code>, nhánh đầu bị bỏ qua và nhánh <code>else</code> giải phóng nó với chính các giá trị fence của nó, không có barrier.</p>
+        </div>
+      </div>

@@ -1,0 +1,267 @@
+
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Two parts. First every term the chapter uses, in two groups: the words of Direct3D 12 itself, and the names CRYENGINE’s backend gives to its own pieces. The last column says where to read more. Then a toolbox: the C++ techniques the barrier code relies on, each tied to the line where it appears.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hai phần. Trước hết là mọi thuật ngữ chương dùng, chia hai nhóm: từ của chính Direct3D 12, và tên mà backend của CRYENGINE đặt cho các bộ phận của mình. Cột cuối cho biết đọc thêm ở đâu. Sau đó là hộp đồ nghề: các kỹ thuật C++ mà mã barrier dựa vào, mỗi kỹ thuật gắn với dòng mã nơi nó xuất hiện.</p>
+      </div>
+
+      <h2 id="c-d3d12"><span class="sec-num">2.C.1</span><span data-lang="en" class="lang-active ja-fallback">Direct3D 12 words</span><span data-lang="vi">Từ của Direct3D 12</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Term</th><th>Meaning</th><th>See</th></tr></thead>
+            <tbody>
+              <tr><td>resource</td><td>A block of GPU memory with a description: a buffer or a texture (<code>ID3D12Resource</code>).</td><td>§2.2.1</td></tr>
+              <tr><td>subresource</td><td>One mip level of one array slice of one plane of a texture, numbered <code>mip + slice × mips + plane × mips × slices</code>. A buffer has one.</td><td>§2.2.1</td></tr>
+              <tr><td>resource state</td><td>A bit set saying how the GPU may use a resource next: render target, shader input, copy source… Several read bits may be combined; write bits stand alone.</td><td>§2.2.2</td></tr>
+              <tr><td><code>COMMON</code></td><td>State 0. Every queue may use a resource in it; it is also <code>PRESENT</code>.</td><td>§2.2.2, §2.11.2</td></tr>
+              <tr><td><code>GENERIC_READ</code></td><td>The union of the read states, <code>0xAC3</code>; required for upload heaps.</td><td>§2.2.2</td></tr>
+              <tr><td>transition barrier</td><td>A command that moves a resource, or one subresource, from one state to another.</td><td>§2.2.3</td></tr>
+              <tr><td>UAV barrier</td><td>A command that makes one unordered-access use wait for the previous one on the same resource, without a state change.</td><td>§2.2.3</td></tr>
+              <tr><td>aliasing barrier</td><td>A command for two resources that share memory; tells the GPU that the other one now owns it. CRYENGINE never records one.</td><td>§2.2.3, §2.12.3</td></tr>
+              <tr><td>split barrier</td><td>A transition recorded in two halves, <code>BEGIN_ONLY</code> and <code>END_ONLY</code>, so that the GPU can do the work in between.</td><td>§2.2.4, §2.8</td></tr>
+              <tr><td>implicit promotion, decay</td><td>Rules under which a resource in <code>COMMON</code> changes state without a barrier, and returns to <code>COMMON</code> after a submission.</td><td>§2.2.5</td></tr>
+              <tr><td>command list</td><td>A recorded sequence of GPU commands, filled on the CPU and later handed to a queue.</td><td>§2.2.6</td></tr>
+              <tr><td>command queue (direct, compute, copy)</td><td>What executes command lists. A direct queue can do everything; a compute queue runs compute work and copies; a copy queue only copies. Each type may only use certain states.</td><td>§2.2.6, §2.11.1</td></tr>
+              <tr><td>fence, fence value</td><td>A 64-bit counter that a queue sets when it reaches a point. Another queue, or the CPU, can wait until the counter reaches a value.</td><td>§2.2.6, 2.B</td></tr>
+              <tr><td>upload heap, readback heap</td><td>Memory the CPU can write (upload) or read (readback). Resources there stay in one state for life: <code>GENERIC_READ</code> or <code>COPY_DEST</code>.</td><td>§2.6.1, §2.8.3</td></tr>
+              <tr><td>committed resource</td><td>A resource with its own memory allocation, made by <code>CreateCommittedResource</code>.</td><td>§2.12.2</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Thuật ngữ</th><th>Nghĩa</th><th>Xem</th></tr></thead>
+            <tbody>
+              <tr><td>resource (tài nguyên)</td><td>Một khối bộ nhớ GPU kèm mô tả: một buffer hoặc một texture (<code>ID3D12Resource</code>).</td><td>§2.2.1</td></tr>
+              <tr><td>subresource</td><td>Một mức mip của một lát mảng của một plane của texture, đánh số <code>mip + slice × mips + plane × mips × slices</code>. Buffer có một subresource.</td><td>§2.2.1</td></tr>
+              <tr><td>resource state (trạng thái tài nguyên)</td><td>Một tập bit cho biết GPU có thể dùng tài nguyên thế nào tiếp theo: render target, đầu vào shader, nguồn sao chép… Có thể kết hợp nhiều bit đọc; bit ghi đứng một mình.</td><td>§2.2.2</td></tr>
+              <tr><td><code>COMMON</code></td><td>Trạng thái 0. Mọi hàng đợi đều dùng được tài nguyên ở trạng thái này; nó cũng là <code>PRESENT</code>.</td><td>§2.2.2, §2.11.2</td></tr>
+              <tr><td><code>GENERIC_READ</code></td><td>Hợp của các trạng thái đọc, <code>0xAC3</code>; bắt buộc cho heap upload.</td><td>§2.2.2</td></tr>
+              <tr><td>transition barrier</td><td>Một lệnh chuyển một tài nguyên, hoặc một subresource, từ trạng thái này sang trạng thái khác.</td><td>§2.2.3</td></tr>
+              <tr><td>UAV barrier</td><td>Một lệnh bắt một lần dùng unordered access chờ lần trước đó trên cùng tài nguyên, không đổi trạng thái.</td><td>§2.2.3</td></tr>
+              <tr><td>aliasing barrier</td><td>Một lệnh cho hai tài nguyên dùng chung bộ nhớ; báo GPU rằng giờ tài nguyên kia sở hữu vùng nhớ. CRYENGINE không bao giờ ghi loại này.</td><td>§2.2.3, §2.12.3</td></tr>
+              <tr><td>split barrier</td><td>Một lần chuyển trạng thái được ghi thành hai nửa, <code>BEGIN_ONLY</code> và <code>END_ONLY</code>, để GPU làm việc trong khoảng giữa.</td><td>§2.2.4, §2.8</td></tr>
+              <tr><td>implicit promotion, decay (thăng, phân rã ngầm)</td><td>Các quy tắc theo đó một tài nguyên ở <code>COMMON</code> đổi trạng thái mà không cần barrier, và trở về <code>COMMON</code> sau một lần submit.</td><td>§2.2.5</td></tr>
+              <tr><td>command list</td><td>Một chuỗi lệnh GPU đã ghi, được điền trên CPU rồi sau đó giao cho một hàng đợi.</td><td>§2.2.6</td></tr>
+              <tr><td>command queue (direct, compute, copy)</td><td>Thứ thực thi các command list. Hàng đợi direct làm được mọi việc; hàng đợi compute chạy công việc compute và sao chép; hàng đợi copy chỉ sao chép. Mỗi loại chỉ được dùng một số trạng thái.</td><td>§2.2.6, §2.11.1</td></tr>
+              <tr><td>fence, giá trị fence</td><td>Một bộ đếm 64 bit mà hàng đợi đặt khi tới một điểm. Hàng đợi khác, hoặc CPU, có thể chờ cho tới khi bộ đếm chạm một giá trị.</td><td>§2.2.6, 2.B</td></tr>
+              <tr><td>heap upload, heap readback</td><td>Bộ nhớ CPU ghi được (upload) hoặc đọc được (readback). Tài nguyên ở đó giữ một trạng thái suốt đời: <code>GENERIC_READ</code> hoặc <code>COPY_DEST</code>.</td><td>§2.6.1, §2.8.3</td></tr>
+              <tr><td>committed resource</td><td>Một tài nguyên có vùng cấp phát bộ nhớ riêng, tạo bằng <code>CreateCommittedResource</code>.</td><td>§2.12.2</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div>
+
+      <h2 id="c-cry"><span class="sec-num">2.C.2</span><span data-lang="en" class="lang-active ja-fallback">CRYENGINE’s words</span><span data-lang="vi">Từ của CRYENGINE</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Term</th><th>Meaning</th><th>See</th></tr></thead>
+            <tbody>
+              <tr><td>state record</td><td>The fields of <code>NCryDX12::CResource</code> that say what state the resource is in: <code>m_eCurrentState</code>, <code>m_eAnnouncedState</code>, <code>m_SubresourceStates</code>.</td><td>§2.6.1</td></tr>
+              <tr><td>announced state</td><td><code>m_eAnnouncedState</code>: the target of a split barrier whose first half has been recorded. <code>-1</code> means none.</td><td>§2.6.1, §2.8.1</td></tr>
+              <tr><td>sentinel <code>-1</code></td><td><code>(D3D12_RESOURCE_STATES)-1</code>, all bits set. In <code>m_eCurrentState</code> it means “subresource mode”; in <code>m_eAnnouncedState</code>, “nothing announced”.</td><td>§2.6.1</td></tr>
+              <tr><td>relaxed rule</td><td><code>IsIncompatibleState</code>: a state is good enough if it contains every bit wanted and is <code>COMMON</code> only when <code>COMMON</code> is wanted.</td><td>§2.6.2</td></tr>
+              <tr><td>subresource mode</td><td>The resource keeps one state per subresource, entered when a view of part of it is transitioned, left at the next whole-resource transition.</td><td>§2.10</td></tr>
+              <tr><td>off card</td><td>A resource on an upload or readback heap. The whole-resource barrier functions record nothing for it.</td><td>§2.6.1</td></tr>
+              <tr><td>Prepare phase, Set phase</td><td>The two passes over a render pass’s resources: Prepare issues the transitions before the pass; Set binds and asserts that no transition is still needed. Its Track calls can still record a UAV barrier, which fusion usually drops (2.A).</td><td>§2.7.1</td></tr>
+              <tr><td><code>Prepare*Usage</code>, <code>Track*Usage</code></td><td>Command-list helpers per binding kind. Track collects fence values, calls End, stamps the resource.</td><td>§2.7.2, 2.B</td></tr>
+              <tr><td>pending list</td><td><code>m_PendingBarrierHeap[256]</code>: barriers waiting in the command list for the next draw, dispatch, copy, clear, resolve or end.</td><td>§2.9.1</td></tr>
+              <tr><td>fusion</td><td>The four rewrite rules applied to the pending list when <code>r_D3D12BatchResourceBarriers</code> is 2.</td><td>§2.9.2</td></tr>
+              <tr><td>early barriers</td><td>Explicit split barriers begun ahead of use, behind <code>r_D3D12EarlyResourceBarriers</code>, off by default.</td><td>§2.5.1, §2.8.2</td></tr>
+              <tr><td>emulated device context</td><td><code>CCryDX12DeviceContext</code>: the Direct3D 11-style front end built on top of the DX12 classes.</td><td>§2.5</td></tr>
+              <tr><td>concurrent writable</td><td>A resource whose UAV uses may overlap, so it gets no UAV barrier. Needs <code>r_D3D12AsynchronousCompute</code>.</td><td>§2.5.1, 2.A</td></tr>
+              <tr><td>deferred initial data</td><td>Upload data kept in <code>m_InitialData</code> until the first use, when <code>InitDeferred</code> records the copy.</td><td>§2.8.3</td></tr>
+              <tr><td>reusable resource, recycle heap</td><td>A resource created with <code>D3D11_RESOURCE_MISC_HIFREQ_HEAP</code>; when it dies its memory goes to a hash map for the next request with the same description.</td><td>§2.12</td></tr>
+              <tr><td>fence ledger</td><td><code>m_FenceValues[3][3]</code>: per resource, the last list on each queue that read, wrote, or did either.</td><td>2.B</td></tr>
+              <tr><td>verification</td><td><code>DX12_BARRIER_VERIFICATION</code>: the repair branches that turn a mismatched Begin/End into correct barriers.</td><td>§2.7.3, 2.A</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Thuật ngữ</th><th>Nghĩa</th><th>Xem</th></tr></thead>
+            <tbody>
+              <tr><td>bản ghi trạng thái</td><td>Các trường của <code>NCryDX12::CResource</code> cho biết tài nguyên đang ở trạng thái nào: <code>m_eCurrentState</code>, <code>m_eAnnouncedState</code>, <code>m_SubresourceStates</code>.</td><td>§2.6.1</td></tr>
+              <tr><td>trạng thái được báo trước</td><td><code>m_eAnnouncedState</code>: đích của một split barrier mà nửa đầu đã được ghi. <code>-1</code> nghĩa là không có.</td><td>§2.6.1, §2.8.1</td></tr>
+              <tr><td>giá trị canh gác <code>-1</code></td><td><code>(D3D12_RESOURCE_STATES)-1</code>, mọi bit đều bật. Trong <code>m_eCurrentState</code> nó nghĩa là “chế độ subresource”; trong <code>m_eAnnouncedState</code>, “chưa báo trước gì”.</td><td>§2.6.1</td></tr>
+              <tr><td>quy tắc nới lỏng</td><td><code>IsIncompatibleState</code>: một trạng thái là đủ tốt nếu nó chứa mọi bit được yêu cầu và chỉ là <code>COMMON</code> khi <code>COMMON</code> được yêu cầu.</td><td>§2.6.2</td></tr>
+              <tr><td>chế độ subresource</td><td>Tài nguyên giữ một trạng thái cho mỗi subresource, vào chế độ khi một view chỉ phủ một phần được chuyển trạng thái, rời chế độ ở lần chuyển toàn bộ tài nguyên kế tiếp.</td><td>§2.10</td></tr>
+              <tr><td>off card</td><td>Tài nguyên trên heap upload hoặc readback. Các hàm barrier cho toàn bộ tài nguyên không ghi gì cho nó.</td><td>§2.6.1</td></tr>
+              <tr><td>pha Prepare, pha Set</td><td>Hai lượt đi qua tài nguyên của một render pass: Prepare phát các lần chuyển trạng thái trước pass; Set bind và assert rằng không còn lần chuyển nào cần nữa. Các lời gọi Track của nó vẫn có thể ghi một UAV barrier, thường bị hợp nhất bỏ đi (2.A).</td><td>§2.7.1</td></tr>
+              <tr><td><code>Prepare*Usage</code>, <code>Track*Usage</code></td><td>Các hàm trợ giúp của command list cho từng loại bind. Track gom giá trị fence, gọi End, đóng dấu tài nguyên.</td><td>§2.7.2, 2.B</td></tr>
+              <tr><td>danh sách đang chờ</td><td><code>m_PendingBarrierHeap[256]</code>: các barrier nằm chờ trong command list cho tới lệnh vẽ, dispatch, sao chép, clear, resolve hoặc kết thúc kế tiếp.</td><td>§2.9.1</td></tr>
+              <tr><td>hợp nhất (fusion)</td><td>Bốn quy tắc viết lại áp lên danh sách đang chờ khi <code>r_D3D12BatchResourceBarriers</code> bằng 2.</td><td>§2.9.2</td></tr>
+              <tr><td>barrier sớm</td><td>Split barrier tường minh bắt đầu trước lúc dùng, sau công tắc <code>r_D3D12EarlyResourceBarriers</code>, mặc định tắt.</td><td>§2.5.1, §2.8.2</td></tr>
+              <tr><td>device context giả lập</td><td><code>CCryDX12DeviceContext</code>: mặt tiền kiểu Direct3D 11 dựng trên các lớp DX12.</td><td>§2.5</td></tr>
+              <tr><td>ghi đồng thời được</td><td>Tài nguyên mà các lần dùng UAV được phép chồng lên nhau, nên không nhận UAV barrier. Cần <code>r_D3D12AsynchronousCompute</code>.</td><td>§2.5.1, 2.A</td></tr>
+              <tr><td>dữ liệu ban đầu hoãn lại</td><td>Dữ liệu upload giữ trong <code>m_InitialData</code> cho tới lần dùng đầu tiên, khi <code>InitDeferred</code> ghi lệnh sao chép.</td><td>§2.8.3</td></tr>
+              <tr><td>tài nguyên tái sử dụng được, recycle heap</td><td>Tài nguyên tạo với <code>D3D11_RESOURCE_MISC_HIFREQ_HEAP</code>; khi nó chết, vùng nhớ đi vào một bảng băm chờ yêu cầu kế tiếp có cùng mô tả.</td><td>§2.12</td></tr>
+              <tr><td>sổ cái fence</td><td><code>m_FenceValues[3][3]</code>: cho mỗi tài nguyên, list cuối cùng trên mỗi hàng đợi đã đọc, đã ghi, hoặc đã làm một trong hai.</td><td>2.B</td></tr>
+              <tr><td>kiểm tra (verification)</td><td><code>DX12_BARRIER_VERIFICATION</code>: các nhánh sửa biến một cặp Begin/End lệch nhau thành barrier đúng.</td><td>§2.7.3, 2.A</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div>
+
+      <h2 id="c-toolbox"><span class="sec-num">2.C.3</span><span data-lang="en" class="lang-active ja-fallback">Toolbox</span><span data-lang="vi">Hộp đồ nghề</span></h2>
+
+      <h3 id="c-bits"><span class="sec-num">2.C.3.1</span><span data-lang="en" class="lang-active ja-fallback">Enums as bit sets, and counting trailing zeros</span><span data-lang="vi">Enum dùng như tập bit, và đếm số 0 ở cuối</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>D3D12_RESOURCE_STATES</code> is an enum whose values are mostly single bits (<code>COMMON</code> is 0, <code>GENERIC_READ</code> a combination), so a state set is just an integer and set operations are bit operations: <code>a | b</code> is the union, <code>(a &amp; b) == b</code> means “a contains b”. That is the heart of the relaxed rule, which adds one test for <code>COMMON</code> (<code>DX12/API/DX12Resource.cpp:16</code>).</p>
+        <p>To walk over the bits that are set, <code>SelectQueueForTransitionBarrier</code> uses <code>countTrailingZeros32</code>, the number of zero bits below the lowest set bit. On Windows it is <code>_BitScanForward</code>, with 32 for an input of 0 (<code>CryCommon/CryCore/BitFiddling.h:66-73</code>); with GCC or Clang it is <code>__builtin_ctz</code>, guarded for 0 (<code>:55</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>D3D12_RESOURCE_STATES</code> là một enum mà phần lớn giá trị là một bit đơn (<code>COMMON</code> bằng 0, <code>GENERIC_READ</code> là một tổ hợp), nên một tập trạng thái chỉ là một số nguyên và các phép toán tập hợp là phép toán bit: <code>a | b</code> là hợp, <code>(a &amp; b) == b</code> nghĩa là “a chứa b”. Đó là cốt lõi của quy tắc nới lỏng, vốn thêm một phép thử cho <code>COMMON</code> (<code>DX12/API/DX12Resource.cpp:16</code>).</p>
+        <p>Để duyệt qua các bit đang bật, <code>SelectQueueForTransitionBarrier</code> dùng <code>countTrailingZeros32</code>, số bit 0 nằm dưới bit bật thấp nhất. Trên Windows nó là <code>_BitScanForward</code>, trả 32 khi đầu vào là 0 (<code>CryCommon/CryCore/BitFiddling.h:66-73</code>); với GCC hoặc Clang nó là <code>__builtin_ctz</code>, có canh trường hợp 0 (<code>:55</code>).</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>uint32 stateOffset = 0;
+while (mergedState)
+{
+    // Move the cursor after the set bit
+    uint32 z = countTrailingZeros32(uint32(mergedState));
+
+    stateOffset = stateOffset + z;
+
+    if (!desiredTable[stateOffset])
+    {
+        // ...
+    }
+
+    mergedState = D3D12_RESOURCE_STATES(mergedState &gt;&gt; (z + 1));
+    stateOffset = stateOffset + 1;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>uint32 stateOffset = 0;
+while (mergedState)
+{
+    // Dời con trỏ qua bit đang bật
+    uint32 z = countTrailingZeros32(uint32(mergedState));
+
+    stateOffset = stateOffset + z;
+
+    if (!desiredTable[stateOffset])
+    {
+        // ...
+    }
+
+    mergedState = D3D12_RESOURCE_STATES(mergedState &gt;&gt; (z + 1));
+    stateOffset = stateOffset + 1;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.C.1: Visiting each set bit once (<code>DX12/API/DX12Resource.cpp:603-623</code>)</span><span data-lang="vi">Listing 2.C.1: Ghé mỗi bit đang bật đúng một lần (<code>DX12/API/DX12Resource.cpp:603-623</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: <code>COPY_DEST | COPY_SOURCE</code> on the copy queue</p>
+          <p><code>mergedState = 0x400 | 0x800 = 0xC00</code>. Round 1: <code>z = 10</code>, offset 10; the copy row of the table is <code>true</code> at 10 (<code>:586</code>). Shift by 11: <code>0xC00 &gt;&gt; 11 = 1</code>; offset 11. Round 2: <code>z = 0</code>, offset 11, <code>true</code>. Shift by 1: 0, the loop ends, and the copy queue is chosen. Two rounds for two bits, whatever their positions. Edge case: <code>mergedState = 0</code> (<code>COMMON</code> everywhere) skips the loop and returns the desired queue, which is right, since every queue may use <code>COMMON</code>.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: <code>COPY_DEST | COPY_SOURCE</code> trên hàng đợi copy</p>
+          <p><code>mergedState = 0x400 | 0x800 = 0xC00</code>. Vòng 1: <code>z = 10</code>, vị trí 10; hàng copy của bảng là <code>true</code> ở 10 (<code>:586</code>). Dịch 11: <code>0xC00 &gt;&gt; 11 = 1</code>; vị trí 11. Vòng 2: <code>z = 0</code>, vị trí 11, <code>true</code>. Dịch 1: còn 0, vòng lặp kết thúc, và hàng đợi copy được chọn. Hai vòng cho hai bit, bất kể vị trí của chúng. Trường hợp biên: <code>mergedState = 0</code> (<code>COMMON</code> ở mọi nơi) bỏ qua vòng lặp và trả về hàng đợi mong muốn, và điều đó đúng, vì mọi hàng đợi đều dùng được <code>COMMON</code>.</p>
+        </div>
+      </div>
+
+      <h3 id="c-sentinel"><span class="sec-num">2.C.3.2</span><span data-lang="en" class="lang-active ja-fallback">A sentinel inside an enum</span><span data-lang="vi">Giá trị canh gác bên trong một enum</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>(D3D12_RESOURCE_STATES)-1</code> converts the integer −1 to the enum’s type; the enum’s underlying type is 32 bits wide, so the value is <code>0xFFFFFFFF</code>, which is not a real state because no valid combination sets every bit. CRYENGINE uses it twice, and the meaning depends on the field: <code>HasSubresourceTransitionBarriers</code> is simply <code>m_eCurrentState == D3D12_RESOURCE_STATES(-1)</code> (<code>DX12/API/DX12Resource.hpp:241-244</code>). One field, two jobs: it saves a <code>bool</code>, and makes it impossible for the flag and the state to disagree, at the price of every reader having to test for the sentinel first. §2.12.2 shows a reader, the destructor, that does not.</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>(D3D12_RESOURCE_STATES)-1</code> chuyển số nguyên −1 sang kiểu của enum; kiểu nền của enum rộng 32 bit, nên giá trị là <code>0xFFFFFFFF</code>, không phải một trạng thái thật vì không tổ hợp hợp lệ nào bật mọi bit. CRYENGINE dùng nó hai lần, và nghĩa của nó phụ thuộc vào trường: <code>HasSubresourceTransitionBarriers</code> chỉ đơn giản là <code>m_eCurrentState == D3D12_RESOURCE_STATES(-1)</code> (<code>DX12/API/DX12Resource.hpp:241-244</code>). Một trường, hai việc: nó tiết kiệm một <code>bool</code>, và làm cho cờ và trạng thái không thể mâu thuẫn nhau, với cái giá là mọi bên đọc phải kiểm tra giá trị canh gác trước. §2.12.2 chỉ ra một bên đọc, hàm hủy, không làm điều đó.</p>
+      </div>
+
+      <h3 id="c-union"><span class="sec-num">2.C.3.3</span><span data-lang="en" class="lang-active ja-fallback">A union, and reading the wrong member</span><span data-lang="vi">Một union, và việc đọc nhầm thành viên</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>D3D12_RESOURCE_BARRIER</code> is a <code>Type</code>, a <code>Flags</code> and a union of three structs, one per barrier kind: <code>Transition</code> (resource pointer, subresource, two states), <code>Aliasing</code> (two pointers) and <code>UAV</code> (one pointer). On a 64-bit build that is, by the usual layout rules, 4 + 4 bytes and a union of 24 (the transition struct, 20 bytes padded to pointer alignment): 32 bytes, the figure used in §2.9.1. That size comes from the public header, not from this tree.</p>
+        <p>The fusion code tests UAV barriers with the transition member’s names (<code>DX12/API/DX12CommandList.cpp:292-294</code>). It works because <code>UAV.pResource</code> and <code>Transition.pResource</code> are both the first member of their struct, so they occupy the same bytes; and <code>Transition.Subresource</code> reads bytes the UAV struct does not use, which are zero because every UAV barrier in the backend is built from <code>D3D12_RESOURCE_BARRIER barrierDesc = {}</code> (<code>DX12/API/DX12Resource.cpp:478</code>, <code>:834</code>). Standard C++ allows the first read, because the two structs share a common initial sequence (the pointer); the second, a member outside that sequence, is formally undefined, and the code relies on the layout just described. If you copy this trick, the zero-initialisation is the part you must not lose.</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>D3D12_RESOURCE_BARRIER</code> gồm một <code>Type</code>, một <code>Flags</code> và một union của ba struct, mỗi struct cho một loại barrier: <code>Transition</code> (con trỏ tài nguyên, subresource, hai trạng thái), <code>Aliasing</code> (hai con trỏ) và <code>UAV</code> (một con trỏ). Trên bản build 64 bit, theo quy tắc bố trí thông thường, đó là 4 + 4 byte và một union 24 byte (struct transition 20 byte, đệm cho khớp căn lề con trỏ): 32 byte, con số dùng ở §2.9.1. Kích thước đó đến từ header công khai, không từ cây mã này.</p>
+        <p>Mã hợp nhất kiểm tra UAV barrier bằng tên của thành viên transition (<code>DX12/API/DX12CommandList.cpp:292-294</code>). Nó chạy được vì <code>UAV.pResource</code> và <code>Transition.pResource</code> đều là thành viên đầu tiên của struct của mình, nên chiếm cùng các byte; còn <code>Transition.Subresource</code> đọc những byte mà struct UAV không dùng, và chúng bằng 0 vì mọi UAV barrier trong backend đều được dựng từ <code>D3D12_RESOURCE_BARRIER barrierDesc = {}</code> (<code>DX12/API/DX12Resource.cpp:478</code>, <code>:834</code>). C++ chuẩn cho phép lần đọc thứ nhất, vì hai struct có chung một dãy thành viên đầu (con trỏ); lần đọc thứ hai, một thành viên nằm ngoài dãy đó, về hình thức là hành vi không xác định, và mã dựa vào cách bố trí vừa mô tả. Nếu bạn chép mẹo này, việc khởi tạo về 0 là phần bạn không được đánh mất.</p>
+      </div>
+
+      <h3 id="c-cas"><span class="sec-num">2.C.3.4</span><span data-lang="en" class="lang-active ja-fallback">An atomic maximum</span><span data-lang="vi">Phép lấy max nguyên tử</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>std::atomic</code> has <code>fetch_add</code> but no <code>fetch_max</code> before C++26, so the ledger of appendix 2.B builds one from <code>compare_exchange_weak</code>:</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>std::atomic</code> có <code>fetch_add</code> nhưng không có <code>fetch_max</code> trước C++26, nên sổ cái ở phụ lục 2.B tự dựng một phép như vậy từ <code>compare_exchange_weak</code>:</p>
+      </div>
+      <figure>
+<pre><code>typedef std::atomic&lt;UINT64&gt; FVAL64;
+// ...
+ILINE UINT64 MaxFenceValue(FVAL64&amp; a, const UINT64&amp; b)
+{
+    UINT64 utilizedValue = b;
+    UINT64 previousValue = a;
+    while (previousValue &lt; utilizedValue &amp;&amp;
+           !a.compare_exchange_weak(previousValue, utilizedValue))
+        ;
+
+    return previousValue;
+}</code></pre>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.C.2: Raise an atomic to at least <code>b</code> (<code>DX12/API/DX12CommandListFence.hpp:48-60</code>)</span><span data-lang="vi">Listing 2.C.2: Nâng một biến nguyên tử lên ít nhất là <code>b</code> (<code>DX12/API/DX12CommandListFence.hpp:48-60</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: two threads stamp the same cell</p>
+          <p>The cell holds 7. Thread A wants 10, thread B wants 9, and both read 7. A’s exchange succeeds first: the cell is 10. B’s exchange fails, because the cell is no longer 7, and <code>compare_exchange_weak</code> writes the current value 10 into B’s <code>previousValue</code>. The loop test <code>10 &lt; 9</code> is false, so B stops without writing. The cell ends at 10 whichever thread wins. Edge case: if the cell already holds a larger value, the loop body never runs and nothing is written at all. The <code>_weak</code> form may fail spuriously; the loop simply tries again.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: hai luồng cùng đóng dấu một ô</p>
+          <p>Ô đang giữ 7. Luồng A muốn 10, luồng B muốn 9, và cả hai đều đọc được 7. Lệnh exchange của A thành công trước: ô thành 10. Lệnh exchange của B thất bại, vì ô không còn là 7, và <code>compare_exchange_weak</code> ghi giá trị hiện tại 10 vào <code>previousValue</code> của B. Điều kiện vòng lặp <code>10 &lt; 9</code> sai, nên B dừng mà không ghi gì. Ô kết thúc ở 10 bất kể luồng nào thắng. Trường hợp biên: nếu ô đã giữ một giá trị lớn hơn, thân vòng lặp không bao giờ chạy và không có gì được ghi cả. Dạng <code>_weak</code> có thể thất bại giả; vòng lặp chỉ việc thử lại.</p>
+        </div>
+      </div>
+
+      <h3 id="c-templates"><span class="sec-num">2.C.3.5</span><span data-lang="en" class="lang-active ja-fallback">Templates that remove a branch</span><span data-lang="vi">Template dùng để loại bỏ một nhánh</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three template tricks appear in the code of this chapter:</p>
+        <ul>
+          <li><strong>A type parameter where a base class would do.</strong> <code>TrackResourceUsage</code> and its helpers are <code>template&lt;class T&gt;</code> (<code>DX12/API/DX12CommandList.hpp:499-505</code>), although the callers I read all pass a <code>CResource</code>. The effect is that each helper is generated, and can be inlined, at the call site.</li>
+          <li><strong>A <code>bool</code> template parameter.</strong> <code>IsConcurrentWritable&lt;bool bCheckCVar = true&gt;</code> (<code>DX12/API/DX12Resource.hpp:208-212</code>) folds “also look at the cvar” into the type, so the version without the check contains no test at all.</li>
+          <li><strong>Tag dispatch.</strong> <code>WaitForUnused&lt;bool bBlockCPU&gt;</code> builds a <code>std::integral_constant&lt;bool, bBlockCPU&gt;</code> and passes it to one of two overloads of <code>WaitForUnusedImpl</code>, one waiting on the GPU, one on the CPU (<code>DX12/API/DX12Resource.hpp:360-375</code>). The choice is made by overload resolution at compile time.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Có ba mẹo template xuất hiện trong mã của chương này:</p>
+        <ul>
+          <li><strong>Một tham số kiểu ở chỗ một lớp cơ sở cũng đủ.</strong> <code>TrackResourceUsage</code> và các hàm trợ giúp của nó là <code>template&lt;class T&gt;</code> (<code>DX12/API/DX12CommandList.hpp:499-505</code>), dù mọi bên gọi mà tôi đã đọc đều truyền một <code>CResource</code>. Hệ quả là mỗi hàm trợ giúp được sinh ra, và có thể được inline, ngay tại chỗ gọi.</li>
+          <li><strong>Một tham số template kiểu <code>bool</code>.</strong> <code>IsConcurrentWritable&lt;bool bCheckCVar = true&gt;</code> (<code>DX12/API/DX12Resource.hpp:208-212</code>) gấp điều kiện “xem cả cvar” vào trong kiểu, nên phiên bản không kiểm tra hoàn toàn không chứa phép thử nào.</li>
+          <li><strong>Tag dispatch.</strong> <code>WaitForUnused&lt;bool bBlockCPU&gt;</code> dựng một <code>std::integral_constant&lt;bool, bBlockCPU&gt;</code> và truyền nó cho một trong hai bản nạp chồng của <code>WaitForUnusedImpl</code>, một bản chờ trên GPU, một bản chờ trên CPU (<code>DX12/API/DX12Resource.hpp:360-375</code>). Lựa chọn được thực hiện bằng phân giải nạp chồng lúc biên dịch.</li>
+        </ul>
+      </div>
+
+      <h3 id="c-switches"><span class="sec-num">2.C.3.6</span><span data-lang="en" class="lang-active ja-fallback">Preprocessor switches</span><span data-lang="vi">Công tắc tiền xử lý</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Much of what §2.12.3 lists as “never run” is decided before the compiler sees the code. Four patterns appear:</p>
+        <ul>
+          <li><strong>A mode value compared in <code>#if</code>.</strong> <code>DX12_BARRIER_MODE</code> is <code>DX12_BARRIER_SPLIT</code> (<code>DX12/API/DX12Resource.cpp:10</code>); blocks under <code>#if (DX12_BARRIER_MODE == DX12_BARRIER_EARLY)</code> vanish.</li>
+          <li><strong>A defined-or-not switch.</strong> <code>DX12_BARRIER_VERIFICATION</code> (<code>:12</code>) is tested with <code>#if defined(…)</code>; <code>DX12_IN_ORDER_SUBMISSION</code> is never defined, so <code>#ifdef</code> picks the other branch (2.B.3).</li>
+          <li><strong>A constant in a normal <code>if</code>.</strong> <code>DX12_BARRIER_FUSION</code> is <code>true</code> (<code>DX12/API/DX12CommandList.hpp:28</code>) and is tested with an ordinary <code>if</code> together with the cvar (<code>DX12/API/DX12CommandList.cpp:278</code>), so the code is compiled and checked even when the constant is changed to <code>false</code>.</li>
+          <li><strong>A macro that expands to nothing.</strong> <code>DX12_BARRIER_ERROR(...)</code> is empty unless an <code>#if 0</code> is flipped (<code>DX12/API/DX12Resource.cpp:41-45</code>), so its arguments, including <code>StateToString</code> calls, are never evaluated.</li>
+        </ul>
+        <p>When you read engine code, find these switches first. Grepping a function name tells you who mentions it; only the preprocessor tells you who runs it.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Phần lớn những gì §2.12.3 liệt kê là “không bao giờ chạy” đã được quyết định trước khi trình biên dịch nhìn thấy mã. Có bốn mẫu:</p>
+        <ul>
+          <li><strong>Một giá trị chế độ được so sánh trong <code>#if</code>.</strong> <code>DX12_BARRIER_MODE</code> là <code>DX12_BARRIER_SPLIT</code> (<code>DX12/API/DX12Resource.cpp:10</code>); các khối dưới <code>#if (DX12_BARRIER_MODE == DX12_BARRIER_EARLY)</code> biến mất.</li>
+          <li><strong>Một công tắc có-định-nghĩa-hay-không.</strong> <code>DX12_BARRIER_VERIFICATION</code> (<code>:12</code>) được kiểm tra bằng <code>#if defined(…)</code>; <code>DX12_IN_ORDER_SUBMISSION</code> không bao giờ được định nghĩa, nên <code>#ifdef</code> chọn nhánh còn lại (2.B.3).</li>
+          <li><strong>Một hằng số trong một <code>if</code> thường.</strong> <code>DX12_BARRIER_FUSION</code> là <code>true</code> (<code>DX12/API/DX12CommandList.hpp:28</code>) và được kiểm tra bằng một <code>if</code> bình thường cùng với cvar (<code>DX12/API/DX12CommandList.cpp:278</code>), nên mã vẫn được biên dịch và kiểm tra kể cả khi hằng số bị đổi thành <code>false</code>.</li>
+          <li><strong>Một macro bung ra thành rỗng.</strong> <code>DX12_BARRIER_ERROR(...)</code> rỗng trừ khi một <code>#if 0</code> bị lật (<code>DX12/API/DX12Resource.cpp:41-45</code>), nên các đối số của nó, kể cả các lời gọi <code>StateToString</code>, không bao giờ được tính.</li>
+        </ul>
+        <p>Khi đọc mã engine, hãy tìm các công tắc này trước tiên. Grep tên một hàm cho bạn biết ai nhắc tới nó; chỉ có bộ tiền xử lý cho bạn biết ai chạy nó.</p>
+      </div>

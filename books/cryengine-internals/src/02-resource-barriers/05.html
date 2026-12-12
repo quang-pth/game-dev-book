@@ -1,0 +1,103 @@
+      <h3 id="recycle-question"><span class="sec-num">2.12.2</span><span data-lang="en" class="lang-active ja-fallback">Two open questions about reuse</span><span data-lang="vi">Hai câu hỏi mở về việc tái sử dụng</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The destructor makes reuse safe if the next owner asks for the same creation state as the last one. Does it always?</p>
+        <p><strong>The key does not contain the state.</strong> <code>CDevice::CreateOrReuseCommittedResource</code> hashes the heap flags, the heap properties and the resource description, and if the recycle heap has an object under that hash it returns it at once; the <code>InitialResourceState</code> argument is only used when a new resource has to be created (<code>DX12/API/DX12Device.cpp:944-997</code>). The new owner’s <code>Init</code> then writes the state it asked for into its record (<code>DX12/API/DX12Resource.cpp:242</code>). The real state of the recycled object is whatever the previous owner’s destructor restored. If the two differ, the record is wrong from the first barrier on.</p>
+        <p>Can they differ? For a buffer on the default heap without initial data, the creation state comes from the bind flags (<code>DX12/Resource/Misc/CCryDX12Buffer.cpp:107-121</code>; the heap type and initial data override it, <code>:125-128</code>, <code>:164</code>), but the description only keeps the flags for UAV, render target, depth and “deny shader resource”, and the width is rounded up to 256 bytes (<code>:79</code>). So, on paper, a 1,000-byte vertex buffer (created in <code>VERTEX_AND_CONSTANT_BUFFER</code>) and a 1,024-byte index buffer (created in <code>INDEX_BUFFER</code>), both reusable, both on the default heap and both without the shader-resource bind flag, have identical descriptions: <code>Buffer(1024)</code> with <code>DENY_SHADER_RESOURCE</code>. Two things stop me from calling this a crack. <code>ReleaseLater</code> builds its key from what the object reports (<code>GetHeapProperties</code>, <code>GetDesc</code>, <code>DX12Device.cpp:1214</code>) while the allocator uses what the caller requested, and I cannot show from source alone that the two blobs hash the same for a given buffer; and I did not find such a pair of buffers in the stock game. So it stays an open question.</p>
+        <p><strong>The destructor does not check subresource mode.</strong> It uses <code>m_eCurrentState</code> as <code>StateBefore</code> (<code>DX12Resource.cpp:157-168</code>). In subresource mode that member holds the sentinel <code>0xFFFFFFFF</code>, which is not a state. A reusable texture that dies in subresource mode would record an invalid barrier. Whether any reusable texture is ever destroyed while in that mode, I could not determine.</p>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>If you pool GPU memory, put the state in the pool key, or give the pooled object a fixed state that every owner must return it in and every new owner must assume. Then check it: a debug-only assertion in the allocator that the requested state equals the restored state costs nothing in shipping builds and would catch the mismatch of the first question above the first time it happens.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Hàm hủy làm việc tái sử dụng an toàn nếu chủ kế tiếp yêu cầu cùng trạng thái lúc tạo như chủ trước. Có phải lúc nào cũng vậy?</p>
+        <p><strong>Khóa không chứa trạng thái.</strong> <code>CDevice::CreateOrReuseCommittedResource</code> băm cờ heap, thuộc tính heap và mô tả tài nguyên, và nếu recycle heap có một đối tượng dưới giá trị băm đó thì trả về ngay; đối số <code>InitialResourceState</code> chỉ được dùng khi phải tạo tài nguyên mới (<code>DX12/API/DX12Device.cpp:944-997</code>). Sau đó <code>Init</code> của chủ mới ghi trạng thái nó yêu cầu vào bản ghi (<code>DX12/API/DX12Resource.cpp:242</code>). Trạng thái thật của đối tượng được tái sử dụng là bất cứ thứ gì hàm hủy của chủ trước đã khôi phục. Nếu hai thứ đó khác nhau, bản ghi sai ngay từ barrier đầu tiên.</p>
+        <p>Chúng có thể khác nhau không? Với một buffer trên heap mặc định và không có dữ liệu ban đầu, trạng thái lúc tạo lấy từ các cờ bind (<code>DX12/Resource/Misc/CCryDX12Buffer.cpp:107-121</code>; loại heap và dữ liệu ban đầu ghi đè lên nó, <code>:125-128</code>, <code>:164</code>), nhưng mô tả chỉ giữ các cờ cho UAV, render target, depth và “cấm shader resource”, và chiều rộng được làm tròn lên bội của 256 byte (<code>:79</code>). Vậy trên giấy, một vertex buffer 1.000 byte (tạo ở <code>VERTEX_AND_CONSTANT_BUFFER</code>) và một index buffer 1.024 byte (tạo ở <code>INDEX_BUFFER</code>), cả hai tái sử dụng được, cả hai trên heap mặc định và cả hai không có cờ bind shader resource, có mô tả giống hệt nhau: <code>Buffer(1024)</code> với <code>DENY_SHADER_RESOURCE</code>. Có hai điều ngăn tôi gọi đây là vết nứt. <code>ReleaseLater</code> dựng khóa từ những gì đối tượng tự báo cáo (<code>GetHeapProperties</code>, <code>GetDesc</code>, <code>DX12Device.cpp:1214</code>) trong khi bộ cấp phát dùng những gì bên gọi yêu cầu, và chỉ từ mã nguồn tôi không chứng minh được hai khối dữ liệu đó cho cùng giá trị băm với một buffer cụ thể; và tôi không tìm thấy cặp buffer như vậy trong game gốc. Vì thế nó vẫn là câu hỏi mở.</p>
+        <p><strong>Hàm hủy không kiểm tra chế độ subresource.</strong> Nó dùng <code>m_eCurrentState</code> làm <code>StateBefore</code> (<code>DX12Resource.cpp:157-168</code>). Ở chế độ subresource, thành viên đó giữ giá trị canh gác <code>0xFFFFFFFF</code>, không phải một trạng thái. Một texture tái sử dụng được mà chết khi đang ở chế độ subresource sẽ ghi một barrier không hợp lệ. Có texture tái sử dụng được nào bị hủy khi đang ở chế độ đó không, tôi không xác định được.</p>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Nếu bạn gom bộ nhớ GPU thành bể (pool), hãy đưa trạng thái vào khóa của bể, hoặc cho đối tượng trong bể một trạng thái cố định mà mọi chủ phải trả về và mọi chủ mới phải giả định. Rồi kiểm tra nó: một assert chỉ có trong bản debug ở bộ cấp phát, so trạng thái được yêu cầu với trạng thái đã khôi phục, không tốn gì trong bản phát hành và sẽ bắt được sự lệch ở câu hỏi đầu tiên ngay lần đầu nó xảy ra.</p>
+        </div>
+      </div>
+
+      <h3 id="never-run"><span class="sec-num">2.12.3</span><span data-lang="en" class="lang-active ja-fallback">Compiled in, never run</span><span data-lang="vi">Có biên dịch, không bao giờ chạy</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A barrier system collects options over the years. Here is what this one carries that a stock build never executes, with the evidence. Each “no caller” claim comes from a grep of the whole <code>Code/CryEngine</code> tree.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Code</th><th>Why it never runs</th><th>Evidence</th></tr></thead>
+            <tbody>
+              <tr><td>Implicit promotion branches in Begin, End and <code>TransitionBarrierStatic</code></td><td><code>IsPromotableState</code> is <code>false</code></td><td><code>DX12/API/DX12Resource.cpp:23-24</code>; uses <code>:444</code>, <code>:794</code>, <code>:903</code></td></tr>
+              <tr><td>EARLY and LATE barrier modes</td><td><code>DX12_BARRIER_MODE</code> is SPLIT; the <code>#if</code> blocks are preprocessed out</td><td><code>:10</code>, <code>:734-736</code>, <code>:764-766</code>, <code>:869-875</code></td></tr>
+              <tr><td><code>DecayTransitionBarrier</code></td><td>no caller; only its declaration</td><td><code>:711-724</code>, <code>DX12Resource.hpp:230</code></td></tr>
+              <tr><td>UAV barrier in End</td><td>under <code>#if 0</code></td><td><code>:954-965</code></td></tr>
+              <tr><td>Barrier error messages</td><td><code>DX12_BARRIER_ERROR</code> is empty</td><td><code>:41-45</code></td></tr>
+              <tr><td>Barrier logging</td><td><code>DX12_BARRIER_ANALYZER</code> is <code>false</code></td><td><code>DX12/API/DX12Base.hpp:46</code></td></tr>
+              <tr><td>Compute queue as copy queue in <code>CopySubresourcesRegion1</code> and <code>CopyResource1</code></td><td>needs <code>!bGfx &amp;&amp; !bCpy</code>, impossible (<code>UpdateSubresource1</code> does use it, §2.11.2)</td><td><code>DX12/Device/CCryDX12DeviceContext.cpp:2349-2351</code>, <code>:2545-2547</code></td></tr>
+              <tr><td>Explicit early split barriers</td><td>returns at once while <code>r_D3D12EarlyResourceBarriers</code> is 0, its default</td><td><code>DeviceCommandListCommon_D3D12.cpp:421-422</code></td></tr>
+              <tr><td>Aliasing barriers</td><td>never created; only forwarded by a redirection layer</td><td><code>DX12/API/Redirections/D3D12GraphicsCommandList.inl:431</code></td></tr>
+            </tbody>
+          </table>
+          <figcaption class="figure-caption">Table 2.3: Barrier code that a stock build compiles but does not run.</figcaption>
+        </figure>
+        <p>One branch I first expected on this list is not on it. The concurrent copy of §2.11.4 looks unused until you grep for the copy flag instead of the marker: <code>ResolvePass</code> uses it.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một hệ thống barrier tích lũy tùy chọn qua nhiều năm. Đây là những gì hệ thống này mang theo mà bản build gốc không bao giờ thực thi, kèm bằng chứng. Mỗi khẳng định “không có bên gọi” đến từ một lần grep toàn bộ cây <code>Code/CryEngine</code>.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Mã</th><th>Vì sao không bao giờ chạy</th><th>Bằng chứng</th></tr></thead>
+            <tbody>
+              <tr><td>Các nhánh thăng trạng thái ngầm trong Begin, End và <code>TransitionBarrierStatic</code></td><td><code>IsPromotableState</code> là <code>false</code></td><td><code>DX12/API/DX12Resource.cpp:23-24</code>; dùng ở <code>:444</code>, <code>:794</code>, <code>:903</code></td></tr>
+              <tr><td>Chế độ barrier EARLY và LATE</td><td><code>DX12_BARRIER_MODE</code> là SPLIT; các khối <code>#if</code> bị tiền xử lý loại bỏ</td><td><code>:10</code>, <code>:734-736</code>, <code>:764-766</code>, <code>:869-875</code></td></tr>
+              <tr><td><code>DecayTransitionBarrier</code></td><td>không có bên gọi; chỉ có khai báo</td><td><code>:711-724</code>, <code>DX12Resource.hpp:230</code></td></tr>
+              <tr><td>UAV barrier trong End</td><td>nằm trong <code>#if 0</code></td><td><code>:954-965</code></td></tr>
+              <tr><td>Thông báo lỗi barrier</td><td><code>DX12_BARRIER_ERROR</code> rỗng</td><td><code>:41-45</code></td></tr>
+              <tr><td>Ghi log barrier</td><td><code>DX12_BARRIER_ANALYZER</code> là <code>false</code></td><td><code>DX12/API/DX12Base.hpp:46</code></td></tr>
+              <tr><td>Hàng đợi compute làm hàng đợi sao chép trong <code>CopySubresourcesRegion1</code> và <code>CopyResource1</code></td><td>cần <code>!bGfx &amp;&amp; !bCpy</code>, bất khả (<code>UpdateSubresource1</code> thì có dùng, §2.11.2)</td><td><code>DX12/Device/CCryDX12DeviceContext.cpp:2349-2351</code>, <code>:2545-2547</code></td></tr>
+              <tr><td>Split barrier sớm tường minh</td><td>trả về ngay khi <code>r_D3D12EarlyResourceBarriers</code> bằng 0, giá trị mặc định</td><td><code>DeviceCommandListCommon_D3D12.cpp:421-422</code></td></tr>
+              <tr><td>Aliasing barrier</td><td>không bao giờ được tạo; chỉ được một lớp chuyển hướng chuyển tiếp</td><td><code>DX12/API/Redirections/D3D12GraphicsCommandList.inl:431</code></td></tr>
+            </tbody>
+          </table>
+          <figcaption class="figure-caption">Bảng 2.3: Mã barrier mà bản build gốc biên dịch nhưng không chạy.</figcaption>
+        </figure>
+        <p>Có một nhánh lúc đầu tôi tưởng thuộc danh sách này nhưng không phải. Lần sao chép đồng thời ở §2.11.4 trông như không dùng tới, cho tới khi bạn grep tìm cờ sao chép thay vì tìm marker: <code>ResolvePass</code> dùng nó.</p>
+      </div>
+
+      <h2 id="takeaways"><span class="sec-num">2.13</span><span data-lang="en" class="lang-active ja-fallback">What to take home</span><span data-lang="vi">Mang gì về nhà</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Step back. CRYENGINE keeps one state per resource, shared by a Direct3D 11-style front end and a newer explicit one; it decides every barrier in a Prepare phase right before a pass, compares read states as sets, collects the barriers in a fixed list on the command list and cleans that list before each draw. Split barriers and subresource tracking are there, each used in a narrow place; the copy queue carries uploads from CPU memory and copies to or from CPU-visible memory. If you are building a tracker, these are the ideas I would keep:</p>
+        <ul>
+          <li><strong>Separate deciding from checking.</strong> The Prepare phase issues the transitions; the Set phase asserts that none is still needed. Mistakes show up as an assertion at the call that caused them, not as corruption three passes later.</li>
+          <li><strong>Compare read states as sets.</strong> “The current state contains every bit I need” removes read-to-read barriers for free. Keep the extra test for <code>COMMON</code>, or you can never return to it.</li>
+          <li><strong>Batch, then clean, but only inside one flush.</strong> Four small rewrite rules turned eight barriers into three in §2.9, and made a three-rectangle resolve cost four barriers instead of twelve. They are safe because no draw, dispatch or copy runs between two barriers of the same batch.</li>
+          <li><strong>Make the fast path the named path.</strong> CRYENGINE’s everyday barrier goes through a branch labelled as an error. Code that is correct but misnamed costs every future reader time, and its error switch is useless.</li>
+          <li><strong>Hand resources between queues through <code>COMMON</code>, and submit before you wait.</strong> Every queue understands <code>COMMON</code>; and a queue must never wait on a fence whose work is still in an unsubmitted list.</li>
+          <li><strong>Guard fixed arrays with real checks.</strong> An assertion that disappears in Release is not a bound. Flushing a full list costs one comparison.</li>
+          <li><strong>Return pooled memory in a known state, and key the pool on it.</strong> Otherwise the first barrier of the next owner starts from a lie.</li>
+        </ul>
+        <p>The appendices go deeper:</p>
+        <ul class="appendix-list">
+          <li><a href="02a-split-cases.html"><span class="sec-num">2.A</span>Begin and End, case by case</a>: every branch of the transition functions as a table, and the sequences that reach each one.</li>
+          <li><a href="02b-fence-ledger.html"><span class="sec-num">2.B</span>The fence ledger</a>: <code>m_FenceValues</code>, read and write stamps, in-order queues, and what a cross-queue copy waits for.</li>
+          <li><a href="02c-glossary.html"><span class="sec-num">2.C</span>Glossary and toolbox</a>: every term of this chapter, and the C++ the code relies on: bit enums, <code>countTrailingZeros32</code>, unions, CAS loops, preprocessor switches.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Lùi lại và nhìn toàn cảnh. CRYENGINE giữ một trạng thái cho mỗi tài nguyên, dùng chung giữa một mặt tiền kiểu Direct3D 11 và một mặt tiền tường minh mới hơn; nó quyết định mọi barrier ở pha Prepare ngay trước một pass, so sánh trạng thái đọc như các tập hợp, gom barrier vào một danh sách cố định trên command list và dọn danh sách đó trước mỗi lệnh vẽ. Split barrier và theo dõi subresource đều có mặt, mỗi thứ được dùng ở một chỗ hẹp; hàng đợi copy gánh các lần upload từ bộ nhớ CPU và các lần sao chép tới hoặc từ bộ nhớ CPU thấy được. Nếu bạn đang xây một bộ theo dõi, đây là những ý tưởng tôi sẽ giữ lại:</p>
+        <ul>
+          <li><strong>Tách việc quyết định khỏi việc kiểm tra.</strong> Pha Prepare phát các lần chuyển trạng thái; pha Set assert rằng không còn lần chuyển nào cần nữa. Lỗi lộ ra thành một assert ngay tại lời gọi gây ra nó, không phải thành dữ liệu hỏng ba pass sau.</li>
+          <li><strong>So sánh trạng thái đọc như tập hợp.</strong> “Trạng thái hiện tại chứa mọi bit tôi cần” loại bỏ barrier từ đọc sang đọc mà không tốn gì. Hãy giữ phép thử thêm cho <code>COMMON</code>, nếu không bạn sẽ không bao giờ quay về đó được.</li>
+          <li><strong>Gom lô, rồi dọn, nhưng chỉ trong một lần xả.</strong> Bốn quy tắc viết lại nhỏ đã biến tám barrier thành ba ở §2.9, và làm một lần resolve ba hình chữ nhật chỉ tốn bốn barrier thay vì mười hai. Chúng an toàn vì không có lệnh vẽ, dispatch hay sao chép nào chạy giữa hai barrier của cùng một lô.</li>
+          <li><strong>Hãy đặt tên đúng cho đường đi nhanh.</strong> Barrier thường ngày của CRYENGINE đi qua một nhánh được dán nhãn lỗi. Mã đúng mà đặt tên sai làm mất thời gian của mọi người đọc sau này, và công tắc báo lỗi của nó thành vô dụng.</li>
+          <li><strong>Bàn giao tài nguyên giữa các hàng đợi qua <code>COMMON</code>, và submit trước khi chờ.</strong> Mọi hàng đợi đều hiểu <code>COMMON</code>; và một hàng đợi không bao giờ được chờ một fence mà công việc của nó còn nằm trong một list chưa submit.</li>
+          <li><strong>Canh mảng cố định bằng phép kiểm tra thật.</strong> Một assert biến mất trong bản Release không phải là giới hạn. Xả một danh sách đầy chỉ tốn một phép so sánh.</li>
+          <li><strong>Trả bộ nhớ trong bể về ở một trạng thái đã biết, và dùng nó làm khóa của bể.</strong> Nếu không, barrier đầu tiên của chủ kế tiếp sẽ bắt đầu từ một lời nói dối.</li>
+        </ul>
+        <p>Các phụ lục đi sâu hơn:</p>
+        <ul class="appendix-list">
+          <li><a href="02a-split-cases.html"><span class="sec-num">2.A</span>Begin và End, từng trường hợp một</a>: mọi nhánh của các hàm chuyển trạng thái dưới dạng bảng, và các chuỗi lời gọi dẫn tới từng nhánh.</li>
+          <li><a href="02b-fence-ledger.html"><span class="sec-num">2.B</span>Sổ cái fence</a>: <code>m_FenceValues</code>, dấu đọc và dấu ghi, hàng đợi theo thứ tự, và thứ mà một lần sao chép giữa các hàng đợi phải chờ.</li>
+          <li><a href="02c-glossary.html"><span class="sec-num">2.C</span>Thuật ngữ và hộp đồ nghề</a>: mọi thuật ngữ của chương, và phần C++ mà mã dựa vào: enum dạng bit, <code>countTrailingZeros32</code>, union, vòng lặp CAS, công tắc tiền xử lý.</li>
+        </ul>
+      </div>

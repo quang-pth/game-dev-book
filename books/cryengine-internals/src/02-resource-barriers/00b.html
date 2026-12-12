@@ -1,0 +1,206 @@
+      <h2 id="minimal-tracker"><span class="sec-num">2.3</span><span data-lang="en" class="lang-active ja-fallback">A tracker in forty lines</span><span data-lang="vi">Một bộ theo dõi trong bốn mươi dòng</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Before reading 1,000 lines of engine code it helps to write the smallest thing that works, so that you can see what the engine adds to it and why. Listing 2.1 is that smallest thing. It is a sketch I wrote for this chapter, not code from CRYENGINE. It keeps one state per resource, compares exactly, and collects barriers in a list that is flushed right before each draw.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trước khi đọc 1.000 dòng mã engine, viết thử thứ nhỏ nhất chạy được sẽ có ích, để bạn thấy engine thêm gì vào và vì sao. Listing 2.1 là thứ nhỏ nhất đó. Đây là bản phác thảo tôi viết cho chương này, không phải mã của CRYENGINE. Nó giữ một trạng thái cho mỗi tài nguyên, so sánh chính xác, và gom barrier vào một danh sách được xả (flush) ngay trước mỗi lệnh vẽ.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// A sketch, not engine code: the smallest tracker that works.
+struct Tracked
+{
+    ID3D12Resource*       res;
+    D3D12_RESOURCE_STATES state;  // what the GPU will see next
+};
+
+class BarrierBatch
+{
+public:
+    void Require(Tracked&amp; t, D3D12_RESOURCE_STATES want)
+    {
+        D3D12_RESOURCE_BARRIER b = {};
+        if (t.state == want)
+        {
+            if (want != D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+                return;                   // nothing to do
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            b.UAV.pResource = t.res;      // UAV after UAV
+        }
+        else
+        {
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition.pResource   = t.res;
+            b.Transition.Subresource =
+                D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            b.Transition.StateBefore = t.state;
+            b.Transition.StateAfter  = want;
+            t.state = want;               // record it now
+        }
+        m_list.push_back(b);
+    }
+
+    void Flush(ID3D12GraphicsCommandList* cl)  // before a draw
+    {
+        if (!m_list.empty())
+            cl-&gt;ResourceBarrier(UINT(m_list.size()), m_list.data());
+        m_list.clear();
+    }
+
+private:
+    std::vector&lt;D3D12_RESOURCE_BARRIER&gt; m_list;
+};</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// Bản phác thảo, không phải mã engine: bộ theo dõi nhỏ nhất.
+struct Tracked
+{
+    ID3D12Resource*       res;
+    D3D12_RESOURCE_STATES state;  // thứ GPU sẽ thấy tiếp theo
+};
+
+class BarrierBatch
+{
+public:
+    void Require(Tracked&amp; t, D3D12_RESOURCE_STATES want)
+    {
+        D3D12_RESOURCE_BARRIER b = {};
+        if (t.state == want)
+        {
+            if (want != D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+                return;                   // không cần làm gì
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            b.UAV.pResource = t.res;      // UAV sau UAV
+        }
+        else
+        {
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition.pResource   = t.res;
+            b.Transition.Subresource =
+                D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            b.Transition.StateBefore = t.state;
+            b.Transition.StateAfter  = want;
+            t.state = want;               // ghi nhận ngay
+        }
+        m_list.push_back(b);
+    }
+
+    void Flush(ID3D12GraphicsCommandList* cl)  // trước lệnh vẽ
+    {
+        if (!m_list.empty())
+            cl-&gt;ResourceBarrier(UINT(m_list.size()), m_list.data());
+        m_list.clear();
+    }
+
+private:
+    std::vector&lt;D3D12_RESOURCE_BARRIER&gt; m_list;
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.1: A minimal barrier tracker. This is my sketch for comparison, not engine code.</span><span data-lang="vi">Listing 2.1: Một bộ theo dõi barrier tối thiểu. Đây là bản phác thảo của tôi để so sánh, không phải mã engine.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Three details deserve a word. First, <code>Require</code> updates <code>t.state</code> at once, while the barrier still sits in the list. That is correct because a command list runs in the order it was recorded: by the time the GPU reaches the next draw, the barrier will have run. Second, a resource that stays in <code>UNORDERED_ACCESS</code> still gets a barrier, a UAV barrier, because the next dispatch may read what the previous one wrote. Third, nothing here knows about queues, subresources or other threads. Keep those gaps in mind; each one becomes a section of Part B.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: three draws with the sketch</p>
+          <p>A texture <code>T</code> starts in <code>PIXEL_SHADER_RESOURCE</code> (PSR) and a depth buffer <code>D</code> in <code>DEPTH_WRITE</code>.</p>
+          <ul>
+            <li><strong>Draw 1</strong> renders into <code>T</code> with depth testing on <code>D</code>. <code>Require(T, RT)</code> records PSR→RT. <code>Require(D, DEPTH_WRITE)</code> finds the state equal and returns. <code>Flush</code> makes one <code>ResourceBarrier</code> call with 1 barrier.</li>
+            <li><strong>Draw 2</strong> samples <code>T</code> in both the vertex and the pixel shader, and tests against <code>D</code> without writing it. <code>Require(T, NPSR | PSR)</code> records RT→<code>0xC0</code>; <code>Require(D, DEPTH_READ)</code> records DEPTH_WRITE→DEPTH_READ. One call, 2 barriers.</li>
+            <li><strong>Draw 3</strong> samples <code>T</code> in the pixel shader only. <code>Require(T, PSR)</code> compares <code>0xC0 == 0x80</code>, which is false, so it records <code>0xC0</code>→PSR. One call, 1 barrier. <code>D</code> stays in DEPTH_READ.</li>
+          </ul>
+          <p>Total: 4 barriers in 3 calls. The last one is waste. <code>T</code> was already readable by the pixel shader; the barrier only removes a read permission that nobody will miss. A rule that accepts “the current state already contains every bit I want” would skip it. That is decision D2 below.</p>
+          <p>Edge case: if one draw both renders into <code>T</code> and samples it, the sketch records PSR→RT and then RT→PSR in the same batch, and the draw sees <code>T</code> as a shader resource. Nothing in the sketch notices. CRYENGINE’s batching (§2.9) would chain the two barriers into PSR→PSR and delete it without a word; its only check there, a <code>CRY_ASSERT</code>, tests that the two barriers chain up, which they do (<code>DX12/API/DX12CommandList.cpp:309-314</code>, <code>:337-343</code>).</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Có ba chi tiết đáng nói. Thứ nhất, <code>Require</code> cập nhật <code>t.state</code> ngay, trong khi barrier vẫn còn nằm trong danh sách. Điều đó đúng vì command list chạy theo đúng thứ tự được ghi: khi GPU tới lệnh vẽ tiếp theo, barrier đã chạy xong. Thứ hai, một tài nguyên vẫn ở nguyên <code>UNORDERED_ACCESS</code> vẫn nhận một barrier, loại UAV, vì lần dispatch sau có thể đọc thứ lần trước đã ghi. Thứ ba, không có gì ở đây biết về hàng đợi, subresource hay các luồng khác. Hãy nhớ những chỗ hổng đó; mỗi chỗ trở thành một mục của Phần B.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ba lệnh vẽ với bản phác thảo</p>
+          <p>Texture <code>T</code> bắt đầu ở <code>PIXEL_SHADER_RESOURCE</code> (PSR) và depth buffer <code>D</code> ở <code>DEPTH_WRITE</code>.</p>
+          <ul>
+            <li><strong>Lệnh vẽ 1</strong> vẽ vào <code>T</code>, kiểm tra độ sâu trên <code>D</code>. <code>Require(T, RT)</code> ghi PSR→RT. <code>Require(D, DEPTH_WRITE)</code> thấy trạng thái bằng nhau và trả về. <code>Flush</code> tạo một lời gọi <code>ResourceBarrier</code> với 1 barrier.</li>
+            <li><strong>Lệnh vẽ 2</strong> lấy mẫu <code>T</code> ở cả vertex shader lẫn pixel shader, và kiểm tra độ sâu với <code>D</code> mà không ghi. <code>Require(T, NPSR | PSR)</code> ghi RT→<code>0xC0</code>; <code>Require(D, DEPTH_READ)</code> ghi DEPTH_WRITE→DEPTH_READ. Một lời gọi, 2 barrier.</li>
+            <li><strong>Lệnh vẽ 3</strong> chỉ lấy mẫu <code>T</code> ở pixel shader. <code>Require(T, PSR)</code> so <code>0xC0 == 0x80</code>, sai, nên ghi <code>0xC0</code>→PSR. Một lời gọi, 1 barrier. <code>D</code> ở nguyên DEPTH_READ.</li>
+          </ul>
+          <p>Tổng cộng: 4 barrier trong 3 lời gọi. Cái cuối là phí. <code>T</code> vốn đã đọc được từ pixel shader; barrier chỉ gỡ bỏ một quyền đọc mà không ai cần đến. Một quy tắc chấp nhận “trạng thái hiện tại đã chứa mọi bit tôi muốn” sẽ bỏ qua nó. Đó là quyết định D2 bên dưới.</p>
+          <p>Trường hợp biên: nếu một lệnh vẽ vừa vẽ vào <code>T</code> vừa lấy mẫu nó, bản phác thảo ghi PSR→RT rồi RT→PSR trong cùng một lô, và lệnh vẽ thấy <code>T</code> là shader resource. Bản phác thảo không phát hiện ra. Phần gom lô của CRYENGINE (§2.9) sẽ nối hai barrier thành PSR→PSR rồi lặng lẽ xóa nó; phép kiểm tra duy nhất ở đó, một <code>CRY_ASSERT</code>, chỉ xem hai barrier có nối tiếp nhau không, và chúng có (<code>DX12/API/DX12CommandList.cpp:309-314</code>, <code>:337-343</code>).</p>
+        </div>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 244" role="img" aria-label="Three draws with the sketch tracker: states of T and D and the barriers between draws">
+          <rect class="c-data" x="10" y="56" width="70" height="28" rx="4"/>
+          <rect class="c-data" x="10" y="100" width="70" height="28" rx="4"/>
+          <text class="t-mono t-s" x="45" y="74" text-anchor="middle">T: PSR</text>
+          <text class="t-mono t-s" x="45" y="118" text-anchor="middle">D: DEP_W</text>
+          <rect class="c-warn" x="150" y="56" width="110" height="28" rx="4"/>
+          <rect class="c-wrk" x="340" y="56" width="110" height="28" rx="4"/>
+          <rect class="c-wrk" x="530" y="56" width="110" height="28" rx="4"/>
+          <rect class="c-warn" x="150" y="100" width="110" height="28" rx="4"/>
+          <rect class="c-wrk" x="340" y="100" width="110" height="28" rx="4"/>
+          <rect class="c-wrk" x="530" y="100" width="110" height="28" rx="4"/>
+          <text class="t-mono t-s" x="205" y="74" text-anchor="middle">RT</text>
+          <text class="t-mono t-s" x="395" y="74" text-anchor="middle">NPSR|PSR</text>
+          <text class="t-mono t-s" x="585" y="74" text-anchor="middle">PSR</text>
+          <text class="t-mono t-s" x="205" y="118" text-anchor="middle">DEP_W</text>
+          <text class="t-mono t-s" x="395" y="118" text-anchor="middle">DEP_R</text>
+          <text class="t-mono t-s" x="585" y="118" text-anchor="middle">DEP_R</text>
+          <text class="t-mono t-s t-warn" x="115" y="74" text-anchor="middle">PSR→RT</text>
+          <text class="t-mono t-s t-muted" x="115" y="118" text-anchor="middle">–</text>
+          <text class="t-mono t-s t-warn" x="300" y="74" text-anchor="middle">RT→0xC0</text>
+          <text class="t-mono t-s t-warn" x="300" y="118" text-anchor="middle">W→R</text>
+          <text class="t-mono t-s t-muted" x="490" y="74" text-anchor="middle">0xC0→PSR*</text>
+          <text class="t-mono t-s t-muted" x="490" y="118" text-anchor="middle">–</text>
+          <text class="t-b" x="115" y="164" text-anchor="middle">1</text>
+          <text class="t-b" x="300" y="164" text-anchor="middle">2</text>
+          <text class="t-b" x="490" y="164" text-anchor="middle">1*</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s" x="205" y="40" text-anchor="middle">draw 1: render T</text>
+            <text class="t-s" x="395" y="40" text-anchor="middle">draw 2: VS+PS sample T</text>
+            <text class="t-s" x="585" y="40" text-anchor="middle">draw 3: PS samples T</text>
+            <text class="t-s t-muted" x="45" y="40" text-anchor="middle">start</text>
+            <text class="t-s" x="10" y="164">barriers</text>
+            <text class="t-muted" x="10" y="200">Each column of red labels is one Flush, i.e. one ResourceBarrier call.</text>
+            <text class="t-muted" x="10" y="222">* recorded only by the exact-match rule; a superset rule (decision D2) skips it.</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s" x="205" y="40" text-anchor="middle">vẽ 1: vẽ vào T</text>
+            <text class="t-s" x="395" y="40" text-anchor="middle">vẽ 2: VS+PS lấy mẫu T</text>
+            <text class="t-s" x="585" y="40" text-anchor="middle">vẽ 3: PS lấy mẫu T</text>
+            <text class="t-s t-muted" x="45" y="40" text-anchor="middle">ban đầu</text>
+            <text class="t-s" x="10" y="164">barrier</text>
+            <text class="t-muted" x="10" y="200">Mỗi cột nhãn đỏ là một lần Flush, tức một lời gọi ResourceBarrier.</text>
+            <text class="t-muted" x="10" y="222">* chỉ quy tắc so khớp chính xác mới ghi; quy tắc tập cha (quyết định D2) bỏ qua.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.3: The worked example as a timeline. The purple boxes are the starting states; each later box is the state a draw needs.</span><span data-lang="vi">Hình 2.3: Ví dụ cụ thể dưới dạng dòng thời gian. Hộp tím là trạng thái ban đầu; mỗi hộp sau là trạng thái một lệnh vẽ cần.</span></figcaption>
+      </figure>
+
+      <h2 id="decisions"><span class="sec-num">2.4</span><span data-lang="en" class="lang-active ja-fallback">Eight decisions every tracker makes</span><span data-lang="vi">Tám quyết định bộ theo dõi nào cũng phải đưa ra</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The sketch quietly made a choice at every turn. A real engine makes the same choices, on purpose or by accident. Here they are as questions, with the options and what each one costs. Part B answers them one by one for CRYENGINE; the section that answers each is given at the end of its item.</p>
+        <ol>
+          <li><strong>D1. Where does the state live?</strong> In the resource object, as one record shared by everybody, or in each command list, as a local record that is reconciled when the lists are submitted. A shared record is simple, but it is only right if lists are executed in the order their barriers were decided. A per-list record lets several threads record at once, at the price of a fix-up step at submission. <em>→ §2.6</em></li>
+          <li><strong>D2. When is the current state good enough?</strong> Only when it is exactly the state you ask for, or also when it already contains every read bit you ask for. The second rule saves barriers like the last one in Figure 2.3, but the record must then remember a combined state, and any write still has to go through a barrier. <em>→ §2.6.2</em></li>
+          <li><strong>D3. When is the barrier issued?</strong> Late, right before the use, so that every transition is the one the next use really needs. Early, right after the last write, which gives the GPU time but may transition twice if you guess the next use wrong. Or split, with a <code>BEGIN_ONLY</code> after the last use and an <code>END_ONLY</code> before the next. <em>→ §2.7 and §2.8</em></li>
+          <li><strong>D4. How are barriers batched?</strong> One <code>ResourceBarrier</code> call per barrier, or a list flushed right before work that needs it. If you batch, you can also clean the list: drop a second UAV barrier for the same resource, join A→B and B→C into A→C. <em>→ §2.9</em></li>
+          <li><strong>D5. Whole resource or each subresource?</strong> One state per resource is cheap and covers most uses. But generating a mip chain reads mip <em>n−1</em> while it writes mip <em>n</em>, and that needs per-subresource states, at least for a while. <em>→ §2.10</em></li>
+          <li><strong>D6. Which queue records the transition?</strong> A copy queue may not touch shader states (Figure 2.2), so somebody else has to move the resource into a state the copy queue understands, and a fence must order the hand-over. <em>→ §2.11 and appendix 2.B</em></li>
+          <li><strong>D7. What happens when the record is wrong?</strong> You can trust it, check it in debug builds only, or check and repair it at run time. A missing barrier is undefined behaviour, which on a given GPU may look fine for months. <em>→ §2.7.3 and appendix 2.A</em></li>
+          <li><strong>D8. What state does a resource die in?</strong> If memory is reused, the next owner inherits whatever state the last barrier left. Either every resource is returned in a known state, or the new owner must not assume one. <em>→ §2.12</em></li>
+        </ol>
+        <p>That ends Part A. If you have been reading with a tracker of your own in mind, write down your answer to each of the eight before you read CRYENGINE’s.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Bản phác thảo âm thầm đưa ra một lựa chọn ở mỗi bước. Engine thật cũng đưa ra đúng những lựa chọn đó, có chủ ý hoặc vô tình. Dưới đây là chúng, dưới dạng câu hỏi, kèm các phương án và cái giá của mỗi phương án. Phần B trả lời lần lượt từng câu cho CRYENGINE; mục trả lời được ghi ở cuối mỗi ý.</p>
+        <ol>
+          <li><strong>D1. Trạng thái nằm ở đâu?</strong> Trong đối tượng tài nguyên, như một bản ghi chung cho mọi người, hoặc trong từng command list, như một bản ghi cục bộ được đối chiếu lại khi các list được gửi đi (submit). Bản ghi chung thì đơn giản, nhưng chỉ đúng nếu các list được thực thi theo đúng thứ tự mà barrier của chúng được quyết định. Bản ghi theo từng list cho phép nhiều luồng ghi lệnh cùng lúc, với cái giá là một bước sửa lại lúc submit. <em>→ §2.6</em></li>
+          <li><strong>D2. Khi nào trạng thái hiện tại là đủ tốt?</strong> Chỉ khi nó đúng bằng trạng thái bạn yêu cầu, hay cả khi nó đã chứa mọi bit đọc bạn yêu cầu. Quy tắc thứ hai tiết kiệm được những barrier như cái cuối trong Hình 2.3, nhưng khi đó bản ghi phải nhớ một trạng thái tổ hợp, và mọi lần ghi vẫn phải đi qua barrier. <em>→ §2.6.2</em></li>
+          <li><strong>D3. Khi nào phát barrier?</strong> Muộn, ngay trước khi dùng, để mỗi lần chuyển đúng là lần mà lần dùng tiếp theo thực sự cần. Sớm, ngay sau lần ghi cuối, cho GPU thêm thời gian nhưng có thể chuyển hai lần nếu bạn đoán sai lần dùng tiếp theo. Hoặc tách đôi, với một <code>BEGIN_ONLY</code> sau lần dùng cuối và một <code>END_ONLY</code> trước lần dùng kế. <em>→ §2.7 và §2.8</em></li>
+          <li><strong>D4. Gom barrier thành lô thế nào?</strong> Mỗi barrier một lời gọi <code>ResourceBarrier</code>, hay một danh sách được xả ngay trước công việc cần nó. Nếu gom lô, bạn còn có thể dọn danh sách: bỏ UAV barrier thứ hai cho cùng tài nguyên, nối A→B và B→C thành A→C. <em>→ §2.9</em></li>
+          <li><strong>D5. Cả tài nguyên hay từng subresource?</strong> Một trạng thái cho mỗi tài nguyên thì rẻ và đủ cho phần lớn trường hợp. Nhưng tạo chuỗi mip thì đọc mip <em>n−1</em> trong lúc ghi mip <em>n</em>, và việc đó cần trạng thái theo từng subresource, ít nhất trong một lúc. <em>→ §2.10</em></li>
+          <li><strong>D6. Hàng đợi nào ghi lần chuyển trạng thái?</strong> Hàng đợi copy không được đụng tới trạng thái shader (Hình 2.2), nên phải có bên khác đưa tài nguyên về một trạng thái mà hàng đợi copy hiểu, và một fence phải sắp thứ tự cho lần bàn giao đó. <em>→ §2.11 và phụ lục 2.B</em></li>
+          <li><strong>D7. Chuyện gì xảy ra khi bản ghi sai?</strong> Bạn có thể tin nó, chỉ kiểm tra trong bản build debug, hoặc kiểm tra và sửa ngay lúc chạy. Thiếu một barrier là hành vi không xác định, mà trên một GPU cụ thể có thể trông vẫn ổn suốt nhiều tháng. <em>→ §2.7.3 và phụ lục 2.A</em></li>
+          <li><strong>D8. Tài nguyên chết ở trạng thái nào?</strong> Nếu vùng nhớ được dùng lại, chủ sau thừa hưởng bất cứ trạng thái nào mà barrier cuối cùng để lại. Hoặc mọi tài nguyên được trả về ở một trạng thái đã biết, hoặc chủ mới không được giả định trạng thái nào. <em>→ §2.12</em></li>
+        </ol>
+        <p>Phần A kết thúc ở đây. Nếu bạn đang đọc với một bộ theo dõi của riêng mình trong đầu, hãy viết ra câu trả lời của bạn cho cả tám câu trước khi đọc câu trả lời của CRYENGINE.</p>
+      </div>

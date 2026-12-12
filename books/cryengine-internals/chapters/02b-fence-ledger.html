@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2.B The Fence Ledger — Inside CRYENGINE</title>
+<meta name="description" content="Barriers order work inside one queue; between queues CRYENGINE keeps a three-by-three table of fence values on every resource. How a use is recorded, how a command list collects the fences it must wait for, why the graphics queue never waits for itself, and a worked example of a texture that travels from the graphics queue to the copy queue and back.">
+<link rel="icon" href="../../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<link rel="stylesheet" href="../book.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="site-header__brand" href="../../../index.html">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="2" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+      <rect x="15" y="4" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="2" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.55"/>
+      <rect x="15" y="15" width="7" height="7" rx="1.2" fill="currentColor" opacity="0.85"/>
+    </svg>
+    <span class="site-header__title" data-i18n="site.title">Library</span>
+  </a>
+  <button class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="ja" aria-pressed="false">日本語</button>
+    <button type="button" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="sidebar">
+    <a class="toc-book-label" href="../index.html"><span data-lang="en" class="lang-active">Inside CRYENGINE</span><span data-lang="ja">CRYENGINE の内側</span><span data-lang="vi">Bên Trong CRYENGINE</span></a>
+    <a class="toc-chapter-label" href="#top">2.B · <span data-lang="en" class="lang-active">The Fence Ledger</span><span data-lang="ja">フェンスの台帳</span><span data-lang="vi">Sổ Cái Fence</span></a>
+    <h2 data-i18n="nav.toc">On this page</h2>
+    <nav>
+      <ul>
+        <li><a href="#b-numbers"><span class="toc-num">2.B.1</span><span data-lang="en" class="lang-active ja-fallback">One number per list</span><span data-lang="vi">Mỗi list một con số</span></a></li>
+        <li><a href="#b-stamp"><span class="toc-num">2.B.2</span><span data-lang="en" class="lang-active ja-fallback">Stamping and collecting</span><span data-lang="vi">Đóng dấu và gom lại</span></a>
+            <ul>
+            <li><a href="#b-collect"><span class="toc-num">2.B.2.1</span><span data-lang="en" class="lang-active ja-fallback">Collecting, with the own queue masked</span><span data-lang="vi">Gom lại, với hàng đợi của chính mình bị che</span></a></li>
+            </ul></li>
+        <li><a href="#b-submit"><span class="toc-num">2.B.3</span><span data-lang="en" class="lang-active ja-fallback">The wait at submission</span><span data-lang="vi">Lần chờ lúc submit</span></a></li>
+        <li><a href="#b-example"><span class="toc-num">2.B.4</span><span data-lang="en" class="lang-active ja-fallback">Graphics, copy, graphics</span><span data-lang="vi">Đồ họa, copy, đồ họa</span></a></li>
+        <li><a href="#b-limits"><span class="toc-num">2.B.5</span><span data-lang="en" class="lang-active ja-fallback">What the ledger does not do</span><span data-lang="vi">Những gì sổ cái không làm</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <article id="top">
+      <p class="chapter-kicker"><a href="../index.html" style="text-decoration:none"><span data-lang="en" class="lang-active">Chapter 2 · Appendix B</span><span data-lang="ja">第2章 · 付録 B</span><span data-lang="vi">Chương 2 · Phụ lục B</span></a></p>
+      <h1><span class="sec-num">2.B</span><span data-lang="en" class="lang-active">The Fence Ledger</span><span data-lang="ja">フェンスの台帳</span><span data-lang="vi">Sổ Cái Fence</span></h1>
+
+<div data-lang="en" class="lang-active ja-fallback">
+        <p>A barrier orders work inside one queue. When two queues touch the same resource, something else has to make the second queue wait for the first: a fence (§2.2.6). §2.11.3 said that CRYENGINE keeps, for every resource, a small table of fence values, and that each command list collects from it what it must wait for. This appendix opens that table. The code is in <code>DX12/API/DX12Resource.hpp</code>, <code>DX12/API/DX12CommandList.hpp</code> and <code>DX12/API/DX12CommandList.cpp</code>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một barrier sắp thứ tự công việc bên trong một hàng đợi. Khi hai hàng đợi cùng chạm vào một tài nguyên, phải có thứ khác bắt hàng đợi thứ hai chờ hàng đợi thứ nhất: một fence (§2.2.6). §2.11.3 đã nói rằng CRYENGINE giữ, cho mỗi tài nguyên, một bảng nhỏ các giá trị fence, và mỗi command list gom từ đó những gì nó phải chờ. Phụ lục này mở bảng đó ra. Mã nằm trong <code>DX12/API/DX12Resource.hpp</code>, <code>DX12/API/DX12CommandList.hpp</code> và <code>DX12/API/DX12CommandList.cpp</code>.</p>
+      </div>
+
+      <h2 id="b-numbers"><span class="sec-num">2.B.1</span><span data-lang="en" class="lang-active ja-fallback">One number per list</span><span data-lang="vi">Mỗi list một con số</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Each queue has its own pool of command lists and its own fence. When a list is taken from the pool, <code>Register</code> gives it the pool’s next fence value and advances the pool’s counter (<code>DX12/API/DX12CommandList.cpp:152-164</code>). That number, <code>m_CurrentFenceValue</code>, is the list’s identity: when the GPU has finished the list, the queue’s fence reaches it. The comment in <code>Register</code> draws the consequence: lists that were acquired must be submitted in order, or a queue could wait for a value that will never be signalled. <code>ScheduleCommandLists</code> enforces it, submitting from the front of the live list and stopping at the first list that is not ready (<code>:1293-1305</code>).</p>
+        <p>The queues are numbered <code>CMDQUEUE_GRAPHICS</code> 0, <code>CMDQUEUE_COMPUTE</code> 1, <code>CMDQUEUE_COPY</code> 2, and uses are numbered <code>CMDTYPE_READ</code> 0, <code>CMDTYPE_WRITE</code> 1, <code>CMDTYPE_ANY</code> 2 (<code>DX12/API/DX12CommandListFence.hpp:9-17</code>). Each resource keeps one value per pair:</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mỗi hàng đợi có pool command list riêng và fence riêng. Khi một list được lấy ra khỏi pool, <code>Register</code> cấp cho nó giá trị fence kế tiếp của pool và tăng bộ đếm của pool (<code>DX12/API/DX12CommandList.cpp:152-164</code>). Con số đó, <code>m_CurrentFenceValue</code>, là danh tính của list: khi GPU làm xong list, fence của hàng đợi chạm tới nó. Chú thích trong <code>Register</code> rút ra hệ quả: các list đã lấy ra phải được submit theo thứ tự, nếu không một hàng đợi có thể chờ một giá trị không bao giờ được báo hiệu. <code>ScheduleCommandLists</code> bảo đảm điều đó, submit từ đầu danh sách list đang sống và dừng ở list đầu tiên chưa sẵn sàng (<code>:1293-1305</code>).</p>
+        <p>Các hàng đợi được đánh số <code>CMDQUEUE_GRAPHICS</code> 0, <code>CMDQUEUE_COMPUTE</code> 1, <code>CMDQUEUE_COPY</code> 2, và các kiểu dùng được đánh số <code>CMDTYPE_READ</code> 0, <code>CMDTYPE_WRITE</code> 1, <code>CMDTYPE_ANY</code> 2 (<code>DX12/API/DX12CommandListFence.hpp:9-17</code>). Mỗi tài nguyên giữ một giá trị cho mỗi cặp:</p>
+      </div>
+      <figure>
+<pre><code>mutable FVAL64 m_FenceValues[CMDTYPE_NUM][CMDQUEUE_NUM];</code></pre>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.B.1: The ledger, a 3 × 3 table of atomic 64-bit values (<code>DX12/API/DX12Resource.hpp:406</code>; <code>FVAL64</code> is <code>std::atomic&lt;UINT64&gt;</code>, <code>DX12CommandListFence.hpp:48</code>)</span><span data-lang="vi">Listing 2.B.1: Sổ cái, một bảng 3 × 3 các giá trị nguyên tử 64 bit (<code>DX12/API/DX12Resource.hpp:406</code>; <code>FVAL64</code> là <code>std::atomic&lt;UINT64&gt;</code>, <code>DX12CommandListFence.hpp:48</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Read <code>m_FenceValues[CMDTYPE_WRITE][CMDQUEUE_GRAPHICS] = 10</code> as “the last graphics list that wrote this resource is list 10”. The <code>ANY</code> row is kept equal to the larger of the other two. Nine values of 8 bytes: 72 bytes per resource.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy đọc <code>m_FenceValues[CMDTYPE_WRITE][CMDQUEUE_GRAPHICS] = 10</code> là “list đồ họa cuối cùng ghi vào tài nguyên này là list 10”. Hàng <code>ANY</code> được giữ bằng giá trị lớn hơn của hai hàng kia. Chín giá trị 8 byte: 72 byte cho mỗi tài nguyên.</p>
+      </div>
+
+      <h2 id="b-stamp"><span class="sec-num">2.B.2</span><span data-lang="en" class="lang-active ja-fallback">Stamping and collecting</span><span data-lang="vi">Đóng dấu và gom lại</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Every <code>TrackResourceUsage</code> does two things around its End (Listing 2.7): it first <em>collects</em> the values that this use must wait for, then <em>stamps</em> the resource with the list’s own value. The two parameters choose the rows: <code>cmdBlocker</code> which row to collect, <code>cmdUsage</code> which row to stamp. A shader read collects <code>WRITE</code> and stamps <code>READ</code>: it waits for the last writers, and later writers must wait for it. The Prepare variants pass <code>ANY</code> and <code>WRITE</code> (<code>DX12/API/DX12CommandList.hpp:533-544</code>). They only track when a barrier is needed, so in effect the barrier is treated as a write; the destructor states the same view in a comment, <q>Issuing a transition-barrier is a modification and needs to be tracked</q> (<code>DX12/API/DX12Resource.cpp:173</code>). The copy functions do the same by hand: <code>CopyResource</code> collects <code>ANY</code> for the destination and <code>WRITE</code> for the source, and stamps <code>WRITE</code> and <code>READ</code> (<code>DX12/API/DX12CommandList.cpp:935-936</code>, <code>:955-956</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">UINT64 CResource::SetFenceValue(UINT64 fenceValue, const int id, const int type)</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12Resource.hpp</code><br><b>Thread:</b> any thread recording a list that uses the resource; several may stamp at once, hence the atomics<br><b>Called by:</b> <code>CCommandList::SetResourceFenceValue</code> (<code>DX12/API/DX12CommandList.hpp:493-497</code>), from <code>TrackResourceUsage</code> and the copy and upload functions.</p>
+          <dl>
+            <dt>fenceValue</dt><dd>The recording list’s <code>m_CurrentFenceValue</code>.</dd>
+            <dt>id</dt><dd>The list’s queue, <code>CMDQUEUE_*</code>.</dd>
+            <dt>type</dt><dd>The row to stamp, <code>CMDTYPE_*</code>.</dd>
+            <dt>returns</dt><dd>The value in that cell before the call.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Mỗi lần <code>TrackResourceUsage</code> làm hai việc quanh lần End của nó (Listing 2.7): trước tiên nó <em>gom</em> các giá trị mà lần dùng này phải chờ, rồi <em>đóng dấu</em> tài nguyên bằng giá trị của chính list. Hai tham số chọn hàng: <code>cmdBlocker</code> chọn hàng để gom, <code>cmdUsage</code> chọn hàng để đóng dấu. Một lần đọc trong shader gom hàng <code>WRITE</code> và đóng dấu hàng <code>READ</code>: nó chờ những bên ghi cuối cùng, và những bên ghi sau phải chờ nó. Các biến thể Prepare truyền <code>ANY</code> và <code>WRITE</code> (<code>DX12/API/DX12CommandList.hpp:533-544</code>). Chúng chỉ theo dõi khi cần một barrier, nên về thực chất barrier được coi là một lần ghi; hàm hủy nói đúng quan điểm đó trong một chú thích, <q>Issuing a transition-barrier is a modification and needs to be tracked</q> (<code>DX12/API/DX12Resource.cpp:173</code>). Các hàm sao chép làm điều tương tự bằng tay: <code>CopyResource</code> gom <code>ANY</code> cho đích và <code>WRITE</code> cho nguồn, rồi đóng dấu <code>WRITE</code> và <code>READ</code> (<code>DX12/API/DX12CommandList.cpp:935-936</code>, <code>:955-956</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">UINT64 CResource::SetFenceValue(UINT64 fenceValue, const int id, const int type)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12Resource.hpp</code><br><b>Luồng:</b> bất kỳ luồng nào đang ghi một list dùng tài nguyên; nhiều luồng có thể đóng dấu cùng lúc, vì thế mới cần nguyên tử<br><b>Được gọi bởi:</b> <code>CCommandList::SetResourceFenceValue</code> (<code>DX12/API/DX12CommandList.hpp:493-497</code>), từ <code>TrackResourceUsage</code> và các hàm sao chép, upload.</p>
+          <dl>
+            <dt>fenceValue</dt><dd><code>m_CurrentFenceValue</code> của list đang ghi.</dd>
+            <dt>id</dt><dd>Hàng đợi của list, <code>CMDQUEUE_*</code>.</dd>
+            <dt>type</dt><dd>Hàng cần đóng dấu, <code>CMDTYPE_*</code>.</dd>
+            <dt>giá trị trả về</dt><dd>Giá trị trong ô đó trước lời gọi.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>UINT64 SetFenceValue(UINT64 fenceValue, const int id, const int type)
+    threadsafe
+{
+    // Check submitted completed fence
+    UINT64 previousValue = m_FenceValues[type][id];
+
+#define DX12_FREETHREADED_RESOURCES
+#ifndef DX12_FREETHREADED_RESOURCES
+    // ...
+#else
+    // CLs may submit in any order. Is it higher than last known
+    // completed fence? If so, update it!
+    MaxFenceValue(m_FenceValues[type][id], fenceValue);
+
+    if (type == CMDTYPE_ANY)
+    {
+        MaxFenceValue(m_FenceValues[CMDTYPE_READ][id],
+                      m_FenceValues[CMDTYPE_ANY][id]);
+        MaxFenceValue(m_FenceValues[CMDTYPE_WRITE][id],
+                      m_FenceValues[CMDTYPE_ANY][id]);
+    }
+    else
+    {
+        MaxFenceValue(m_FenceValues[CMDTYPE_ANY][id],
+            std::max(m_FenceValues[CMDTYPE_READ][id],
+                     m_FenceValues[CMDTYPE_WRITE][id]));
+    }
+#endif
+
+    return previousValue;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>UINT64 SetFenceValue(UINT64 fenceValue, const int id, const int type)
+    threadsafe
+{
+    // Kiểm tra fence đã submit, đã hoàn thành
+    UINT64 previousValue = m_FenceValues[type][id];
+
+#define DX12_FREETHREADED_RESOURCES
+#ifndef DX12_FREETHREADED_RESOURCES
+    // ...
+#else
+    // Các CL có thể submit theo thứ tự bất kỳ. Nó có cao hơn fence
+    // hoàn thành cuối cùng đã biết không? Nếu có, cập nhật!
+    MaxFenceValue(m_FenceValues[type][id], fenceValue);
+
+    if (type == CMDTYPE_ANY)
+    {
+        MaxFenceValue(m_FenceValues[CMDTYPE_READ][id],
+                      m_FenceValues[CMDTYPE_ANY][id]);
+        MaxFenceValue(m_FenceValues[CMDTYPE_WRITE][id],
+                      m_FenceValues[CMDTYPE_ANY][id]);
+    }
+    else
+    {
+        MaxFenceValue(m_FenceValues[CMDTYPE_ANY][id],
+            std::max(m_FenceValues[CMDTYPE_READ][id],
+                     m_FenceValues[CMDTYPE_WRITE][id]));
+    }
+#endif
+
+    return previousValue;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.B.2: Stamping a resource (<code>DX12/API/DX12Resource.hpp:249-286</code>)</span><span data-lang="vi">Listing 2.B.2: Đóng dấu một tài nguyên (<code>DX12/API/DX12Resource.hpp:249-286</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The <code>#define</code> sits directly in front of the <code>#ifndef</code> that tests it, so the lock-free branch is the one compiled. <code>MaxFenceValue</code> is a compare-and-swap loop that only ever raises a value (<code>DX12CommandListFence.hpp:51-60</code>, appendix 2.C), so two threads stamping the same cell leave the larger value, whatever the order. A stamp never lowers a cell, which is what makes “the last writer” a well-defined number even when lists on the same queue are recorded on different threads.</p>
+      </div>
+      <div data-lang="vi">
+        <p><code>#define</code> nằm ngay trước <code>#ifndef</code> kiểm tra nó, nên nhánh không khóa là nhánh được biên dịch. <code>MaxFenceValue</code> là một vòng lặp compare-and-swap chỉ có thể nâng giá trị lên (<code>DX12CommandListFence.hpp:51-60</code>, phụ lục 2.C), nên hai luồng cùng đóng dấu một ô sẽ để lại giá trị lớn hơn, bất kể thứ tự. Một lần đóng dấu không bao giờ hạ một ô xuống, và chính điều đó làm “bên ghi cuối cùng” là một con số xác định, kể cả khi các list trên cùng một hàng đợi được ghi trên các luồng khác nhau.</p>
+      </div>
+
+      <h3 id="b-collect"><span class="sec-num">2.B.2.1</span><span data-lang="en" class="lang-active ja-fallback">Collecting, with the own queue masked</span><span data-lang="vi">Gom lại, với hàng đợi của chính mình bị che</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Collecting copies one or two rows of the resource’s ledger into the list’s own <code>m_UsedFenceValues[3][3]</code> (<code>DX12/API/DX12CommandList.hpp:800</code>), keeping the maximum per cell. The interesting line is the one that treats the list’s own queue.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CResource::MaxFenceValues(UINT64 (&amp;rFenceValues)[CMDTYPE_NUM][CMDQUEUE_NUM], const UINT64 fenceValueClamp, const int nPoolFenceId, const int type, const FVAL64 (&amp;rCompletedFenceValues)[CMDQUEUE_NUM])</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12Resource.hpp</code><br><b>Thread:</b> the thread recording the list<br><b>Called by:</b> <code>CCommandList::MaxResourceFenceValue</code> (<code>DX12/API/DX12CommandList.hpp:486-490</code>), from the same places as <code>SetFenceValue</code>.</p>
+          <dl>
+            <dt>rFenceValues</dt><dd>The list’s <code>m_UsedFenceValues</code>, raised in place.</dd>
+            <dt>fenceValueClamp</dt><dd>The list’s own fence value.</dd>
+            <dt>nPoolFenceId</dt><dd>The list’s queue.</dd>
+            <dt>type</dt><dd>The row or rows to collect; <code>ANY</code> collects both <code>READ</code> and <code>WRITE</code>.</dd>
+            <dt>rCompletedFenceValues</dt><dd>Only used by the concurrency analyzer, which is off (<code>DX12/API/DX12Base.hpp:44</code>).</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Việc gom sao một hoặc hai hàng của sổ cái tài nguyên vào <code>m_UsedFenceValues[3][3]</code> của chính list (<code>DX12/API/DX12CommandList.hpp:800</code>), giữ giá trị lớn nhất cho mỗi ô. Dòng đáng chú ý là dòng xử lý hàng đợi của chính list.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CResource::MaxFenceValues(UINT64 (&amp;rFenceValues)[CMDTYPE_NUM][CMDQUEUE_NUM], const UINT64 fenceValueClamp, const int nPoolFenceId, const int type, const FVAL64 (&amp;rCompletedFenceValues)[CMDQUEUE_NUM])</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12Resource.hpp</code><br><b>Luồng:</b> luồng đang ghi list<br><b>Được gọi bởi:</b> <code>CCommandList::MaxResourceFenceValue</code> (<code>DX12/API/DX12CommandList.hpp:486-490</code>), từ cùng những chỗ gọi <code>SetFenceValue</code>.</p>
+          <dl>
+            <dt>rFenceValues</dt><dd><code>m_UsedFenceValues</code> của list, được nâng lên tại chỗ.</dd>
+            <dt>fenceValueClamp</dt><dd>Giá trị fence của chính list.</dd>
+            <dt>nPoolFenceId</dt><dd>Hàng đợi của list.</dd>
+            <dt>type</dt><dd>Hàng hoặc các hàng cần gom; <code>ANY</code> gom cả <code>READ</code> lẫn <code>WRITE</code>.</dd>
+            <dt>rCompletedFenceValues</dt><dd>Chỉ được bộ phân tích đồng thời dùng, mà bộ này tắt (<code>DX12/API/DX12Base.hpp:44</code>).</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>// Mask fence-values of the current command-list (fenceValueClamp), to
+// only collect the fences from _before_
+// If a resource is used twice in a CL the fences could otherwise
+// include the current CLs fence-value
+ILINE void MaxFenceValues(
+    UINT64 (&amp;RESTRICT_REFERENCE
+        rFenceValues)[CMDTYPE_NUM][CMDQUEUE_NUM],
+    const UINT64 fenceValueClamp, const int nPoolFenceId,
+    const int type,
+    const FVAL64 (&amp;RESTRICT_REFERENCE
+        rCompletedFenceValues)[CMDQUEUE_NUM]) threadsafe_const
+{
+    // Mask in-order queues, preventing a Wait()-command being
+    // generated
+    const bool bMasked = CCommandListPool::IsInOrder(nPoolFenceId);
+
+    // The pool which waits for the fence can be omitted
+    // (in-order-execution)
+    UINT64 fenceValuesMasked[CMDQUEUE_NUM];
+
+    if ((type == CMDTYPE_READ) || (type == CMDTYPE_ANY))
+    {
+        fenceValuesMasked[CMDQUEUE_GRAPHICS] =
+            m_FenceValues[CMDTYPE_READ][CMDQUEUE_GRAPHICS];
+        fenceValuesMasked[CMDQUEUE_COMPUTE] =
+            m_FenceValues[CMDTYPE_READ][CMDQUEUE_COMPUTE];
+        fenceValuesMasked[CMDQUEUE_COPY] =
+            m_FenceValues[CMDTYPE_READ][CMDQUEUE_COPY];
+        fenceValuesMasked[nPoolFenceId] =
+            (!bMasked &amp;&amp;
+             (fenceValuesMasked[nPoolFenceId] &lt; fenceValueClamp)
+             ? fenceValuesMasked[nPoolFenceId] : 0);
+
+        std::upr(rFenceValues[CMDTYPE_READ], fenceValuesMasked);
+    }
+
+    if ((type == CMDTYPE_WRITE) || (type == CMDTYPE_ANY))
+    {
+        // ...
+        std::upr(rFenceValues[CMDTYPE_WRITE], fenceValuesMasked);
+    }
+    // ...
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>// Che các giá trị fence của command list hiện tại (fenceValueClamp),
+// để chỉ gom các fence từ _trước_ đó
+// Nếu một tài nguyên được dùng hai lần trong một CL, các fence nếu
+// không sẽ có thể chứa giá trị fence của chính CL hiện tại
+ILINE void MaxFenceValues(
+    UINT64 (&amp;RESTRICT_REFERENCE
+        rFenceValues)[CMDTYPE_NUM][CMDQUEUE_NUM],
+    const UINT64 fenceValueClamp, const int nPoolFenceId,
+    const int type,
+    const FVAL64 (&amp;RESTRICT_REFERENCE
+        rCompletedFenceValues)[CMDQUEUE_NUM]) threadsafe_const
+{
+    // Che các hàng đợi theo thứ tự, để không sinh lệnh Wait()
+    const bool bMasked = CCommandListPool::IsInOrder(nPoolFenceId);
+
+    // Pool đang chờ fence có thể được bỏ qua (thực thi theo thứ tự)
+    UINT64 fenceValuesMasked[CMDQUEUE_NUM];
+
+    if ((type == CMDTYPE_READ) || (type == CMDTYPE_ANY))
+    {
+        fenceValuesMasked[CMDQUEUE_GRAPHICS] =
+            m_FenceValues[CMDTYPE_READ][CMDQUEUE_GRAPHICS];
+        fenceValuesMasked[CMDQUEUE_COMPUTE] =
+            m_FenceValues[CMDTYPE_READ][CMDQUEUE_COMPUTE];
+        fenceValuesMasked[CMDQUEUE_COPY] =
+            m_FenceValues[CMDTYPE_READ][CMDQUEUE_COPY];
+        fenceValuesMasked[nPoolFenceId] =
+            (!bMasked &amp;&amp;
+             (fenceValuesMasked[nPoolFenceId] &lt; fenceValueClamp)
+             ? fenceValuesMasked[nPoolFenceId] : 0);
+
+        std::upr(rFenceValues[CMDTYPE_READ], fenceValuesMasked);
+    }
+
+    if ((type == CMDTYPE_WRITE) || (type == CMDTYPE_ANY))
+    {
+        // ...
+        std::upr(rFenceValues[CMDTYPE_WRITE], fenceValuesMasked);
+    }
+    // ...
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.B.3: Collecting what a use must wait for (<code>DX12/API/DX12Resource.hpp:298-326</code>; the <code>WRITE</code> block repeats the <code>READ</code> block on the other row)</span><span data-lang="vi">Listing 2.B.3: Gom những gì một lần dùng phải chờ (<code>DX12/API/DX12Resource.hpp:298-326</code>; khối <code>WRITE</code> lặp lại khối <code>READ</code> trên hàng còn lại)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The own-queue cell is handled in two ways. If the queue executes lists in order, it is set to 0: list 12 on the graphics queue never needs to wait for list 10 on the same queue, because the queue will not start 12 before 10. Only the graphics queue is declared in order (<code>DX12/API/DX12CommandList.hpp:24-26</code>, <code>:135-141</code>). On the compute and copy queues the cell is kept, but only if it is below the list’s own value, so that a resource used twice in the same list does not make the list wait for itself, which is the case the comment above the function describes.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Ô của hàng đợi chính mình được xử lý theo hai cách. Nếu hàng đợi thực thi các list theo thứ tự, ô đó bị đặt về 0: list 12 trên hàng đợi đồ họa không bao giờ cần chờ list 10 trên cùng hàng đợi, vì hàng đợi sẽ không bắt đầu 12 trước 10. Chỉ có hàng đợi đồ họa được khai báo là theo thứ tự (<code>DX12/API/DX12CommandList.hpp:24-26</code>, <code>:135-141</code>). Trên hàng đợi compute và copy, ô đó được giữ, nhưng chỉ khi nó nhỏ hơn giá trị của chính list, để một tài nguyên được dùng hai lần trong cùng một list không làm list đó chờ chính nó, đúng trường hợp mà chú thích phía trên hàm mô tả.</p>
+      </div>
+
+      <h2 id="b-submit"><span class="sec-num">2.B.3</span><span data-lang="en" class="lang-active ja-fallback">The wait at submission</span><span data-lang="vi">Lần chờ lúc submit</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Nothing waits while the list is recorded. The collected values are used once, when the list is submitted: the queue is told to wait for them, and then to execute the list.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CCommandList::Submit()</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12CommandList.cpp</code><br><b>Thread:</b> the thread that calls <code>ScheduleCommandLists</code> on the list’s pool<br><b>Called by:</b> <code>CCommandListPool::ScheduleCommandLists</code> (<code>DX12/API/DX12CommandList.cpp:1300</code>), in registration order.</p>
+          <dl>
+            <dt>(none)</dt><dd>It reads <code>m_UsedFenceValues</code>.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Không có gì phải chờ khi list đang được ghi. Các giá trị đã gom chỉ được dùng một lần, khi list được submit: hàng đợi được bảo chờ chúng, rồi mới thực thi list.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CCommandList::Submit()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12CommandList.cpp</code><br><b>Luồng:</b> luồng gọi <code>ScheduleCommandLists</code> trên pool của list<br><b>Được gọi bởi:</b> <code>CCommandListPool::ScheduleCommandLists</code> (<code>DX12/API/DX12CommandList.cpp:1300</code>), theo thứ tự đăng ký.</p>
+          <dl>
+            <dt>(không có)</dt><dd>Nó đọc <code>m_UsedFenceValues</code>.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>UINT64 m_UsedFenceValues[CMDTYPE_NUM][CMDQUEUE_NUM];
+// ...
+UINT64 m_CurrentFenceValue;</code></pre>
+<pre><code>void CCommandList::Submit()
+{
+    if (IsUtilized())
+    {
+        // Inject a Wait() into the CommandQueue prior to executing it
+        // to wait for all required resources being available either
+        // readable or writable
+        // ...
+#ifdef DX12_IN_ORDER_SUBMISSION
+        // ...
+#else
+        std::upr(m_UsedFenceValues[CMDTYPE_ANY][CMDQUEUE_COMPUTE ],
+            std::max(
+                m_UsedFenceValues[CMDTYPE_READ][CMDQUEUE_COMPUTE ],
+                m_UsedFenceValues[CMDTYPE_WRITE][CMDQUEUE_COMPUTE ]));
+        // ...
+#endif
+        // ...
+        m_rPool.WaitForFenceOnGPU(m_UsedFenceValues[CMDTYPE_ANY]);
+
+        // Then inject the Execute() which is possibly blocked by the
+        // Wait()
+        ID3D12CommandList* ppCommandLists[] =
+            { GetD3D12CommandList() };
+        m_rPool.GetAsyncCommandQueue().ExecuteCommandLists(1,
+            ppCommandLists);
+        // ...
+    }
+    // ...
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>UINT64 m_UsedFenceValues[CMDTYPE_NUM][CMDQUEUE_NUM];
+// ...
+UINT64 m_CurrentFenceValue;</code></pre>
+<pre><code>void CCommandList::Submit()
+{
+    if (IsUtilized())
+    {
+        // Chèn một Wait() vào CommandQueue trước khi thực thi nó, để
+        // chờ mọi tài nguyên cần thiết sẵn sàng, để đọc hoặc để
+        // ghi
+        // ...
+#ifdef DX12_IN_ORDER_SUBMISSION
+        // ...
+#else
+        std::upr(m_UsedFenceValues[CMDTYPE_ANY][CMDQUEUE_COMPUTE ],
+            std::max(
+                m_UsedFenceValues[CMDTYPE_READ][CMDQUEUE_COMPUTE ],
+                m_UsedFenceValues[CMDTYPE_WRITE][CMDQUEUE_COMPUTE ]));
+        // ...
+#endif
+        // ...
+        m_rPool.WaitForFenceOnGPU(m_UsedFenceValues[CMDTYPE_ANY]);
+
+        // Rồi chèn lệnh Execute(), lệnh này có thể bị Wait() chặn
+        ID3D12CommandList* ppCommandLists[] =
+            { GetD3D12CommandList() };
+        m_rPool.GetAsyncCommandQueue().ExecuteCommandLists(1,
+            ppCommandLists);
+        // ...
+    }
+    // ...
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.B.4: Wait, then execute (<code>DX12/API/DX12CommandList.cpp:207-229</code>; the cut after the compute line holds the same line for graphics and copy; members <code>DX12/API/DX12CommandList.hpp:800</code>, <code>:807</code>)</span><span data-lang="vi">Listing 2.B.4: Chờ, rồi thực thi (<code>DX12/API/DX12CommandList.cpp:207-229</code>; phần cắt sau dòng compute chứa cùng dòng đó cho graphics và copy; thành viên <code>DX12/API/DX12CommandList.hpp:800</code>, <code>:807</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p><code>DX12_IN_ORDER_SUBMISSION</code> is not defined anywhere in the tree, so the <code>#else</code> branch is compiled: the <code>ANY</code> row becomes the per-queue maximum of the two other rows. <code>WaitForFenceOnGPU</code> (<code>DX12/API/DX12CommandList.hpp:150-186</code>) masks the own queue once more if it is in order, returns at once if every value has already completed, and otherwise asserts that every value is <em>at most the submitted value</em> of its queue (“Waiting for unsubmitted gfx CL, deadlock imminent!”, <code>:180-182</code>) before it queues the GPU-side wait. The deadlock that assertion warns about is, I infer, why §2.11.2 submits the graphics list before the copy list that waits for it.</p>
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;class T64&gt; void CCommandListPool::WaitForFenceOnGPU(const T64 (&amp;fenceValues)[CMDQUEUE_NUM])</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12CommandList.hpp</code><br><b>Thread:</b> the thread running <code>Submit</code><br><b>Called by:</b> <code>CCommandList::Submit</code> (<code>DX12/API/DX12CommandList.cpp:224</code>), and <code>CResource::WaitForUnusedImpl</code> (<code>DX12/API/DX12Resource.hpp:369</code>).</p>
+          <dl>
+            <dt>fenceValues</dt><dd>One value per queue to wait for; 0 means “nothing”. The pool’s own queue is masked when it is in order.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p><code>DX12_IN_ORDER_SUBMISSION</code> không được định nghĩa ở đâu trong cây mã, nên nhánh <code>#else</code> được biên dịch: hàng <code>ANY</code> trở thành giá trị lớn nhất theo từng hàng đợi của hai hàng còn lại. <code>WaitForFenceOnGPU</code> (<code>DX12/API/DX12CommandList.hpp:150-186</code>) che hàng đợi của chính mình thêm một lần nếu nó theo thứ tự, trả về ngay nếu mọi giá trị đã hoàn thành, và nếu không thì assert rằng mỗi giá trị <em>không vượt quá giá trị đã submit</em> của hàng đợi tương ứng (“Waiting for unsubmitted gfx CL, deadlock imminent!”, <code>:180-182</code>) trước khi xếp lệnh chờ phía GPU. Tôi suy ra rằng chính cái deadlock mà assert đó cảnh báo là lý do §2.11.2 submit list đồ họa trước list copy chờ nó.</p>
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;class T64&gt; void CCommandListPool::WaitForFenceOnGPU(const T64 (&amp;fenceValues)[CMDQUEUE_NUM])</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12CommandList.hpp</code><br><b>Luồng:</b> luồng đang chạy <code>Submit</code><br><b>Được gọi bởi:</b> <code>CCommandList::Submit</code> (<code>DX12/API/DX12CommandList.cpp:224</code>), và <code>CResource::WaitForUnusedImpl</code> (<code>DX12/API/DX12Resource.hpp:369</code>).</p>
+          <dl>
+            <dt>fenceValues</dt><dd>Mỗi hàng đợi một giá trị cần chờ; 0 nghĩa là “không có gì”. Hàng đợi của chính pool bị che khi nó theo thứ tự.</dd>
+          </dl>
+        </div>
+      </div>
+
+      <h2 id="b-example"><span class="sec-num">2.B.4</span><span data-lang="en" class="lang-active ja-fallback">Graphics, copy, graphics</span><span data-lang="vi">Đồ họa, copy, đồ họa</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="worked">
+          <p class="worked-title">Worked example: a texture rendered, copied out, rendered again</p>
+          <p>Texture T starts with all nine cells at 0. Graphics list 10 renders into it, copy list 5 copies it out, and graphics list 12 renders into it again. The barriers are those of §2.11.2; here we follow only the ledger. Rows are written <code>[gfx, cmp, cpy]</code>.</p>
+          <ol>
+            <li><strong>Graphics list 10, write.</strong> Collect <code>ANY</code>: both rows are <code>[0,0,0]</code>. Stamp <code>WRITE</code>: <code>WRITE = [10,0,0]</code>, then <code>ANY = [10,0,0]</code>. At submission there is nothing to wait for.</li>
+            <li><strong>Copy list 5, read as copy source.</strong> Collect <code>WRITE</code>: <code>[10,0,0]</code>; the own cell (copy, out of order) is 0, below 5, so kept as 0. <code>m_UsedFenceValues[WRITE] = [10,0,0]</code>. Stamp <code>READ</code>: <code>READ = [0,0,5]</code>, <code>ANY = [10,0,5]</code>. At submission <code>ANY</code> of the list is <code>[10,0,0]</code>. If graphics list 10 has not finished, the assertion checks that 10 has been submitted, and the copy queue waits until the graphics fence reaches 10.</li>
+            <li><strong>Graphics list 12, write.</strong> Collect <code>ANY</code>, which reads both rows: <code>READ [0,0,5]</code> and <code>WRITE [10,0,0]</code>, each with the graphics cell masked to 0 because the queue is in order. Result: <code>[0,0,5]</code> and <code>[0,0,0]</code>. At submission <code>ANY = [0,0,5]</code>: if copy list 5 has not finished, the graphics queue waits for the copy fence to reach 5. Stamp <code>WRITE</code>: <code>WRITE = [12,0,0]</code>, <code>ANY = [12,0,5]</code>.</li>
+          </ol>
+          <p>Two GPU waits, each one only if the other queue is behind. Edge case: had list 12 only <em>read</em> T (collect <code>WRITE</code>), it would have collected <code>[0,0,0]</code> and not waited for the copy at all, which is right: two reads do not conflict.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một texture được render, sao ra ngoài, rồi render lại</p>
+          <p>Texture T bắt đầu với cả chín ô bằng 0. List đồ họa 10 render vào nó, list copy 5 sao nó ra, và list đồ họa 12 render vào nó lần nữa. Các barrier là các barrier ở §2.11.2; ở đây ta chỉ theo dõi sổ cái. Các hàng được viết <code>[gfx, cmp, cpy]</code>.</p>
+          <ol>
+            <li><strong>List đồ họa 10, ghi.</strong> Gom <code>ANY</code>: cả hai hàng đều là <code>[0,0,0]</code>. Đóng dấu <code>WRITE</code>: <code>WRITE = [10,0,0]</code>, rồi <code>ANY = [10,0,0]</code>. Lúc submit không có gì phải chờ.</li>
+            <li><strong>List copy 5, đọc làm nguồn sao chép.</strong> Gom <code>WRITE</code>: <code>[10,0,0]</code>; ô của chính mình (copy, không theo thứ tự) là 0, nhỏ hơn 5, nên giữ là 0. <code>m_UsedFenceValues[WRITE] = [10,0,0]</code>. Đóng dấu <code>READ</code>: <code>READ = [0,0,5]</code>, <code>ANY = [10,0,5]</code>. Lúc submit, <code>ANY</code> của list là <code>[10,0,0]</code>. Nếu list đồ họa 10 chưa xong, assert kiểm tra rằng 10 đã được submit, và hàng đợi copy chờ cho tới khi fence đồ họa chạm 10.</li>
+            <li><strong>List đồ họa 12, ghi.</strong> Gom <code>ANY</code>, tức đọc cả hai hàng: <code>READ [0,0,5]</code> và <code>WRITE [10,0,0]</code>, mỗi hàng có ô đồ họa bị che về 0 vì hàng đợi theo thứ tự. Kết quả: <code>[0,0,5]</code> và <code>[0,0,0]</code>. Lúc submit <code>ANY = [0,0,5]</code>: nếu list copy 5 chưa xong, hàng đợi đồ họa chờ fence copy chạm 5. Đóng dấu <code>WRITE</code>: <code>WRITE = [12,0,0]</code>, <code>ANY = [12,0,5]</code>.</li>
+          </ol>
+          <p>Hai lần chờ trên GPU, mỗi lần chỉ xảy ra nếu hàng đợi kia đang chậm hơn. Trường hợp biên: nếu list 12 chỉ <em>đọc</em> T (gom <code>WRITE</code>), nó sẽ gom được <code>[0,0,0]</code> và hoàn toàn không chờ lần sao chép, và điều đó đúng: hai lần đọc không xung đột.</p>
+        </div>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 300" role="img" aria-label="Two queues and the waits between three lists">
+          <defs>
+            <marker id="ahw-2-b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+          </defs>
+          <rect class="lane" x="10" y="40" width="660" height="80" rx="6"/>
+          <rect class="lane" x="10" y="170" width="660" height="80" rx="6"/>
+          <rect class="c-main" x="120" y="50" width="120" height="40" rx="6"/>
+          <rect class="c-data" x="300" y="180" width="120" height="40" rx="6"/>
+          <rect class="c-main" x="480" y="50" width="120" height="40" rx="6"/>
+          <text class="t-mono" x="180" y="75" text-anchor="middle">list 10</text>
+          <text class="t-mono" x="360" y="205" text-anchor="middle">list 5</text>
+          <text class="t-mono" x="540" y="75" text-anchor="middle">list 12</text>
+          <path class="ln-warn dash" d="M240,90 L298,180" marker-end="url(#ahw-2-b1)"/>
+          <path class="ln-warn dash" d="M420,180 L478,90" marker-end="url(#ahw-2-b1)"/>
+          <text class="t-mono t-s" x="180" y="110" text-anchor="middle">W=[10,0,0]</text>
+          <text class="t-mono t-s" x="360" y="240" text-anchor="middle">R=[0,0,5]</text>
+          <text class="t-mono t-s" x="540" y="110" text-anchor="middle">W=[12,0,0]</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b t-s" x="20" y="34">graphics queue (in order)</text>
+            <text class="t-b t-s" x="20" y="164">copy queue (out of order)</text>
+            <text class="t-s t-warn" x="282" y="138">wait gfx ≥ 10</text>
+            <text class="t-s t-warn" x="462" y="150">wait cpy ≥ 5</text>
+            <text class="t-s t-muted" x="20" y="288">Below each list: the ledger row it stamps on texture T. Dashed: GPU-side waits added at submission.</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="34">hàng đợi đồ họa (theo thứ tự)</text>
+            <text class="t-b t-s" x="20" y="164">hàng đợi copy (không theo thứ tự)</text>
+            <text class="t-s t-warn" x="282" y="138">chờ gfx ≥ 10</text>
+            <text class="t-s t-warn" x="462" y="150">chờ cpy ≥ 5</text>
+            <text class="t-s t-muted" x="20" y="288">Dưới mỗi list: hàng sổ cái nó đóng dấu lên texture T. Nét đứt: lệnh chờ phía GPU thêm vào lúc submit.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.B.1: The worked example as two queues. Each wait is only queued if the other queue’s fence has not yet reached the value.</span><span data-lang="vi">Hình 2.B.1: Ví dụ cụ thể dưới dạng hai hàng đợi. Mỗi lệnh chờ chỉ được xếp nếu fence của hàng đợi kia chưa chạm tới giá trị đó.</span></figcaption>
+      </figure>
+
+      <h2 id="b-limits"><span class="sec-num">2.B.5</span><span data-lang="en" class="lang-active ja-fallback">What the ledger does not do</span><span data-lang="vi">Những gì sổ cái không làm</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><strong>It knows queues, not subresources.</strong> One table per resource: a copy of mip 3 makes a later write to mip 0 wait as well.</li>
+          <li><strong>It does not record barriers.</strong> The ledger and the state record are separate; a cross-queue use needs both the fence wait from here and the hand-off through <code>COMMON</code> of §2.11.2.</li>
+          <li><strong>It cannot wait inside a list.</strong> All waits happen at submission, for the list as a whole. A resource needed only at the end of a long list still delays its start.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>Nó biết hàng đợi, không biết subresource.</strong> Một bảng cho mỗi tài nguyên: một lần sao chép mip 3 cũng làm một lần ghi vào mip 0 sau đó phải chờ.</li>
+          <li><strong>Nó không ghi barrier.</strong> Sổ cái và bản ghi trạng thái là hai thứ riêng; một lần dùng chéo hàng đợi cần cả lệnh chờ fence ở đây lẫn việc bàn giao qua <code>COMMON</code> ở §2.11.2.</li>
+          <li><strong>Nó không thể chờ giữa chừng một list.</strong> Mọi lần chờ xảy ra lúc submit, cho cả list. Một tài nguyên chỉ cần ở cuối một list dài vẫn làm chậm lúc list bắt đầu.</li>
+        </ul>
+      </div>
+
+      <nav class="chapter-pager">
+        <a href="02a-split-cases.html">
+          <span class="pager-label" data-i18n="pager.prev">Previous</span>
+          <span data-lang="en" class="lang-active">2.A · Begin and End, Case by Case</span><span data-lang="ja">2.A · Begin と End を一つずつ</span><span data-lang="vi">2.A · Begin Và End, Từng Trường Hợp</span>
+        </a>
+        <a href="02c-glossary.html" class="pager-next">
+          <span class="pager-label" data-i18n="pager.next">Next</span>
+          <span data-lang="en" class="lang-active">2.C · Glossary and Toolbox</span><span data-lang="ja">2.C · 用語集と道具箱</span><span data-lang="vi">2.C · Thuật Ngữ Và Hộp Đồ Nghề</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p data-lang="en" class="lang-active">Original writing based on reading the CRYENGINE source code (5.7.1, published by Crytek under the CRYENGINE Limited License Agreement; source-available, not open source). Code excerpts are shortened for teaching; refer to the engine source for the exact wording.</p>
+    <p data-lang="ja">CRYENGINE のソースコード(5.7.1、Crytek が CRYENGINE Limited License Agreement の下で公開。ソース公開であり、オープンソースではない)を読んで書き下ろした文章です。コードの抜粋は説明のために短縮しています。正確な内容はエンジンのソースを参照してください。</p>
+    <p data-lang="vi">Nội dung viết mới, dựa trên việc đọc mã nguồn CRYENGINE (5.7.1, do Crytek công bố theo CRYENGINE Limited License Agreement; mã nguồn xem được, không phải mã nguồn mở). Các đoạn mã trích dẫn đã được rút gọn để giảng giải; hãy đối chiếu với mã nguồn engine để có nội dung chính xác.</p>
+    <p>
+      <a href="https://github.com/CRYTEK/CRYENGINE_Source" target="_blank" rel="noopener"><span data-lang="en" class="lang-active">CRYENGINE source on GitHub</span><span data-lang="ja">GitHub の CRYENGINE ソース</span><span data-lang="vi">Mã nguồn CRYENGINE trên GitHub</span></a>
+      &nbsp;·&nbsp;
+      <a href="../../../index.html" data-i18n="footer.library">Back to the library</a>
+    </p>
+  </div>
+</footer>
+
+<script src="../../../assets/js/i18n.js"></script>
+<script src="../../../assets/js/nav.js"></script>
+</body>
+</html>

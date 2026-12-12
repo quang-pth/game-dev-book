@@ -1,0 +1,631 @@
+      <h2 id="map"><span class="sec-num">2.5</span><span data-lang="en" class="lang-active ja-fallback">The map: four layers and one shared command list</span><span data-lang="vi">Bản đồ: bốn lớp và một command list dùng chung</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Part B starts with who talks to whom. Figure 2.4 shows the four layers a barrier passes through in CRYENGINE’s D3D12 renderer.</p>
+        <ul>
+          <li><strong>Two front ends.</strong> The modern render passes (<code>CPrimitiveRenderPass</code> and friends) call a small explicit interface, <code>CDeviceGraphicsCommandInterfaceImpl</code>, in <code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp</code> (1,183 lines). Older code calls the Direct3D 11-shaped context <code>CCryDX12DeviceContext</code> of §2.1.2.</li>
+          <li><strong>One command list.</strong> Both front ends record into the same object. The core command list of the device layer takes the scheduler’s graphics command list (<code>DeviceManager/D3D12/DeviceObjects_D3D12.cpp:67-76</code>), and the emulated context holds a reference to that same scheduler (<code>DX12/Device/CCryDX12DeviceContext.cpp:65</code>). The class is <code>NCryDX12::CCommandList</code>; it owns the list of pending barriers that §2.9 is about.</li>
+          <li><strong>One state record per resource.</strong> <code>NCryDX12::CResource</code> (<code>DX12/API/DX12Resource.hpp</code>) knows the state of its <code>ID3D12Resource</code> and decides which barrier is needed. It does not record barriers into Direct3D itself; it hands each barrier back to <code>CCommandList::ResourceBarrier</code>.</li>
+          <li><strong>The API and the queues.</strong> <code>CCommandList</code> passes its pending barriers to <code>ID3D12GraphicsCommandList::ResourceBarrier</code> right before a draw, dispatch, copy, clear or the end of the list. <code>CCommandScheduler</code> owns one command list per queue (graphics, compute, copy) and the fences between them.</li>
+        </ul>
+        <p>So CRYENGINE’s answer to <strong>D1</strong> is the simple one: the state lives in the resource, one record for everybody, and both front ends record into the scheduler’s graphics command list. The emulated context also has a compute path, which binds and dispatches on the compute list (<code>DX12/Device/CCryDX12DeviceContext.cpp:408</code>, <code>:1413-1418</code>); I found no caller of it in the D3D12 renderer and leave it aside. Apart from it, the copy hand-off of §2.11 is where a second queue enters.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Phần B bắt đầu bằng chuyện ai nói chuyện với ai. Hình 2.4 cho thấy bốn lớp mà một barrier đi qua trong renderer D3D12 của CRYENGINE.</p>
+        <ul>
+          <li><strong>Hai mặt tiền.</strong> Các render pass hiện đại (<code>CPrimitiveRenderPass</code> và những lớp cùng họ) gọi một giao diện tường minh nhỏ, <code>CDeviceGraphicsCommandInterfaceImpl</code>, trong <code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp</code> (1.183 dòng). Mã cũ hơn gọi context có hình dạng Direct3D 11 là <code>CCryDX12DeviceContext</code> ở §2.1.2.</li>
+          <li><strong>Một command list.</strong> Cả hai mặt tiền ghi vào cùng một đối tượng. Command list lõi của lớp device lấy command list đồ họa của scheduler (<code>DeviceManager/D3D12/DeviceObjects_D3D12.cpp:67-76</code>), và context giả lập giữ tham chiếu tới chính scheduler đó (<code>DX12/Device/CCryDX12DeviceContext.cpp:65</code>). Lớp này là <code>NCryDX12::CCommandList</code>; nó sở hữu danh sách barrier đang chờ mà §2.9 nói tới.</li>
+          <li><strong>Một bản ghi trạng thái cho mỗi tài nguyên.</strong> <code>NCryDX12::CResource</code> (<code>DX12/API/DX12Resource.hpp</code>) biết trạng thái của <code>ID3D12Resource</code> của nó và quyết định cần barrier nào. Nó không tự ghi barrier vào Direct3D; nó trả mỗi barrier về cho <code>CCommandList::ResourceBarrier</code>.</li>
+          <li><strong>API và các hàng đợi.</strong> <code>CCommandList</code> chuyển các barrier đang chờ cho <code>ID3D12GraphicsCommandList::ResourceBarrier</code> ngay trước một lệnh vẽ, dispatch, sao chép, xóa (clear) hoặc lúc kết thúc list. <code>CCommandScheduler</code> sở hữu một command list cho mỗi hàng đợi (đồ họa, compute, copy) và các fence giữa chúng.</li>
+        </ul>
+        <p>Vậy câu trả lời của CRYENGINE cho <strong>D1</strong> là câu trả lời đơn giản: trạng thái nằm trong tài nguyên, một bản ghi cho mọi người, và cả hai mặt tiền ghi vào command list đồ họa của scheduler. Context giả lập còn có một đường compute, bind và dispatch trên list compute (<code>DX12/Device/CCryDX12DeviceContext.cpp:408</code>, <code>:1413-1418</code>); tôi không tìm thấy nơi nào trong renderer D3D12 gọi nó và để nó sang một bên. Ngoài đường đó, phần bàn giao bản sao ở §2.11 là chỗ có hàng đợi thứ hai xen vào.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 334" role="img" aria-label="The four layers a barrier passes through in CRYENGINE's D3D12 renderer">
+          <defs>
+            <marker id="ahm-2-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+            <marker id="ahd-2-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-dev"/></marker>
+            <marker id="aha-2-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-data"/></marker>
+          </defs>
+          <rect class="c-main" x="20" y="20" width="270" height="56" rx="6"/>
+          <rect class="c-main" x="390" y="20" width="270" height="56" rx="6"/>
+          <rect class="c-main" x="20" y="128" width="270" height="56" rx="6"/>
+          <rect class="c-data" x="390" y="128" width="270" height="56" rx="6"/>
+          <rect class="c-dev" x="20" y="244" width="270" height="56" rx="6"/>
+          <rect class="c-dev" x="390" y="244" width="270" height="56" rx="6"/>
+          <text class="t-mono t-s" x="155" y="64" text-anchor="middle">CDeviceGraphicsCommandInterfaceImpl</text>
+          <text class="t-mono t-s" x="525" y="64" text-anchor="middle">CCryDX12DeviceContext</text>
+          <text class="t-mono t-b" x="155" y="150" text-anchor="middle">NCryDX12::CCommandList</text>
+          <text class="t-mono t-b" x="525" y="150" text-anchor="middle">NCryDX12::CResource</text>
+          <text class="t-mono t-s" x="155" y="266" text-anchor="middle">ID3D12GraphicsCommandList</text>
+          <text class="t-mono t-s" x="155" y="286" text-anchor="middle">::ResourceBarrier(n, array)</text>
+          <text class="t-mono t-b" x="525" y="266" text-anchor="middle">CCommandScheduler</text>
+          <text class="t-mono t-s" x="525" y="286" text-anchor="middle">GFX · COMPUTE · COPY + fences</text>
+          <path class="ln-main" d="M155,76 V125" marker-end="url(#ahm-2-4)"/>
+          <path class="ln-main" d="M480,76 L250,125" marker-end="url(#ahm-2-4)"/>
+          <path class="ln-main" d="M290,146 H387" marker-end="url(#ahm-2-4)"/>
+          <path class="ln-data" d="M390,170 H293" marker-end="url(#aha-2-4)"/>
+          <path class="ln-dev" d="M100,184 V241" marker-end="url(#ahd-2-4)"/>
+          <path class="ln-main" d="M260,184 L440,241" marker-end="url(#ahm-2-4)"/>
+          <text class="t-mono t-s" x="340" y="140" text-anchor="middle">Transition*</text>
+          <text class="t-mono t-s" x="340" y="164" text-anchor="middle">Barrier()</text>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-b" x="155" y="42" text-anchor="middle">modern render passes</text>
+            <text class="t-b" x="525" y="42" text-anchor="middle">Direct3D 11 emulation</text>
+            <text class="t-s" x="165" y="106">Prepare*, Set*</text>
+            <text class="t-s" x="430" y="106">PSSet*, Draw, Copy*</text>
+            <text class="t-s" x="155" y="172" text-anchor="middle">pending barriers [256], fusion</text>
+            <text class="t-s" x="525" y="172" text-anchor="middle">current, announced, per-subresource</text>
+            <text class="t-s" x="110" y="214">flush before draw,</text>
+            <text class="t-s" x="110" y="230">dispatch, copy, End</text>
+            <text class="t-s" x="372" y="204">submit, wait on fences</text>
+            <text class="t-muted t-s" x="20" y="324">Both front ends record into the scheduler’s one graphics command list.</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-b" x="155" y="42" text-anchor="middle">render pass hiện đại</text>
+            <text class="t-b" x="525" y="42" text-anchor="middle">giả lập Direct3D 11</text>
+            <text class="t-s" x="165" y="106">Prepare*, Set*</text>
+            <text class="t-s" x="430" y="106">PSSet*, Draw, Copy*</text>
+            <text class="t-s" x="155" y="172" text-anchor="middle">barrier đang chờ [256], hợp nhất</text>
+            <text class="t-s" x="525" y="172" text-anchor="middle">hiện tại, báo trước, từng subresource</text>
+            <text class="t-s" x="110" y="214">xả trước draw,</text>
+            <text class="t-s" x="110" y="230">dispatch, copy, End</text>
+            <text class="t-s" x="372" y="204">submit, chờ fence</text>
+            <text class="t-muted t-s" x="20" y="324">Cả hai mặt tiền ghi vào cùng một command list đồ họa của scheduler.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.4: The layers of the barrier machinery. Blue is engine code, purple the state record, orange the D3D12 API and its queues.</span><span data-lang="vi">Hình 2.4: Các lớp của bộ máy barrier. Xanh dương là mã engine, tím là bản ghi trạng thái, cam là API D3D12 và các hàng đợi.</span></figcaption>
+      </figure>
+
+      <h3 id="reality-check"><span class="sec-num">2.5.1</span><span data-lang="en" class="lang-active ja-fallback">What is switched on</span><span data-lang="vi">Những gì đang được bật</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A barrier system has many switches, and the code you read is not always the code that runs. CRYENGINE chooses its barrier behaviour with preprocessor switches at the top of <code>DX12Resource.cpp</code> (Listing 2.2) and with console variables registered in <code>RenderDll/Common/RendererCVars.cpp</code>. I grepped every <code>.cfg</code>, <code>.txt</code>, <code>.xml</code>, <code>.ini</code> and <code>.lua</code> file in the tree for the three barrier variables and found no override, so the defaults below are what a stock build runs.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một hệ thống barrier có nhiều công tắc, và mã bạn đọc không phải lúc nào cũng là mã đang chạy. CRYENGINE chọn hành vi barrier bằng các công tắc tiền xử lý ở đầu <code>DX12Resource.cpp</code> (Listing 2.2) và bằng các biến console đăng ký trong <code>RenderDll/Common/RendererCVars.cpp</code>. Tôi đã grep mọi tệp <code>.cfg</code>, <code>.txt</code>, <code>.xml</code>, <code>.ini</code> và <code>.lua</code> trong cây mã tìm ba biến barrier đó và không thấy chỗ nào ghi đè, nên các giá trị mặc định dưới đây là thứ một bản build gốc đang chạy.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre><code>#define DX12_BARRIER_SPLIT        2 // mark barriers after and before
+                                    // resources are changed and used
+#define DX12_BARRIER_EARLY        1 // enabled barriers immediately
+    // after resources have changed (larger time to transition,
+    // but possibly double-transitions)
+#define DX12_BARRIER_LATE         0 // enabled barriers immediately
+    // before resources are used (smaller amount of transitions)
+#define DX12_BARRIER_MODE         DX12_BARRIER_SPLIT
+
+#define DX12_BARRIER_VERIFICATION // verify and repair wrong barriers
+#define DX12_BARRIER_RELAXATION   // READ-barriers are not changed to
+    // more specific subsets like INDEX_BUFFER
+
+#ifdef DX12_BARRIER_RELAXATION
+    #define IsIncompatibleState(currentState, desiredState) \
+        ((currentState &amp; desiredState) != desiredState ||   \
+         (!currentState != !desiredState))
+#else
+    #define IsIncompatibleState(currentState, desiredState) \
+        ((currentState) != desiredState)
+#endif
+// ...
+#define IsPromotableState(currentState, desiredState) ( \
+  false)
+// ...
+// TODO: repair all wrong barrier-transitions
+#if 0
+    #define DX12_BARRIER_ERROR(...) DX12_ERROR(__VA_ARGS__)
+#else
+    #define DX12_BARRIER_ERROR(...)
+#endif</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre><code>#define DX12_BARRIER_SPLIT        2 // đánh dấu barrier sau khi tài
+                                    // nguyên đổi và trước khi dùng
+#define DX12_BARRIER_EARLY        1 // bật barrier ngay sau khi tài
+    // nguyên thay đổi (nhiều thời gian chuyển hơn, nhưng có thể
+    // chuyển hai lần)
+#define DX12_BARRIER_LATE         0 // bật barrier ngay trước khi tài
+    // nguyên được dùng (ít lần chuyển hơn)
+#define DX12_BARRIER_MODE         DX12_BARRIER_SPLIT
+
+#define DX12_BARRIER_VERIFICATION // kiểm tra và sửa barrier sai
+#define DX12_BARRIER_RELAXATION   // barrier ĐỌC không bị đổi sang tập
+    // con hẹp hơn như INDEX_BUFFER
+
+#ifdef DX12_BARRIER_RELAXATION
+    #define IsIncompatibleState(currentState, desiredState) \
+        ((currentState &amp; desiredState) != desiredState ||   \
+         (!currentState != !desiredState))
+#else
+    #define IsIncompatibleState(currentState, desiredState) \
+        ((currentState) != desiredState)
+#endif
+// ...
+#define IsPromotableState(currentState, desiredState) ( \
+  false)
+// ...
+// TODO: sửa mọi lần chuyển trạng thái barrier sai
+#if 0
+    #define DX12_BARRIER_ERROR(...) DX12_ERROR(__VA_ARGS__)
+#else
+    #define DX12_BARRIER_ERROR(...)
+#endif</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.2: The compile-time switches of the barrier code (<code>DX12/API/DX12Resource.cpp:7-45</code>)</span><span data-lang="vi">Listing 2.2: Các công tắc lúc biên dịch của mã barrier (<code>DX12/API/DX12Resource.cpp:7-45</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Switch</th><th>Default</th><th>Where</th><th>What it means</th></tr></thead>
+            <tbody>
+              <tr><td><code>DX12_BARRIER_MODE</code></td><td>SPLIT</td><td><code>DX12/API/DX12Resource.cpp:10</code></td><td>Begin/End pairs are compiled in. EARLY and LATE code is preprocessed out. How often a real split barrier reaches the GPU is the story of §2.8.</td></tr>
+              <tr><td><code>DX12_BARRIER_VERIFICATION</code></td><td>defined</td><td><code>:12</code></td><td>Begin and End check the record and repair mismatches. End repairs with a plain barrier; Begin ends the old split, adopts the announced state or returns (2.A.2).</td></tr>
+              <tr><td><code>DX12_BARRIER_ERROR</code></td><td>empty</td><td><code>:41-45</code></td><td>Those repairs are silent: the error messages compile to nothing.</td></tr>
+              <tr><td><code>DX12_BARRIER_RELAXATION</code></td><td>defined</td><td><code>:13</code></td><td>The superset rule of D2 (§2.6.2).</td></tr>
+              <tr><td><code>IsPromotableState</code></td><td><code>false</code></td><td><code>:23-24</code></td><td>Implicit promotion is never relied on.</td></tr>
+              <tr><td><code>DX12_BARRIER_FUSION</code></td><td><code>true</code></td><td><code>DX12/API/DX12CommandList.hpp:28</code></td><td>The batching code of §2.9 is compiled in.</td></tr>
+              <tr><td><code>r_D3D12BatchResourceBarriers</code></td><td>2</td><td><code>RendererCVars.cpp:2775</code></td><td>“2=On + actively rewrite redundant barriers”.</td></tr>
+              <tr><td><code>r_D3D12EarlyResourceBarriers</code></td><td>0</td><td><code>:2781</code></td><td>“Enables explicitly scheduled split barriers”: off.</td></tr>
+              <tr><td><code>r_D3D12AsynchronousCompute</code></td><td>0</td><td><code>:2783</code></td><td>No concurrent UAV writes, so on the whole-resource paths a UAV-to-UAV use gets a UAV barrier.</td></tr>
+              <tr><td><code>r_D3D12HardwareCopyQueue</code></td><td>2</td><td><code>:2797</code></td><td>Copies to and from CPU-visible memory may use a real copy queue (§2.11).</td></tr>
+              <tr><td><code>DX12_ASSERT</code> in Release</td><td><code>((void)0)</code></td><td><code>DX12/CryDX12.hpp:9-17</code></td><td>The many “Resource barrier …” asserts vanish in shipping builds.</td></tr>
+            </tbody>
+          </table>
+          <figcaption class="figure-caption">Table 2.2: What a stock build runs. The cvar file is <code>RenderDll/Common/RendererCVars.cpp</code>.</figcaption>
+        </figure>
+      </div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Công tắc</th><th>Mặc định</th><th>Ở đâu</th><th>Ý nghĩa</th></tr></thead>
+            <tbody>
+              <tr><td><code>DX12_BARRIER_MODE</code></td><td>SPLIT</td><td><code>DX12/API/DX12Resource.cpp:10</code></td><td>Các cặp Begin/End được biên dịch vào. Mã EARLY và LATE bị tiền xử lý loại bỏ. Một split barrier thật tới được GPU thường xuyên đến đâu là câu chuyện của §2.8.</td></tr>
+              <tr><td><code>DX12_BARRIER_VERIFICATION</code></td><td>có định nghĩa</td><td><code>:12</code></td><td>Begin và End kiểm tra bản ghi và sửa chỗ lệch. End sửa bằng một barrier thường; Begin kết thúc split cũ, nhận trạng thái báo trước hoặc trả về (2.A.2).</td></tr>
+              <tr><td><code>DX12_BARRIER_ERROR</code></td><td>rỗng</td><td><code>:41-45</code></td><td>Các lần sửa đó diễn ra im lặng: thông báo lỗi biên dịch thành không có gì.</td></tr>
+              <tr><td><code>DX12_BARRIER_RELAXATION</code></td><td>có định nghĩa</td><td><code>:13</code></td><td>Quy tắc tập cha của D2 (§2.6.2).</td></tr>
+              <tr><td><code>IsPromotableState</code></td><td><code>false</code></td><td><code>:23-24</code></td><td>Không bao giờ dựa vào thăng trạng thái ngầm.</td></tr>
+              <tr><td><code>DX12_BARRIER_FUSION</code></td><td><code>true</code></td><td><code>DX12/API/DX12CommandList.hpp:28</code></td><td>Mã gom lô ở §2.9 được biên dịch vào.</td></tr>
+              <tr><td><code>r_D3D12BatchResourceBarriers</code></td><td>2</td><td><code>RendererCVars.cpp:2775</code></td><td>“2=On + actively rewrite redundant barriers” (bật, và chủ động viết lại barrier thừa).</td></tr>
+              <tr><td><code>r_D3D12EarlyResourceBarriers</code></td><td>0</td><td><code>:2781</code></td><td>“Enables explicitly scheduled split barriers” (bật split barrier được lên lịch tường minh): tắt.</td></tr>
+              <tr><td><code>r_D3D12AsynchronousCompute</code></td><td>0</td><td><code>:2783</code></td><td>Không có ghi UAV đồng thời, nên trên các đường cho toàn bộ tài nguyên, một lần dùng UAV nối tiếp UAV nhận một UAV barrier.</td></tr>
+              <tr><td><code>r_D3D12HardwareCopyQueue</code></td><td>2</td><td><code>:2797</code></td><td>Việc sao chép tới và từ bộ nhớ CPU thấy được có thể dùng một hàng đợi copy thật (§2.11).</td></tr>
+              <tr><td><code>DX12_ASSERT</code> trong bản Release</td><td><code>((void)0)</code></td><td><code>DX12/CryDX12.hpp:9-17</code></td><td>Hàng loạt assert “Resource barrier …” biến mất trong bản phát hành.</td></tr>
+            </tbody>
+          </table>
+          <figcaption class="figure-caption">Bảng 2.2: Thứ một bản build gốc đang chạy. Tệp chứa cvar là <code>RenderDll/Common/RendererCVars.cpp</code>.</figcaption>
+        </figure>
+      </div>
+
+      <h2 id="state-record"><span class="sec-num">2.6</span><span data-lang="en" class="lang-active ja-fallback">The state record</span><span data-lang="vi">Bản ghi trạng thái</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Everything the engine knows about a resource’s state sits in five members of <code>CResource</code>. This section reads them, then the rule that compares two states, then the function that records a plain whole-resource transition.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mọi điều engine biết về trạng thái của một tài nguyên nằm trong năm thành viên của <code>CResource</code>. Mục này đọc chúng, rồi đến quy tắc so hai trạng thái, rồi đến hàm ghi một lần chuyển trạng thái thường cho toàn bộ tài nguyên.</p>
+      </div>
+
+      <h3 id="state-fields"><span class="sec-num">2.6.1</span><span data-lang="en" class="lang-active ja-fallback">Current, announced, per subresource</span><span data-lang="vi">Hiện tại, báo trước, từng subresource</span></h3>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// DX12/API/DX12Resource.hpp (members and accessors)
+class CResource : public CDeviceObject
+{
+    // ...
+    ILINE D3D12_RESOURCE_STATES GetMergedState() const
+    {
+        return D3D12_RESOURCE_STATES(m_eCurrentState |
+            (m_eAnnouncedState != (D3D12_RESOURCE_STATES)-1
+                ? m_eAnnouncedState : 0));
+    }
+    ILINE D3D12_RESOURCE_STATES GetTargetState() const
+    {
+        return D3D12_RESOURCE_STATES(
+            m_eAnnouncedState != (D3D12_RESOURCE_STATES)-1
+                ? m_eAnnouncedState : m_eCurrentState);
+    }
+    ILINE bool            HasSubresourceTransitionBarriers() const
+    {
+        return m_eCurrentState == D3D12_RESOURCE_STATES(-1);
+    }
+    // ...
+    bool m_bConcurrentWritable;
+    bool m_bReusableResource;
+
+    // Potentially changes on every resource-use
+    D3D12_RESOURCE_STATES m_eInitialState;
+    D3D12_RESOURCE_STATES m_eCurrentState;
+    D3D12_RESOURCE_STATES m_eAnnouncedState;
+    std::vector&lt;D3D12_RESOURCE_STATES&gt; m_SubresourceStates;
+    mutable FVAL64 m_FenceValues[CMDTYPE_NUM][CMDQUEUE_NUM];
+
+    // Used when using the resource the first time
+    SInitialData* m_InitialData;
+    // ...
+};</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// DX12/API/DX12Resource.hpp (thành viên và hàm truy cập)
+class CResource : public CDeviceObject
+{
+    // ...
+    ILINE D3D12_RESOURCE_STATES GetMergedState() const
+    {
+        return D3D12_RESOURCE_STATES(m_eCurrentState |
+            (m_eAnnouncedState != (D3D12_RESOURCE_STATES)-1
+                ? m_eAnnouncedState : 0));
+    }
+    ILINE D3D12_RESOURCE_STATES GetTargetState() const
+    {
+        return D3D12_RESOURCE_STATES(
+            m_eAnnouncedState != (D3D12_RESOURCE_STATES)-1
+                ? m_eAnnouncedState : m_eCurrentState);
+    }
+    ILINE bool            HasSubresourceTransitionBarriers() const
+    {
+        return m_eCurrentState == D3D12_RESOURCE_STATES(-1);
+    }
+    // ...
+    bool m_bConcurrentWritable;
+    bool m_bReusableResource;
+
+    // Có thể thay đổi ở mỗi lần dùng tài nguyên
+    D3D12_RESOURCE_STATES m_eInitialState;
+    D3D12_RESOURCE_STATES m_eCurrentState;
+    D3D12_RESOURCE_STATES m_eAnnouncedState;
+    std::vector&lt;D3D12_RESOURCE_STATES&gt; m_SubresourceStates;
+    mutable FVAL64 m_FenceValues[CMDTYPE_NUM][CMDQUEUE_NUM];
+
+    // Dùng khi tài nguyên được dùng lần đầu
+    SInitialData* m_InitialData;
+    // ...
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.3: The state record (<code>DX12/API/DX12Resource.hpp:198-206, 241-244, 398-409</code>)</span><span data-lang="vi">Listing 2.3: Bản ghi trạng thái (<code>DX12/API/DX12Resource.hpp:198-206, 241-244, 398-409</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><code>m_eCurrentState</code> is the state the GPU will see after every barrier recorded so far. The constructor sets it, and <code>m_eInitialState</code>, to <code>COMMON</code> (<code>DX12/API/DX12Resource.cpp:75-76</code>); <code>Init</code> then overwrites both with the state the resource was created in (<code>:242</code>), except that upload and readback heaps are forced to their fixed states (<code>:268-273</code>, §2.2.2).</li>
+          <li><code>m_eAnnouncedState</code> is the target of a split barrier that has begun but not ended. The constructor sets it to <code>(D3D12_RESOURCE_STATES)-1</code>, all bits set, which no legal state can be; that value means “nothing announced” (<code>:77</code>). Begin writes it (<code>:800</code>, <code>:825</code>, and <code>:841</code> for a UAV), End and the subresource code reset it, and <code>SetAnnouncedState</code> overrides it directly (<code>DX12/API/DX12Resource.hpp:188-191</code>).</li>
+          <li>The same sentinel in <code>m_eCurrentState</code> means something else: the resource is in <em>subresource mode</em>, and the real states are in <code>m_SubresourceStates</code>, one per subresource (§2.10).</li>
+          <li><code>m_FenceValues</code> records, per kind of access and per queue, the last command list that touched the resource. Appendix 2.B reads it; for now it is enough that a barrier counts as a write.</li>
+          <li><code>m_InitialData</code> holds data given at creation that has not been uploaded yet. §2.8.3 follows it.</li>
+        </ul>
+        <p>Two derived views appear everywhere. <code>GetMergedState</code> is “current, plus announced if any”, the set of states the resource may be in while a split barrier is in flight. <code>GetTargetState</code> is “announced if any, else current”, where the resource is heading.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the derived states</p>
+          <ul>
+            <li>A texture that pixel shaders sample, nothing announced: current <code>0x80</code>, announced <code>0xFFFFFFFF</code>. Merged <code>0x80</code>, target <code>0x80</code>.</li>
+            <li>The same texture after a Begin towards <code>RENDER_TARGET</code> (§2.8): current <code>0x80</code>, announced <code>0x4</code>. Merged <code>0x84</code>, target <code>0x4</code>. Merged is not a legal state (it mixes a write with a read); it is used for questions about all the states the resource may be in, such as which queues may touch it (§2.11) and <code>IsTarget</code>, <code>IsGeneric</code>, <code>IsGraphics</code> (<code>DX12/API/DX12Resource.hpp:113-124</code>).</li>
+            <li>Edge case, subresource mode: current is <code>0xFFFFFFFF</code>, so merged would have every bit set. I take this to be why <code>SelectQueueForTransitionBarrier</code> ORs the per-subresource states instead of calling <code>GetMergedState</code> in that mode (<code>DX12/API/DX12Resource.cpp:592-601</code>).</li>
+          </ul>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><code>m_eCurrentState</code> là trạng thái GPU sẽ thấy sau mọi barrier đã ghi tới lúc này. Hàm dựng đặt nó, và cả <code>m_eInitialState</code>, bằng <code>COMMON</code> (<code>DX12/API/DX12Resource.cpp:75-76</code>); sau đó <code>Init</code> ghi đè cả hai bằng trạng thái lúc tạo tài nguyên (<code>:242</code>), trừ heap upload và readback bị ép về trạng thái cố định của chúng (<code>:268-273</code>, §2.2.2).</li>
+          <li><code>m_eAnnouncedState</code> là đích của một split barrier đã bắt đầu mà chưa kết thúc. Hàm dựng đặt nó bằng <code>(D3D12_RESOURCE_STATES)-1</code>, tức mọi bit đều bật, điều không trạng thái hợp lệ nào có được; giá trị đó nghĩa là “chưa báo trước gì” (<code>:77</code>). Begin ghi nó (<code>:800</code>, <code>:825</code>, và <code>:841</code> cho UAV), End và mã subresource đặt lại nó, và <code>SetAnnouncedState</code> ghi đè nó trực tiếp (<code>DX12/API/DX12Resource.hpp:188-191</code>).</li>
+          <li>Cùng giá trị canh gác đó nằm trong <code>m_eCurrentState</code> lại mang nghĩa khác: tài nguyên đang ở <em>chế độ subresource</em>, và trạng thái thật nằm trong <code>m_SubresourceStates</code>, mỗi subresource một phần tử (§2.10).</li>
+          <li><code>m_FenceValues</code> ghi lại, theo từng loại truy cập và từng hàng đợi, command list cuối cùng đã chạm vào tài nguyên. Phụ lục 2.B đọc nó; tạm thời chỉ cần biết rằng một barrier được tính là một lần ghi.</li>
+          <li><code>m_InitialData</code> giữ dữ liệu đưa vào lúc tạo mà chưa được tải lên. §2.8.3 đi theo nó.</li>
+        </ul>
+        <p>Hai giá trị suy ra xuất hiện khắp nơi. <code>GetMergedState</code> là “hiện tại, cộng thêm trạng thái báo trước nếu có”, tập các trạng thái tài nguyên có thể đang ở trong khi một split barrier đang dở dang. <code>GetTargetState</code> là “trạng thái báo trước nếu có, nếu không thì hiện tại”, nơi tài nguyên đang hướng tới.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: các trạng thái suy ra</p>
+          <ul>
+            <li>Một texture được pixel shader lấy mẫu, chưa báo trước gì: hiện tại <code>0x80</code>, báo trước <code>0xFFFFFFFF</code>. Merged <code>0x80</code>, target <code>0x80</code>.</li>
+            <li>Cùng texture đó sau một lần Begin hướng tới <code>RENDER_TARGET</code> (§2.8): hiện tại <code>0x80</code>, báo trước <code>0x4</code>. Merged <code>0x84</code>, target <code>0x4</code>. Merged không phải trạng thái hợp lệ (nó trộn một trạng thái ghi với một trạng thái đọc); nó dùng cho các câu hỏi về mọi trạng thái tài nguyên có thể đang ở, như hàng đợi nào được chạm vào nó (§2.11) và <code>IsTarget</code>, <code>IsGeneric</code>, <code>IsGraphics</code> (<code>DX12/API/DX12Resource.hpp:113-124</code>).</li>
+            <li>Trường hợp biên, chế độ subresource: hiện tại là <code>0xFFFFFFFF</code>, nên merged sẽ bật mọi bit. Tôi cho rằng đó là lý do ở chế độ này <code>SelectQueueForTransitionBarrier</code> OR các trạng thái của từng subresource thay vì gọi <code>GetMergedState</code> (<code>DX12/API/DX12Resource.cpp:592-601</code>).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="relaxed-rule"><span class="sec-num">2.6.2</span><span data-lang="en" class="lang-active ja-fallback">The relaxed rule: when a state is good enough</span><span data-lang="vi">Quy tắc nới lỏng: khi nào một trạng thái là đủ tốt</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>CRYENGINE answers <strong>D2</strong> with the macro <code>IsIncompatibleState</code> of Listing 2.2. With relaxation on, a barrier is needed when either of two things is true:</p>
+        <ul>
+          <li><code>(cur &amp; des) != des</code>: the current state lacks at least one bit the caller wants;</li>
+          <li><code>!cur != !des</code>: exactly one of the two is <code>COMMON</code> (zero).</li>
+        </ul>
+        <p>The second test is easy to overlook and essential. Every state contains the empty set, so without it <code>COMMON</code> and <code>PRESENT</code> would always count as “already satisfied”, and no resource could ever be returned to them.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: the rule on six pairs</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>current</th><th>desired</th><th><code>cur &amp; des</code></th><th><code>!cur</code>, <code>!des</code></th><th>barrier?</th></tr></thead>
+              <tbody>
+                <tr><td><code>0xC0</code> NPSR|PSR</td><td><code>0x80</code> PSR</td><td><code>0x80</code> = des</td><td>0, 0</td><td>no</td></tr>
+                <tr><td><code>0x80</code> PSR</td><td><code>0xC0</code> NPSR|PSR</td><td><code>0x80</code> ≠ des</td><td>0, 0</td><td>yes</td></tr>
+                <tr><td><code>0xAC3</code> GENERIC_READ</td><td><code>0x2</code> INDEX</td><td><code>0x2</code> = des</td><td>0, 0</td><td>no</td></tr>
+                <tr><td><code>0xC0</code> NPSR|PSR</td><td><code>0x0</code> COMMON</td><td><code>0x0</code> = des</td><td>0, 1</td><td>yes</td></tr>
+                <tr><td><code>0x10</code> DEPTH_WRITE</td><td><code>0x20</code> DEPTH_READ</td><td><code>0x0</code> ≠ des</td><td>0, 0</td><td>yes</td></tr>
+                <tr><td><code>0x8</code> UAV</td><td><code>0x8</code> UAV</td><td><code>0x8</code> = des</td><td>0, 0</td><td>no transition; a UAV barrier (§2.6.3)</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>The first row is the last barrier of Figure 2.3, now skipped. The third row is exactly what the comment on <code>DX12_BARRIER_RELAXATION</code> promises: a buffer in <code>GENERIC_READ</code> is not narrowed to <code>INDEX_BUFFER</code>. The fourth row is the second test at work.</p>
+        </div>
+        <p>The rule only works if the record holds the wider state. When the barrier to <code>0xC0</code> is issued, <code>m_eCurrentState</code> becomes <code>0xC0</code>; a later request for <code>0x80</code> records nothing and leaves it at <code>0xC0</code>, which is what makes that request cheap. The record is simply the last state transitioned to: the code assigns <code>eCurrentState = eDesiredState</code> (<code>DX12/API/DX12Resource.cpp:468</code>) and never ORs read sets together, so a request for <code>0x100</code> after that would leave <code>0x100</code>, not <code>0x1C0</code>. Section 2.10.2 shows the two places where this rule is not applied.</p>
+      </div>
+      <div data-lang="vi">
+        <p>CRYENGINE trả lời <strong>D2</strong> bằng macro <code>IsIncompatibleState</code> ở Listing 2.2. Khi bật nới lỏng, cần một barrier khi một trong hai điều sau đúng:</p>
+        <ul>
+          <li><code>(cur &amp; des) != des</code>: trạng thái hiện tại thiếu ít nhất một bit mà bên gọi muốn;</li>
+          <li><code>!cur != !des</code>: đúng một trong hai bằng <code>COMMON</code> (bằng không).</li>
+        </ul>
+        <p>Phép thử thứ hai dễ bị bỏ qua mà lại thiết yếu. Mọi trạng thái đều chứa tập rỗng, nên nếu thiếu nó thì <code>COMMON</code> và <code>PRESENT</code> luôn được coi là “đã thỏa”, và không tài nguyên nào có thể được đưa về đó.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: quy tắc trên sáu cặp</p>
+          <figure class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>hiện tại</th><th>mong muốn</th><th><code>cur &amp; des</code></th><th><code>!cur</code>, <code>!des</code></th><th>cần barrier?</th></tr></thead>
+              <tbody>
+                <tr><td><code>0xC0</code> NPSR|PSR</td><td><code>0x80</code> PSR</td><td><code>0x80</code> = des</td><td>0, 0</td><td>không</td></tr>
+                <tr><td><code>0x80</code> PSR</td><td><code>0xC0</code> NPSR|PSR</td><td><code>0x80</code> ≠ des</td><td>0, 0</td><td>có</td></tr>
+                <tr><td><code>0xAC3</code> GENERIC_READ</td><td><code>0x2</code> INDEX</td><td><code>0x2</code> = des</td><td>0, 0</td><td>không</td></tr>
+                <tr><td><code>0xC0</code> NPSR|PSR</td><td><code>0x0</code> COMMON</td><td><code>0x0</code> = des</td><td>0, 1</td><td>có</td></tr>
+                <tr><td><code>0x10</code> DEPTH_WRITE</td><td><code>0x20</code> DEPTH_READ</td><td><code>0x0</code> ≠ des</td><td>0, 0</td><td>có</td></tr>
+                <tr><td><code>0x8</code> UAV</td><td><code>0x8</code> UAV</td><td><code>0x8</code> = des</td><td>0, 0</td><td>không chuyển trạng thái; một UAV barrier (§2.6.3)</td></tr>
+              </tbody>
+            </table>
+          </figure>
+          <p>Hàng đầu tiên chính là barrier cuối trong Hình 2.3, giờ được bỏ qua. Hàng thứ ba đúng là điều chú thích của <code>DX12_BARRIER_RELAXATION</code> hứa: một buffer ở <code>GENERIC_READ</code> không bị thu hẹp về <code>INDEX_BUFFER</code>. Hàng thứ tư là phép thử thứ hai đang làm việc.</p>
+        </div>
+        <p>Quy tắc chỉ có tác dụng nếu bản ghi giữ trạng thái rộng hơn. Khi barrier tới <code>0xC0</code> được phát, <code>m_eCurrentState</code> thành <code>0xC0</code>; một yêu cầu <code>0x80</code> sau đó không ghi gì và để nguyên nó ở <code>0xC0</code>, và chính điều đó làm yêu cầu ấy trở nên rẻ. Bản ghi đơn giản là trạng thái được chuyển tới gần nhất: mã gán <code>eCurrentState = eDesiredState</code> (<code>DX12/API/DX12Resource.cpp:468</code>) và không bao giờ OR các tập đọc với nhau, nên một yêu cầu <code>0x100</code> sau đó sẽ để lại <code>0x100</code>, không phải <code>0x1C0</code>. Mục 2.10.2 chỉ ra hai chỗ quy tắc này không được áp dụng.</p>
+      </div>
+
+      <h3 id="transition-static"><span class="sec-num">2.6.3</span><span data-lang="en" class="lang-active ja-fallback">TransitionBarrier: the plain whole-resource transition</span><span data-lang="vi">TransitionBarrier: lần chuyển trạng thái thường cho toàn bộ tài nguyên</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The command list asks for a plain, immediate transition with <code>SetResourceState</code>, a one-line template that calls <code>CResource::TransitionBarrier</code> (<code>DX12/API/DX12CommandList.hpp:455-459</code>). Copies, presents and uploads use it, and so do the repair branches of End. It does a few checks and hands the comparison to a static helper.</p>
+        <div class="fn-card">
+          <p class="fn-sig">D3D12_RESOURCE_STATES CResource::TransitionBarrier(CCommandList* pCmdList, D3D12_RESOURCE_STATES eDesiredState)</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Thread:</b> the thread recording <code>pCmdList</code>; the function takes no lock<br><b>Called by:</b> <code>CCommandList::SetResourceState</code>; the view overload when the view covers the whole resource (line 526); <code>EndTransitionBarrier</code> when it repairs (lines 891, 921, 950). Lines 735 and 870 call it too, but only in the EARLY and LATE modes, which are compiled out.</p>
+          <dl>
+            <dt>pCmdList</dt><dd>The engine command list that receives the barrier. The barrier goes into its pending list (§2.9), not straight to Direct3D.</dd>
+            <dt>eDesiredState</dt><dd>The state the next use needs.</dd>
+            <dt>return</dt><dd>The state before the call, or <code>-1</code> if the resource was in subresource mode.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Command list yêu cầu một lần chuyển trạng thái thường, tức thì, bằng <code>SetResourceState</code>, một template một dòng gọi <code>CResource::TransitionBarrier</code> (<code>DX12/API/DX12CommandList.hpp:455-459</code>). Sao chép, present và tải lên dùng nó, các nhánh sửa lỗi của End cũng vậy. Hàm làm vài phép kiểm tra rồi giao việc so sánh cho một hàm trợ giúp tĩnh.</p>
+        <div class="fn-card">
+          <p class="fn-sig">D3D12_RESOURCE_STATES CResource::TransitionBarrier(CCommandList* pCmdList, D3D12_RESOURCE_STATES eDesiredState)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Luồng:</b> luồng đang ghi <code>pCmdList</code>; hàm không lấy khóa nào<br><b>Được gọi bởi:</b> <code>CCommandList::SetResourceState</code>; bản nạp chồng nhận view khi view phủ toàn bộ tài nguyên (dòng 526); <code>EndTransitionBarrier</code> khi nó sửa lỗi (các dòng 891, 921, 950). Các dòng 735 và 870 cũng gọi nó, nhưng chỉ trong chế độ EARLY và LATE, vốn bị loại khi biên dịch.</p>
+          <dl>
+            <dt>pCmdList</dt><dd>Command list của engine nhận barrier. Barrier đi vào danh sách đang chờ của nó (§2.9), không đi thẳng tới Direct3D.</dd>
+            <dt>eDesiredState</dt><dd>Trạng thái mà lần dùng tiếp theo cần.</dd>
+            <dt>giá trị trả về</dt><dd>Trạng thái trước lời gọi, hoặc <code>-1</code> nếu tài nguyên đang ở chế độ subresource.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: see Listing 2.3</code></pre>
+<pre><code>D3D12_RESOURCE_STATES CResource::TransitionBarrier(
+    CCommandList* pCmdList, D3D12_RESOURCE_STATES eDesiredState)
+{
+    if (m_InitialData)
+        InitDeferred(pCmdList, eDesiredState);
+    if (IsOffCard())
+        return m_eCurrentState;
+
+    if (HasSubresourceTransitionBarriers()) // Switch from subresource
+    {                       // barrier mode to shared barrier mode
+        DisableSubresourceTransitionBarriers(pCmdList, eDesiredState);
+        return (D3D12_RESOURCE_STATES)-1;
+    }
+
+#if defined(DX12_BARRIER_VERIFICATION) &amp;&amp; \
+    (DX12_BARRIER_MODE == DX12_BARRIER_SPLIT)
+    if (m_eAnnouncedState != (D3D12_RESOURCE_STATES)-1)
+    {
+        DX12_BARRIER_ERROR("A resource has been marked for a "
+            "transition which never happend: %s",
+            StateToString(m_eAnnouncedState));
+        // ...
+        EndTransitionBarrier(pCmdList, m_eAnnouncedState);
+        // ...
+    }
+#endif
+
+    return TransitionBarrierStatic(pCmdList, eDesiredState,
+                                   m_eCurrentState);
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: xem Listing 2.3</code></pre>
+<pre><code>D3D12_RESOURCE_STATES CResource::TransitionBarrier(
+    CCommandList* pCmdList, D3D12_RESOURCE_STATES eDesiredState)
+{
+    if (m_InitialData)
+        InitDeferred(pCmdList, eDesiredState);
+    if (IsOffCard())
+        return m_eCurrentState;
+
+    if (HasSubresourceTransitionBarriers()) // Chuyển từ chế độ barrier
+    {                       // theo subresource sang chế độ dùng chung
+        DisableSubresourceTransitionBarriers(pCmdList, eDesiredState);
+        return (D3D12_RESOURCE_STATES)-1;
+    }
+
+#if defined(DX12_BARRIER_VERIFICATION) &amp;&amp; \
+    (DX12_BARRIER_MODE == DX12_BARRIER_SPLIT)
+    if (m_eAnnouncedState != (D3D12_RESOURCE_STATES)-1)
+    {
+        DX12_BARRIER_ERROR("A resource has been marked for a "
+            "transition which never happend: %s",
+            StateToString(m_eAnnouncedState));
+        // ...
+        EndTransitionBarrier(pCmdList, m_eAnnouncedState);
+        // ...
+    }
+#endif
+
+    return TransitionBarrierStatic(pCmdList, eDesiredState,
+                                   m_eCurrentState);
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.4: <code>TransitionBarrier</code> (<code>DX12/API/DX12Resource.cpp:493-519</code>)</span><span data-lang="vi">Listing 2.4: <code>TransitionBarrier</code> (<code>DX12/API/DX12Resource.cpp:493-519</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>In order: upload pending initial data first (§2.8.3); ignore upload and readback heaps, whose state never changes; leave subresource mode if the resource is in it, which itself issues the barriers (§2.10); and if a split barrier was begun and never ended, end it now with the announced state, then go on. The error text for that case says what it usually means: <q>Please clean-up the high-level layer. [Example: SetRenderTarget() without rendering to it.]</q> (<code>:510</code>). Because <code>DX12_BARRIER_ERROR</code> is empty, the text is never printed.</p>
+        <div class="fn-card">
+          <p class="fn-sig">D3D12_RESOURCE_STATES CResource::TransitionBarrierStatic(CCommandList* pCmdList, D3D12_RESOURCE_STATES eDesiredState, D3D12_RESOURCE_STATES&amp; eCurrentState) const</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Thread:</b> as <code>TransitionBarrier</code><br><b>Called by:</b> <code>TransitionBarrier</code> with <code>m_eCurrentState</code>; and by the concurrent-copy branch of the device layer with local copies (<code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp:1094-1111</code>), which §2.11.4 reads.</p>
+          <dl>
+            <dt>pCmdList, eDesiredState</dt><dd>See <code>TransitionBarrier</code> above.</dd>
+            <dt>eCurrentState</dt><dd>The state to compare and, if a transition is recorded, to overwrite. Passing it by reference lets a caller track a state that is not the resource’s own record; that is why the function can be <code>const</code>.</dd>
+            <dt>return</dt><dd>The value of <code>eCurrentState</code> on entry.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Theo thứ tự: tải dữ liệu ban đầu đang chờ lên trước (§2.8.3); bỏ qua heap upload và readback, vốn không bao giờ đổi trạng thái; rời chế độ subresource nếu đang ở đó, bước này tự phát các barrier (§2.10); và nếu một split barrier đã bắt đầu mà chưa kết thúc, kết thúc nó ngay với trạng thái báo trước, rồi đi tiếp. Thông báo lỗi cho trường hợp này nói rõ nó thường có nghĩa gì: <q>Please clean-up the high-level layer. [Example: SetRenderTarget() without rendering to it.]</q> (hãy dọn lớp cấp cao; ví dụ SetRenderTarget() mà không vẽ vào nó, <code>:510</code>). Vì <code>DX12_BARRIER_ERROR</code> rỗng, thông báo này không bao giờ được in ra.</p>
+        <div class="fn-card">
+          <p class="fn-sig">D3D12_RESOURCE_STATES CResource::TransitionBarrierStatic(CCommandList* pCmdList, D3D12_RESOURCE_STATES eDesiredState, D3D12_RESOURCE_STATES&amp; eCurrentState) const</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Luồng:</b> như <code>TransitionBarrier</code><br><b>Được gọi bởi:</b> <code>TransitionBarrier</code> với <code>m_eCurrentState</code>; và bởi nhánh sao chép đồng thời của lớp device với các bản sao cục bộ (<code>DeviceManager/D3D12/DeviceCommandListCommon_D3D12.cpp:1094-1111</code>), nhánh mà §2.11.4 sẽ đọc.</p>
+          <dl>
+            <dt>pCmdList, eDesiredState</dt><dd>Xem <code>TransitionBarrier</code> ở trên.</dd>
+            <dt>eCurrentState</dt><dd>Trạng thái để so sánh và, nếu ghi một lần chuyển, để ghi đè. Truyền theo tham chiếu cho phép bên gọi theo dõi một trạng thái không phải bản ghi của chính tài nguyên; vì thế hàm có thể là <code>const</code>.</dd>
+            <dt>giá trị trả về</dt><dd>Giá trị của <code>eCurrentState</code> lúc vào hàm.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: see Listing 2.3; IsIncompatibleState and
+// IsPromotableState: see Listing 2.2</code></pre>
+<pre><code>D3D12_RESOURCE_STATES CResource::TransitionBarrierStatic(
+    CCommandList* pCmdList, D3D12_RESOURCE_STATES eDesiredState,
+    D3D12_RESOURCE_STATES&amp; eCurrentState) const
+{
+    if (IsOffCard())
+        return eCurrentState;
+
+    D3D12_RESOURCE_STATES ePreviousState = eCurrentState;
+    if (IsPromotableState(eCurrentState, eDesiredState))
+    {
+        // ...
+        eCurrentState = eDesiredState;
+        // ...
+    }
+    else if (IsIncompatibleState(eCurrentState, eDesiredState))
+    {
+        // ... DX12_LOG, DX12_ASSERT
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        barrierDesc.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+        barrierDesc.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrierDesc.Transition.pResource = m_pD3D12Resource;
+        barrierDesc.Transition.Subresource =
+            D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        barrierDesc.Transition.StateBefore = eCurrentState;
+        barrierDesc.Transition.StateAfter = eDesiredState;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+        eCurrentState = eDesiredState;
+        // ...
+    }
+    else if ((eDesiredState == D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+             &amp;&amp; !IsConcurrentWritable())
+    {
+        // ... DX12_LOG, DX12_ASSERT
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        barrierDesc.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+        barrierDesc.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        barrierDesc.UAV.pResource = m_pD3D12Resource;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+        // ...
+    }
+
+    return ePreviousState;
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: xem Listing 2.3; IsIncompatibleState
+// và IsPromotableState: xem Listing 2.2</code></pre>
+<pre><code>D3D12_RESOURCE_STATES CResource::TransitionBarrierStatic(
+    CCommandList* pCmdList, D3D12_RESOURCE_STATES eDesiredState,
+    D3D12_RESOURCE_STATES&amp; eCurrentState) const
+{
+    if (IsOffCard())
+        return eCurrentState;
+
+    D3D12_RESOURCE_STATES ePreviousState = eCurrentState;
+    if (IsPromotableState(eCurrentState, eDesiredState))
+    {
+        // ...
+        eCurrentState = eDesiredState;
+        // ...
+    }
+    else if (IsIncompatibleState(eCurrentState, eDesiredState))
+    {
+        // ... DX12_LOG, DX12_ASSERT
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        barrierDesc.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+        barrierDesc.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrierDesc.Transition.pResource = m_pD3D12Resource;
+        barrierDesc.Transition.Subresource =
+            D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        barrierDesc.Transition.StateBefore = eCurrentState;
+        barrierDesc.Transition.StateAfter = eDesiredState;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+        eCurrentState = eDesiredState;
+        // ...
+    }
+    else if ((eDesiredState == D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+             &amp;&amp; !IsConcurrentWritable())
+    {
+        // ... DX12_LOG, DX12_ASSERT
+        D3D12_RESOURCE_BARRIER barrierDesc = {};
+        barrierDesc.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+        barrierDesc.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        barrierDesc.UAV.pResource = m_pD3D12Resource;
+
+        pCmdList-&gt;ResourceBarrier(1, &amp;barrierDesc);
+        // ...
+    }
+
+    return ePreviousState;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.5: <code>TransitionBarrierStatic</code> (<code>DX12/API/DX12Resource.cpp:438-491</code>). The first branch is never taken: <code>IsPromotableState</code> is <code>false</code>.</span><span data-lang="vi">Listing 2.5: <code>TransitionBarrierStatic</code> (<code>DX12/API/DX12Resource.cpp:438-491</code>). Nhánh đầu không bao giờ được vào: <code>IsPromotableState</code> là <code>false</code>.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Compare it with <code>Require</code> in Listing 2.1. The shape is the same: transition if the states are incompatible, a UAV barrier if the resource stays a UAV, nothing otherwise. Three differences are CRYENGINE’s:</p>
+        <ul>
+          <li>Incompatible means the relaxed rule of §2.6.2, not <code>!=</code>.</li>
+          <li>The UAV barrier is skipped for resources that are “concurrent writable”. With <code>r_D3D12AsynchronousCompute</code> at its default of 0, <code>IsConcurrentWritable()</code> is always false (<code>DX12/API/DX12Resource.hpp:208-212</code>), so every UAV-after-UAV gets its barrier.</li>
+          <li>A transition always names <code>ALL_SUBRESOURCES</code>. Per-subresource barriers are a separate code path (§2.10).</li>
+        </ul>
+        <div class="worked">
+          <p class="worked-title">Worked example: one compute buffer, three dispatches</p>
+          <p>A structured buffer <code>B</code> was last read by a vertex shader: current <code>0x1</code> (VCB). Three dispatches in a row write it as a UAV, then a draw reads it again.</p>
+          <ul>
+            <li>Dispatch 1: <code>(0x1 &amp; 0x8) = 0 ≠ 0x8</code>, incompatible. Transition VCB→UAV; current becomes <code>0x8</code>. Returns <code>0x1</code>.</li>
+            <li>Dispatch 2: <code>(0x8 &amp; 0x8) = 0x8</code>, both non-zero: compatible. Desired is UAV and the buffer is not concurrent-writable, so a UAV barrier. Current stays <code>0x8</code>.</li>
+            <li>Dispatch 3: the same, one more UAV barrier.</li>
+            <li>The draw: <code>(0x8 &amp; 0x1) = 0</code>, incompatible. Transition UAV→VCB.</li>
+          </ul>
+          <p>Four barriers, each recorded with <code>ResourceBarrier(1, …)</code>. They do not reach Direct3D one by one: each sits in the pending list until the next dispatch or draw flushes it (§2.7.4). Each flush therefore carries exactly the one barrier its own dispatch needs, and the fusion of §2.9 has nothing to remove here.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy so với <code>Require</code> ở Listing 2.1. Hình dạng giống nhau: chuyển trạng thái nếu hai trạng thái không tương thích, một UAV barrier nếu tài nguyên vẫn là UAV, còn lại thì không làm gì. Ba điểm khác là của riêng CRYENGINE:</p>
+        <ul>
+          <li>Không tương thích nghĩa là quy tắc nới lỏng ở §2.6.2, không phải <code>!=</code>.</li>
+          <li>UAV barrier bị bỏ qua với tài nguyên “ghi đồng thời được” (concurrent writable). Với <code>r_D3D12AsynchronousCompute</code> ở mặc định 0, <code>IsConcurrentWritable()</code> luôn sai (<code>DX12/API/DX12Resource.hpp:208-212</code>), nên mọi lần UAV nối tiếp UAV đều có barrier của nó.</li>
+          <li>Một lần chuyển trạng thái luôn chỉ định <code>ALL_SUBRESOURCES</code>. Barrier theo từng subresource đi một đường mã riêng (§2.10).</li>
+        </ul>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một buffer compute, ba lần dispatch</p>
+          <p>Một structured buffer <code>B</code> lần cuối được vertex shader đọc: hiện tại <code>0x1</code> (VCB). Ba lần dispatch liên tiếp ghi nó như một UAV, rồi một lệnh vẽ đọc lại nó.</p>
+          <ul>
+            <li>Dispatch 1: <code>(0x1 &amp; 0x8) = 0 ≠ 0x8</code>, không tương thích. Chuyển VCB→UAV; hiện tại thành <code>0x8</code>. Trả về <code>0x1</code>.</li>
+            <li>Dispatch 2: <code>(0x8 &amp; 0x8) = 0x8</code>, cả hai khác không: tương thích. Mong muốn là UAV và buffer không ghi đồng thời được, nên có một UAV barrier. Hiện tại vẫn là <code>0x8</code>.</li>
+            <li>Dispatch 3: y như vậy, thêm một UAV barrier.</li>
+            <li>Lệnh vẽ: <code>(0x8 &amp; 0x1) = 0</code>, không tương thích. Chuyển UAV→VCB.</li>
+          </ul>
+          <p>Bốn barrier, mỗi cái được ghi bằng <code>ResourceBarrier(1, …)</code>. Chúng không tới Direct3D từng cái một: mỗi cái nằm trong danh sách đang chờ cho tới khi lần dispatch hay lệnh vẽ kế tiếp xả nó (§2.7.4). Vì thế mỗi lần xả mang đúng một barrier mà lần dispatch của chính nó cần, và việc hợp nhất ở §2.9 không có gì để bỏ ở đây.</p>
+        </div>
+      </div>

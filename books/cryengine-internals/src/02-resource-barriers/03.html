@@ -1,0 +1,563 @@
+      <h2 id="fusion"><span class="sec-num">2.9</span><span data-lang="en" class="lang-active ja-fallback">The pending list and barrier fusion</span><span data-lang="vi">Danh sách đang chờ và việc hợp nhất barrier</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Every barrier in the previous sections went through <code>CCommandList::ResourceBarrier</code>. With the defaults it does not call Direct3D. It appends the barrier to a fixed array, and with <code>r_D3D12BatchResourceBarriers = 2</code> it first tries to merge it with one already there. This is the rest of CRYENGINE’s answer to <strong>D4</strong>.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Mọi barrier ở các mục trước đều đi qua <code>CCommandList::ResourceBarrier</code>. Với thiết lập mặc định, hàm này không gọi Direct3D. Nó nối barrier vào một mảng cố định, và với <code>r_D3D12BatchResourceBarriers = 2</code>, nó thử hợp nhất barrier đó với một barrier đã có trong mảng trước. Đây là phần còn lại của câu trả lời của CRYENGINE cho <strong>D4</strong>.</p>
+      </div>
+
+      <h3 id="pending-array"><span class="sec-num">2.9.1</span><span data-lang="en" class="lang-active ja-fallback">256 slots in the command list</span><span data-lang="vi">256 ô trong command list</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The array lives inside the command list object:</p>
+<pre class="decl"><code>// DX12/API/DX12CommandList.hpp:829
+    INT m_CurrentNumPendingBarriers;
+    D3D12_RESOURCE_BARRIER m_PendingBarrierHeap[256];
+
+public: // Not good
+    UINT m_nCommands;</code></pre>
+        <div class="worked">
+          <p class="worked-title">Worked example: how big is the pending list?</p>
+          <p><code>D3D12_RESOURCE_BARRIER</code> is a type (4 B), flags (4 B) and a union (<code>d3d12.h:3301-3311</code>, Windows SDK 10.0.26100). The largest union member is the transition: a pointer (8 B on x64), the subresource index (4 B) and two states (4 B each), 20 B, padded to 24 B because the pointer needs 8-byte alignment. So one barrier is <code>4 + 4 + 24 = 32 B</code>, and the array is <code>256 × 32 = 8,192 B</code>, 8 KB per command list. These sizes are my computation from the header; the source never states them.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Mảng này nằm ngay trong đối tượng command list:</p>
+<pre class="decl"><code>// DX12/API/DX12CommandList.hpp:829
+    INT m_CurrentNumPendingBarriers;
+    D3D12_RESOURCE_BARRIER m_PendingBarrierHeap[256];
+
+public: // Không hay lắm
+    UINT m_nCommands;</code></pre>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: danh sách đang chờ lớn bao nhiêu?</p>
+          <p><code>D3D12_RESOURCE_BARRIER</code> gồm một loại (4 B), các cờ (4 B) và một union (<code>d3d12.h:3301-3311</code>, Windows SDK 10.0.26100). Thành viên lớn nhất của union là transition: một con trỏ (8 B trên x64), chỉ số subresource (4 B) và hai trạng thái (mỗi cái 4 B), 20 B, đệm lên 24 B vì con trỏ cần căn lề 8 byte. Vậy một barrier là <code>4 + 4 + 24 = 32 B</code>, và mảng là <code>256 × 32 = 8.192 B</code>, 8 KB cho mỗi command list. Các kích thước này do tôi tính từ header; mã nguồn không ghi ra.</p>
+        </div>
+      </div>
+
+      <h3 id="fusion-rules"><span class="sec-num">2.9.2</span><span data-lang="en" class="lang-active ja-fallback">Four rewrite rules</span><span data-lang="vi">Bốn quy tắc viết lại</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <div class="fn-card">
+          <p class="fn-sig">void CCommandList::ResourceBarrier(UINT NumBarriers, const D3D12_RESOURCE_BARRIER* pBarriers)</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12CommandList.cpp</code><br><b>Thread:</b> the thread recording this command list; no lock<br><b>Called by:</b> every function in <code>CResource</code> that records a barrier (Listings 2.5 and 2.8, Begin, the subresource functions of §2.10, the destructor of §2.12).</p>
+          <dl>
+            <dt>NumBarriers</dt><dd>How many barriers <code>pBarriers</code> holds: 1 from the whole-resource functions, up to one per subresource from the subresource functions.</dd>
+            <dt>pBarriers</dt><dd>The barriers, built on the caller’s stack or in a local <code>std::vector</code>; they are copied into the pending list.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">void CCommandList::ResourceBarrier(UINT NumBarriers, const D3D12_RESOURCE_BARRIER* pBarriers)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12CommandList.cpp</code><br><b>Luồng:</b> luồng đang ghi command list này; không khóa<br><b>Được gọi bởi:</b> mọi hàm trong <code>CResource</code> ghi barrier (Listing 2.5 và 2.8, Begin, các hàm subresource ở §2.10, hàm hủy ở §2.12).</p>
+          <dl>
+            <dt>NumBarriers</dt><dd>Số barrier trong <code>pBarriers</code>: 1 từ các hàm làm việc với cả tài nguyên, tối đa một barrier mỗi subresource từ các hàm subresource.</dd>
+            <dt>pBarriers</dt><dd>Các barrier, dựng trên stack của bên gọi hoặc trong một <code>std::vector</code> cục bộ; chúng được chép vào danh sách đang chờ.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: see 2.9.1</code></pre>
+<pre><code>void CCommandList::ResourceBarrier(UINT NumBarriers,
+    const D3D12_RESOURCE_BARRIER* pBarriers)
+{
+  if (DX12_BARRIER_FUSION &amp;&amp; CRenderer::CV_r_D3D12BatchResourceBarriers)
+  {
+#if 1
+    if (CRenderer::CV_r_D3D12BatchResourceBarriers &gt; 1)
+    {
+      CRY_ASSERT(m_CurrentNumPendingBarriers + NumBarriers &lt; 256);
+      for (UINT i = 0; i &lt; NumBarriers; ++i)
+      {
+        UINT j = 0;
+        if (pBarriers[i].Type == D3D12_RESOURCE_BARRIER_TYPE_UAV)
+        {
+          for (; j &lt; m_CurrentNumPendingBarriers; ++j)
+            if (pBarriers[i].Type == m_PendingBarrierHeap[j].Type &amp;&amp;
+                pBarriers[i].Transition.pResource ==
+                  m_PendingBarrierHeap[j].Transition.pResource &amp;&amp;
+                pBarriers[i].Transition.Subresource ==
+                  m_PendingBarrierHeap[j].Transition.Subresource)
+              break;                                   // rule 1
+        }
+        else if (pBarriers[i].Type ==
+                 D3D12_RESOURCE_BARRIER_TYPE_TRANSITION)
+        {
+          for (; j &lt; m_CurrentNumPendingBarriers; ++j)
+          {
+            if (pBarriers[i].Type == m_PendingBarrierHeap[j].Type &amp;&amp;
+                pBarriers[i].Transition.pResource ==
+                  m_PendingBarrierHeap[j].Transition.pResource &amp;&amp;
+                pBarriers[i].Transition.Subresource ==
+                  m_PendingBarrierHeap[j].Transition.Subresource)
+            {
+              if (m_PendingBarrierHeap[j].Flags ==
+                  D3D12_RESOURCE_BARRIER_FLAG_NONE)
+              if (pBarriers[i].Flags ==
+                  D3D12_RESOURCE_BARRIER_FLAG_NONE)
+              {                                        // rule 2
+                CRY_ASSERT(m_PendingBarrierHeap[j].Transition.StateAfter
+                           == pBarriers[i].Transition.StateBefore);
+                m_PendingBarrierHeap[j].Transition.StateAfter =
+                  pBarriers[i].Transition.StateAfter;
+                break;
+              }
+              if (m_PendingBarrierHeap[j].Flags ==
+                  D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY)
+              if (pBarriers[i].Flags ==
+                  D3D12_RESOURCE_BARRIER_FLAG_END_ONLY)
+              {                                        // rule 4
+                // ... CRY_ASSERT: same StateBefore and StateAfter
+                m_PendingBarrierHeap[j].Flags =
+                  D3D12_RESOURCE_BARRIER_FLAG_NONE;
+                break;
+              }
+            }
+          }
+        }
+
+        if (j == m_CurrentNumPendingBarriers)
+        {
+          m_PendingBarrierHeap[m_CurrentNumPendingBarriers] =
+            pBarriers[i];
+          m_CurrentNumPendingBarriers += 1;
+          m_nCommands += CLCOUNT_BARRIER * 1;
+        }
+        else
+        {
+          if (m_PendingBarrierHeap[j].Type ==
+              D3D12_RESOURCE_BARRIER_TYPE_TRANSITION)
+          if (m_PendingBarrierHeap[j].Transition.StateBefore ==
+              m_PendingBarrierHeap[j].Transition.StateAfter)
+          {                                            // rule 3
+            m_CurrentNumPendingBarriers--;
+            memmove(m_PendingBarrierHeap + j,
+                    m_PendingBarrierHeap + j + 1,
+                    (m_CurrentNumPendingBarriers - j) *
+                    sizeof(D3D12_RESOURCE_BARRIER));
+          }
+        }
+      }
+    }
+    else
+#endif
+    {
+      // ... r_D3D12BatchResourceBarriers == 1: append, no fusion
+    }
+  }
+  else
+  {
+    m_pCmdList-&gt;ResourceBarrier(NumBarriers, pBarriers);
+    m_nCommands += CLCOUNT_BARRIER;
+  }
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các thành viên dùng bên dưới: xem 2.9.1</code></pre>
+<pre><code>void CCommandList::ResourceBarrier(UINT NumBarriers,
+    const D3D12_RESOURCE_BARRIER* pBarriers)
+{
+  if (DX12_BARRIER_FUSION &amp;&amp; CRenderer::CV_r_D3D12BatchResourceBarriers)
+  {
+#if 1
+    if (CRenderer::CV_r_D3D12BatchResourceBarriers &gt; 1)
+    {
+      CRY_ASSERT(m_CurrentNumPendingBarriers + NumBarriers &lt; 256);
+      for (UINT i = 0; i &lt; NumBarriers; ++i)
+      {
+        UINT j = 0;
+        if (pBarriers[i].Type == D3D12_RESOURCE_BARRIER_TYPE_UAV)
+        {
+          for (; j &lt; m_CurrentNumPendingBarriers; ++j)
+            if (pBarriers[i].Type == m_PendingBarrierHeap[j].Type &amp;&amp;
+                pBarriers[i].Transition.pResource ==
+                  m_PendingBarrierHeap[j].Transition.pResource &amp;&amp;
+                pBarriers[i].Transition.Subresource ==
+                  m_PendingBarrierHeap[j].Transition.Subresource)
+              break;                                   // quy tắc 1
+        }
+        else if (pBarriers[i].Type ==
+                 D3D12_RESOURCE_BARRIER_TYPE_TRANSITION)
+        {
+          for (; j &lt; m_CurrentNumPendingBarriers; ++j)
+          {
+            if (pBarriers[i].Type == m_PendingBarrierHeap[j].Type &amp;&amp;
+                pBarriers[i].Transition.pResource ==
+                  m_PendingBarrierHeap[j].Transition.pResource &amp;&amp;
+                pBarriers[i].Transition.Subresource ==
+                  m_PendingBarrierHeap[j].Transition.Subresource)
+            {
+              if (m_PendingBarrierHeap[j].Flags ==
+                  D3D12_RESOURCE_BARRIER_FLAG_NONE)
+              if (pBarriers[i].Flags ==
+                  D3D12_RESOURCE_BARRIER_FLAG_NONE)
+              {                                        // quy tắc 2
+                CRY_ASSERT(m_PendingBarrierHeap[j].Transition.StateAfter
+                           == pBarriers[i].Transition.StateBefore);
+                m_PendingBarrierHeap[j].Transition.StateAfter =
+                  pBarriers[i].Transition.StateAfter;
+                break;
+              }
+              if (m_PendingBarrierHeap[j].Flags ==
+                  D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY)
+              if (pBarriers[i].Flags ==
+                  D3D12_RESOURCE_BARRIER_FLAG_END_ONLY)
+              {                                        // quy tắc 4
+                // ... CRY_ASSERT: cùng StateBefore và StateAfter
+                m_PendingBarrierHeap[j].Flags =
+                  D3D12_RESOURCE_BARRIER_FLAG_NONE;
+                break;
+              }
+            }
+          }
+        }
+
+        if (j == m_CurrentNumPendingBarriers)
+        {
+          m_PendingBarrierHeap[m_CurrentNumPendingBarriers] =
+            pBarriers[i];
+          m_CurrentNumPendingBarriers += 1;
+          m_nCommands += CLCOUNT_BARRIER * 1;
+        }
+        else
+        {
+          if (m_PendingBarrierHeap[j].Type ==
+              D3D12_RESOURCE_BARRIER_TYPE_TRANSITION)
+          if (m_PendingBarrierHeap[j].Transition.StateBefore ==
+              m_PendingBarrierHeap[j].Transition.StateAfter)
+          {                                            // quy tắc 3
+            m_CurrentNumPendingBarriers--;
+            memmove(m_PendingBarrierHeap + j,
+                    m_PendingBarrierHeap + j + 1,
+                    (m_CurrentNumPendingBarriers - j) *
+                    sizeof(D3D12_RESOURCE_BARRIER));
+          }
+        }
+      }
+    }
+    else
+#endif
+    {
+      // ... r_D3D12BatchResourceBarriers == 1: nối vào, không hợp nhất
+    }
+  }
+  else
+  {
+    m_pCmdList-&gt;ResourceBarrier(NumBarriers, pBarriers);
+    m_nCommands += CLCOUNT_BARRIER;
+  }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.10: Barrier fusion (<code>DX12/API/DX12CommandList.cpp:276-363</code>). Indentation reduced to two spaces; the rule numbers in the comments are mine.</span><span data-lang="vi">Listing 2.10: Hợp nhất barrier (<code>DX12/API/DX12CommandList.cpp:276-363</code>). Thụt lề giảm còn hai dấu cách; số quy tắc trong chú thích là của tôi.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>For each incoming barrier, the code scans the pending barriers for one of the same type on the same resource and subresource. A UAV match always ends the scan. A transition match ends it only if the flags fit rule 2 or rule 4; otherwise the scan goes on, and if nothing fits, the barrier is appended. Figure 2.7 shows what happens when a match is taken.</p>
+        <ol>
+          <li><strong>Duplicate UAV barrier.</strong> A second UAV barrier for the same resource is dropped. One is enough: no draw, dispatch or copy runs between them (see below).</li>
+          <li><strong>Chain.</strong> A pending <code>A→B</code> followed by <code>B→C</code>, both without flags, becomes <code>A→C</code>. The assert checks that the chain really connects.</li>
+          <li><strong>Round trip.</strong> If the chain closes, <code>A→A</code>, the barrier is removed and the tail of the array is moved down with <code>memmove</code>.</li>
+          <li><strong>Split pair.</strong> A pending <code>BEGIN_ONLY A→B</code> followed by the matching <code>END_ONLY A→B</code> becomes one plain <code>A→B</code>. This is the rule that undid the upload split in §2.8.3.</li>
+        </ol>
+      </div>
+      <div data-lang="vi">
+        <p>Với mỗi barrier đi vào, mã quét các barrier đang chờ để tìm một cái cùng loại, trên cùng tài nguyên và subresource. Một UAV khớp luôn kết thúc lần quét. Một transition khớp chỉ kết thúc lần quét nếu cờ hợp với quy tắc 2 hoặc 4; nếu không, lần quét đi tiếp, và nếu không có gì hợp, barrier được nối vào cuối. Hình 2.7 cho thấy chuyện gì xảy ra khi một chỗ khớp được nhận.</p>
+        <ol>
+          <li><strong>UAV barrier trùng.</strong> UAV barrier thứ hai cho cùng tài nguyên bị bỏ. Một cái là đủ: không có lệnh vẽ, dispatch hay sao chép nào chạy giữa hai cái (xem bên dưới).</li>
+          <li><strong>Nối chuỗi.</strong> Một <code>A→B</code> đang chờ theo sau bởi <code>B→C</code>, cả hai không mang cờ, trở thành <code>A→C</code>. Assert kiểm tra rằng chuỗi thực sự nối liền.</li>
+          <li><strong>Đi rồi về.</strong> Nếu chuỗi khép lại thành <code>A→A</code>, barrier bị xóa và phần đuôi mảng được dời xuống bằng <code>memmove</code>.</li>
+          <li><strong>Cặp split.</strong> Một <code>BEGIN_ONLY A→B</code> đang chờ theo sau bởi <code>END_ONLY A→B</code> khớp với nó trở thành một <code>A→B</code> thường. Đây là quy tắc đã gỡ bỏ split của lần tải lên ở §2.8.3.</li>
+        </ol>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 260" role="img" aria-label="The four fusion rules: pending barrier plus incoming barrier gives the result">
+          <defs>
+            <marker id="ahm-2-7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-main"/></marker>
+          </defs>
+          <rect class="c-data" x="150" y="44" width="150" height="34" rx="4"/>
+          <rect class="c-main" x="330" y="44" width="150" height="34" rx="4"/>
+          <rect class="c-wrk" x="530" y="44" width="136" height="34" rx="4"/>
+          <rect class="c-data" x="150" y="94" width="150" height="34" rx="4"/>
+          <rect class="c-main" x="330" y="94" width="150" height="34" rx="4"/>
+          <rect class="c-wrk" x="530" y="94" width="136" height="34" rx="4"/>
+          <rect class="c-data" x="150" y="144" width="150" height="34" rx="4"/>
+          <rect class="c-main" x="330" y="144" width="150" height="34" rx="4"/>
+          <rect class="c-off" x="530" y="144" width="136" height="34" rx="4"/>
+          <rect class="c-data" x="150" y="194" width="150" height="34" rx="4"/>
+          <rect class="c-main" x="330" y="194" width="150" height="34" rx="4"/>
+          <rect class="c-wrk" x="530" y="194" width="136" height="34" rx="4"/>
+          <text class="t-mono t-s" x="225" y="65" text-anchor="middle">UAV(X)</text>
+          <text class="t-mono t-s" x="405" y="65" text-anchor="middle">UAV(X)</text>
+          <text class="t-mono t-s" x="598" y="65" text-anchor="middle">UAV(X)</text>
+          <text class="t-mono t-s" x="225" y="115" text-anchor="middle">NONE A→B</text>
+          <text class="t-mono t-s" x="405" y="115" text-anchor="middle">NONE B→C</text>
+          <text class="t-mono t-s" x="598" y="115" text-anchor="middle">NONE A→C</text>
+          <text class="t-mono t-s" x="225" y="165" text-anchor="middle">NONE A→B</text>
+          <text class="t-mono t-s" x="405" y="165" text-anchor="middle">NONE B→A</text>
+          <text class="t-mono t-s" x="225" y="215" text-anchor="middle">BEGIN A→B</text>
+          <text class="t-mono t-s" x="405" y="215" text-anchor="middle">END A→B</text>
+          <text class="t-mono t-s" x="598" y="215" text-anchor="middle">NONE A→B</text>
+          <text class="t-b" x="315" y="66" text-anchor="middle">+</text>
+          <text class="t-b" x="315" y="116" text-anchor="middle">+</text>
+          <text class="t-b" x="315" y="166" text-anchor="middle">+</text>
+          <text class="t-b" x="315" y="216" text-anchor="middle">+</text>
+          <path class="ln-main" d="M484,61 H526" marker-end="url(#ahm-2-7)"/>
+          <path class="ln-main" d="M484,111 H526" marker-end="url(#ahm-2-7)"/>
+          <path class="ln-main" d="M484,161 H526" marker-end="url(#ahm-2-7)"/>
+          <path class="ln-main" d="M484,211 H526" marker-end="url(#ahm-2-7)"/>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-s t-muted" x="225" y="32" text-anchor="middle">pending</text>
+            <text class="t-s t-muted" x="405" y="32" text-anchor="middle">incoming</text>
+            <text class="t-s t-muted" x="598" y="32" text-anchor="middle">pending after</text>
+            <text class="t-s" x="14" y="65">1 duplicate UAV</text>
+            <text class="t-s" x="14" y="115">2 chain</text>
+            <text class="t-s" x="14" y="165">3 round trip</text>
+            <text class="t-s" x="14" y="215">4 split pair</text>
+            <text class="t-mono t-s" x="598" y="165" text-anchor="middle">(removed)</text>
+            <text class="t-s t-muted" x="14" y="250">Same resource and subresource in every row; X, A, B, C are states or resources as shown.</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-s t-muted" x="225" y="32" text-anchor="middle">đang chờ</text>
+            <text class="t-s t-muted" x="405" y="32" text-anchor="middle">đi vào</text>
+            <text class="t-s t-muted" x="598" y="32" text-anchor="middle">đang chờ sau đó</text>
+            <text class="t-s" x="14" y="65">1 UAV trùng</text>
+            <text class="t-s" x="14" y="115">2 nối chuỗi</text>
+            <text class="t-s" x="14" y="165">3 đi rồi về</text>
+            <text class="t-s" x="14" y="215">4 cặp split</text>
+            <text class="t-mono t-s" x="598" y="165" text-anchor="middle">(bị xóa)</text>
+            <text class="t-s t-muted" x="14" y="250">Mọi hàng đều cùng tài nguyên và subresource; X là tài nguyên, A, B, C là trạng thái.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.7: The four fusion rules of Listing 2.10. The dashed result box is a barrier that disappears.</span><span data-lang="vi">Hình 2.7: Bốn quy tắc hợp nhất của Listing 2.10. Hộp kết quả viền đứt là một barrier biến mất.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>All four rules rest on the same argument: no draw, dispatch, copy, clear or resolve runs between two barriers in the same pending list, because each of them flushes it first. So for those commands the GPU cannot tell <code>A→B, B→C</code> from <code>A→C</code>. Two commands do not flush: <code>DiscardResource</code> and queries (<code>DX12/API/DX12CommandList.cpp:1181-1186</code>, <code>DX12/API/DX12CommandList.hpp:750-760</code>). I have not checked whether fusing barriers across a discard can ever matter. A rule that merged barriers across a flush would be wrong, and the code never tries: it only looks at <code>m_PendingBarrierHeap</code>, which <code>PendingResourceBarriers</code> empties.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: eight barriers in, three out</p>
+          <p>The pending list starts empty. The input below is chosen to hit every rule; <code>T</code>, <code>U</code>, <code>R</code>, <code>S</code> are four resources, all with <code>ALL_SUBRESOURCES</code>.</p>
+          <ol>
+            <li><code>T: NONE COPY_DEST→UAV</code>. No partner: appended. Count 1.</li>
+            <li><code>UAV(U)</code>. The only pending entry is a transition, a different type: appended. Count 2.</li>
+            <li><code>UAV(U)</code>. Matches entry 1: rule 1, dropped. Count 2.</li>
+            <li><code>T: NONE UAV→0xC0</code>. Matches entry 0, both <code>NONE</code>; the assert sees <code>UAV == UAV</code>. Rule 2: entry 0 becomes <code>COPY_DEST→0xC0</code>. Count 2.</li>
+            <li><code>R: BEGIN_ONLY 0x80→RT</code>. No partner for <code>R</code>: appended. Count 3.</li>
+            <li><code>R: END_ONLY 0x80→RT</code>. Matches entry 2: rule 4, entry 2 becomes <code>NONE 0x80→RT</code>. Count 3.</li>
+            <li><code>S: NONE 0x80→RT</code>. Appended. Count 4.</li>
+            <li><code>S: NONE RT→0x80</code>. Rule 2 gives <code>0x80→0x80</code>, so rule 3 removes entry 3; nothing follows it, so <code>memmove</code> copies 0 bytes. Count 3.</li>
+          </ol>
+          <p>The next draw passes 3 barriers to Direct3D instead of 8: <code>T COPY_DEST→0xC0</code>, <code>UAV(U)</code>, <code>R 0x80→RT</code>. The cost is a linear scan per incoming barrier; with <em>n</em> pending entries, adding <em>m</em> barriers compares up to <em>n·m + m(m−1)/2</em> pairs. Since the list is flushed at every draw, <em>n</em> stays small in practice.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Cả bốn quy tắc dựa trên cùng một lập luận: không có lệnh vẽ, dispatch, sao chép, xóa hay resolve nào chạy giữa hai barrier trong cùng một danh sách đang chờ, vì mỗi lệnh đó đều xả danh sách trước. Vậy với các lệnh đó, GPU không phân biệt được <code>A→B, B→C</code> với <code>A→C</code>. Có hai lệnh không xả: <code>DiscardResource</code> và query (<code>DX12/API/DX12CommandList.cpp:1181-1186</code>, <code>DX12/API/DX12CommandList.hpp:750-760</code>). Tôi chưa kiểm tra liệu hợp nhất barrier vượt qua một lần discard có bao giờ gây hậu quả hay không. Một quy tắc hợp nhất barrier vượt qua một lần xả sẽ sai, và mã không bao giờ thử: nó chỉ nhìn vào <code>m_PendingBarrierHeap</code>, mảng mà <code>PendingResourceBarriers</code> làm rỗng.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: tám barrier vào, ba barrier ra</p>
+          <p>Danh sách đang chờ ban đầu rỗng. Đầu vào dưới đây được chọn để chạm mọi quy tắc; <code>T</code>, <code>U</code>, <code>R</code>, <code>S</code> là bốn tài nguyên, đều với <code>ALL_SUBRESOURCES</code>.</p>
+          <ol>
+            <li><code>T: NONE COPY_DEST→UAV</code>. Không có cặp: nối vào. Số lượng 1.</li>
+            <li><code>UAV(U)</code>. Mục đang chờ duy nhất là một transition, khác loại: nối vào. Số lượng 2.</li>
+            <li><code>UAV(U)</code>. Khớp mục 1: quy tắc 1, bị bỏ. Số lượng 2.</li>
+            <li><code>T: NONE UAV→0xC0</code>. Khớp mục 0, cả hai <code>NONE</code>; assert thấy <code>UAV == UAV</code>. Quy tắc 2: mục 0 thành <code>COPY_DEST→0xC0</code>. Số lượng 2.</li>
+            <li><code>R: BEGIN_ONLY 0x80→RT</code>. Không có cặp cho <code>R</code>: nối vào. Số lượng 3.</li>
+            <li><code>R: END_ONLY 0x80→RT</code>. Khớp mục 2: quy tắc 4, mục 2 thành <code>NONE 0x80→RT</code>. Số lượng 3.</li>
+            <li><code>S: NONE 0x80→RT</code>. Nối vào. Số lượng 4.</li>
+            <li><code>S: NONE RT→0x80</code>. Quy tắc 2 cho <code>0x80→0x80</code>, nên quy tắc 3 xóa mục 3; không có gì phía sau, nên <code>memmove</code> chép 0 byte. Số lượng 3.</li>
+          </ol>
+          <p>Lệnh vẽ kế tiếp chuyển 3 barrier cho Direct3D thay vì 8: <code>T COPY_DEST→0xC0</code>, <code>UAV(U)</code>, <code>R 0x80→RT</code>. Cái giá là một lần quét tuyến tính cho mỗi barrier đi vào; với <em>n</em> mục đang chờ, thêm <em>m</em> barrier tốn tới <em>n·m + m(m−1)/2</em> phép so sánh cặp. Vì danh sách được xả ở mọi lệnh vẽ, <em>n</em> trên thực tế luôn nhỏ.</p>
+        </div>
+      </div>
+
+      <h3 id="fusion-limit"><span class="sec-num">2.9.3</span><span data-lang="en" class="lang-active ja-fallback">The limit of 256</span><span data-lang="vi">Giới hạn 256</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Look at what guards the array: <code>CRY_ASSERT(m_CurrentNumPendingBarriers + NumBarriers &lt; 256)</code>, once per call, and nothing else. In a Release build that assert is gone. <code>CRY_ASSERT</code> becomes the C <code>assert()</code> when <code>_RELEASE</code> is defined (<code>CryCommon/CryCore/Assert/CryAssert.h:14-18, 150-157</code>), and the Release flags define <code>NDEBUG</code> as well (<code>Tools/CMake/CRYENGINE-MSVC.cmake:39</code>, from the repository root), which empties <code>assert()</code>.</p>
+        <div class="callout">
+          <p class="callout-title">A small crack</p>
+          <p>The array never grows and the append never checks its index. If one batch brings the count past 256 entries, the loop writes past <code>m_PendingBarrierHeap</code> into the members declared after it, starting with <code>m_nCommands</code>. Most calls pass one barrier, and the list is flushed at every draw, so ordinary passes stay far below the limit. The calls that pass many barriers at once are the subresource functions of §2.10, one barrier per subresource whose state differs. A texture array of 32 slices with 9 mips has <code>32 × 9 = 288</code> subresources: if it is in subresource mode with every state different from the target, leaving that mode passes 288 barriers in one call. I found no texture in the stock pipeline that is used this way, so this is a latent limit rather than a bug I can trigger. A <code>CRY_ASSERT</code> is the wrong tool here; a real check that flushes the list when it is full would cost one comparison.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy nhìn thứ canh giữ mảng: <code>CRY_ASSERT(m_CurrentNumPendingBarriers + NumBarriers &lt; 256)</code>, một lần mỗi lời gọi, và không gì khác. Trong bản build Release, assert đó biến mất. <code>CRY_ASSERT</code> trở thành <code>assert()</code> của C khi <code>_RELEASE</code> được định nghĩa (<code>CryCommon/CryCore/Assert/CryAssert.h:14-18, 150-157</code>), và các cờ Release cũng định nghĩa luôn <code>NDEBUG</code> (<code>Tools/CMake/CRYENGINE-MSVC.cmake:39</code>, tính từ gốc repository), làm <code>assert()</code> rỗng.</p>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ</p>
+          <p>Mảng không bao giờ lớn thêm và lệnh nối vào không bao giờ kiểm tra chỉ số. Nếu một lô đưa số lượng vượt 256 mục, vòng lặp ghi ra ngoài <code>m_PendingBarrierHeap</code>, vào các thành viên khai báo sau nó, bắt đầu từ <code>m_nCommands</code>. Phần lớn lời gọi chỉ truyền một barrier, và danh sách được xả ở mọi lệnh vẽ, nên các pass bình thường luôn ở xa giới hạn. Những lời gọi truyền nhiều barrier một lúc là các hàm subresource ở §2.10, mỗi subresource có trạng thái khác một barrier. Một texture array 32 lát với 9 mip có <code>32 × 9 = 288</code> subresource: nếu nó đang ở chế độ subresource với mọi trạng thái khác đích, việc rời chế độ đó truyền 288 barrier trong một lời gọi. Tôi không tìm thấy texture nào trong pipeline gốc được dùng theo cách này, nên đây là một giới hạn tiềm ẩn chứ không phải lỗi tôi kích hoạt được. <code>CRY_ASSERT</code> là công cụ sai ở đây; một phép kiểm tra thật, xả danh sách khi đầy, chỉ tốn một phép so sánh.</p>
+        </div>
+      </div>
+
+      <h2 id="subresources"><span class="sec-num">2.10</span><span data-lang="en" class="lang-active ja-fallback">Subresource mode</span><span data-lang="vi">Chế độ subresource</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>CRYENGINE’s answer to <strong>D5</strong> is “whole resource by default, per subresource on demand”. A resource switches into subresource mode the first time it is transitioned through a view that does not cover all of it, and switches back the first time it is transitioned as a whole.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Câu trả lời của CRYENGINE cho <strong>D5</strong> là “mặc định theo cả tài nguyên, theo từng subresource khi cần”. Một tài nguyên chuyển sang chế độ subresource ở lần đầu tiên nó được chuyển trạng thái qua một view không phủ hết nó, và chuyển ngược lại ở lần đầu tiên nó được chuyển trạng thái như một khối.</p>
+      </div>
+
+      <h3 id="subresource-switch"><span class="sec-num">2.10.1</span><span data-lang="en" class="lang-active ja-fallback">Entering and leaving</span><span data-lang="vi">Vào và ra</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Whether a view covers the whole resource is decided once, when the view is created: each view type calls <code>SetMapsFullResource(subresourcesInUse == subresourceCount)</code> (in <code>DX12/Resource/View/</code>: <code>CCryDX12ShaderResourceView.cpp:120</code>, <code>CCryDX12RenderTargetView.cpp:166</code>, <code>CCryDX12DepthStencilView.cpp:131</code>, <code>CCryDX12UnorderedAccessView.cpp:78</code>). The view overload of <code>TransitionBarrier</code> (<code>DX12/API/DX12Resource.cpp:521-573</code>) hands full views to the ordinary path; for a partial view it enables subresource mode if needed, then loops over the view’s slices, mips and planes and records one barrier for each subresource whose state differs from the target, all in one <code>ResourceBarrier</code> call.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CResource::EnableSubresourceTransitionBarriers()<br>void CResource::DisableSubresourceTransitionBarriers(CCommandList* pCmdList, D3D12_RESOURCE_STATES desiredCommonState)</p>
+          <p class="fn-ctx"><b>File:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Thread:</b> the thread recording <code>pCmdList</code><br><b>Called by:</b> Enable: the view overload of <code>TransitionBarrier</code>, on the first partial view. Disable: <code>TransitionBarrier</code>, <code>BeginTransitionBarrier</code> and <code>EndTransitionBarrier</code>, when called for the whole resource while it is in subresource mode.</p>
+          <dl>
+            <dt>pCmdList</dt><dd>See §2.6.3.</dd>
+            <dt>desiredCommonState</dt><dd>The one state every subresource must reach before the resource goes back to a single record.</dd>
+          </dl>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Một view có phủ toàn bộ tài nguyên hay không được quyết định một lần, khi tạo view: mỗi loại view gọi <code>SetMapsFullResource(subresourcesInUse == subresourceCount)</code> (trong <code>DX12/Resource/View/</code>: <code>CCryDX12ShaderResourceView.cpp:120</code>, <code>CCryDX12RenderTargetView.cpp:166</code>, <code>CCryDX12DepthStencilView.cpp:131</code>, <code>CCryDX12UnorderedAccessView.cpp:78</code>). Bản nạp chồng nhận view của <code>TransitionBarrier</code> (<code>DX12/API/DX12Resource.cpp:521-573</code>) giao view đầy đủ cho đường đi thường; với view một phần, nó bật chế độ subresource nếu cần, rồi lặp qua các lát, mip và plane của view và ghi một barrier cho mỗi subresource có trạng thái khác đích, tất cả trong một lời gọi <code>ResourceBarrier</code>.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CResource::EnableSubresourceTransitionBarriers()<br>void CResource::DisableSubresourceTransitionBarriers(CCommandList* pCmdList, D3D12_RESOURCE_STATES desiredCommonState)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>DX12/API/DX12Resource.cpp</code><br><b>Luồng:</b> luồng đang ghi <code>pCmdList</code><br><b>Được gọi bởi:</b> Enable: bản nạp chồng nhận view của <code>TransitionBarrier</code>, ở view một phần đầu tiên. Disable: <code>TransitionBarrier</code>, <code>BeginTransitionBarrier</code> và <code>EndTransitionBarrier</code>, khi được gọi cho cả tài nguyên trong lúc nó đang ở chế độ subresource.</p>
+          <dl>
+            <dt>pCmdList</dt><dd>Xem §2.6.3.</dd>
+            <dt>desiredCommonState</dt><dd>Trạng thái chung mà mọi subresource phải đạt tới trước khi tài nguyên quay về một bản ghi duy nhất.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active ja-fallback">
+<pre class="decl"><code>// Members used below: see Listing 2.3; Subresources(): d3dx12.h:1955</code></pre>
+<pre><code>void CResource::EnableSubresourceTransitionBarriers()
+{
+    // ... CRY_ASSERTs
+    uint32 subresourceCount =
+        CD3DX12_RESOURCE_DESC(m_Desc).Subresources(GetPlaneCount());
+    m_SubresourceStates.resize(subresourceCount, m_eCurrentState);
+
+    m_eCurrentState = (D3D12_RESOURCE_STATES)-1;
+    m_eAnnouncedState = (D3D12_RESOURCE_STATES)-1;
+}
+
+void CResource::DisableSubresourceTransitionBarriers(
+    CCommandList* pCmdList, D3D12_RESOURCE_STATES desiredCommonState)
+{
+    // ...
+    std::vector&lt;D3D12_RESOURCE_BARRIER&gt; barriers;
+    barriers.reserve(m_SubresourceStates.size());
+
+    for (int subresource = 0;
+         subresource &lt; m_SubresourceStates.size(); ++subresource)
+    {
+        auto subresourceState = m_SubresourceStates[subresource];
+        if (subresourceState != desiredCommonState)
+        {
+            D3D12_RESOURCE_BARRIER barrierDesc = {};
+            // ... FLAG_NONE, TRANSITION, m_pD3D12Resource
+            barrierDesc.Transition.Subresource = subresource;
+            barrierDesc.Transition.StateBefore = subresourceState;
+            barrierDesc.Transition.StateAfter = desiredCommonState;
+
+            barriers.push_back(barrierDesc);
+        }
+    }
+
+    if (!barriers.empty())
+        pCmdList-&gt;ResourceBarrier(barriers.size(), &amp;barriers[0]);
+
+    m_eCurrentState = desiredCommonState;
+    m_eAnnouncedState = (D3D12_RESOURCE_STATES)-1;
+    m_SubresourceStates.clear();
+}</code></pre>
+        </div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Thành viên dùng bên dưới: xem Listing 2.3;
+// Subresources(): d3dx12.h:1955</code></pre>
+<pre><code>void CResource::EnableSubresourceTransitionBarriers()
+{
+    // ... các CRY_ASSERT
+    uint32 subresourceCount =
+        CD3DX12_RESOURCE_DESC(m_Desc).Subresources(GetPlaneCount());
+    m_SubresourceStates.resize(subresourceCount, m_eCurrentState);
+
+    m_eCurrentState = (D3D12_RESOURCE_STATES)-1;
+    m_eAnnouncedState = (D3D12_RESOURCE_STATES)-1;
+}
+
+void CResource::DisableSubresourceTransitionBarriers(
+    CCommandList* pCmdList, D3D12_RESOURCE_STATES desiredCommonState)
+{
+    // ...
+    std::vector&lt;D3D12_RESOURCE_BARRIER&gt; barriers;
+    barriers.reserve(m_SubresourceStates.size());
+
+    for (int subresource = 0;
+         subresource &lt; m_SubresourceStates.size(); ++subresource)
+    {
+        auto subresourceState = m_SubresourceStates[subresource];
+        if (subresourceState != desiredCommonState)
+        {
+            D3D12_RESOURCE_BARRIER barrierDesc = {};
+            // ... FLAG_NONE, TRANSITION, m_pD3D12Resource
+            barrierDesc.Transition.Subresource = subresource;
+            barrierDesc.Transition.StateBefore = subresourceState;
+            barrierDesc.Transition.StateAfter = desiredCommonState;
+
+            barriers.push_back(barrierDesc);
+        }
+    }
+
+    if (!barriers.empty())
+        pCmdList-&gt;ResourceBarrier(barriers.size(), &amp;barriers[0]);
+
+    m_eCurrentState = desiredCommonState;
+    m_eAnnouncedState = (D3D12_RESOURCE_STATES)-1;
+    m_SubresourceStates.clear();
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.11: Entering and leaving subresource mode (<code>DX12/API/DX12Resource.cpp:986-1030</code>)</span><span data-lang="vi">Listing 2.11: Vào và ra chế độ subresource (<code>DX12/API/DX12Resource.cpp:986-1030</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Entering costs no barrier: every subresource starts with the old shared state, and the sentinel moves into <code>m_eCurrentState</code>. Note that it also clears <code>m_eAnnouncedState</code> without ending the split barrier that may be open; a pending <code>BEGIN_ONLY</code> would then never get its <code>END_ONLY</code>. The view overload of Begin does nothing for partial views (<code>DX12/API/DX12Resource.cpp:849-859</code>), so this needs a Begin on the whole resource followed by a partial-view transition before the End. The deferred upload of §2.8.3 is one road there: <code>PrepareResourcesForUseImpl</code> uploads, which begins a transition on the whole resource, and then calls <code>PrepareResourceSRVUsage</code> with the view; if that view is partial, the End goes through <code>TransitionBarrier(view)</code>, which enables subresource mode instead. I did not find a resource with initial data whose first use is through a partial view, so I leave this as an open question rather than a crack. Leaving costs one barrier per subresource that is not yet in the common state, all in one call, which is where the limit of §2.9.3 can bite.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: walking down a mip chain</p>
+          <p>Take a 1024×1024 texture with a full mip chain, <code>log2(1024) + 1 = 11</code> mips, one slice, one plane: 11 subresources. It starts in <code>0xC0</code>. Suppose a pass <em>k</em> (for <em>k</em> = 1 … 10) renders into mip <em>k</em> through a one-mip RTV and samples mip <em>k−1</em> in the pixel shader through a one-mip SRV. Afterwards the whole texture is sampled by pixel shaders.</p>
+          <ul>
+            <li><strong>Pass 1, RTV mip 1.</strong> Partial view, not yet in subresource mode, so <code>NeedsTransitionBarrier</code> tests <code>0xC0 != 0x4</code> (line 683): true. <code>TransitionBarrier(view)</code> enables the mode (11 entries, all <code>0xC0</code>) and records subresource 1: <code>0xC0→RT</code>.</li>
+            <li><strong>Pass 1, SRV mip 0.</strong> Wants <code>0x80</code>; entry 0 is <code>0xC0</code>, and <code>0xC0 != 0x80</code>, so subresource 0: <code>0xC0→0x80</code>. The texture was already readable by pixel shaders; this barrier only narrows it.</li>
+            <li><strong>Pass <em>k</em> = 2 … 10.</strong> Mip <em>k</em>: <code>0xC0→RT</code>. Mip <em>k−1</em>: <code>RT→0x80</code>. Two barriers per pass, flushed at the pass’s first draw.</li>
+            <li><strong>Full read.</strong> A full SRV wanting <code>0x80</code> finds entry 10 at <code>RT</code>, so End calls <code>DisableSubresourceTransitionBarriers(0x80)</code>. Entries 0 to 9 are already <code>0x80</code>; only subresource 10 gets <code>RT→0x80</code>. The record returns to one state, <code>0x80</code>.</li>
+          </ul>
+          <p>Total: <code>10 × 2 + 1 = 21</code> barriers, of which one, mip 0’s <code>0xC0→0x80</code>, is a read-to-read narrowing that the whole-resource rule would have skipped. Edge case: if the final read had come from both vertex and pixel shaders (<code>0xC0</code>), all 11 entries would differ and the Disable would record 11 barriers in one call.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Vào chế độ không tốn barrier nào: mọi subresource bắt đầu với trạng thái chung cũ, và giá trị canh gác chuyển vào <code>m_eCurrentState</code>. Lưu ý rằng nó cũng xóa <code>m_eAnnouncedState</code> mà không kết thúc split barrier có thể đang mở; một <code>BEGIN_ONLY</code> đang chờ khi đó sẽ không bao giờ có <code>END_ONLY</code> của nó. Bản nạp chồng nhận view của Begin không làm gì với view một phần (<code>DX12/API/DX12Resource.cpp:849-859</code>), nên chuyện này cần một lần Begin trên cả tài nguyên, theo sau bởi một lần chuyển qua view một phần trước khi End. Lần tải lên bị hoãn ở §2.8.3 là một con đường dẫn tới đó: <code>PrepareResourcesForUseImpl</code> tải lên, việc này bắt đầu một lần chuyển trên cả tài nguyên, rồi gọi <code>PrepareResourceSRVUsage</code> với view; nếu view đó là một phần, lần End đi qua <code>TransitionBarrier(view)</code>, hàm này lại bật chế độ subresource. Tôi không tìm thấy tài nguyên nào có dữ liệu ban đầu mà lần dùng đầu tiên đi qua một view một phần, nên tôi để đây là một câu hỏi mở chứ không phải một vết nứt. Ra khỏi chế độ tốn một barrier cho mỗi subresource chưa ở trạng thái chung, tất cả trong một lời gọi, và đó là nơi giới hạn ở §2.9.3 có thể cắn.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: đi xuống một chuỗi mip</p>
+          <p>Lấy một texture 1024×1024 với chuỗi mip đầy đủ, <code>log2(1024) + 1 = 11</code> mip, một lát, một plane: 11 subresource. Nó bắt đầu ở <code>0xC0</code>. Giả sử pass <em>k</em> (với <em>k</em> = 1 … 10) vẽ vào mip <em>k</em> qua một RTV một mip và lấy mẫu mip <em>k−1</em> trong pixel shader qua một SRV một mip. Sau đó cả texture được pixel shader lấy mẫu.</p>
+          <ul>
+            <li><strong>Pass 1, RTV mip 1.</strong> View một phần, chưa ở chế độ subresource, nên <code>NeedsTransitionBarrier</code> kiểm tra <code>0xC0 != 0x4</code> (dòng 683): đúng. <code>TransitionBarrier(view)</code> bật chế độ (11 phần tử, đều <code>0xC0</code>) và ghi subresource 1: <code>0xC0→RT</code>.</li>
+            <li><strong>Pass 1, SRV mip 0.</strong> Muốn <code>0x80</code>; phần tử 0 là <code>0xC0</code>, và <code>0xC0 != 0x80</code>, nên subresource 0: <code>0xC0→0x80</code>. Texture vốn đã đọc được từ pixel shader; barrier này chỉ thu hẹp nó.</li>
+            <li><strong>Pass <em>k</em> = 2 … 10.</strong> Mip <em>k</em>: <code>0xC0→RT</code>. Mip <em>k−1</em>: <code>RT→0x80</code>. Hai barrier mỗi pass, được xả ở lệnh vẽ đầu tiên của pass.</li>
+            <li><strong>Đọc toàn bộ.</strong> Một SRV đầy đủ muốn <code>0x80</code> thấy phần tử 10 ở <code>RT</code>, nên End gọi <code>DisableSubresourceTransitionBarriers(0x80)</code>. Các phần tử 0 tới 9 đã ở <code>0x80</code>; chỉ subresource 10 nhận <code>RT→0x80</code>. Bản ghi quay về một trạng thái, <code>0x80</code>.</li>
+          </ul>
+          <p>Tổng cộng: <code>10 × 2 + 1 = 21</code> barrier, trong đó một cái, <code>0xC0→0x80</code> của mip 0, là một lần thu hẹp từ đọc sang đọc mà quy tắc cho cả tài nguyên đã bỏ qua. Trường hợp biên: nếu lần đọc cuối đến từ cả vertex shader lẫn pixel shader (<code>0xC0</code>), cả 11 phần tử đều khác và Disable sẽ ghi 11 barrier trong một lời gọi.</p>
+        </div>
+      </div>
+
+      <h3 id="relaxation-gap"><span class="sec-num">2.10.2</span><span data-lang="en" class="lang-active ja-fallback">Where the relaxed rule stops</span><span data-lang="vi">Nơi quy tắc nới lỏng dừng lại</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>The worked example found one wasted barrier, and the reason is in the comparisons. Every per-subresource test uses plain <code>!=</code>, not <code>IsIncompatibleState</code>:</p>
+        <ul>
+          <li>the transition through a partial view, <code>DX12Resource.cpp:550</code>;</li>
+          <li>the need test for a partial view, <code>:698</code>, and for a full view while in subresource mode, <code>:640</code> and <code>:672</code>;</li>
+          <li>leaving subresource mode, <code>:1008</code>.</li>
+        </ul>
+        <p>And one test outside subresource mode: a partial view on a resource that is <em>not</em> in subresource mode compares <code>m_eCurrentState != desiredState</code> (<code>:683</code>). That is the line that sent the texture of the example into subresource mode, at the RTV of mip 1 in pass 1; the exact tests inside the mode (<code>:550</code>, <code>:698</code>) then gave mip 0 its barrier from <code>0xC0</code> to <code>0x80</code>. So the moment a resource is touched through a partial view, the engine falls back to the exact-match tracker of Listing 2.1, with the waste that Figure 2.3 showed.</p>
+        <div class="callout">
+          <p class="callout-title">Advice for game programmers</p>
+          <p>If you write a pass that reads one mip or one slice of a texture, know that on this backend it switches the texture to per-subresource tracking until the next whole-texture transition, and that read states are then compared exactly. The desired read state comes from the shader stages a resource set declares (§2.7.1); declare the same stages for a texture everywhere it is read, so that every request is the same state, and the extra barriers disappear.</p>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Ví dụ cụ thể tìm ra một barrier phí, và lý do nằm ở các phép so sánh. Mọi phép kiểm tra theo từng subresource đều dùng <code>!=</code> thuần, không dùng <code>IsIncompatibleState</code>:</p>
+        <ul>
+          <li>lần chuyển qua view một phần, <code>DX12Resource.cpp:550</code>;</li>
+          <li>phép kiểm tra nhu cầu cho view một phần, <code>:698</code>, và cho view đầy đủ khi đang ở chế độ subresource, <code>:640</code> và <code>:672</code>;</li>
+          <li>việc rời chế độ subresource, <code>:1008</code>.</li>
+        </ul>
+        <p>Và một phép kiểm tra nằm ngoài chế độ subresource: một view một phần trên tài nguyên <em>không</em> ở chế độ subresource so sánh <code>m_eCurrentState != desiredState</code> (<code>:683</code>). Đó là dòng đã đẩy texture trong ví dụ vào chế độ subresource, ở RTV của mip 1 trong pass 1; sau đó các phép so khớp chính xác bên trong chế độ (<code>:550</code>, <code>:698</code>) cho mip 0 barrier từ <code>0xC0</code> sang <code>0x80</code>. Vậy ngay khi một tài nguyên bị chạm qua một view một phần, engine rơi về bộ theo dõi so khớp chính xác của Listing 2.1, với sự lãng phí mà Hình 2.3 đã cho thấy.</p>
+        <div class="callout">
+          <p class="callout-title">Lời khuyên cho người viết game</p>
+          <p>Nếu bạn viết một pass đọc một mip hay một lát của texture, hãy biết rằng trên backend này nó chuyển texture sang theo dõi theo từng subresource cho tới lần chuyển trạng thái toàn texture kế tiếp, và khi đó trạng thái đọc được so sánh chính xác. Trạng thái đọc mong muốn đến từ các giai đoạn shader mà resource set khai báo (§2.7.1); hãy khai báo cùng các giai đoạn cho một texture ở mọi nơi nó được đọc, để mọi yêu cầu là cùng một trạng thái, và các barrier thừa sẽ biến mất.</p>
+        </div>
+      </div>

@@ -1,0 +1,374 @@
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Between two scenes of a play, the stage belongs to nobody. The lights go down, the crew carries the sofa off and the staircase on, and the lights come up again. Two rules keep this safe: the next scene does not start until the crew has finished, and the crew does not touch the set while the actors are still on it. A good stage manager adds two habits. She starts moving the heavy pieces as soon as the previous scene no longer needs them, and she changes several pieces in one blackout instead of calling one blackout per piece.</p>
+        <p>A GPU frame is a play with dozens of scenes. A texture is a render target in one pass and an input in the next; a buffer is written by a compute shader and then read as vertex data. In Direct3D 12 you are the stage manager: every change of role is a <em>resource barrier</em> that you record yourself. So the honest question for this chapter is: <em>how does a real engine decide when to call the blackout, how many pieces it moves in one, and what happens when it gets this wrong?</em></p>
+        <p>I answer it from the source of CRYENGINE 5.7.1, whose D3D12 backend has a complete barrier system with split barriers, batching, subresource tracking and cross-queue copies. The chapter has two parts.</p>
+        <ul>
+          <li><strong>Part A (sections 2.1 to 2.4) is about barriers in general.</strong> Why a GPU needs them, the Direct3D 12 vocabulary, a small tracker you could write in an afternoon, and the decisions every tracker has to make. Part A does not depend on CRYENGINE, except where I point at one of its lines to show a rule at work.</li>
+          <li><strong>Part B (sections 2.5 to 2.13) is how CRYENGINE answers those decisions.</strong> Each section names the decision it answers.</li>
+        </ul>
+        <p>How to read this chapter:</p>
+        <ul>
+          <li>Paths are relative to <code>Code/CryEngine/RenderDll/XRenderD3D9/</code>. The few files outside that folder are given from <code>Code/CryEngine/</code> and start with <code>RenderDll/</code>, <code>CryCommon/</code> or <code>Tools/</code>. Direct3D 12 constants come from the Windows SDK header <code>d3d12.h</code> (I read version 10.0.26100). Excerpts are shortened and re-wrapped; every cut is marked <code>// ...</code>.</li>
+          <li>Function cards, member declarations above listings, green worked examples and red “small crack” boxes work as in <a href="01-multithreading.html">Chapter 1</a>.</li>
+          <li>Colours in the diagrams: blue is engine code on the CPU, orange is the GPU and the D3D12 API, purple is resource state, green marks read states and the normal path, red marks write states and hazards, and a dashed outline means “compiled in but not used”.</li>
+          <li>If a word is unfamiliar (<em>subresource</em>, <em>split barrier</em>, <em>announced state</em>, <em>fence value</em>), look it up in the glossary, <a href="02c-glossary.html">appendix 2.C</a>. Appendix <a href="02a-split-cases.html">2.A</a> lists every branch of the transition functions, and <a href="02b-fence-ledger.html">2.B</a> explains the fence values that order work between queues.</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Giữa hai cảnh của một vở kịch, sân khấu không thuộc về ai cả. Đèn tắt, đội hậu đài khiêng chiếc sofa ra và đưa cầu thang vào, rồi đèn sáng trở lại. Hai quy tắc giữ cho việc này an toàn: cảnh sau không bắt đầu cho tới khi hậu đài làm xong, và hậu đài không đụng vào bối cảnh khi diễn viên còn đứng trên đó. Một người quản lý sân khấu giỏi có thêm hai thói quen. Cô cho khiêng những món nặng ngay khi cảnh trước không còn cần đến chúng, và cô thay nhiều món trong một lần tắt đèn thay vì tắt đèn một lần cho mỗi món.</p>
+        <p>Một khung hình trên GPU là một vở kịch có hàng chục cảnh. Một texture là render target ở pass này và là đầu vào ở pass sau; một buffer được compute shader ghi rồi được đọc làm dữ liệu đỉnh. Trong Direct3D 12, bạn chính là người quản lý sân khấu: mỗi lần đổi vai trò là một <em>resource barrier</em> (rào chắn tài nguyên) mà bạn tự ghi vào. Vậy câu hỏi thật thà của chương này là: <em>một engine thật quyết định khi nào tắt đèn, chuyển bao nhiêu món trong một lần, và chuyện gì xảy ra khi nó làm sai?</em></p>
+        <p>Tôi trả lời bằng mã nguồn CRYENGINE 5.7.1, nơi backend D3D12 có một hệ thống barrier hoàn chỉnh với split barrier, gom lô, theo dõi subresource và sao chép giữa các hàng đợi. Chương có hai phần.</p>
+        <ul>
+          <li><strong>Phần A (các mục 2.1 đến 2.4) nói về barrier nói chung.</strong> Vì sao GPU cần chúng, bộ từ vựng của Direct3D 12, một bộ theo dõi nhỏ bạn có thể viết trong một buổi chiều, và các quyết định mà bộ theo dõi nào cũng phải đưa ra. Phần A không phụ thuộc CRYENGINE, trừ những chỗ tôi chỉ vào một dòng mã của nó để cho thấy một quy tắc đang làm việc.</li>
+          <li><strong>Phần B (các mục 2.5 đến 2.13) là cách CRYENGINE trả lời các quyết định đó.</strong> Mỗi mục nói rõ nó trả lời quyết định nào.</li>
+        </ul>
+        <p>Cách đọc chương này:</p>
+        <ul>
+          <li>Đường dẫn tính từ <code>Code/CryEngine/RenderDll/XRenderD3D9/</code>. Vài tệp nằm ngoài thư mục đó được ghi từ <code>Code/CryEngine/</code> và bắt đầu bằng <code>RenderDll/</code>, <code>CryCommon/</code> hoặc <code>Tools/</code>. Các hằng số Direct3D 12 lấy từ header <code>d3d12.h</code> của Windows SDK (tôi đọc bản 10.0.26100). Các đoạn trích được rút gọn và xuống dòng lại; chỗ nào lược bớt đều có dấu <code>// ...</code>.</li>
+          <li>Thẻ hàm, khai báo thành viên phía trên listing, hộp ví dụ cụ thể màu xanh lá và hộp đỏ “vết nứt nhỏ” dùng giống <a href="01-multithreading.html">Chương 1</a>.</li>
+          <li>Màu trong các hình: xanh dương là mã engine trên CPU, cam là GPU và API D3D12, tím là trạng thái tài nguyên, xanh lá đánh dấu trạng thái đọc và đường đi bình thường, đỏ đánh dấu trạng thái ghi và mối nguy, còn viền đứt nghĩa là “có biên dịch nhưng không dùng”.</li>
+          <li>Nếu gặp một từ lạ (<em>subresource</em>, <em>split barrier</em>, <em>trạng thái được báo trước</em>, <em>giá trị fence</em>), hãy tra bảng thuật ngữ ở <a href="02c-glossary.html">phụ lục 2.C</a>. Phụ lục <a href="02a-split-cases.html">2.A</a> liệt kê mọi nhánh của các hàm chuyển trạng thái, còn <a href="02b-fence-ledger.html">2.B</a> giải thích các giá trị fence dùng để sắp thứ tự công việc giữa các hàng đợi.</li>
+        </ul>
+      </div>
+
+      <h2 id="why-barriers"><span class="sec-num">2.1</span><span data-lang="en" class="lang-active ja-fallback">Why a GPU needs barriers</span><span data-lang="vi">Vì sao GPU cần barrier</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Take a texture that one pass renders into and the next pass samples. On a CPU, if one thread writes a value and then reads it back, the read sees the write. A GPU makes no such promise across different units and different draws, and the reasons are worth knowing before we look at any code.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Hãy lấy một texture mà pass này vẽ vào và pass sau lấy mẫu. Trên CPU, nếu một luồng ghi một giá trị rồi đọc lại, lần đọc sẽ thấy lần ghi. GPU không hứa điều đó giữa các khối phần cứng khác nhau và giữa các lệnh vẽ khác nhau, và lý do thì đáng biết trước khi ta nhìn vào bất kỳ dòng mã nào.</p>
+      </div>
+
+      <h3 id="three-hazards"><span class="sec-num">2.1.1</span><span data-lang="en" class="lang-active ja-fallback">Three things that get in the way</span><span data-lang="vi">Ba thứ cản đường</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <ul>
+          <li><strong>Caches.</strong> The units that write render targets and the units that sample textures do not, in general, share one coherent cache. Data written by one can still sit in that unit’s cache when another unit reads memory. Somebody has to write it back and make the reader forget what it cached before.</li>
+          <li><strong>Layout.</strong> A resource used as a render target or a depth buffer may be stored in a form chosen for that use, for example compressed. Before a unit that does not understand that form reads it, the data may have to be converted.</li>
+          <li><strong>Overlap.</strong> The GPU starts the next draw before the previous one has finished. If draw 2 reads what draw 1 writes, draw 2 must wait for the part of draw 1 that produces the data.</li>
+        </ul>
+        <p>Which of these happen, and how expensive they are, depends on the hardware and the driver; the API does not say. What the API asks of you is simpler and the same everywhere: tell it when the way a resource is used changes, so that it can do whatever that hardware needs at that moment.</p>
+      </div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>Cache.</strong> Khối ghi render target và khối lấy mẫu texture, nói chung, không dùng chung một cache nhất quán. Dữ liệu một khối vừa ghi có thể vẫn nằm trong cache của khối đó khi khối khác đọc bộ nhớ. Phải có ai đó ghi nó ra và bắt bên đọc quên những gì đã cache trước đó.</li>
+          <li><strong>Bố cục.</strong> Một tài nguyên dùng làm render target hay depth buffer có thể được lưu theo dạng chọn riêng cho việc đó, ví dụ dạng nén. Trước khi một khối không hiểu dạng ấy đọc nó, dữ liệu có thể phải được chuyển đổi.</li>
+          <li><strong>Chồng lấn.</strong> GPU bắt đầu lệnh vẽ sau trước khi lệnh vẽ trước xong. Nếu lệnh vẽ 2 đọc thứ lệnh vẽ 1 ghi, lệnh vẽ 2 phải chờ phần việc của lệnh vẽ 1 tạo ra dữ liệu đó.</li>
+        </ul>
+        <p>Chuyện nào trong số này thực sự xảy ra, và tốn bao nhiêu, tùy phần cứng và driver; API không nói. Điều API đòi ở bạn thì đơn giản hơn và giống nhau ở mọi nơi: báo cho nó biết khi cách dùng một tài nguyên thay đổi, để nó làm bất cứ việc gì phần cứng đó cần vào đúng lúc ấy.</p>
+      </div>
+
+      <h3 id="who-did-it-before"><span class="sec-num">2.1.2</span><span data-lang="en" class="lang-active ja-fallback">Who used to do it</span><span data-lang="vi">Trước đây ai làm việc này</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>In Direct3D 11 you never wrote a barrier. You called <code>PSSetShaderResources</code> with a texture that was a render target a moment ago, and the driver noticed and did the work. That convenience had a price: the driver had to track every resource on every call, on the one thread that owned the immediate context.</p>
+        <p>Direct3D 12 removes that tracking. A command list records exactly what you put into it; if a transition is missing, nobody adds it, and the result is undefined. The bookkeeping moves into the engine. Engines that grew up on Direct3D 11 often keep a Direct3D 11-shaped front end and do the tracking behind it. CRYENGINE does: the class <code>CCryDX12DeviceContext</code> implements the <code>ID3D11DeviceContext</code> methods (<code>PSSetShaderResources</code>, <code>OMSetRenderTargets</code>, <code>CopyResource</code> …) on top of D3D12, in a file of 3,459 lines (<code>DX12/Device/CCryDX12DeviceContext.cpp</code>). Next to it sits a newer, explicit layer that the modern render passes use. Both feed the same barrier machinery, which is the subject of Part B.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Trong Direct3D 11 bạn chưa bao giờ viết một barrier. Bạn gọi <code>PSSetShaderResources</code> với một texture vừa mới là render target, và driver tự nhận ra rồi làm phần việc cần thiết. Sự tiện lợi đó có giá: driver phải theo dõi mọi tài nguyên trong mọi lời gọi, trên đúng một luồng sở hữu immediate context.</p>
+        <p>Direct3D 12 bỏ việc theo dõi đó. Một command list ghi đúng những gì bạn đưa vào; thiếu một lần chuyển trạng thái thì không ai thêm vào cho bạn, và kết quả là không xác định. Việc sổ sách chuyển sang engine. Các engine lớn lên cùng Direct3D 11 thường giữ một mặt tiền có hình dạng Direct3D 11 và làm việc theo dõi đằng sau nó. CRYENGINE làm đúng như vậy: lớp <code>CCryDX12DeviceContext</code> hiện thực các phương thức của <code>ID3D11DeviceContext</code> (<code>PSSetShaderResources</code>, <code>OMSetRenderTargets</code>, <code>CopyResource</code> …) trên nền D3D12, trong một tệp dài 3.459 dòng (<code>DX12/Device/CCryDX12DeviceContext.cpp</code>). Bên cạnh nó là một lớp mới hơn, tường minh hơn, mà các render pass hiện đại dùng. Cả hai cùng đổ vào một bộ máy barrier, chủ đề của Phần B.</p>
+      </div>
+
+      <h2 id="vocabulary"><span class="sec-num">2.2</span><span data-lang="en" class="lang-active ja-fallback">The Direct3D 12 vocabulary</span><span data-lang="vi">Bộ từ vựng của Direct3D 12</span></h2>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Six ideas are enough to read any barrier code: subresources, states, the three kinds of barrier, split barriers, implicit promotion, and queues. I take them in that order.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Sáu ý là đủ để đọc bất kỳ đoạn mã barrier nào: subresource, trạng thái, ba loại barrier, split barrier, thăng trạng thái ngầm, và hàng đợi. Tôi đi lần lượt theo thứ tự đó.</p>
+      </div>
+
+      <h3 id="subresources-intro"><span class="sec-num">2.2.1</span><span data-lang="en" class="lang-active ja-fallback">Resources and subresources</span><span data-lang="vi">Tài nguyên và subresource</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A <em>resource</em> is an <code>ID3D12Resource</code>: a buffer or a texture with its memory. A texture is divided into <em>subresources</em>, one for each mip level, each array slice and each plane. Planes appear in formats that store two kinds of data side by side; a depth-stencil format such as <code>D24_UNORM_S8_UINT</code> has a depth plane and a stencil plane. CRYENGINE asks the device for the plane count of each resource’s format when it initialises its record (<code>DX12/API/DX12Resource.cpp:231</code>).</p>
+        <p>A barrier names either one subresource, by index, or all of them at once with <code>D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES</code>, which is <code>0xffffffff</code> (<code>d3d12.h:1276</code>). The index is computed by a helper in <code>d3dx12.h</code>, which CRYENGINE ships in <code>DX12/Includes/</code>:</p>
+<pre><code>// DX12/Includes/d3dx12.h:1817
+inline UINT D3D12CalcSubresource(UINT MipSlice, UINT ArraySlice,
+    UINT PlaneSlice, UINT MipLevels, UINT ArraySize)
+{
+    return MipSlice + ArraySlice * MipLevels
+         + PlaneSlice * MipLevels * ArraySize;
+}</code></pre>
+        <div class="worked">
+          <p class="worked-title">Worked example: counting and naming subresources</p>
+          <ul>
+            <li><strong>A cube map with 10 mips.</strong> A cube has 6 array slices, so it has <code>10 × 6 × 1 = 60</code> subresources (<code>Subresources()</code> is <code>MipLevels × ArraySize × PlaneCount</code>, <code>d3dx12.h:1955-1958</code>). Face 4, mip 2 is subresource <code>2 + 4 × 10 = 42</code>.</li>
+            <li><strong>A 2D depth-stencil texture, one mip, one slice, format <code>D24_UNORM_S8_UINT</code>.</strong> Two planes, so two subresources. Depth is <code>0</code>; stencil is <code>0 + 0 × 1 + 1 × 1 × 1 = 1</code>.</li>
+            <li><strong>Edge case, a volume texture.</strong> For a 3D texture <code>ArraySize()</code> returns 1 whatever its depth (<code>d3dx12.h:1943-1946</code>). A 64×64×64 volume with 7 mips has 7 subresources; its depth slices cannot be transitioned one by one.</li>
+          </ul>
+        </div>
+      </div>
+      <div data-lang="vi">
+        <p>Một <em>tài nguyên</em> (resource) là một <code>ID3D12Resource</code>: một buffer hoặc một texture cùng vùng nhớ của nó. Một texture được chia thành các <em>subresource</em>, mỗi cái ứng với một mức mip, một lát mảng (array slice) và một plane. Plane xuất hiện ở các định dạng lưu hai loại dữ liệu cạnh nhau; một định dạng depth-stencil như <code>D24_UNORM_S8_UINT</code> có một plane depth và một plane stencil. CRYENGINE hỏi device số plane của định dạng mỗi tài nguyên khi khởi tạo bản ghi của nó (<code>DX12/API/DX12Resource.cpp:231</code>).</p>
+        <p>Một barrier chỉ định hoặc một subresource, bằng chỉ số, hoặc tất cả cùng lúc bằng <code>D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES</code>, có giá trị <code>0xffffffff</code> (<code>d3d12.h:1276</code>). Chỉ số được tính bằng một hàm trợ giúp trong <code>d3dx12.h</code>, tệp mà CRYENGINE mang theo trong <code>DX12/Includes/</code>:</p>
+<pre><code>// DX12/Includes/d3dx12.h:1817
+inline UINT D3D12CalcSubresource(UINT MipSlice, UINT ArraySlice,
+    UINT PlaneSlice, UINT MipLevels, UINT ArraySize)
+{
+    return MipSlice + ArraySlice * MipLevels
+         + PlaneSlice * MipLevels * ArraySize;
+}</code></pre>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: đếm và đặt tên subresource</p>
+          <ul>
+            <li><strong>Một cube map có 10 mip.</strong> Cube có 6 lát mảng, nên có <code>10 × 6 × 1 = 60</code> subresource (<code>Subresources()</code> bằng <code>MipLevels × ArraySize × PlaneCount</code>, <code>d3dx12.h:1955-1958</code>). Mặt 4, mip 2 là subresource <code>2 + 4 × 10 = 42</code>.</li>
+            <li><strong>Một texture depth-stencil 2D, một mip, một lát, định dạng <code>D24_UNORM_S8_UINT</code>.</strong> Hai plane, nên hai subresource. Depth là <code>0</code>; stencil là <code>0 + 0 × 1 + 1 × 1 × 1 = 1</code>.</li>
+            <li><strong>Trường hợp biên, texture khối.</strong> Với texture 3D, <code>ArraySize()</code> trả về 1 bất kể độ sâu (<code>d3dx12.h:1943-1946</code>). Một khối 64×64×64 có 7 mip thì có 7 subresource; các lát theo chiều sâu không thể chuyển trạng thái riêng từng lát.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="states-as-bits"><span class="sec-num">2.2.2</span><span data-lang="en" class="lang-active ja-fallback">States are bits</span><span data-lang="vi">Trạng thái là các bit</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A resource state, <code>D3D12_RESOURCE_STATES</code>, is a bit set. Each bit is one way the GPU may use the resource next. Figure 2.1 shows the fourteen bits that CRYENGINE’s tables cover, all in the low 14 bits of the word. Later SDKs added states for ray tracing, shading-rate images and video at bit 16 and above (<code>d3d12.h:3244-3260</code>); a grep of <code>RenderDll</code> finds none of them in use.</p>
+        <p>Two rules decide which combinations are legal. Read states may be combined: <code>PIXEL_SHADER_RESOURCE | NON_PIXEL_SHADER_RESOURCE</code> means “readable from any shader stage”. A write state must stand alone. <code>COMMON</code> is the empty set, zero, and <code>PRESENT</code> has the same value. <code>GENERIC_READ</code> is a ready-made combination of six read bits, <code>0xAC3</code> (<code>d3d12.h:3251</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một trạng thái tài nguyên, <code>D3D12_RESOURCE_STATES</code>, là một tập bit. Mỗi bit là một cách GPU có thể dùng tài nguyên tiếp theo. Hình 2.1 cho thấy mười bốn bit mà các bảng của CRYENGINE bao quát, tất cả nằm trong 14 bit thấp của word. Các SDK sau này thêm trạng thái cho ray tracing, ảnh shading rate và video từ bit 16 trở lên (<code>d3d12.h:3244-3260</code>); grep thư mục <code>RenderDll</code> không thấy cái nào trong số đó được dùng.</p>
+        <p>Hai quy tắc quyết định tổ hợp nào hợp lệ. Các trạng thái đọc có thể kết hợp: <code>PIXEL_SHADER_RESOURCE | NON_PIXEL_SHADER_RESOURCE</code> nghĩa là “đọc được từ mọi giai đoạn shader”. Một trạng thái ghi phải đứng một mình. <code>COMMON</code> là tập rỗng, bằng không, và <code>PRESENT</code> có cùng giá trị. <code>GENERIC_READ</code> là một tổ hợp làm sẵn của sáu bit đọc, <code>0xAC3</code> (<code>d3d12.h:3251</code>).</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 236" role="img" aria-label="The fourteen resource-state bits used by CRYENGINE">
+          <rect class="c-wrk" x="18" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-wrk" x="64" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-warn" x="110" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-warn" x="156" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-warn" x="202" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-wrk" x="248" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-wrk" x="294" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-wrk" x="340" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-warn" x="386" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-wrk" x="432" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-warn" x="478" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-wrk" x="524" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-warn" x="570" y="44" width="46" height="40" rx="4"/>
+          <rect class="c-wrk" x="616" y="44" width="46" height="40" rx="4"/>
+          <text class="t-muted t-s" x="41" y="36" text-anchor="middle">0</text>
+          <text class="t-muted t-s" x="87" y="36" text-anchor="middle">1</text>
+          <text class="t-muted t-s" x="133" y="36" text-anchor="middle">2</text>
+          <text class="t-muted t-s" x="179" y="36" text-anchor="middle">3</text>
+          <text class="t-muted t-s" x="225" y="36" text-anchor="middle">4</text>
+          <text class="t-muted t-s" x="271" y="36" text-anchor="middle">5</text>
+          <text class="t-muted t-s" x="317" y="36" text-anchor="middle">6</text>
+          <text class="t-muted t-s" x="363" y="36" text-anchor="middle">7</text>
+          <text class="t-muted t-s" x="409" y="36" text-anchor="middle">8</text>
+          <text class="t-muted t-s" x="455" y="36" text-anchor="middle">9</text>
+          <text class="t-muted t-s" x="501" y="36" text-anchor="middle">10</text>
+          <text class="t-muted t-s" x="547" y="36" text-anchor="middle">11</text>
+          <text class="t-muted t-s" x="593" y="36" text-anchor="middle">12</text>
+          <text class="t-muted t-s" x="639" y="36" text-anchor="middle">13</text>
+          <text class="t-mono t-s" x="41" y="68" text-anchor="middle">VCB</text>
+          <text class="t-mono t-s" x="87" y="68" text-anchor="middle">INDEX</text>
+          <text class="t-mono t-s" x="133" y="68" text-anchor="middle">RT</text>
+          <text class="t-mono t-s" x="179" y="68" text-anchor="middle">UAV</text>
+          <text class="t-mono t-s" x="225" y="68" text-anchor="middle">DEP_W</text>
+          <text class="t-mono t-s" x="271" y="68" text-anchor="middle">DEP_R</text>
+          <text class="t-mono t-s" x="317" y="68" text-anchor="middle">NPSR</text>
+          <text class="t-mono t-s" x="363" y="68" text-anchor="middle">PSR</text>
+          <text class="t-mono t-s" x="409" y="68" text-anchor="middle">SO</text>
+          <text class="t-mono t-s" x="455" y="68" text-anchor="middle">INDIR</text>
+          <text class="t-mono t-s" x="501" y="68" text-anchor="middle">CP_D</text>
+          <text class="t-mono t-s" x="547" y="68" text-anchor="middle">CP_S</text>
+          <text class="t-mono t-s" x="593" y="68" text-anchor="middle">RS_D</text>
+          <text class="t-mono t-s" x="639" y="68" text-anchor="middle">RS_S</text>
+          <text class="t-mono t-s t-muted" x="41" y="102" text-anchor="middle">0x1</text>
+          <text class="t-mono t-s t-muted" x="87" y="102" text-anchor="middle">0x2</text>
+          <text class="t-mono t-s t-muted" x="133" y="102" text-anchor="middle">0x4</text>
+          <text class="t-mono t-s t-muted" x="179" y="102" text-anchor="middle">0x8</text>
+          <text class="t-mono t-s t-muted" x="225" y="102" text-anchor="middle">0x10</text>
+          <text class="t-mono t-s t-muted" x="271" y="102" text-anchor="middle">0x20</text>
+          <text class="t-mono t-s t-muted" x="317" y="102" text-anchor="middle">0x40</text>
+          <text class="t-mono t-s t-muted" x="363" y="102" text-anchor="middle">0x80</text>
+          <text class="t-mono t-s t-muted" x="409" y="102" text-anchor="middle">0x100</text>
+          <text class="t-mono t-s t-muted" x="455" y="102" text-anchor="middle">0x200</text>
+          <text class="t-mono t-s t-muted" x="501" y="102" text-anchor="middle">0x400</text>
+          <text class="t-mono t-s t-muted" x="547" y="102" text-anchor="middle">0x800</text>
+          <text class="t-mono t-s t-muted" x="593" y="102" text-anchor="middle">0x1000</text>
+          <text class="t-mono t-s t-muted" x="639" y="102" text-anchor="middle">0x2000</text>
+          <circle class="f-main" cx="41" cy="118" r="4"/>
+          <circle class="f-main" cx="87" cy="118" r="4"/>
+          <circle class="f-main" cx="317" cy="118" r="4"/>
+          <circle class="f-main" cx="363" cy="118" r="4"/>
+          <circle class="f-main" cx="455" cy="118" r="4"/>
+          <circle class="f-main" cx="547" cy="118" r="4"/>
+          <rect class="c-wrk" x="18" y="150" width="20" height="14" rx="3"/>
+          <rect class="c-warn" x="18" y="176" width="20" height="14" rx="3"/>
+          <circle class="f-main" cx="28" cy="210" r="4"/>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text class="t-muted t-s" x="18" y="20">bit</text>
+            <text x="48" y="161">read state: may be OR-ed with other read states</text>
+            <text x="48" y="187">write state: must stand alone</text>
+            <text x="48" y="214">member of GENERIC_READ = 0xAC3</text>
+            <text class="t-muted" x="662" y="161" text-anchor="end">COMMON = PRESENT = 0</text>
+            <text class="t-muted" x="662" y="187" text-anchor="end">(no bit set)</text>
+          </g>
+          <g data-lang="vi">
+            <text class="t-muted t-s" x="18" y="20">bit</text>
+            <text x="48" y="161">trạng thái đọc: OR được với trạng thái đọc khác</text>
+            <text x="48" y="187">trạng thái ghi: phải đứng một mình</text>
+            <text x="48" y="214">thuộc GENERIC_READ = 0xAC3</text>
+            <text class="t-muted" x="662" y="161" text-anchor="end">COMMON = PRESENT = 0</text>
+            <text class="t-muted" x="662" y="187" text-anchor="end">(không bit nào bật)</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.1: The fourteen state bits CRYENGINE uses (values from d3d12.h:3229-3251). Short names are expanded in Table 2.1.</span><span data-lang="vi">Hình 2.1: Mười bốn bit trạng thái CRYENGINE dùng (giá trị lấy từ d3d12.h:3229-3251). Tên ngắn được viết đầy đủ trong Bảng 2.1.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Short name</th><th>Full name (<code>D3D12_RESOURCE_STATE_…</code>)</th><th>Kind</th><th>Typical use</th></tr></thead>
+            <tbody>
+              <tr><td>VCB</td><td>VERTEX_AND_CONSTANT_BUFFER</td><td>read</td><td>vertex or constant buffer</td></tr>
+              <tr><td>INDEX</td><td>INDEX_BUFFER</td><td>read</td><td>index buffer</td></tr>
+              <tr><td>RT</td><td>RENDER_TARGET</td><td>write</td><td>colour output</td></tr>
+              <tr><td>UAV</td><td>UNORDERED_ACCESS</td><td>write</td><td>shader read-write access</td></tr>
+              <tr><td>DEP_W / DEP_R</td><td>DEPTH_WRITE / DEPTH_READ</td><td>write / read</td><td>depth-stencil, writable or read-only</td></tr>
+              <tr><td>NPSR / PSR</td><td>NON_PIXEL_SHADER_RESOURCE / PIXEL_SHADER_RESOURCE</td><td>read</td><td>sampled by non-pixel / pixel shaders</td></tr>
+              <tr><td>SO</td><td>STREAM_OUT</td><td>write</td><td>stream-output target</td></tr>
+              <tr><td>INDIR</td><td>INDIRECT_ARGUMENT</td><td>read</td><td>arguments of an indirect draw</td></tr>
+              <tr><td>CP_D / CP_S</td><td>COPY_DEST / COPY_SOURCE</td><td>write / read</td><td>copy destination / source</td></tr>
+              <tr><td>RS_D / RS_S</td><td>RESOLVE_DEST / RESOLVE_SOURCE</td><td>write / read</td><td>MSAA resolve destination / source</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Some heaps fix the state for life. A resource on an <em>upload</em> heap (CPU writes, GPU reads) must stay in <code>GENERIC_READ</code>, and one on a <em>readback</em> heap (GPU writes, CPU reads) in <code>COPY_DEST</code>. CRYENGINE writes this rule down as a comment and enforces it when it initialises a resource: <q>Certain heaps are restricted to certain D3D12_RESOURCE_STATES states, and cannot be changed</q> (<code>DX12/API/DX12Resource.cpp:268-273</code>).</p>
+      </div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Tên ngắn</th><th>Tên đầy đủ (<code>D3D12_RESOURCE_STATE_…</code>)</th><th>Loại</th><th>Cách dùng thường gặp</th></tr></thead>
+            <tbody>
+              <tr><td>VCB</td><td>VERTEX_AND_CONSTANT_BUFFER</td><td>đọc</td><td>vertex buffer hoặc constant buffer</td></tr>
+              <tr><td>INDEX</td><td>INDEX_BUFFER</td><td>đọc</td><td>index buffer</td></tr>
+              <tr><td>RT</td><td>RENDER_TARGET</td><td>ghi</td><td>đầu ra màu</td></tr>
+              <tr><td>UAV</td><td>UNORDERED_ACCESS</td><td>ghi</td><td>shader đọc-ghi tùy ý</td></tr>
+              <tr><td>DEP_W / DEP_R</td><td>DEPTH_WRITE / DEPTH_READ</td><td>ghi / đọc</td><td>depth-stencil, ghi được hoặc chỉ đọc</td></tr>
+              <tr><td>NPSR / PSR</td><td>NON_PIXEL_SHADER_RESOURCE / PIXEL_SHADER_RESOURCE</td><td>đọc</td><td>được shader không phải pixel / shader pixel lấy mẫu</td></tr>
+              <tr><td>SO</td><td>STREAM_OUT</td><td>ghi</td><td>đích của stream output</td></tr>
+              <tr><td>INDIR</td><td>INDIRECT_ARGUMENT</td><td>đọc</td><td>tham số của lệnh vẽ gián tiếp</td></tr>
+              <tr><td>CP_D / CP_S</td><td>COPY_DEST / COPY_SOURCE</td><td>ghi / đọc</td><td>đích / nguồn sao chép</td></tr>
+              <tr><td>RS_D / RS_S</td><td>RESOLVE_DEST / RESOLVE_SOURCE</td><td>ghi / đọc</td><td>đích / nguồn resolve MSAA</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Một số heap cố định trạng thái suốt đời. Tài nguyên trên heap <em>upload</em> (CPU ghi, GPU đọc) phải luôn ở <code>GENERIC_READ</code>, còn tài nguyên trên heap <em>readback</em> (GPU ghi, CPU đọc) luôn ở <code>COPY_DEST</code>. CRYENGINE viết quy tắc này thành chú thích và áp đặt nó khi khởi tạo tài nguyên: <q>Certain heaps are restricted to certain D3D12_RESOURCE_STATES states, and cannot be changed</q> (<code>DX12/API/DX12Resource.cpp:268-273</code>).</p>
+      </div>
+
+      <h3 id="barrier-kinds"><span class="sec-num">2.2.3</span><span data-lang="en" class="lang-active ja-fallback">Three kinds of barrier</span><span data-lang="vi">Ba loại barrier</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>All barriers travel in one structure, <code>D3D12_RESOURCE_BARRIER</code>: a type, flags, and a union with one member per type (<code>d3d12.h:3301-3311</code>). You hand an array of them to <code>ID3D12GraphicsCommandList::ResourceBarrier(count, array)</code>, so one call can carry many.</p>
+        <ul>
+          <li><strong>Transition</strong>: resource, subresource index, <code>StateBefore</code>, <code>StateAfter</code> (<code>d3d12.h:3273-3279</code>). This is the scene change. <code>StateBefore</code> must be the state the resource is really in; the API does not look it up for you, which is why every engine keeps its own record.</li>
+          <li><strong>UAV</strong>: names one resource and changes no state. It goes between two draws or dispatches that both access the resource as an unordered-access view, so that the second sees the writes of the first.</li>
+          <li><strong>Aliasing</strong>: two resources that share the same memory, when you switch from one to the other. CRYENGINE never creates one. Outside the bundled <code>d3dx12.h</code> helper (<code>DX12/Includes/d3dx12.h:861</code>), the only code that touches aliasing barriers is a multi-GPU layer that rewrites the resource pointers of whatever it receives for each GPU (<code>DX12/API/Redirections/D3D12GraphicsCommandList.inl:431-442</code>).</li>
+        </ul>
+      </div>
+      <div data-lang="vi">
+        <p>Mọi barrier đi trong một cấu trúc, <code>D3D12_RESOURCE_BARRIER</code>: một loại, các cờ, và một union với một thành viên cho mỗi loại (<code>d3d12.h:3301-3311</code>). Bạn đưa một mảng các cấu trúc này cho <code>ID3D12GraphicsCommandList::ResourceBarrier(count, array)</code>, nên một lời gọi có thể mang nhiều barrier.</p>
+        <ul>
+          <li><strong>Transition</strong> (chuyển trạng thái): tài nguyên, chỉ số subresource, <code>StateBefore</code>, <code>StateAfter</code> (<code>d3d12.h:3273-3279</code>). Đây là lần đổi cảnh. <code>StateBefore</code> phải đúng là trạng thái tài nguyên đang ở; API không tra cứu giúp bạn, vì thế engine nào cũng giữ sổ ghi riêng.</li>
+          <li><strong>UAV</strong>: chỉ một tài nguyên và không đổi trạng thái nào. Nó nằm giữa hai lệnh vẽ hay dispatch cùng truy cập tài nguyên qua unordered-access view, để lệnh thứ hai thấy được những gì lệnh thứ nhất ghi.</li>
+          <li><strong>Aliasing</strong> (bí danh): hai tài nguyên dùng chung một vùng nhớ, khi bạn chuyển từ cái này sang cái kia. CRYENGINE không bao giờ tạo loại này. Ngoài hàm trợ giúp trong <code>d3dx12.h</code> đi kèm (<code>DX12/Includes/d3dx12.h:861</code>), đoạn mã duy nhất đụng tới aliasing barrier là một lớp multi-GPU viết lại con trỏ tài nguyên của bất cứ gì nó nhận được cho từng GPU (<code>DX12/API/Redirections/D3D12GraphicsCommandList.inl:431-442</code>).</li>
+        </ul>
+      </div>
+
+      <h3 id="split-intro"><span class="sec-num">2.2.4</span><span data-lang="en" class="lang-active ja-fallback">Split barriers</span><span data-lang="vi">Split barrier</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A transition can be cut in two. The first half carries <code>D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY</code>, the second an identical barrier with <code>END_ONLY</code> (flag values 1 and 2, <code>d3d12.h:3295-3297</code>). Between the two halves the resource must not be used, and the driver may do the transition work while other draws run. That is the stage manager who starts carrying the sofa as soon as the scene that needs it is over, instead of when the next scene is about to start.</p>
+        <p>The price is that you must know early what the next use will be. CRYENGINE’s source states the trade-off in three comments next to its mode switch (<code>DX12/API/DX12Resource.cpp:7-9</code>): issuing barriers right after a resource changes gives <q>larger time to transition, but possibly double-transitions</q>; issuing them right before use gives a <q>smaller amount of transitions</q>; split mode marks both moments.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Một lần chuyển trạng thái có thể cắt làm hai. Nửa đầu mang cờ <code>D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY</code>, nửa sau là một barrier y hệt mang cờ <code>END_ONLY</code> (giá trị cờ là 1 và 2, <code>d3d12.h:3295-3297</code>). Giữa hai nửa, tài nguyên không được dùng, và driver có thể làm phần việc chuyển trạng thái trong lúc các lệnh vẽ khác đang chạy. Đó là người quản lý sân khấu cho khiêng sofa ngay khi cảnh cần nó kết thúc, thay vì đợi tới lúc cảnh sau sắp bắt đầu.</p>
+        <p>Cái giá là bạn phải biết sớm lần dùng tiếp theo là gì. Mã nguồn CRYENGINE nói rõ sự đánh đổi này trong ba dòng chú thích cạnh công tắc chế độ (<code>DX12/API/DX12Resource.cpp:7-9</code>): phát barrier ngay sau khi tài nguyên thay đổi cho <q>larger time to transition, but possibly double-transitions</q> (nhiều thời gian chuyển hơn, nhưng có thể chuyển hai lần); phát ngay trước khi dùng cho <q>smaller amount of transitions</q> (ít lần chuyển hơn); chế độ split đánh dấu cả hai thời điểm.</p>
+      </div>
+
+      <h3 id="promotion-intro"><span class="sec-num">2.2.5</span><span data-lang="en" class="lang-active ja-fallback">Implicit promotion and decay</span><span data-lang="vi">Thăng và rơi trạng thái ngầm</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>Direct3D 12 lets a resource that is in <code>COMMON</code> be used in some states without a barrier; the runtime “promotes” it on first use. Buffers, and textures created for simultaneous access, can be promoted to any state; other textures only to the shader-resource and copy states. In the other direction some resources “decay” back to <code>COMMON</code> when the command lists that used them finish executing; among them are resources used on a copy queue and resources that were promoted to a read state. Microsoft documents the full rules on the page that CRYENGINE’s own comment links (<code>DX12/API/DX12Resource.cpp:21</code>).</p>
+        <p>CRYENGINE does not use promotion. Its test is a macro that always says no: <code>IsPromotableState(currentState, desiredState)</code> expands to <code>( false)</code>, with a disabled draft for copy lists underneath it (<code>DX12/API/DX12Resource.cpp:23-38</code>). Its record therefore holds the explicit state at all times, and every change goes through a barrier.</p>
+      </div>
+      <div data-lang="vi">
+        <p>Direct3D 12 cho phép một tài nguyên đang ở <code>COMMON</code> được dùng ở một số trạng thái mà không cần barrier; runtime tự “thăng” (promote) nó ở lần dùng đầu tiên. Buffer, và texture tạo với cờ truy cập đồng thời, có thể được thăng lên bất kỳ trạng thái nào; các texture khác chỉ lên các trạng thái shader resource và sao chép. Chiều ngược lại, một số tài nguyên “rơi” (decay) về <code>COMMON</code> khi các command list dùng chúng chạy xong; trong số đó có tài nguyên dùng trên hàng đợi copy và tài nguyên đã được thăng lên một trạng thái đọc. Microsoft mô tả đầy đủ các quy tắc trên trang tài liệu mà chính chú thích của CRYENGINE dẫn tới (<code>DX12/API/DX12Resource.cpp:21</code>).</p>
+        <p>CRYENGINE không dùng cơ chế thăng trạng thái. Phép thử của nó là một macro luôn trả lời không: <code>IsPromotableState(currentState, desiredState)</code> khai triển thành <code>( false)</code>, với một bản nháp cho copy list bị tắt ngay bên dưới (<code>DX12/API/DX12Resource.cpp:23-38</code>). Vì thế bản ghi của nó luôn giữ trạng thái tường minh, và mọi thay đổi đều đi qua một barrier.</p>
+      </div>
+
+      <h3 id="queues-intro"><span class="sec-num">2.2.6</span><span data-lang="en" class="lang-active ja-fallback">Queues, and the states each queue may touch</span><span data-lang="vi">Hàng đợi, và các trạng thái mỗi hàng đợi được đụng tới</span></h3>
+      <div data-lang="en" class="lang-active ja-fallback">
+        <p>A GPU exposes three types of command queue: <em>direct</em> (graphics, everything), <em>compute</em> and <em>copy</em>. A barrier orders work only on the queue that executes it. To pass a resource from one queue to another you need a <em>fence</em>: queue A signals a value when its work is done, queue B is told to wait for that value before it starts. CRYENGINE wraps these two calls as <code>SignalFenceOnGPU</code> and <code>WaitForFenceOnGPU</code> (<code>DX12/API/DX12CommandList.hpp:150-186, 260-263</code>).</p>
+        <p>There is a second constraint. A queue may only record transitions between states that it can use itself. A copy queue knows nothing of pixel shaders, so it cannot take a texture out of <code>PIXEL_SHADER_RESOURCE</code>. CRYENGINE keeps this rule as a table of 14 columns, one per state bit, and one row per command-list type (<code>DX12/API/DX12Resource.cpp:577-587</code>). Figure 2.2 draws it. Section 2.11 shows how the engine moves a texture to the copy queue despite it: through <code>COMMON</code>, the one state every queue understands.</p>
+      </div>
+      <div data-lang="vi">
+        <p>GPU có ba loại hàng đợi lệnh: <em>direct</em> (đồ họa, làm được mọi thứ), <em>compute</em> và <em>copy</em>. Một barrier chỉ sắp thứ tự công việc trên hàng đợi thực thi nó. Muốn chuyển một tài nguyên từ hàng đợi này sang hàng đợi khác, bạn cần một <em>fence</em>: hàng đợi A báo một giá trị khi làm xong việc, hàng đợi B được dặn phải chờ giá trị đó rồi mới bắt đầu. CRYENGINE bọc hai lời gọi này thành <code>SignalFenceOnGPU</code> và <code>WaitForFenceOnGPU</code> (<code>DX12/API/DX12CommandList.hpp:150-186, 260-263</code>).</p>
+        <p>Còn một ràng buộc thứ hai. Một hàng đợi chỉ được ghi các lần chuyển giữa những trạng thái mà chính nó dùng được. Hàng đợi copy không biết gì về pixel shader, nên nó không thể đưa một texture ra khỏi <code>PIXEL_SHADER_RESOURCE</code>. CRYENGINE giữ quy tắc này thành một bảng 14 cột, mỗi cột một bit trạng thái, và mỗi hàng một loại command list (<code>DX12/API/DX12Resource.cpp:577-587</code>). Hình 2.2 vẽ lại bảng đó. Mục 2.11 cho thấy engine vẫn chuyển được texture sang hàng đợi copy bằng cách nào: đi qua <code>COMMON</code>, trạng thái duy nhất mọi hàng đợi đều hiểu.</p>
+      </div>
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 214" role="img" aria-label="Which state bits each command-list type may use, from CRYENGINE's validTable">
+          <rect class="c-wrk" x="120" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="159" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="198" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="237" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="276" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="315" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="354" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="393" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="432" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="471" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="510" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="549" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="588" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="627" y="44" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="120" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="159" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="198" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="237" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="276" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="315" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="354" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="393" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="432" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="471" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="510" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="549" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="588" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="627" y="86" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="120" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="159" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="198" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="237" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="276" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="315" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="354" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="393" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="432" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="471" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="510" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-wrk" x="549" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="588" y="128" width="38" height="34" rx="3"/>
+          <rect class="c-free" x="627" y="128" width="38" height="34" rx="3"/>
+          <text class="t-mono t-s" x="139" y="34" text-anchor="middle">VCB</text>
+          <text class="t-mono t-s" x="178" y="34" text-anchor="middle">INDEX</text>
+          <text class="t-mono t-s" x="217" y="34" text-anchor="middle">RT</text>
+          <text class="t-mono t-s" x="256" y="34" text-anchor="middle">UAV</text>
+          <text class="t-mono t-s" x="295" y="34" text-anchor="middle">DEP_W</text>
+          <text class="t-mono t-s" x="334" y="34" text-anchor="middle">DEP_R</text>
+          <text class="t-mono t-s" x="373" y="34" text-anchor="middle">NPSR</text>
+          <text class="t-mono t-s" x="412" y="34" text-anchor="middle">PSR</text>
+          <text class="t-mono t-s" x="451" y="34" text-anchor="middle">SO</text>
+          <text class="t-mono t-s" x="490" y="34" text-anchor="middle">INDIR</text>
+          <text class="t-mono t-s" x="529" y="34" text-anchor="middle">CP_D</text>
+          <text class="t-mono t-s" x="568" y="34" text-anchor="middle">CP_S</text>
+          <text class="t-mono t-s" x="607" y="34" text-anchor="middle">RS_D</text>
+          <text class="t-mono t-s" x="646" y="34" text-anchor="middle">RS_S</text>
+          <text class="t-mono t-s" x="14" y="66">DIRECT</text>
+          <text class="t-mono t-s" x="14" y="108">COMPUTE</text>
+          <text class="t-mono t-s" x="14" y="150">COPY</text>
+          <rect class="c-wrk" x="120" y="180" width="20" height="14" rx="3"/>
+          <rect class="c-free" x="360" y="180" width="20" height="14" rx="3"/>
+          <g data-lang="en" class="lang-active ja-fallback">
+            <text x="148" y="191">allowed on this queue type</text>
+            <text x="388" y="191">not allowed: use another queue</text>
+          </g>
+          <g data-lang="vi">
+            <text x="148" y="191">được phép trên loại hàng đợi này</text>
+            <text x="388" y="191">không được: dùng hàng đợi khác</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.2: The engine’s validTable (DX12/API/DX12Resource.cpp:577-587). COMMON has no bit, so it is allowed everywhere. The row for bundles is all false and is not drawn.</span><span data-lang="vi">Hình 2.2: Bảng validTable của engine (DX12/API/DX12Resource.cpp:577-587). COMMON không có bit nào nên được phép ở mọi nơi. Hàng dành cho bundle toàn false và không được vẽ.</span></figcaption>
+      </figure>
