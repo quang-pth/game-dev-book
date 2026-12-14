@@ -1,14 +1,14 @@
 
-      <h2 id="node-to-gpu"><span class="sec-num">2.3</span><span data-lang="en" class="lang-active ja-fallback">From the node to the GPU</span><span data-lang="vi">Từ nút tới GPU</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="node-to-gpu"><span class="sec-num">2.3</span><span data-lang="en" class="lang-active">From the node to the GPU</span><span data-lang="ja">ノードから GPU へ</span><span data-lang="vi">Từ nút tới GPU</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Our three numbers have reached <code>cc::Node::_localPosition</code>, in the native heap. Nothing has been sent to the GPU yet, and nothing will be until the frame is drawn. This section follows them the rest of the way: through dirty flags, into a 224-byte block per model, into a CPU staging half, and finally into Vulkan memory.</p>
-      </div>
+      </div><div data-lang="ja">        <p>三つの数値は、ネイティブヒープにある <code>cc::Node::_localPosition</code> に到達した。GPU にはまだ何も送られておらず、フレームが描画されるまで送られることもない。この節では、その先の道のりを追う。ダーティフラグを経て、モデルごとの 224 バイトのブロックに入り、CPU 側のステージング半分に入り、最後に Vulkan メモリに入る。</p></div>
       <div data-lang="vi">
         <p>Ba con số của chúng ta đã tới <code>cc::Node::_localPosition</code>, trong heap native. Chưa có gì được gửi cho GPU, và sẽ chưa có gì cho tới khi khung hình được vẽ. Mục này đi theo chúng nốt phần đường còn lại: qua các cờ bẩn, vào một khối 224 byte cho mỗi model, vào một nửa staging phía CPU, và cuối cùng vào bộ nhớ Vulkan.</p>
       </div>
 
-      <h3 id="dirty-flags"><span class="sec-num">2.3.1</span><span data-lang="en" class="lang-active ja-fallback">Dirty flags, not copies</span><span data-lang="vi">Cờ bẩn, không phải bản chép</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="dirty-flags"><span class="sec-num">2.3.1</span><span data-lang="en" class="lang-active">Dirty flags, not copies</span><span data-lang="ja">コピーではなくダーティフラグ</span><span data-lang="vi">Cờ bẩn, không phải bản chép</span></h3>
+      <div data-lang="en" class="lang-active">
         <div class="fn-card">
           <p class="fn-sig">void Node::setPositionInternal(float x, float y, float z, bool calledFromJS)</p>
           <p class="fn-ctx"><b>File:</b> <code>core/scene-graph/Node.cpp</code><br><b>Thread:</b> main<br><b>Called by:</b> the fast binding of Listing 2.2 with <code>calledFromJS = true</code>, and by C++ callers through <code>setPosition</code> with <code>false</code>.</p>
@@ -17,7 +17,14 @@
             <dt>calledFromJS</dt><dd><code>true</code> when the JavaScript copy <code>_lpos</code> is already up to date (§2.2.3). When <code>false</code>, the node calls <code>notifyLocalPositionUpdated()</code> so that the script side refreshes its copy.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="fn-card">
+          <p class="fn-sig">void Node::setPositionInternal(float x, float y, float z, bool calledFromJS)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>core/scene-graph/Node.cpp</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> リスト 2.2 の高速バインディング(<code>calledFromJS = true</code>)と、<code>setPosition</code> を通じた C++ 側の呼び出し元(<code>false</code>)。</p>
+          <dl>
+            <dt>x, y, z</dt><dd>新しいローカル位置。親の空間で表され、メールボックスのスロット 1–3 から読まれる。</dd>
+            <dt>calledFromJS</dt><dd>JavaScript 側のコピー <code>_lpos</code> がすでに最新なら <code>true</code>(§2.2.3)。<code>false</code> のときは、ノードが <code>notifyLocalPositionUpdated()</code> を呼び、スクリプト側にコピーを更新させる。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <div class="fn-card">
           <p class="fn-sig">void Node::setPositionInternal(float x, float y, float z, bool calledFromJS)</p>
@@ -29,7 +36,7 @@
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (core/scene-graph/Node.h)
 Vec3     _localPosition{Vec3::ZERO};  // native copy, see §2.2.3
 uint32_t _eventMask;                  // shared with JS (§2.2.2)
@@ -72,7 +79,48 @@ void Node::invalidateChildren(TransformBit dirtyBit) {
         }
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言 (core/scene-graph/Node.h)
+Vec3     _localPosition{Vec3::ZERO};  // ネイティブ側のコピー §2.2.3
+uint32_t _eventMask;                  // JS と共有 (§2.2.2)
+uint32_t _transformFlags;             // JS と共有: TRS のダーティ bit
+uint32_t _hasChangedFlags{0};         // このフレームで変化した bit
+uint32_t _hasChangedFlagsVersion{0};  // 上記のフレーム刻印
+ccstd::vector&lt;IntrusivePtr&lt;Node&gt;&gt; _children;
+static uint32_t globalFlagChangeVersion; // 毎フレーム +1 (director)
+uint32_t getChangedFlags() const {    // 別フレームの刻印なら 0
+    return _hasChangedFlagsVersion == globalFlagChangeVersion
+               ? _hasChangedFlags : 0;
+}</code></pre>
+<pre><code>void Node::setPositionInternal(float x, float y, float z,
+                               bool calledFromJS) {
+    if (_localPosition.approxEquals({x, y, z})) {
+        return;                         // 変化なし, 仕事なし
+    }
+    _localPosition.set(x, y, z);
+    invalidateChildren(TransformBit::POSITION);
+    if (_eventMask &amp; TRANSFORM_ON) {    // JS が立てた bit (§2.2.2)
+        emit&lt;TransformChanged&gt;(TransformBit::POSITION);
+    }
+    if (!calledFromJS) {
+        notifyLocalPositionUpdated();
+    }
+}
+
+void Node::invalidateChildren(TransformBit dirtyBit) {
+    auto curDirtyBit{static_cast&lt;uint32_t&gt;(dirtyBit)};
+    const uint32_t hasChangedFlags = getChangedFlags();
+    const uint32_t transformFlags = _transformFlags;
+    if (isValid() &amp;&amp; !getIsSkipTransformUpdate() &amp;&amp;
+        (transformFlags &amp; hasChangedFlags &amp; curDirtyBit)
+            != curDirtyBit) {
+        _transformFlags = (transformFlags | curDirtyBit);
+        setChangedFlags(hasChangedFlags | curDirtyBit);
+        for (Node *child : getChildren()) {
+            child-&gt;invalidateChildren(dirtyBit
+                                      | TransformBit::POSITION);
+        }
+    }
+}</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo dùng bên dưới (core/scene-graph/Node.h)
 Vec3     _localPosition{Vec3::ZERO};  // bản native, xem §2.2.3
@@ -117,9 +165,9 @@ void Node::invalidateChildren(TransformBit dirtyBit) {
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.4: Setting a position stores 12 bytes and marks the subtree dirty; the world matrix waits</span><span data-lang="vi">Listing 2.4: Gán vị trí chỉ cất 12 byte và đánh dấu cả cây con là bẩn; ma trận thế giới thì chờ</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.4: Setting a position stores 12 bytes and marks the subtree dirty; the world matrix waits</span><span data-lang="ja">リスト 2.4:位置の設定は 12 バイトを格納してサブツリーをダーティにするだけで、ワールド行列は後回しになる</span><span data-lang="vi">Listing 2.4: Gán vị trí chỉ cất 12 byte và đánh dấu cả cây con là bẩn; ma trận thế giới thì chờ</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>This is the cheapest possible kind of memory traffic: write 12 bytes, flip a few bits. The expensive part, multiplying matrices down the hierarchy, is postponed until somebody needs the result. During the frame, <code>Model::updateTransform</code> (<code>scene/Model.cpp:113</code>) checks the node’s changed flags and, only if they are set, calls <code>updateWorldTransform()</code> and sets <code>_localDataUpdated = true</code>.</p>
         <div class="worked">
           <p class="worked-title">Worked example: one node moved a hundred times</p>
@@ -131,7 +179,17 @@ void Node::invalidateChildren(TransformBit dirtyBit) {
           </ul>
           <p>Next frame the director bumps <code>globalFlagChangeVersion</code>, every stamp is stale again, and the first call recurses once more.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>これはメモリトラフィックとして可能な限り安い種類である。12 バイトを書き、数ビットを反転させるだけだ。高価な部分、つまり階層に沿って行列を掛け合わせる処理は、誰かが結果を必要とするまで先送りされる。フレームの途中で <code>Model::updateTransform</code>(<code>scene/Model.cpp:113</code>)がノードの変更フラグを調べ、それが立っているときに限って <code>updateWorldTransform()</code> を呼び、<code>_localDataUpdated = true</code> にする。</p>
+        <div class="worked">
+          <p class="worked-title">実例:一つのノードを百回動かす</p>
+          <p>二つの子 <em>B</em> と <em>C</em> を持つノード <em>A</em> と、一フレームの中で <code>i = 1 … 100</code> について <code>a.setPosition(i, 0, 0)</code> を呼ぶスクリプトを考える。</p>
+          <ul>
+            <li><strong>呼び出し 1</strong>:<code>getChangedFlags()</code> は 0 を返す。刻印が古いフレームのものだからである。テスト <code>(flags &amp; 0 &amp; POSITION) != POSITION</code> は真になるので、A にビットが立ち、<code>POSITION</code> を伴って B と C に再帰する。触れたノードは三つ。</li>
+            <li><strong>呼び出し 2–100</strong>:それぞれ A に新しい 12 バイトを格納し、<code>invalidateChildren</code> に入る。A のトランスフォームフラグと変更フラグはすでに両方 <code>POSITION</code> を持つので、AND は <code>POSITION</code> に等しく、テストは偽になり、関数は B も C も訪れずに戻る。一回の呼び出しで触れるノードは一つ。</li>
+            <li><strong>フレーム終了</strong>:A、B、C のワールド行列は、最後の位置(x が 100)から一度ずつ計算される。百個の位置のうち九十九個は、何とも掛け合わされなかった。</li>
+          </ul>
+          <p>次のフレームでは director が <code>globalFlagChangeVersion</code> を進めるので、すべての刻印がまた古くなり、最初の呼び出しがもう一度再帰する。</p>
+        </div></div>
       <div data-lang="vi">
         <p>Đây là kiểu lưu thông bộ nhớ rẻ nhất có thể: ghi 12 byte, lật vài bit. Phần đắt, nhân ma trận dọc theo cây phân cấp, được hoãn tới khi có ai cần kết quả. Trong khung hình, <code>Model::updateTransform</code> (<code>scene/Model.cpp:113</code>) kiểm tra cờ đã đổi của nút và chỉ khi chúng được bật mới gọi <code>updateWorldTransform()</code> và gán <code>_localDataUpdated = true</code>.</p>
         <div class="worked">
@@ -146,8 +204,8 @@ void Node::invalidateChildren(TransformBit dirtyBit) {
         </div>
       </div>
 
-      <h3 id="local-ubo"><span class="sec-num">2.3.2</span><span data-lang="en" class="lang-active ja-fallback">224 bytes per model</span><span data-lang="vi">224 byte cho mỗi model</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="local-ubo"><span class="sec-num">2.3.2</span><span data-lang="en" class="lang-active">224 bytes per model</span><span data-lang="ja">モデルごとに 224 バイト</span><span data-lang="vi">224 byte cho mỗi model</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>A shader cannot read <code>cc::Node</code>. What it reads is a uniform block, <code>CCLocal</code>, whose first member is <code>cc_matWorld</code>. Each model owns one such block on the GPU and one CPU-side image of it. <code>Model::updateUBOs</code> fills the image and asks for an upload.</p>
         <div class="fn-card">
           <p class="fn-sig">void Buffer::write(const uint8_t *value, uint32_t offset, uint32_t size) const</p>
@@ -158,7 +216,16 @@ void Node::invalidateChildren(TransformBit dirtyBit) {
             <dt>size</dt><dd>Bytes to copy. If <code>offset + size</code> is larger than the buffer, the write is <em>silently dropped</em>.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>シェーダは <code>cc::Node</code> を読めない。読むのはユニフォームブロック <code>CCLocal</code> で、その最初のメンバが <code>cc_matWorld</code> である。各モデルは GPU 上にこのブロックを一つ、CPU 側にその像を一つ所有する。<code>Model::updateUBOs</code> がその像を埋め、アップロードを要求する。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Buffer::write(const uint8_t *value, uint32_t offset, uint32_t size) const</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>renderer/gfx-base/GFXBuffer.cpp</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> <code>Model::updateUBOs</code> と、<code>ENABLE_STAGING_WRITE</code> 付きで作られたバッファのほかの所有者。通常はテンプレート <code>write(const T &amp;value, uint32_t offset)</code> を通じ、これが <code>sizeof(T)</code> を渡す。</p>
+          <dl>
+            <dt>value</dt><dd>格納するバイト列。たとえば呼び出し側のスタック上にある <code>Mat4</code>。</dd>
+            <dt>offset</dt><dd>バッファ内のバイトオフセット。モデルのコードは、定数が数えるのは float であってバイトではないので、これを <code>sizeof(float) × UBOLocal::…_OFFSET</code> として計算する。</dd>
+            <dt>size</dt><dd>コピーするバイト数。<code>offset + size</code> がバッファより大きいと、書き込みは<em>黙って捨てられる</em>。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Shader không đọc được <code>cc::Node</code>. Thứ nó đọc là một khối uniform, <code>CCLocal</code>, có thành viên đầu tiên là <code>cc_matWorld</code>. Mỗi model sở hữu một khối như vậy trên GPU và một bản ảnh của nó phía CPU. <code>Model::updateUBOs</code> điền vào bản ảnh rồi yêu cầu tải lên.</p>
         <div class="fn-card">
@@ -172,7 +239,7 @@ void Node::invalidateChildren(TransformBit dirtyBit) {
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below
 // scene/Model.h
 IntrusivePtr&lt;gfx::Buffer&gt; _localBuffer;  // 224 B, created as below
@@ -225,7 +292,58 @@ void Buffer::write(const uint8_t *value, uint32_t offset,
     }
     memcpy(dst + offset, value, size);
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言
+// scene/Model.h
+IntrusivePtr&lt;gfx::Buffer&gt; _localBuffer;  // 224 B, 下のように作成
+bool _localDataUpdated{false};           // updateTransform が立てる
+// renderer/pipeline/Define.h:303, オフセットは FLOAT 単位
+struct UBOLocal {
+    static constexpr uint32_t MAT_WORLD_OFFSET = 0;
+    static constexpr uint32_t MAT_WORLD_IT_OFFSET = 16;
+    static constexpr uint32_t LIGHTINGMAP_UVPARAM = 32;
+    static constexpr uint32_t LOCAL_SHADOW_BIAS = 36;
+    // ... リフレクションプローブの vec4 が 4 つ: 40, 44, 48, 52
+    static constexpr uint32_t COUNT = 56;
+    static constexpr uint32_t SIZE = COUNT * 4;   // 224 バイト
+};
+// renderer/gfx-base/GFXBuffer.h
+uint32_t _size = 0U;                     // バイト数
+BufferFlags _flags;                      // ENABLE_STAGING_WRITE?
+virtual uint8_t *getStagingAddress() const; // CPU 側の像 §2.3.3</code></pre>
+<pre><code>// scene/Model.cpp:545, モデルごとに一度
+_localBuffer = _device-&gt;createBuffer({
+    gfx::BufferUsageBit::UNIFORM | gfx::BufferUsageBit::TRANSFER_DST,
+    gfx::MemoryUsageBit::DEVICE,            // GPU 専用メモリ
+    pipeline::UBOLocal::SIZE, pipeline::UBOLocal::SIZE,
+    gfx::BufferFlagBit::ENABLE_STAGING_WRITE});
+
+// scene/Model.cpp:184, モデルが描かれる毎フレーム
+if (!_localDataUpdated) {
+    return;                       // ノードは動いていない: 転送なし
+}
+_localDataUpdated = false;
+getTransform()-&gt;updateWorldTransform();
+const auto &amp;worldMatrix = getTransform()-&gt;getWorldMatrix();
+// ...
+Mat4 mat4;
+Mat4::inverseTranspose(worldMatrix, &amp;mat4);
+_localBuffer-&gt;write(worldMatrix,
+                    sizeof(float) * UBOLocal::MAT_WORLD_OFFSET);
+_localBuffer-&gt;write(mat4,
+                    sizeof(float) * UBOLocal::MAT_WORLD_IT_OFFSET);
+// ... ライトマップ UV, シャドウバイアス, リフレクションプローブ
+_localBuffer-&gt;update();           // 像全体をフラッシュ
+
+// renderer/gfx-base/GFXBuffer.cpp:84
+void Buffer::write(const uint8_t *value, uint32_t offset,
+                   uint32_t size) const {
+    CC_ASSERT(hasFlag(_flags, BufferFlagBit::ENABLE_STAGING_WRITE));
+    uint8_t *dst = getStagingAddress();
+    if (dst == nullptr || offset + size &gt; _size) {
+        return;                   // 破棄. ログすら出ない
+    }
+    memcpy(dst + offset, value, size);
+}</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo dùng bên dưới
 // scene/Model.h
@@ -280,9 +398,9 @@ void Buffer::write(const uint8_t *value, uint32_t offset,
     memcpy(dst + offset, value, size);
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.5: The model’s uniform block: created once in GPU-only memory, refilled on the CPU only when the node moved</span><span data-lang="vi">Listing 2.5: Khối uniform của model: tạo một lần trong bộ nhớ chỉ GPU thấy, điền lại phía CPU chỉ khi nút đã dời</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.5: The model’s uniform block: created once in GPU-only memory, refilled on the CPU only when the node moved</span><span data-lang="ja">リスト 2.5:モデルのユニフォームブロック。GPU 専用メモリに一度だけ作られ、ノードが動いたときだけ CPU 側で再び埋められる</span><span data-lang="vi">Listing 2.5: Khối uniform của model: tạo một lần trong bộ nhớ chỉ GPU thấy, điền lại phía CPU chỉ khi nút đã dời</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: where the bytes of CCLocal go</p>
           <p>The constants count floats, so every byte offset is the constant times 4:</p>
@@ -299,7 +417,22 @@ void Buffer::write(const uint8_t *value, uint32_t offset,
           <p class="callout-title">A small crack</p>
           <p>The bounds check in <code>Buffer::write</code> protects memory, but it does so in silence. A wrong offset constant, say a float count used as a byte count, makes <code>offset + size</code> overflow the 224 bytes, and the write simply vanishes: the shader sees last frame’s value, or zero, and nothing in the log says why. In a debug build a bounds failure here deserves at least an assert; an engine’s cheapest bugs are the ones that complain.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:CCLocal のバイトはどこへ行くか</p>
+          <p>定数は float を数えているので、バイトオフセットはどれも定数の 4 倍になる:</p>
+          <ul>
+            <li><code>cc_matWorld</code>:float 0 → バイト 0–63(16 float × 4 = 64 バイト)。</li>
+            <li>その逆転置行列(法線に使う):float 16 → バイト 64–127。</li>
+            <li>ライトマップの UV パラメータ:float 32 → バイト 128–143、ローカルシャドウバイアス:float 36 → バイト 144–159。</li>
+            <li>四つのリフレクションプローブ用 <code>vec4</code>:float 40、44、48、52 → バイト 160、176、192、208 で、最後は 223 で終わる。</li>
+          </ul>
+          <p>56 float × 4 = 224 バイト。どのメンバも <code>mat4</code> か <code>vec4</code> なので、C++ のオフセットはシェーダが期待する std140 のオフセットとまったく一致し、パディングは不要である。</p>
+          <p>境界ケース:動かないモデルはフラグを立てず、<code>_localDataUpdated</code> は false のままで、関数は一バイトも書かずに戻る。静的なシーンは、フレームごとに何もアップロードしない。</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">小さな亀裂</p>
+          <p><code>Buffer::write</code> の範囲チェックはメモリを守るが、黙ってそうする。誤ったオフセット定数、たとえば float の個数をバイト数として使ってしまうと、<code>offset + size</code> が 224 バイトを超え、書き込みは単に消える。シェーダは前フレームの値かゼロを見ることになり、ログには理由が何も出ない。デバッグビルドでは、ここでの範囲違反には少なくとも assert があってよい。エンジンで最も安く済むバグは、文句を言ってくれるバグである。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: các byte của CCLocal đi về đâu</p>
@@ -319,15 +452,15 @@ void Buffer::write(const uint8_t *value, uint32_t offset,
         </div>
       </div>
 
-      <h3 id="staging-halves"><span class="sec-num">2.3.3</span><span data-lang="en" class="lang-active ja-fallback">Two halves on the CPU</span><span data-lang="vi">Hai nửa phía CPU</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="staging-halves"><span class="sec-num">2.3.3</span><span data-lang="en" class="lang-active">Two halves on the CPU</span><span data-lang="ja">CPU 上の二つの半分</span><span data-lang="vi">Hai nửa phía CPU</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>Where does <code>getStagingAddress()</code> point? With the render device thread on, the buffer is a <code>BufferAgent</code>, and Chapter 1 already met its staging memory in <a href="01-multithreading.html#three-homes">§1.4.1</a>: a block of twice the buffer’s size, so that the main thread can fill one half for frame <em>n</em> while the device thread still reads the other half for frame <em>n − 1</em>. Here is the memory view of the same code.</p>
-      </div>
+      </div><div data-lang="ja">        <p><code>getStagingAddress()</code> はどこを指すのか。レンダーデバイススレッドが有効なとき、バッファは <code>BufferAgent</code> であり、そのステージングメモリには第 1 章の <a href="01-multithreading.html#three-homes">§1.4.1</a> ですでに出会っている。バッファの二倍のサイズのブロックで、メインスレッドがフレーム <em>n</em> のために一方の半分を埋めている間に、デバイススレッドがもう一方の半分からフレーム <em>n − 1</em> を読み続けられるようにしたものだ。以下は同じコードをメモリの視点で見たものである。</p></div>
       <div data-lang="vi">
         <p><code>getStagingAddress()</code> trỏ vào đâu? Khi luồng thiết bị render được bật, buffer là một <code>BufferAgent</code>, và Chương 1 đã gặp vùng staging của nó ở <a href="01-multithreading.html#three-homes">§1.4.1</a>: một khối gấp đôi kích thước buffer, để luồng chính điền một nửa cho khung <em>n</em> trong khi luồng thiết bị vẫn đọc nửa kia cho khung <em>n − 1</em>. Đây là góc nhìn bộ nhớ của cùng đoạn mã ấy.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below
 // renderer/gfx-agent/BufferAgent.h
 std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer; // 2 × _size, made at init
@@ -356,7 +489,34 @@ void BufferAgent::flush(const uint8_t *buffer) {
             actor-&gt;update(buffer, size);
         });
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言
+// renderer/gfx-agent/BufferAgent.h
+std::unique_ptr&lt;uint8_t[]&gt; _stagingBuffer; // 2 × _size, 初期化時
+// renderer/gfx-agent/DeviceAgent.h:45
+static constexpr uint32_t MAX_FRAME_INDEX = 2; // §1.5.1 参照
+uint32_t getCurrentIndex() const;          // 0, 1, 0, 1 ...</code></pre>
+<pre><code>// renderer/gfx-agent/BufferAgent.cpp:161
+uint8_t *BufferAgent::getStagingAddress() const {
+    if (!_stagingBuffer) {
+        return nullptr;
+    }
+    uint32_t frameIndex =
+        DeviceAgent::getInstance()-&gt;getCurrentIndex();
+    return _stagingBuffer.get() + _size * frameIndex;
+}
+
+// BufferAgent.cpp:137: update() は flush(getStagingAddress()) を呼ぶ
+void BufferAgent::flush(const uint8_t *buffer) {
+    auto *mq = DeviceAgent::getInstance()-&gt;getMessageQueue();
+    ENQUEUE_MESSAGE_3(
+        mq, BufferUpdate,
+        actor, getActor(),
+        buffer, buffer,             // ポインタのみ, コピーではない
+        size, _size,
+        {
+            actor-&gt;update(buffer, size);
+        });
+}</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo dùng bên dưới
 // renderer/gfx-agent/BufferAgent.h
@@ -387,19 +547,20 @@ void BufferAgent::flush(const uint8_t *buffer) {
         });
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.6: The model writes straight into this frame’s half, and the message carries only its address</span><span data-lang="vi">Listing 2.6: Model ghi thẳng vào nửa của khung này, và thông điệp chỉ mang theo địa chỉ của nó</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.6: The model writes straight into this frame’s half, and the message carries only its address</span><span data-lang="ja">リスト 2.6:モデルはこのフレームの半分に直接書き込み、メッセージはそのアドレスだけを運ぶ</span><span data-lang="vi">Listing 2.6: Model ghi thẳng vào nửa của khung này, và thông điệp chỉ mang theo địa chỉ của nó</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Two small details make this cheap. <code>Buffer::write</code> lands directly in the half, so filling the image <em>is</em> the copy into staging; there is no second buffer in between. And the message does not copy the 224 bytes into the queue, as small updates normally do (§1.4.1); it carries the address of the half. That is safe because the frame semaphore of <a href="01-multithreading.html#one-semaphore">§1.5.1</a> lets the main thread run at most one frame ahead, so it cannot come back to the same half before the device thread has finished reading it. For a 224-byte buffer the half is 224 bytes, and the whole block costs 448 bytes per model.</p>
         <p>With multithreading off there is no agent. <code>Buffer::initialize</code> sees <code>ENABLE_STAGING_WRITE</code> and no staging address, and allocates a single image of <code>_size</code> bytes in <code>_data</code> (<code>GFXBuffer.cpp:51</code>). One half is enough when only one thread exists.</p>
-      </div>
+      </div><div data-lang="ja">        <p>二つの小さな工夫が、これを安くしている。<code>Buffer::write</code> は直接その半分に書き込むので、像を埋めることがそのままステージングへのコピーになり、間に別のバッファはない。そしてメッセージは、小さな更新が通常そうするように 224 バイトをキューにコピーすることはなく(§1.4.1)、その半分のアドレスを運ぶ。これが安全なのは、<a href="01-multithreading.html#one-semaphore">§1.5.1</a> のフレームセマフォによって、メインスレッドが先行できるのは多くて一フレームだけだからである。デバイススレッドが読み終える前に、同じ半分へ戻ってくることはない。224 バイトのバッファなら半分は 224 バイトで、ブロック全体ではモデルあたり 448 バイトかかる。</p>
+        <p>マルチスレッドが無効なら、エージェントは存在しない。<code>Buffer::initialize</code> は <code>ENABLE_STAGING_WRITE</code> を見てステージングアドレスがないと判断し、<code>_data</code> に <code>_size</code> バイトの像を一つだけ確保する(<code>GFXBuffer.cpp:51</code>)。スレッドが一つしかないなら、半分一つで足りる。</p></div>
       <div data-lang="vi">
         <p>Hai chi tiết nhỏ làm việc này rẻ. <code>Buffer::write</code> rơi thẳng vào nửa ấy, nên việc điền bản ảnh <em>chính là</em> lần chép vào staging; không có buffer thứ hai nào ở giữa. Và thông điệp không chép 224 byte vào hàng đợi như các lần cập nhật nhỏ thường làm (§1.4.1); nó mang địa chỉ của nửa buffer. Điều đó an toàn vì semaphore khung hình ở <a href="01-multithreading.html#one-semaphore">§1.5.1</a> chỉ cho luồng chính chạy trước tối đa một khung, nên nó không thể quay lại cùng một nửa trước khi luồng thiết bị đọc xong. Với buffer 224 byte, mỗi nửa là 224 byte, và cả khối tốn 448 byte cho mỗi model.</p>
         <p>Khi tắt đa luồng thì không có agent. <code>Buffer::initialize</code> thấy <code>ENABLE_STAGING_WRITE</code> mà không có địa chỉ staging, nên cấp một bản ảnh duy nhất dài <code>_size</code> byte trong <code>_data</code> (<code>GFXBuffer.cpp:51</code>). Chỉ có một luồng thì một nửa là đủ.</p>
       </div>
 
-      <h3 id="vulkan-memory"><span class="sec-num">2.3.4</span><span data-lang="en" class="lang-active ja-fallback">Into Vulkan memory</span><span data-lang="vi">Vào bộ nhớ Vulkan</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="vulkan-memory"><span class="sec-num">2.3.4</span><span data-lang="en" class="lang-active">Into Vulkan memory</span><span data-lang="ja">Vulkan メモリへ</span><span data-lang="vi">Vào bộ nhớ Vulkan</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>On the device thread, <code>CCVKBuffer::update</code> calls <code>cmdFuncCCVKUpdateBuffer</code>. What happens next depends on the kind of memory the buffer was created in, and that was decided once, at creation, from the buffer’s <code>MemoryUsage</code>.</p>
         <div class="fn-card">
           <p class="fn-sig">void cmdFuncCCVKCreateBuffer(CCVKDevice *device, CCVKGPUBuffer *gpuBuffer)</p>
@@ -409,7 +570,15 @@ void BufferAgent::flush(const uint8_t *buffer) {
             <dt>gpuBuffer</dt><dd>In: <code>size</code>, <code>usage</code> and <code>memUsage</code> copied from the <code>gfx::BufferInfo</code>. Out: <code>vkBuffer</code>, <code>vmaAllocation</code>, <code>mappedData</code> (null for GPU-only memory) and <code>instanceSize</code> (non-zero only for per-frame rings).</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>デバイススレッドでは、<code>CCVKBuffer::update</code> が <code>cmdFuncCCVKUpdateBuffer</code> を呼ぶ。その先で何が起こるかは、バッファが作られたメモリの種類に依存し、それは作成時に一度だけ、バッファの <code>MemoryUsage</code> から決まっている。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void cmdFuncCCVKCreateBuffer(CCVKDevice *device, CCVKGPUBuffer *gpuBuffer)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>renderer/gfx-vulkan/VKCommands.cpp</code><br><b>スレッド:</b> エージェントが有効ならデバイススレッド、そうでなければメイン<br><b>呼び出し元:</b> <code>gfx::Buffer</code> が作成またはリサイズされるときの <code>CCVKGPUBuffer::init</code> と、自前のチャンクを作るステージングプール。</p>
+          <dl>
+            <dt>device</dt><dd>Vulkan デバイス。VMA アロケータ、バックバッファ数、デバイスの制限値を提供する。</dd>
+            <dt>gpuBuffer</dt><dd>入力:<code>gfx::BufferInfo</code> からコピーされた <code>size</code>、<code>usage</code>、<code>memUsage</code>。出力:<code>vkBuffer</code>、<code>vmaAllocation</code>、<code>mappedData</code>(GPU 専用メモリでは null)、<code>instanceSize</code>(フレームごとのリングでのみ非ゼロ)。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Trên luồng thiết bị, <code>CCVKBuffer::update</code> gọi <code>cmdFuncCCVKUpdateBuffer</code>. Chuyện gì xảy ra tiếp theo tùy loại bộ nhớ mà buffer được tạo trong đó, và điều ấy đã được quyết định một lần, lúc tạo, từ <code>MemoryUsage</code> của buffer.</p>
         <div class="fn-card">
@@ -422,7 +591,7 @@ void BufferAgent::flush(const uint8_t *buffer) {
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (renderer/gfx-vulkan/VKGPUObjects.h)
 struct CCVKGPUBuffer {
     VkDeviceSize size = 0U;         // bytes asked for
@@ -482,7 +651,65 @@ while (sizeToUpload) {
            chunkSizeToUpload);
     // ... record vkCmdCopyBuffer(staging -&gt; gpuBuffer)
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言 (renderer/gfx-vulkan/VKGPUObjects.h)
+struct CCVKGPUBuffer {
+    VkDeviceSize size = 0U;         // 要求したバイト数
+    MemoryUsage memUsage;           // HOST, DEVICE, または両方
+    VkDeviceSize instanceSize = 0U; // 1 フレーム分の幅 (リングのみ)
+    uint8_t *mappedData = nullptr;  // CPU アドレス (マップ時)
+    VkBuffer vkBuffer;  VmaAllocation vmaAllocation;
+    // ...
+};
+// 処理中のフレームスロット数。swapchain の画像数の方が
+// 大きければそれに引き上げられる (付録 2.F)
+uint32_t CCVKGPUDevice::backBufferCount{3U};
+uint32_t CCVKGPUDevice::curBackBufferIndex;    // 0, 1, 2, 0 ...
+// device-&gt;getCapabilities().uboOffsetAlignment
+//   = VkPhysicalDeviceLimits::minUniformBufferOffsetAlignment</code></pre>
+<pre><code>// VKCommands.cpp:263 (作成)
+if (gpuBuffer-&gt;memUsage == MemoryUsage::HOST) {
+    bufferInfo.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    allocInfo.usage = VMA_MEMORY_USAGE_CPU_ONLY;
+} else if (gpuBuffer-&gt;memUsage == MemoryUsage::DEVICE) {
+    bufferInfo.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+} else if (gpuBuffer-&gt;memUsage ==
+           (MemoryUsage::HOST | MemoryUsage::DEVICE)) {
+    gpuBuffer-&gt;instanceSize = roundUp(gpuBuffer-&gt;size,
+        device-&gt;getCapabilities().uboOffsetAlignment);
+    bufferInfo.size = gpuBuffer-&gt;instanceSize
+                      * device-&gt;gpuDevice()-&gt;backBufferCount;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    allocInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
+    // ...
+}
+vmaCreateBuffer(allocator, &amp;bufferInfo, &amp;allocInfo,
+                &amp;gpuBuffer-&gt;vkBuffer, &amp;gpuBuffer-&gt;vmaAllocation,
+                &amp;res);
+gpuBuffer-&gt;mappedData = static_cast&lt;uint8_t *&gt;(res.pMappedData);
+
+// VKCommands.cpp:1263 (更新)
+uint32_t backBufferIndex = device-&gt;gpuDevice()-&gt;curBackBufferIndex;
+if (gpuBuffer-&gt;instanceSize) {           // リング: その場で書く
+    device-&gt;gpuBufferHub()-&gt;record(gpuBuffer, backBufferIndex,
+                                   sizeToUpload, !cmdBuffer);
+    if (!cmdBuffer) {
+        uint8_t *dst = gpuBuffer-&gt;mappedData
+                       + backBufferIndex * gpuBuffer-&gt;instanceSize;
+        memcpy(dst, dataToUpload, sizeToUpload);
+        return;
+    }
+}
+// GPU 専用メモリ: ステージングチャンク経由で, 一度に最大 16 MB
+while (sizeToUpload) {
+    // ... chunkSizeToUpload = min(16 MB, 残り)
+    IntrusivePtr&lt;CCVKGPUBufferView&gt; staging =
+        device-&gt;gpuStagingBufferPool()-&gt;alloc(chunkSizeToUpload);
+    memcpy(staging-&gt;mappedData(), src + chunkOffset,
+           chunkSizeToUpload);
+    // ... vkCmdCopyBuffer(staging -&gt; gpuBuffer) を記録
+}</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo dùng bên dưới (renderer/gfx-vulkan/VKGPUObjects.h)
 struct CCVKGPUBuffer {
@@ -544,11 +771,11 @@ while (sizeToUpload) {
     // ... ghi lệnh vkCmdCopyBuffer(staging -&gt; gpuBuffer)
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.7: Three memory classes at creation, two update paths afterwards</span><span data-lang="vi">Listing 2.7: Ba lớp bộ nhớ lúc tạo, hai đường cập nhật về sau</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.7: Three memory classes at creation, two update paths afterwards</span><span data-lang="ja">リスト 2.7:作成時の三つのメモリクラスと、その後の二つの更新経路</span><span data-lang="vi">Listing 2.7: Ba lớp bộ nhớ lúc tạo, hai đường cập nhật về sau</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Figure 2.4 puts the three classes side by side. The engine never names a Vulkan memory type; it states an intent and lets VMA find a type that matches on the current GPU.</p>
-      </div>
+      </div><div data-lang="ja">        <p>図 2.4 は三つのクラスを並べて示している。エンジンは Vulkan のメモリタイプを一切名指しせず、意図を述べ、現在の GPU で合致するタイプを VMA に探させる。</p></div>
       <div data-lang="vi">
         <p>Hình 2.4 đặt ba lớp cạnh nhau. Engine không bao giờ gọi tên một loại bộ nhớ Vulkan; nó nói ra ý định và để VMA tìm loại phù hợp trên GPU hiện tại.</p>
       </div>
@@ -585,7 +812,7 @@ while (sizeToUpload) {
           <text class="t-muted t-s" x="526" y="288" text-anchor="middle">256</text>
           <text class="t-muted t-s" x="592" y="288" text-anchor="middle">512</text>
           <text class="t-muted t-s" x="658" y="288" text-anchor="middle">768</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-muted t-s" x="120" y="132" text-anchor="middle">mapped</text>
             <text class="t-muted t-s" x="560" y="132" text-anchor="middle">mapped</text>
             <text class="t-b" x="120" y="172" text-anchor="middle">staging chunks</text>
@@ -598,7 +825,18 @@ while (sizeToUpload) {
             <text x="560" y="194" text-anchor="middle">one slice per image:</text>
             <text x="560" y="214" text-anchor="middle">update = memcpy in place</text>
             <text class="t-muted t-s" x="560" y="306" text-anchor="middle">224 B used of each 256 B slice</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-muted t-s" x="120" y="132" text-anchor="middle">マップ済み</text>
+            <text class="t-muted t-s" x="560" y="132" text-anchor="middle">マップ済み</text>
+            <text class="t-b" x="120" y="172" text-anchor="middle">ステージングチャンク</text>
+            <text x="120" y="194" text-anchor="middle">CPU が書き,</text>
+            <text x="120" y="214" text-anchor="middle">GPU がコピーする</text>
+            <text class="t-b" x="340" y="172" text-anchor="middle">大半のバッファ, テクスチャ</text>
+            <text x="340" y="194" text-anchor="middle">CPU からは見えない:</text>
+            <text x="340" y="214" text-anchor="middle">更新 = ステージング + コピー</text>
+            <text class="t-b" x="560" y="172" text-anchor="middle">フレームごとのリング</text>
+            <text x="560" y="194" text-anchor="middle">画像ごとに一スライス:</text>
+            <text x="560" y="214" text-anchor="middle">更新 = その場で memcpy</text>
+            <text class="t-muted t-s" x="560" y="306" text-anchor="middle">256 B のスライスのうち 224 B を使用</text></g>
           <g data-lang="vi">
             <text class="t-muted t-s" x="120" y="132" text-anchor="middle">đã map</text>
             <text class="t-muted t-s" x="560" y="132" text-anchor="middle">đã map</text>
@@ -614,9 +852,9 @@ while (sizeToUpload) {
             <text class="t-muted t-s" x="560" y="306" text-anchor="middle">mỗi lát 256 B dùng 224 B</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.4: The three memory classes of the Vulkan backend. The ring on the right is a 224-byte buffer on a GPU whose uniform offset alignment is 256, with three swapchain images</span><span data-lang="vi">Hình 2.4: Ba lớp bộ nhớ của backend Vulkan. Vòng bên phải là một buffer 224 byte trên GPU có căn lề offset uniform 256, với ba ảnh swapchain</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 2.4: The three memory classes of the Vulkan backend. The ring on the right is a 224-byte buffer on a GPU whose uniform offset alignment is 256, with three swapchain images</span><span data-lang="ja">図 2.4:Vulkan バックエンドの三つのメモリクラス。右のリングは、ユニフォームのオフセットアラインメントが 256 の GPU 上の 224 バイトのバッファで、swapchain の画像は三枚</span><span data-lang="vi">Hình 2.4: Ba lớp bộ nhớ của backend Vulkan. Vòng bên phải là một buffer 224 byte trên GPU có căn lề offset uniform 256, với ba ảnh swapchain</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Our local UBO was created with <code>DEVICE</code> only, so it takes the middle road: each update is a <code>memcpy</code> into a host-visible staging chunk followed by a GPU copy into GPU-only memory. Buffers created with both bits, such as the joint-matrix UBOs of <code>SkinningModel</code> (<code>3d/models/SkinningModel.cpp:240</code>) and the 2D renderer’s buffers, take the right road and are written in place.</p>
         <div class="worked">
           <p class="worked-title">Worked example: the cost of a ring</p>
@@ -629,7 +867,18 @@ while (sizeToUpload) {
           <p>Why a slice per image? While the CPU writes frame 2’s slice, the GPU may still be reading frame 0’s and frame 1’s. Writing in place is only safe because nobody reads that slice at the moment.</p>
           <p>The catch: if the buffer changes in frame 0 and then not again, slices 1 and 2 still hold old data. <code>CCVKGPUBufferHub::record</code> remembers “slice 0 is newest” for the other two indices, and when frame 1 and frame 2 begin, <code>flush</code> (<code>VKCommands.cpp:1695</code>) copies slice 0 into their own slice. So a single update costs one <code>memcpy</code> now and two more over the next two frames.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>私たちのローカル UBO は <code>DEVICE</code> のみで作られたので、中央の道を通る。更新のたびに、host-visible なステージングチャンクへの <code>memcpy</code> が行われ、続いて GPU 専用メモリへの GPU コピーが行われる。両方のビットで作られたバッファ、たとえば <code>SkinningModel</code> のジョイント行列 UBO(<code>3d/models/SkinningModel.cpp:240</code>)や 2D レンダラのバッファは右の道を通り、その場で書き込まれる。</p>
+        <div class="worked">
+          <p class="worked-title">実例:リングのコスト</p>
+          <p><code>HOST | DEVICE</code> で作られた 224 バイトのユニフォームバッファを、画像 3 枚の swapchain 上に置く場合:</p>
+          <ul>
+            <li><strong>アラインメント 256</strong>(デスクトップ GPU の典型値):<code>roundUp(224, 256) = 256</code>、バッファサイズは 256 × 3 = 768 バイト。フレーム 0 はバイト 0–223、フレーム 1 は 256–479、フレーム 2 は 512–735 に書く。パディングは合計 96 バイト。</li>
+            <li><strong>アラインメント 64</strong>:<code>roundUp(224, 64) = 256</code> でやはり同じなので、同じ 768 バイト。</li>
+            <li><strong>アラインメント 16</strong>:224 はすでに 16 の倍数なので、224 × 3 = 672 バイトでパディングなし。</li>
+          </ul>
+          <p>なぜ画像ごとにスライスなのか。CPU がフレーム 2 のスライスに書いている間、GPU はまだフレーム 0 と 1 のスライスを読んでいるかもしれない。その場で書いて安全なのは、いまそのスライスを誰も読んでいないからにすぎない。</p>
+          <p>落とし穴:バッファがフレーム 0 で変化し、その後は変化しない場合、スライス 1 と 2 には古いデータが残る。<code>CCVKGPUBufferHub::record</code> は、ほかの二つのインデックスについて「スライス 0 が最新」と記憶しており、フレーム 1 とフレーム 2 が始まるとき、<code>flush</code>(<code>VKCommands.cpp:1695</code>)がスライス 0 をそれぞれのスライスにコピーする。つまり一回の更新は、いま一回の <code>memcpy</code>、続く二フレームでさらに二回のコピーのコストになる。</p>
+        </div></div>
       <div data-lang="vi">
         <p>UBO cục bộ của chúng ta được tạo chỉ với <code>DEVICE</code>, nên nó đi đường giữa: mỗi lần cập nhật là một <code>memcpy</code> vào khối staging host-visible, theo sau là một lần GPU chép vào bộ nhớ chỉ GPU thấy. Những buffer tạo với cả hai bit, như các UBO ma trận khớp xương của <code>SkinningModel</code> (<code>3d/models/SkinningModel.cpp:240</code>) và các buffer của bộ vẽ 2D, đi đường bên phải và được ghi tại chỗ.</p>
         <div class="worked">
@@ -645,10 +894,10 @@ while (sizeToUpload) {
         </div>
       </div>
 
-      <h3 id="counting-copies"><span class="sec-num">2.3.5</span><span data-lang="en" class="lang-active ja-fallback">Counting the copies</span><span data-lang="vi">Đếm số lần chép</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="counting-copies"><span class="sec-num">2.3.5</span><span data-lang="en" class="lang-active">Counting the copies</span><span data-lang="ja">コピーを数える</span><span data-lang="vi">Đếm số lần chép</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>We can now answer the question from the start of the chapter. Figure 2.5 lists every place the three numbers, and the matrix they become, are written on the Vulkan backend with the device thread on.</p>
-      </div>
+      </div><div data-lang="ja">        <p>これで、章の冒頭の問いに答えられる。図 2.5 は、デバイススレッドが有効な Vulkan バックエンドで、三つの数値とそれが変わった行列が書き込まれるすべての場所を並べたものである。</p></div>
       <div data-lang="vi">
         <p>Giờ ta có thể trả lời câu hỏi ở đầu chương. Hình 2.5 liệt kê mọi chỗ mà ba con số, và ma trận mà chúng trở thành, được ghi vào, trên backend Vulkan với luồng thiết bị đang bật.</p>
       </div>
@@ -669,7 +918,7 @@ while (sizeToUpload) {
           <text class="t-mono" x="155" y="35" text-anchor="middle">setPosition(1, 2, 3)</text>
           <text class="t-mono t-s" x="155" y="147" text-anchor="middle">Node::_localPosition</text>
           <text class="t-mono t-s" x="155" y="203" text-anchor="middle">Node::_worldMatrix</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text x="155" y="91" text-anchor="middle">2 shared buffer: mailbox</text>
             <text x="155" y="259" text-anchor="middle">2 shared: staging half</text>
             <text x="155" y="315" text-anchor="middle">4 host-visible: staging chunk</text>
@@ -685,7 +934,21 @@ while (sizeToUpload) {
             <text class="t-s" x="310" y="315">copy 5: memcpy on the device thread, 224 B</text>
             <text class="t-s" x="310" y="371">copy 6: vkCmdCopyBuffer, 224 B</text>
             <text class="t-s" x="310" y="427">read by every draw of the model</text>
-          </g>
+          </g><g data-lang="ja">            <text x="155" y="91" text-anchor="middle">2 共有バッファ: メールボックス</text>
+            <text x="155" y="259" text-anchor="middle">2 共有: ステージング半分</text>
+            <text x="155" y="315" text-anchor="middle">4 host-visible: ステージングチャンク</text>
+            <text x="155" y="371" text-anchor="middle">4 device-local: ローカル UBO</text>
+            <text x="155" y="427" text-anchor="middle">頂点シェーダが cc_matWorld を読む</text>
+            <text class="t-s" x="310" y="35">JavaScript の数値三つ (double)</text>
+            <text class="t-s" x="310" y="83">コピー 1: スロット 0–3 へ 16 B</text>
+            <text class="t-s" x="310" y="99">コピー 2: this._lpos へ 12 B (JS ヒープ)</text>
+            <text class="t-s" x="310" y="147">コピー 3: 12 B, ネイティブヒープ (住処 3)</text>
+            <text class="t-s" x="310" y="203">計算: 64 B, 多くて毎フレーム一回</text>
+            <text class="t-s" x="310" y="251">コピー 4: Buffer::write, 行列とその</text>
+            <text class="t-s" x="310" y="267">逆転置行列, 224 B のうち 128 B</text>
+            <text class="t-s" x="310" y="315">コピー 5: デバイススレッドで memcpy, 224 B</text>
+            <text class="t-s" x="310" y="371">コピー 6: vkCmdCopyBuffer, 224 B</text>
+            <text class="t-s" x="310" y="427">モデルの描画ごとに読まれる</text></g>
           <g data-lang="vi">
             <text x="155" y="91" text-anchor="middle">2 buffer dùng chung: hộp thư</text>
             <text x="155" y="259" text-anchor="middle">2 dùng chung: nửa staging</text>
@@ -704,12 +967,13 @@ while (sizeToUpload) {
             <text class="t-s" x="310" y="427">mọi lệnh vẽ của model đều đọc nó</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.5: From setPosition to the shader: six copies, in homes 1 to 4 of Figure 2.1. The number at the start of each box is its home</span><span data-lang="vi">Hình 2.5: Từ setPosition tới shader: sáu lần chép, qua các chỗ ở 1 tới 4 của Hình 2.1. Con số ở đầu mỗi hộp là chỗ ở của nó</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 2.5: From setPosition to the shader: six copies, in homes 1 to 4 of Figure 2.1. The number at the start of each box is its home</span><span data-lang="ja">図 2.5:setPosition からシェーダまで。六回のコピーが図 2.1 の住処 1 から 4 にわたる。各ボックスの先頭の数字がその住処である</span><span data-lang="vi">Hình 2.5: Từ setPosition tới shader: sáu lần chép, qua các chỗ ở 1 tới 4 của Hình 2.1. Con số ở đầu mỗi hộp là chỗ ở của nó</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Six copies. Three of them carry the numbers as themselves (mailbox, <code>_lpos</code>, <code>_localPosition</code>); then the numbers dissolve into a 64-byte matrix, and the 224-byte block that contains it is copied three more times on its way to device-local memory. Is that a lot? Count bytes rather than copies and the picture changes: the first three copies move 40 bytes, the last three move about 600, and all of them happen at most once per frame per moving model. A thousand moving models cost roughly 600 KB of copying per frame, spread over two threads. The design spends its copies where they buy something. Copies 1 and 2 buy a call without arguments and free reads; copy 4 buys the device thread its own half; copies 5 and 6 buy a uniform buffer in the fastest memory the GPU has.</p>
         <p>Could it be fewer? On a phone, device-local memory is usually host-visible too, so copies 5 and 6 could merge into one by creating the UBO with <code>HOST | DEVICE</code>, as the skinning buffers do. The price is the ring: three slices instead of one, plus the hub’s catch-up copies. Cocos chose the simpler memory over the shorter path for model UBOs. Appendix 2.E shows Godot making the opposite choice for its staging buffers.</p>
-      </div>
+      </div><div data-lang="ja">        <p>六回のコピーである。そのうち三つは数値をそのままの形で運ぶ(メールボックス、<code>_lpos</code>、<code>_localPosition</code>)。それから数値は 64 バイトの行列に溶け込み、それを含む 224 バイトのブロックが、device-local メモリへ至る途中でさらに三回コピーされる。これは多いのか。コピーの回数ではなくバイト数で数えると、様子が変わる。最初の三回のコピーが動かすのは 40 バイト、最後の三回は約 600 バイトで、しかもすべて、動いているモデルごとに多くて毎フレーム一回しか起きない。動くモデルが千個あれば、フレームあたりおよそ 600 KB のコピーが、二つのスレッドに分散して発生する。この設計は、見返りのある場所にコピーを費やしている。コピー 1 と 2 は引数なしの呼び出しと無料の読み出しを買い、コピー 4 はデバイススレッドに専用の半分を買い、コピー 5 と 6 は GPU が持つ最速のメモリにあるユニフォームバッファを買う。</p>
+        <p>もっと減らせないか。スマートフォンでは、device-local メモリは通常 host-visible でもあるので、スキニングバッファのように UBO を <code>HOST | DEVICE</code> で作れば、コピー 5 と 6 は一つにまとまりうる。その代償がリングである。一つの代わりに三つのスライスと、ハブの追いつきコピーが必要になる。Cocos はモデル UBO について、短い経路よりも単純なメモリを選んだ。付録 2.E では、Godot がステージングバッファについて逆の選択をしていることを見る。</p></div>
       <div data-lang="vi">
         <p>Sáu lần chép. Ba lần trong số đó mang chính các con số (hộp thư, <code>_lpos</code>, <code>_localPosition</code>); rồi các con số tan vào một ma trận 64 byte, và khối 224 byte chứa ma trận ấy bị chép thêm ba lần trên đường tới bộ nhớ device-local. Như vậy có nhiều không? Đếm byte thay vì đếm lần chép thì bức tranh đổi khác: ba lần đầu dời 40 byte, ba lần cuối dời khoảng 600 byte, và tất cả chỉ xảy ra tối đa một lần mỗi khung cho mỗi model đang di chuyển. Một nghìn model di chuyển tốn chừng 600 KB chép mỗi khung, chia cho hai luồng. Thiết kế tiêu các lần chép ở chỗ chúng mua được thứ gì đó. Lần 1 và 2 mua một lời gọi không tham số và những lần đọc miễn phí; lần 4 mua cho luồng thiết bị một nửa của riêng nó; lần 5 và 6 mua một uniform buffer nằm trong vùng nhớ nhanh nhất mà GPU có.</p>
         <p>Có thể ít hơn không? Trên điện thoại, bộ nhớ device-local thường cũng host-visible, nên lần 5 và 6 có thể gộp làm một bằng cách tạo UBO với <code>HOST | DEVICE</code>, như các buffer skinning đã làm. Cái giá là cái vòng: ba lát thay vì một, cộng thêm các lần chép đuổi theo của hub. Với UBO của model, Cocos chọn bộ nhớ đơn giản hơn thay vì con đường ngắn hơn. Phụ lục 2.E cho thấy Godot chọn điều ngược lại cho các buffer staging của nó.</p>

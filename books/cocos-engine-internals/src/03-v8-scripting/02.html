@@ -1,21 +1,21 @@
 
-      <h2 id="v8-wrapper-model"><span class="sec-num">3.10</span><span data-lang="en" class="lang-active ja-fallback">The wrapper’s vocabulary: values, objects, twins</span><span data-lang="vi">Từ vựng của lớp bọc: value, object, bản sinh đôi</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="v8-wrapper-model"><span class="sec-num">3.10</span><span data-lang="en" class="lang-active">The wrapper’s vocabulary: values, objects, twins</span><span data-lang="ja">ラッパの語彙:値、オブジェクト、ツイン</span><span data-lang="vi">Từ vựng của lớp bọc: value, object, bản sinh đôi</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>V8’s own C++ API is built around <code>v8::Local</code> handles that die with the nearest <code>HandleScope</code>. That is fast and it is hard to hold on to: you cannot put a <code>Local</code> in a member variable. Cocos adds a thin vocabulary on top so that binding code can keep things between calls. There are only three words in it, and the rest of the chapter uses them all the time.</p>
-      </div>
+      </div><div data-lang="ja">        <p>V8 自身の C++ API は、最も近い <code>HandleScope</code> とともに消える <code>v8::Local</code> ハンドルを中心に組み立てられている。これは速いが、保持しにくい。<code>Local</code> をメンバ変数に入れることはできない。Cocos はその上に薄い語彙を重ね、バインディングコードが呼び出しの間に物を保持できるようにしている。語彙は三語だけで、この章の残りではそれを常に使う。</p></div>
       <div data-lang="vi">
         <p>API C++ của chính V8 xây quanh các handle <code>v8::Local</code>, chết cùng <code>HandleScope</code> gần nhất. Cách đó nhanh nhưng khó giữ đồ: bạn không thể đặt một <code>Local</code> vào biến thành viên. Cocos thêm một bộ từ vựng mỏng lên trên để mã binding giữ được đồ giữa các lần gọi. Chỉ có ba từ trong đó, và phần còn lại của chương dùng chúng liên tục.</p>
       </div>
 
-      <h3 id="v8-value"><span class="sec-num">3.10.1</span><span data-lang="en" class="lang-active ja-fallback"><code>se::Value</code>: one JS value, 16 bytes</span><span data-lang="vi"><code>se::Value</code>: một giá trị JS, 16 byte</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="v8-value"><span class="sec-num">3.10.1</span><span data-lang="en" class="lang-active"><code>se::Value</code>: one JS value, 16 bytes</span><span data-lang="ja"><code>se::Value</code>:JS の値一つ、16 バイト</span><span data-lang="vi"><code>se::Value</code>: một giá trị JS, 16 byte</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>A <code>se::Value</code> is a tagged union. It holds one of seven kinds of thing: <code>undefined</code>, <code>null</code>, a number, a boolean, a string, an object or a BigInt. The members are a union, a one-byte type tag and a one-byte flag:</p>
-      </div>
+      </div><div data-lang="ja">        <p><code>se::Value</code> はタグ付き共用体である。七種類のうちの一つを保持する。<code>undefined</code>、<code>null</code>、数値、真偽値、文字列、オブジェクト、BigInt である。メンバは、共用体、1 バイトの型タグ、1 バイトのフラグである:</p></div>
       <div data-lang="vi">
         <p><code>se::Value</code> là một union có gắn nhãn. Nó chứa một trong bảy loại: <code>undefined</code>, <code>null</code>, số, boolean, chuỗi, đối tượng hoặc BigInt. Các thành viên gồm một union, một nhãn kiểu một byte và một cờ một byte:</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>// jswrapper/Value.h:42-52 and :481-491
 enum class Type : char {
     Undefined = 0, Null, Number, Boolean, String, Object, BigInt,
@@ -29,7 +29,19 @@ union {
 } _u;
 Type _type;
 bool _autoRootUnroot;         // see below</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>// jswrapper/Value.h:42-52 と :481-491
+enum class Type : char {
+    Undefined = 0, Null, Number, Boolean, String, Object, BigInt,
+};
+union {
+    bool _boolean;
+    double _number;
+    ccstd::string *_string;   // ヒープ上の std::string. 必要時に new
+    Object *_object;          // se::Object. 参照カウント付き
+    int64_t _bigint;
+} _u;
+Type _type;
+bool _autoRootUnroot;         // 下を参照</code></pre></div>
         <div data-lang="vi">
 <pre><code>// jswrapper/Value.h:42-52 và :481-491
 enum class Type : char {
@@ -45,9 +57,9 @@ union {
 Type _type;
 bool _autoRootUnroot;         // xem bên dưới</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.9: The layout of <code>se::Value</code></span><span data-lang="vi">Listing 3.9: Bố cục của <code>se::Value</code></span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.9: The layout of <code>se::Value</code></span><span data-lang="ja">リスト 3.9:<code>se::Value</code> のレイアウト</span><span data-lang="vi">Listing 3.9: Bố cục của <code>se::Value</code></span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>The union is 8 bytes (the largest member is a pointer, a <code>double</code> or an <code>int64_t</code>), the two one-byte members come after it, and the alignment of 8 rounds the whole thing to 16 bytes on a 64-bit build. That is my arithmetic from the declaration; the source does not state the size. Three details are easy to miss:</p>
         <ul>
           <li><strong>Every JS number is a <code>double</code>.</strong> <code>jsToSeValue</code> stores a number with <code>setDouble</code> (<code>v8/Utils.cpp:101-107</code>). A JS integer therefore passes through a <code>double</code> and is converted back by the binding code.</li>
@@ -55,7 +67,13 @@ bool _autoRootUnroot;         // xem bên dưới</code></pre>
           <li><strong>A BigInt only fits in a double on its way back to JS.</strong> When a native function returns a BigInt, <code>setReturnValueTemplate</code> compares it with ±(2<sup>53</sup>−1), warns, calls <code>CC_ABORT()</code> and then converts to a <code>double</code> anyway (<code>Utils.cpp:172-181</code>). In a build where <code>CC_ABORT()</code> is compiled out (<code>base/Assertf.h:180</code>), a 64-bit handle above 2<sup>53</sup> loses its low bits after a warning that release builds print at most 100 times (<code>Utils.cpp:145-155</code>).</li>
         </ul>
         <p>The object case is where the second field, <code>_autoRootUnroot</code>, matters. Copying a <code>Value</code> that holds an object bumps the object’s reference count (<code>RefCounter::incRef</code>), and if the flag is set it also <em>roots</em> the object, so the garbage collector must keep it alive. The next listing is the function that does both.</p>
-      </div>
+      </div><div data-lang="ja">        <p>共用体は 8 バイト(最大のメンバはポインタ、<code>double</code>、<code>int64_t</code>)で、その後に 1 バイトのメンバが二つ続き、8 のアラインメントにより、64 ビットビルドでは全体が 16 バイトに切り上げられる。これは宣言からの私の計算で、ソースはサイズを明示していない。見落としやすい点が三つある:</p>
+        <ul>
+          <li><strong>JS の数値はすべて <code>double</code> である。</strong><code>jsToSeValue</code> は数値を <code>setDouble</code> で格納する(<code>v8/Utils.cpp:101-107</code>)。したがって JS の整数は <code>double</code> を通り、バインディングコードが変換して戻す。</li>
+          <li><strong>文字列は、入るときに二回、出るときに一回変換される。</strong>入るときは、<code>v8::String::Utf8Value</code> が V8 の文字列を UTF-8 に再エンコードし、<code>setString</code> がそれをヒープ上の <code>std::string</code> にコピーする(<code>Utils.cpp:116-119</code>)。出るときは、<code>NewFromUtf8</code> がそのバッファから新しい V8 文字列を作る(<code>Utils.cpp:64-70,183-188</code>)。文字列は高くつく引数型である。</li>
+          <li><strong>BigInt が double に収まるのは、JS へ戻る途中だけである。</strong>ネイティブ関数が BigInt を返すとき、<code>setReturnValueTemplate</code> はそれを ±(2<sup>53</sup>−1) と比較し、警告を出し、<code>CC_ABORT()</code> を呼び、それでも <code>double</code> に変換する(<code>Utils.cpp:172-181</code>)。<code>CC_ABORT()</code> がコンパイル時に除去されるビルドでは(<code>base/Assertf.h:180</code>)、2<sup>53</sup> を超える 64 ビットのハンドルは、リリースビルドで最大 100 回だけ出力される警告(<code>Utils.cpp:145-155</code>)の後、下位ビットを失う。</li>
+        </ul>
+        <p>オブジェクトの場合は、二つ目のフィールド <code>_autoRootUnroot</code> が重要になる。オブジェクトを保持する <code>Value</code> をコピーすると、オブジェクトの参照カウントが増える(<code>RefCounter::incRef</code>)。フラグが立っていれば、さらにそのオブジェクトを<em>root 化</em>するので、ガベージコレクタはそれを生かし続けなければならない。次のリストは、その両方を行う関数である。</p></div>
       <div data-lang="vi">
         <p>Union dài 8 byte (thành viên lớn nhất là một con trỏ, một <code>double</code> hoặc một <code>int64_t</code>), hai thành viên một byte nằm sau, và alignment 8 làm tròn cả khối thành 16 byte trên bản build 64-bit. Đó là phép tính của tôi từ phần khai báo; mã nguồn không ghi kích thước. Có ba chi tiết dễ bỏ sót:</p>
         <ul>
@@ -66,7 +84,7 @@ bool _autoRootUnroot;         // xem bên dưới</code></pre>
         <p>Trường hợp đối tượng là chỗ trường thứ hai, <code>_autoRootUnroot</code>, có ý nghĩa. Sao chép một <code>Value</code> đang giữ đối tượng làm tăng bộ đếm tham chiếu của đối tượng (<code>RefCounter::incRef</code>), và nếu cờ được bật thì còn <em>root</em> đối tượng, tức bộ dọn rác buộc phải giữ nó sống. Listing kế tiếp là hàm làm cả hai việc.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <div class="fn-card">
   <p class="fn-sig">void Value::setObject(Object *object, bool autoRootUnroot = false)</p>
   <p class="fn-ctx"><b>File:</b> <code>jswrapper/Value.cpp:373-406</code><br><b>Thread:</b> main<br><b>Called by:</b> <code>jsToSeValue</code> for every JS object argument, by <code>Value::operator=</code> on every copy, and by binding code that returns an object.</p>
@@ -108,7 +126,47 @@ void Object::root();  void Object::unroot();  // §3.A.1</code></pre>
         // true flag roots it once more ...
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><div class="fn-card">
+  <p class="fn-sig">void Value::setObject(Object *object, bool autoRootUnroot = false)</p>
+  <p class="fn-ctx"><b>ファイル:</b> <code>jswrapper/Value.cpp:373-406</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> JS オブジェクトの引数ごとの <code>jsToSeValue</code>、コピーごとの <code>Value::operator=</code>、そしてオブジェクトを返すバインディングコード。</p>
+  <dl>
+    <dt>object</dt><dd>保持する <code>se::Object</code>。または <code>nullptr</code> で、その場合は値が <code>null</code> になる。</dd>
+    <dt>autoRootUnroot</dt><dd><code>true</code>:値はオブジェクトをいま root 化し、手放すときに unroot する。<code>jsToSeValue</code> は常に <code>true</code> を渡す(<code>Utils.cpp:136</code>)ので、オブジェクトの引数はすべて、その <code>Value</code> が生きている間 root 化される。</dd>
+  </dl>
+</div>
+<pre class="decl"><code>// 以下で使う宣言 (jswrapper/Value.h, RefCounter.h)
+union { Object *_object; /* ... */ } _u;  // 保持しているオブジェクト
+Type _type;               // 保持時は Type::Object
+bool _autoRootUnroot;     // この Value は root を所有するか
+void RefCounter::incRef();   // ++_refCount, unsigned int
+void RefCounter::decRef();   // --_refCount; 0 で delete this
+void Object::root();  void Object::unroot();  // §3.A.1</code></pre>
+<pre><code>void Value::setObject(Object *object, bool autoRootUnroot) {
+    if (object == nullptr) {
+        reset(Type::Null);
+        return;
+    }
+    if (_type != Type::Object) {
+        reset(Type::Object);
+    }
+    if (_u._object != object) {
+        object->incRef();
+        if (autoRootUnroot) {
+            object->root();
+        }
+        if (_u._object != nullptr) {      // 古いものを置き換え
+            if (_autoRootUnroot) {
+                _u._object->unroot();
+            }
+            _u._object->decRef();
+        }
+        _u._object = object;
+        _autoRootUnroot = autoRootUnroot;
+    } else {
+        // ... 同じオブジェクト: フラグを更新し, true なら
+        // もう一度 root 化する ...
+    }
+}</code></pre></div>
         <div data-lang="vi">
 <div class="fn-card">
   <p class="fn-sig">void Value::setObject(Object *object, bool autoRootUnroot = false)</p>
@@ -152,9 +210,9 @@ void Object::root();  void Object::unroot();  // §3.A.1</code></pre>
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.10: Holding an object in a value (<code>jswrapper/Value.cpp:373-406</code>, simplified)</span><span data-lang="vi">Listing 3.10: Giữ một đối tượng trong một value (<code>jswrapper/Value.cpp:373-406</code>, rút gọn)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.10: Holding an object in a value (<code>jswrapper/Value.cpp:373-406</code>, simplified)</span><span data-lang="ja">リスト 3.10:値でオブジェクトを保持する(<code>jswrapper/Value.cpp:373-406</code>、簡略化)</span><span data-lang="vi">Listing 3.10: Giữ một đối tượng trong một value (<code>jswrapper/Value.cpp:373-406</code>, rút gọn)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>The reference count is a plain <code>unsigned int</code> that starts at 1 (<code>RefCounter.h:62</code>, <code>RefCounter.cpp:30-49</code>), and the wrapper core has no atomics (I searched the top level of <code>jswrapper/</code>, <code>jswrapper/v8/</code> without the debugger folder, and <code>sebind/</code> for <code>mutex</code> and <code>atomic</code>). That is safe only because every <code>se::</code> call runs on one thread. §3.15 looks at what happens to that promise when the garbage collector runs.</p>
         <div class="worked">
           <p class="worked-title">Worked example: counting a copied Value</p>
@@ -167,7 +225,18 @@ void Object::root();  void Object::unroot();  // §3.A.1</code></pre>
           </ul>
           <p>Edge case: if the callback were held by a <code>Value</code> built with <code>autoRootUnroot = false</code> (the constructor’s default), the lambda would keep the twin alive but not <code>X</code>. The debug check <code>CC_ASSERT(from.toObject()->isRooted())</code> in <code>sevalue_to_native</code> exists for this (<code>jsb_conversions.h:911</code>). In a build without asserts, the collector may clear the handle, and <code>Object::call</code> then returns <code>false</code> with “Function object is released!” (<code>Object.cpp:778-780</code>).</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>参照カウントは、1 から始まる素の <code>unsigned int</code> であり(<code>RefCounter.h:62</code>、<code>RefCounter.cpp:30-49</code>)、ラッパのコアにアトミック操作はない(<code>jswrapper/</code> のトップレベル、デバッガのフォルダを除く <code>jswrapper/v8/</code>、<code>sebind/</code> を <code>mutex</code> と <code>atomic</code> で検索した)。これが安全なのは、すべての <code>se::</code> 呼び出しが一つのスレッドで走るからにすぎない。ガベージコレクタが走るとき、その約束がどうなるかは §3.15 で見る。</p>
+        <div class="worked">
+          <p class="worked-title">実例:コピーされた Value を数える</p>
+          <p>JS のコールバック <code>X</code>(素の関数)が、それを <code>std::function</code> に格納するネイティブコードに渡される。これは、関数型のパラメータに対して <code>sevalue_to_native</code> が組み立てるものである(<code>jsb_conversions.h:843-954</code>)。ツインはまだ存在しない。カウンタはこう動く:</p>
+          <ul>
+            <li><strong>引数の変換:</strong><code>getPrivate</code> は関数に内部フィールドを見つけないので、<code>jsToSeValue</code> がツインを作る(<code>refCount = 1</code>、ハンドルは弱)。<code>setObject(obj, true)</code> は <code>incRef</code>(2)と <code>root</code>(<code>rootCount = 1</code>、ハンドルは強になる)を行い、それから <code>jsToSeValue</code> が <code>decRef</code> を呼ぶ(<code>Utils.cpp:130-137</code>)。正味:<code>refCount = 1</code> で、引数の <code>Value</code> が所有する。<code>rootCount = 1</code>。</li>
+            <li><strong>ラムダへのキャプチャ:</strong><code>[from, self]</code> は <code>Value</code> をコピーする。コピーコンストラクタは <code>operator=</code> を呼び、それが <code>true</code> で <code>setObject(v._u._object, v._autoRootUnroot)</code> を呼ぶ(<code>Value.cpp:79-83,207-209</code>)。<code>refCount = 2</code>、<code>rootCount = 2</code>。</li>
+            <li><strong>呼び出しが戻る:</strong><code>CallbackDepthGuard</code> がすべての引数を <code>undefined</code> にし、これが unroot と decRef を行う(<code>ValueArrayPool.h:40-44</code>)。<code>refCount = 1</code>、<code>rootCount = 1</code>。ラムダのコピーはまだ <code>X</code> を root 化しているので、V8 はそれを回収できない。</li>
+            <li><strong><code>std::function</code> が破棄される:</strong>キャプチャされた <code>Value</code> が unroot し(<code>rootCount = 0</code>、ハンドルは再び弱)、decRef し(<code>refCount = 0</code>)、ツインが delete される(<code>RefCounter.cpp:34-39</code>)。これで <code>X</code> を保持するのは V8 だけであり、コレクタはそれを取れる。</li>
+          </ul>
+          <p>境界ケース:コールバックが <code>autoRootUnroot = false</code>(コンストラクタの既定)で作られた <code>Value</code> に保持されていたなら、ラムダはツインを生かし続けるが <code>X</code> は生かさない。<code>sevalue_to_native</code> のデバッグ検査 <code>CC_ASSERT(from.toObject()->isRooted())</code> は、このためにある(<code>jsb_conversions.h:911</code>)。assert のないビルドでは、コレクタがハンドルをクリアしうる。すると <code>Object::call</code> は「Function object is released!」とともに <code>false</code> を返す(<code>Object.cpp:778-780</code>)。</p>
+        </div></div>
       <div data-lang="vi">
         <p>Bộ đếm tham chiếu là một <code>unsigned int</code> thường bắt đầu từ 1 (<code>RefCounter.h:62</code>, <code>RefCounter.cpp:30-49</code>), và lõi lớp bọc không có atomic nào (tôi đã tìm <code>mutex</code> và <code>atomic</code> ở cấp cao nhất của <code>jswrapper/</code>, trong <code>jswrapper/v8/</code> không kể thư mục debugger, và trong <code>sebind/</code>). Điều đó chỉ an toàn vì mọi lời gọi <code>se::</code> chạy trên một luồng. §3.15 xem lời hứa ấy ra sao khi bộ dọn rác chạy.</p>
         <div class="worked">
@@ -183,10 +252,10 @@ void Object::root();  void Object::unroot();  // §3.A.1</code></pre>
         </div>
       </div>
 
-      <h3 id="v8-object"><span class="sec-num">3.10.2</span><span data-lang="en" class="lang-active ja-fallback"><code>se::Object</code>: the twin</span><span data-lang="vi"><code>se::Object</code>: bản sinh đôi</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="v8-object"><span class="sec-num">3.10.2</span><span data-lang="en" class="lang-active"><code>se::Object</code>: the twin</span><span data-lang="ja"><code>se::Object</code>:ツイン</span><span data-lang="vi"><code>se::Object</code>: bản sinh đôi</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>Every JS object that native code holds has a C++ twin, a <code>se::Object</code>. A plain object or a function gets a fresh twin each time it crosses the border, and the twin lives as long as the <code>Value</code>s that hold it. A <em>binding</em> object (one made from a <code>se::Class</code>) has one long-lived twin, created with it and linked to the native object behind it. Figure 3.6 draws the five pointers that hold the arrangement together. The numbers in the figure match the list below it.</p>
-      </div>
+      </div><div data-lang="ja">        <p>ネイティブコードが保持するすべての JS オブジェクトには、C++ のツイン、つまり <code>se::Object</code> がある。素のオブジェクトや関数は、境界を越えるたびに新しいツインを得て、ツインはそれを保持する <code>Value</code> が生きている間だけ生きる。<em>バインディング</em>オブジェクト(<code>se::Class</code> から作られたもの)は、長寿命のツインを一つ持ち、それはオブジェクトとともに作られ、背後のネイティブオブジェクトに結びつけられる。図 3.6 は、この配置を保つ五つのポインタを描いている。図の番号は、その下のリストに対応している。</p></div>
       <div data-lang="vi">
         <p>Mỗi đối tượng JS mà mã native đang giữ đều có một bản sinh đôi C++, một <code>se::Object</code>. Một đối tượng thường hay một hàm nhận bản sinh đôi mới mỗi lần vượt biên giới, và bản sinh đôi sống chừng nào các <code>Value</code> giữ nó còn sống. Một đối tượng <em>binding</em> (tạo từ một <code>se::Class</code>) có một bản sinh đôi sống lâu, tạo cùng lúc với nó và nối với đối tượng native đứng sau. Hình 3.6 vẽ năm con trỏ giữ cho cách bố trí này đứng vững. Các số trong hình khớp với danh sách ngay dưới.</p>
       </div>
@@ -229,12 +298,15 @@ void Object::root();  void Object::unroot();  // §3.A.1</code></pre>
             <text x="580" y="184" text-anchor="middle">NativePtrToObjectMap</text>
             <text x="580" y="206" text-anchor="middle">void * → Object *</text>
           </g>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-b" x="36" y="42">V8 heap</text>
             <text class="t-b" x="266" y="42">se::Object</text>
             <text class="t-s" x="580" y="70" text-anchor="middle">native object</text>
             <text class="t-s t-muted" x="580" y="232" text-anchor="middle">multimap</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-b" x="36" y="42">V8 ヒープ</text>
+            <text class="t-b" x="266" y="42">se::Object</text>
+            <text class="t-s" x="580" y="70" text-anchor="middle">ネイティブオブジェクト</text>
+            <text class="t-s t-muted" x="580" y="232" text-anchor="middle">multimap</text></g>
           <g data-lang="vi">
             <text class="t-b" x="36" y="42">Heap V8</text>
             <text class="t-b" x="266" y="42">se::Object</text>
@@ -242,9 +314,9 @@ void Object::root();  void Object::unroot();  // §3.A.1</code></pre>
             <text class="t-s t-muted" x="580" y="232" text-anchor="middle">multimap</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.6: The twin and its five links. ① and ②: JS and wrapper point at each other. ③ and ⑤: wrapper and native object point at each other. ④: the wrapper registers itself in the map. Blue: JavaScript. Orange: wrapper. Green: C++. Purple: lookup table.</span><span data-lang="vi">Hình 3.6: Bản sinh đôi và năm liên kết của nó. ① và ②: JS và lớp bọc trỏ vào nhau. ③ và ⑤: lớp bọc và đối tượng native trỏ vào nhau. ④: lớp bọc tự đăng ký vào bảng tra. Xanh dương: JavaScript. Cam: lớp bọc. Xanh lá: C++. Tím: bảng tra.</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.6: The twin and its five links. ① and ②: JS and wrapper point at each other. ③ and ⑤: wrapper and native object point at each other. ④: the wrapper registers itself in the map. Blue: JavaScript. Orange: wrapper. Green: C++. Purple: lookup table.</span><span data-lang="ja">図 3.6:ツインとその五つのリンク。①と②:JS とラッパが互いを指す。③と⑤:ラッパとネイティブオブジェクトが互いを指す。④:ラッパが自分をマップに登録する。青:JavaScript。橙:ラッパ。緑:C++。紫:検索テーブル。</span><span data-lang="vi">Hình 3.6: Bản sinh đôi và năm liên kết của nó. ① và ②: JS và lớp bọc trỏ vào nhau. ③ và ⑤: lớp bọc và đối tượng native trỏ vào nhau. ④: lớp bọc tự đăng ký vào bảng tra. Xanh dương: JavaScript. Cam: lớp bọc. Xanh lá: C++. Tím: bảng tra.</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <ul>
           <li><strong>① JS → wrapper.</strong> A binding class sets <code>SetInternalFieldCount(1)</code> on its instance template (<code>v8/Class.cpp:115</code>). <code>setPrivate</code> then stores the <code>se::Object*</code> in internal field 0 with <code>SetAlignedPointerInInternalField</code> and tags the handle with the class id <code>0x1234</code> (<code>Utils.cpp:213-220</code>, <code>ObjectWrap.cpp:73-82</code>). <code>getPrivate</code> reads it back, and returns <code>nullptr</code> for an object with no internal fields (<code>Utils.cpp:222-236</code>).</li>
           <li><strong>② wrapper → JS.</strong> <code>ObjectWrap</code> holds a <code>v8::Persistent&lt;v8::Object&gt;</code> (<code>ObjectWrap.h:79</code>). It is <em>weak</em> unless the object is rooted (<code>ObjectWrap.cpp:96-133</code>). Weak means: V8 may reclaim the JS object, and the handle then becomes empty or calls back.</li>
@@ -253,7 +325,14 @@ void Object::root();  void Object::unroot();  // §3.A.1</code></pre>
           <li><strong>④ the map.</strong> <code>NativePtrToObjectMap</code>, an <code>unordered_multimap&lt;void*, Object*&gt;</code> (<code>MappingUtils.h:39</code>), is the general way to find a twin from a native pointer. <code>setPrivateObject</code> adds an entry for every binding object (<code>Object.cpp:747</code>), including nodes, and the finalizer removes it unless <code>_clearMappingInFinalizer</code> was switched off (<code>Object.cpp:126-129</code>).</li>
         </ul>
         <p>Why a <em>multi</em>map? A lookup is a pair, the pointer and the <code>se::Class</code>. <code>filter(ptr, cls)</code> skips entries of another class, and a debug assertion allows at most one match per class (<code>MappingUtils.h:141-187</code>). The map therefore admits several twins at one address if they have different classes. A likely reason, which the code does not state, is a C++ object and its first member sharing an address.</p>
-      </div>
+      </div><div data-lang="ja">        <ul>
+          <li><strong>① JS → ラッパ。</strong>バインディングクラスは、インスタンステンプレートに <code>SetInternalFieldCount(1)</code> を設定する(<code>v8/Class.cpp:115</code>)。次に <code>setPrivate</code> が、<code>se::Object*</code> を <code>SetAlignedPointerInInternalField</code> で内部フィールド 0 に格納し、ハンドルにクラス ID <code>0x1234</code> のタグを付ける(<code>Utils.cpp:213-220</code>、<code>ObjectWrap.cpp:73-82</code>)。<code>getPrivate</code> はそれを読み戻し、内部フィールドのないオブジェクトには <code>nullptr</code> を返す(<code>Utils.cpp:222-236</code>)。</li>
+          <li><strong>② ラッパ → JS。</strong><code>ObjectWrap</code> は <code>v8::Persistent&lt;v8::Object&gt;</code> を保持する(<code>ObjectWrap.h:79</code>)。オブジェクトが root 化されていない限り、これは<em>弱</em>である(<code>ObjectWrap.cpp:96-133</code>)。弱とは、V8 が JS オブジェクトを回収してよく、そのときハンドルは空になるか、コールバックを呼ぶという意味である。</li>
+          <li><strong>③ ラッパ → ネイティブ。</strong><code>_privateObject</code> は <code>PrivateObjectBase</code>、すなわち小さなポリモーフィックなホルダーで、<code>_privateData</code> がその生ポインタをキャッシュしている(§3.10.3)。</li>
+          <li><strong>⑤ ネイティブ → ラッパ。</strong><code>getScriptObject()</code> メソッドを持つネイティブクラスは、ツインを直接キャッシュする。<code>native_ptr_to_seval</code> は最初にそれを確認する(<code>jsb_conversions.h:389-397</code>)。<code>cc::Node</code> は <code>CCObject</code> を継承しており、これがそのメソッドの組を持つ(<code>core/data/Object.h:223-224</code>)。§3.13.3 のリスナーマクロは、キャッシュが空のときだけマップに戻る(<code>jsb_scene_manual.cpp:41-46</code>)。</li>
+          <li><strong>④ マップ。</strong><code>NativePtrToObjectMap</code>、すなわち <code>unordered_multimap&lt;void*, Object*&gt;</code>(<code>MappingUtils.h:39</code>)は、ネイティブポインタからツインを見つける一般的な方法である。<code>setPrivateObject</code> は、ノードを含むすべてのバインディングオブジェクトについてエントリを追加し(<code>Object.cpp:747</code>)、ファイナライザは、<code>_clearMappingInFinalizer</code> が無効にされていない限り、それを削除する(<code>Object.cpp:126-129</code>)。</li>
+        </ul>
+        <p>なぜ<em>マルチ</em>マップなのか。検索は、ポインタと <code>se::Class</code> の組で行う。<code>filter(ptr, cls)</code> は別のクラスのエントリを飛ばし、デバッグ時の assert はクラスごとに多くて一つの一致しか許さない(<code>MappingUtils.h:141-187</code>)。したがってマップは、クラスが異なれば、一つのアドレスに複数のツインを認める。コードは述べていないが、考えられる理由は、C++ オブジェクトとその最初のメンバがアドレスを共有することである。</p></div>
       <div data-lang="vi">
         <ul>
           <li><strong>① JS → lớp bọc.</strong> Một lớp binding đặt <code>SetInternalFieldCount(1)</code> trên instance template của nó (<code>v8/Class.cpp:115</code>). <code>setPrivate</code> rồi lưu <code>se::Object*</code> vào internal field 0 bằng <code>SetAlignedPointerInInternalField</code> và gắn cho handle class id <code>0x1234</code> (<code>Utils.cpp:213-220</code>, <code>ObjectWrap.cpp:73-82</code>). <code>getPrivate</code> đọc lại nó, và trả về <code>nullptr</code> với đối tượng không có internal field (<code>Utils.cpp:222-236</code>).</li>
@@ -265,15 +344,15 @@ void Object::root();  void Object::unroot();  // §3.A.1</code></pre>
         <p>Vì sao là <em>multi</em>map? Một lần tra là một cặp, con trỏ và <code>se::Class</code>. <code>filter(ptr, cls)</code> bỏ qua mục của lớp khác, và một assertion debug cho phép tối đa một kết quả khớp mỗi lớp (<code>MappingUtils.h:141-187</code>). Map vì thế chứa được nhiều bản sinh đôi tại một địa chỉ nếu chúng khác lớp. Một lý do có thể, mà mã không nói, là một đối tượng C++ và thành viên đầu tiên của nó dùng chung địa chỉ.</p>
       </div>
 
-      <h3 id="v8-private-object"><span class="sec-num">3.10.3</span><span data-lang="en" class="lang-active ja-fallback">Who owns the C++ object?</span><span data-lang="vi">Ai sở hữu đối tượng C++?</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="v8-private-object"><span class="sec-num">3.10.3</span><span data-lang="en" class="lang-active">Who owns the C++ object?</span><span data-lang="ja">C++ オブジェクトは誰が所有するか</span><span data-lang="vi">Ai sở hữu đối tượng C++?</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>Link ③ answers a question that every binding must settle: when the JS object dies, does the C++ object die too? The wrapper offers three answers, as three subclasses of <code>PrivateObjectBase</code> (<code>PrivateObject.h:44-176</code>): a <code>std::shared_ptr</code>, a <code>cc::IntrusivePtr</code> (for classes derived from <code>cc::RefCounted</code>), and a raw pointer that is deleted only if somebody called <code>allowDestroyInGC()</code>. The function that chooses between the first two at compile time is short:</p>
-      </div>
+      </div><div data-lang="ja">        <p>リンク③は、あらゆるバインディングが決着をつけなければならない問いに答える。JS オブジェクトが死んだとき、C++ オブジェクトも死ぬのか。ラッパは三つの答えを提供する。<code>PrivateObjectBase</code> の三つのサブクラス(<code>PrivateObject.h:44-176</code>)としてである。<code>std::shared_ptr</code>、<code>cc::IntrusivePtr</code>(<code>cc::RefCounted</code> を継承するクラス用)、そして誰かが <code>allowDestroyInGC()</code> を呼んだときだけ delete される生ポインタである。最初の二つをコンパイル時に選ぶ関数は短い:</p></div>
       <div data-lang="vi">
         <p>Liên kết ③ trả lời một câu hỏi mà mọi binding phải chốt: khi đối tượng JS chết, đối tượng C++ có chết theo không? Lớp bọc đưa ra ba đáp án, là ba lớp con của <code>PrivateObjectBase</code> (<code>PrivateObject.h:44-176</code>): một <code>std::shared_ptr</code>, một <code>cc::IntrusivePtr</code> (cho lớp dẫn xuất từ <code>cc::RefCounted</code>), và một con trỏ thô chỉ bị xoá nếu có ai gọi <code>allowDestroyInGC()</code>. Hàm chọn giữa hai cái đầu lúc biên dịch rất ngắn:</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>template &lt;typename T&gt;
 inline auto *make_shared_private_object(T *cobj) {
     // ...
@@ -285,7 +364,17 @@ inline auto *make_shared_private_object(T *cobj) {
             std::shared_ptr&lt;T&gt;(cobj));
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>template &lt;typename T&gt;
+inline auto *make_shared_private_object(T *cobj) {
+    // ...
+    if constexpr (std::is_base_of&lt;cc::RefCounted, T&gt;::value) {
+        return ccnew CCIntrusivePtrPrivateObject&lt;T&gt;(
+            cc::IntrusivePtr&lt;T&gt;(cobj));
+    } else {
+        return ccnew SharedPtrPrivateObject&lt;T&gt;(
+            std::shared_ptr&lt;T&gt;(cobj));
+    }
+}</code></pre></div>
         <div data-lang="vi">
 <pre><code>template &lt;typename T&gt;
 inline auto *make_shared_private_object(T *cobj) {
@@ -299,15 +388,19 @@ inline auto *make_shared_private_object(T *cobj) {
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.11: Choosing an owner at compile time (<code>jswrapper/PrivateObject.h:203-215</code>, without the debug check)</span><span data-lang="vi">Listing 3.11: Chọn người sở hữu lúc biên dịch (<code>jswrapper/PrivateObject.h:203-215</code>, bỏ phần kiểm tra debug)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.11: Choosing an owner at compile time (<code>jswrapper/PrivateObject.h:203-215</code>, without the debug check)</span><span data-lang="ja">リスト 3.11:コンパイル時に所有者を選ぶ(<code>jswrapper/PrivateObject.h:203-215</code>、デバッグ検査は省略)</span><span data-lang="vi">Listing 3.11: Chọn người sở hữu lúc biên dịch (<code>jswrapper/PrivateObject.h:203-215</code>, bỏ phần kiểm tra debug)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>The intrusive case has one more duty, when the class has a <code>setScriptObject</code> method (<code>has_setScriptObject</code>, as <code>CCObject</code> does). Its destructor tells the native object that the twin is gone: <code>_ptr->setScriptObject(nullptr)</code> (<code>PrivateObject.h:118-122</code>). Without that line the cached link ⑤ would dangle. With it, the engine can drop and recreate a twin without the native side ever calling into a dead <code>se::Object</code>.</p>
         <div class="callout">
           <p class="callout-title">Advice for game programmers</p>
           <p>If you bind a new native class, make it derive from <code>cc::RefCounted</code> whenever the engine itself holds pointers to instances (a scene object, an asset). Then the JS twin and the engine each own a count, and neither can free the object under the other. A plain <code>shared_ptr</code> holder is right for a value the script alone owns, such as a temporary result.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>侵入型の場合には、もう一つ務めがある。クラスが <code>setScriptObject</code> メソッドを持つとき(<code>has_setScriptObject</code>。<code>CCObject</code> がそうである)、そのデストラクタが、ツインがなくなったことをネイティブオブジェクトに伝える。<code>_ptr->setScriptObject(nullptr)</code> である(<code>PrivateObject.h:118-122</code>)。この行がなければ、キャッシュされたリンク⑤はぶら下がってしまう。この行があれば、エンジンはツインを捨てて作り直すことができ、ネイティブ側が死んだ <code>se::Object</code> を呼ぶことは決してない。</p>
+        <div class="callout">
+          <p class="callout-title">ゲームプログラマへの助言</p>
+          <p>新しいネイティブクラスをバインドするなら、エンジン自身がそのインスタンスへのポインタを保持する場合(シーンオブジェクト、アセット)は常に、<code>cc::RefCounted</code> を継承させること。そうすれば JS のツインとエンジンがそれぞれカウントを所有し、どちらも相手の足元からオブジェクトを解放できない。素の <code>shared_ptr</code> ホルダーが正しいのは、スクリプトだけが所有する値、たとえば一時的な結果である。</p>
+        </div></div>
       <div data-lang="vi">
         <p>Trường hợp intrusive còn một nhiệm vụ nữa, khi lớp có hàm <code>setScriptObject</code> (<code>has_setScriptObject</code>, như <code>CCObject</code>). Destructor của nó báo cho đối tượng native biết bản sinh đôi đã mất: <code>_ptr->setScriptObject(nullptr)</code> (<code>PrivateObject.h:118-122</code>). Thiếu dòng đó, liên kết ⑤ đã lưu sẵn sẽ thành con trỏ treo. Có nó, engine có thể bỏ và tạo lại một bản sinh đôi mà phía native không bao giờ gọi vào một <code>se::Object</code> đã chết.</p>
         <div class="callout">

@@ -1,19 +1,19 @@
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Section 4.5.3 counted the cost of culling by brute force: every question visits every model. A spatial index trades that for a tree walk: test one box that encloses a whole region, and if the region is out of view, skip everything inside it. Cocos ships one such index, an octree, in <code>scene/Octree.h</code> and <code>scene/Octree.cpp</code>. It is off by default (§4.1.1) and a scene turns it on through its octree settings. This appendix reads it from end to end: its shape, how a model finds its node, how empty nodes are pruned, how the query runs, and five places where it behaves differently from what its users would probably expect.</p>
-      </div>
+      </div><div data-lang="ja">        <p>§4.5.3 は、力ずくのカリングのコストを数えた。すべての問いがすべてのモデルを訪れる。空間インデックスは、それを木の歩行と引き換える。領域全体を囲む一つのボックスを検査し、その領域が視界の外なら、その内側のすべてを飛ばす。Cocos はそのような索引を一つ、八分木として <code>scene/Octree.h</code> と <code>scene/Octree.cpp</code> に備えている。既定では無効で(§4.1.1)、シーンが八分木の設定を通して有効にする。この付録はそれを端から端まで読む。その形、モデルがどうやって自分のノードを見つけるか、空のノードがどう枝刈りされるか、クエリがどう走るか、そして、利用者がおそらく期待するのとは異なる振る舞いをする五つの場所である。</p></div>
       <div data-lang="vi">
         <p>Mục 4.5.3 đã đếm chi phí của culling vét cạn: mọi câu hỏi đều ghé mọi model. Một chỉ mục không gian đổi việc đó lấy một lần duyệt cây: thử một hộp bao cả một vùng, và nếu vùng đó nằm ngoài tầm nhìn thì bỏ qua mọi thứ bên trong. Cocos có sẵn một chỉ mục như vậy, một octree, trong <code>scene/Octree.h</code> và <code>scene/Octree.cpp</code>. Nó mặc định tắt (§4.1.1) và một scene bật nó qua phần thiết lập octree. Phụ lục này đọc nó từ đầu tới cuối: hình dạng, cách một model tìm ra nút của nó, cách các nút rỗng bị tỉa, cách truy vấn chạy, và năm chỗ nó hành xử khác với điều mà người dùng có lẽ chờ đợi.</p>
       </div>
 
-      <h2 id="oc-shape"><span class="sec-num">4.A.1</span><span data-lang="en" class="lang-active ja-fallback">Shape and constants</span><span data-lang="vi">Hình dạng và các hằng số</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="oc-shape"><span class="sec-num">4.A.1</span><span data-lang="en" class="lang-active">Shape and constants</span><span data-lang="ja">形と定数</span><span data-lang="vi">Hình dạng và các hằng số</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>An octree node is a box with up to eight children, one per octant, and a list of the models that live at that node. Cocos stores the children as a fixed array of eight raw pointers, created on demand, and the models as a <code>std::vector</code> of raw <code>Model*</code>. Each model, in turn, remembers its node (<code>Model::_octreeNode</code>, <code>Model.h:274</code>), so that it can be moved or removed without a search from the root.</p>
-      </div>
+      </div><div data-lang="ja">        <p>八分木のノードは、最大八つの子(八分空間ごとに一つ)を持つボックスと、そのノードに住むモデルのリストである。Cocos は子を、必要に応じて作られる八つの生ポインタの固定配列として、モデルを生の <code>Model*</code> の <code>std::vector</code> として格納する。各モデルは逆に自分のノードを覚えており(<code>Model::_octreeNode</code>、<code>Model.h:274</code>)、ルートから検索せずに移動や削除ができる。</p></div>
       <div data-lang="vi">
         <p>Một nút octree là một hộp có tối đa tám con, mỗi con cho một phần tám không gian, và một danh sách các model sống tại nút đó. Cocos lưu các con thành một mảng cố định tám con trỏ thô, tạo khi cần, và các model thành một <code>std::vector</code> các <code>Model*</code> thô. Đến lượt mình, mỗi model nhớ nút của nó (<code>Model::_octreeNode</code>, <code>Model.h:274</code>), để có thể được dời hay gỡ bỏ mà không phải tìm từ gốc.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// scene/Octree.h:40-45, 93-96, 158-164, 227-233 (shortened)
 constexpr int OCTREE_CHILDREN_NUM = 8;
 constexpr int DEFAULT_OCTREE_DEPTH = 8;
@@ -47,7 +47,39 @@ class CC_DLL Octree final {
     Vec3 _minPos;
     Vec3 _maxPos;
 };</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// scene/Octree.h:40-45, 93-96, 158-164, 227-233 (短縮)
+constexpr int OCTREE_CHILDREN_NUM = 8;
+constexpr int DEFAULT_OCTREE_DEPTH = 8;
+const Vec3 DEFAULT_WORLD_MIN_POS = {-1024.0F, -1024.0F, -1024.0F};
+const Vec3 DEFAULT_WORLD_MAX_POS = {1024.0F, 1024.0F, 1024.0F};
+const float OCTREE_BOX_EXPAND_SIZE = 10.0F;
+// この値より大きければ並列カリングを使う
+constexpr int USE_MULTI_THRESHOLD = 1024;
+
+struct CC_DLL BBox final {        // 角。中心ではない
+    cc::Vec3 min;
+    cc::Vec3 max;
+    // ...
+};
+
+class CC_DLL OctreeNode final {
+    Octree *_owner{nullptr};
+    OctreeNode *_parent{nullptr};
+    ccstd::array&lt;OctreeNode *, OCTREE_CHILDREN_NUM&gt; _children{};
+    ccstd::vector&lt;Model *&gt; _models;  // ここで止まるモデル
+    BBox _aabb{};
+    uint32_t _depth{0};              // ルート = 0
+    uint32_t _index{0};              // 親の何番目の子か
+};
+
+class CC_DLL Octree final {
+    OctreeNode *_root{nullptr};
+    uint32_t _maxDepth{DEFAULT_OCTREE_DEPTH};
+    uint32_t _totalCount{0};         // 木の中のモデル数
+    bool _enabled{false};
+    Vec3 _minPos;
+    Vec3 _maxPos;
+};</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// scene/Octree.h:40-45, 93-96, 158-164, 227-233 (rút gọn)
 constexpr int OCTREE_CHILDREN_NUM = 8;
@@ -83,11 +115,11 @@ class CC_DLL Octree final {
     Vec3 _maxPos;
 };</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.A.1: The octree’s data, shortened to the members; the trailing comments are mine, except the one on USE_MULTI_THRESHOLD, moved above its line</span><span data-lang="vi">Listing 4.A.1: Dữ liệu của octree, rút gọn còn các thành viên; chú thích cuối dòng là của tôi, trừ chú thích của USE_MULTI_THRESHOLD được chuyển lên trên dòng của nó</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 4.A.1: The octree’s data, shortened to the members; the trailing comments are mine, except the one on USE_MULTI_THRESHOLD, moved above its line</span><span data-lang="ja">リスト 4.A.1:八分木のデータ。メンバだけに短縮。末尾のコメントは私が付けたもので、USE_MULTI_THRESHOLD のものはその行の上に移した</span><span data-lang="vi">Listing 4.A.1: Dữ liệu của octree, rút gọn còn các thành viên; chú thích cuối dòng là của tôi, trừ chú thích của USE_MULTI_THRESHOLD được chuyển lên trên dòng của nó</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>A child’s index is three bits, one per axis: bit 0 says “upper half in x”, bit 1 “upper half in y”, bit 2 “upper half in z”. <code>getChildBox</code> (<code>Octree.cpp:99-123</code>) turns an index into a box by replacing, per axis, either the min or the max with the parent’s centre. Figure 4.A.1 draws the numbering, which matches the ASCII sketch in the source (<code>Octree.cpp:70-84</code>).</p>
-      </div>
+      </div><div data-lang="ja">        <p>子のインデックスは三ビットで、軸ごとに一つである。ビット 0 は「x の上半分」、ビット 1 は「y の上半分」、ビット 2 は「z の上半分」を表す。<code>getChildBox</code>(<code>Octree.cpp:99-123</code>)は、軸ごとに min か max のいずれかを親の中心に置き換えて、インデックスをボックスに変える。図 4.A.1 は、ソース内の ASCII スケッチ(<code>Octree.cpp:70-84</code>)に一致する番号づけを描いている。</p></div>
       <div data-lang="vi">
         <p>Chỉ số của một con là ba bit, mỗi bit cho một trục: bit 0 nghĩa là “nửa trên theo x”, bit 1 “nửa trên theo y”, bit 2 “nửa trên theo z”. <code>getChildBox</code> (<code>Octree.cpp:99-123</code>) biến một chỉ số thành một hộp bằng cách, trên mỗi trục, thay min hoặc max bằng tâm của cha. Hình 4.A.1 vẽ cách đánh số, khớp với hình vẽ ASCII trong mã nguồn (<code>Octree.cpp:70-84</code>).</p>
       </div>
@@ -128,20 +160,21 @@ class CC_DLL Octree final {
           <text class="t-mono t-s" x="56" y="16" text-anchor="middle">y</text>
           <text class="t-mono t-s" x="588" y="184">x</text>
           <text class="t-mono t-s" x="376" y="16" text-anchor="middle">y</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-b" x="160" y="212" text-anchor="middle">z below the centre (bit 2 = 0)</text>
             <text class="t-b" x="480" y="212" text-anchor="middle">z at or above the centre (bit 2 = 1)</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-b" x="160" y="212" text-anchor="middle">z が中心より下 (ビット 2 = 0)</text>
+            <text class="t-b" x="480" y="212" text-anchor="middle">z が中心以上 (ビット 2 = 1)</text></g>
           <g data-lang="vi">
             <text class="t-b" x="160" y="212" text-anchor="middle">z dưới tâm (bit 2 = 0)</text>
             <text class="t-b" x="480" y="212" text-anchor="middle">z bằng hoặc trên tâm (bit 2 = 1)</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.A.1: The eight children of a node, as two layers in z. The small binary number under each index reads z y x.</span><span data-lang="vi">Hình 4.A.1: Tám con của một nút, thành hai lớp theo z. Số nhị phân nhỏ dưới mỗi chỉ số đọc theo thứ tự z y x.</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 4.A.1: The eight children of a node, as two layers in z. The small binary number under each index reads z y x.</span><span data-lang="ja">図 4.A.1:ノードの八つの子を、z に沿った二つの層として。各インデックスの下の小さな二進数は z y x の順に読む。</span><span data-lang="vi">Hình 4.A.1: Tám con của một nút, thành hai lớp theo z. Số nhị phân nhỏ dưới mỗi chỉ số đọc theo thứ tự z y x.</span></figcaption>
       </figure>
 
-      <h2 id="oc-insert"><span class="sec-num">4.A.2</span><span data-lang="en" class="lang-active ja-fallback">Insertion: one octant per level</span><span data-lang="vi">Chèn: mỗi tầng một phần tám</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="oc-insert"><span class="sec-num">4.A.2</span><span data-lang="en" class="lang-active">Insertion: one octant per level</span><span data-lang="ja">挿入:階層ごとに一つの八分空間</span><span data-lang="vi">Chèn: mỗi tầng một phần tám</span></h2>
+      <div data-lang="en" class="lang-active">
         <div class="fn-card">
           <p class="fn-sig">void OctreeNode::insert(Model *model)</p>
           <p class="fn-ctx"><b>File:</b> <code>scene/Octree.cpp:145-176</code><br><b>Thread:</b> main<br><b>Called by:</b> <code>Octree::insert</code> on the root (<code>362-379</code>), which <code>RenderScene::addModel</code>, <code>Octree::update</code> and <code>Octree::resize</code> (<code>358</code>) call; and by itself on one child.</p>
@@ -149,7 +182,13 @@ class CC_DLL Octree final {
             <dt>model</dt><dd>A model with a world box. Its current node, if any, is read from <code>model-&gt;getOctreeNode()</code> so that it can be unlinked from there once the new home is known.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="fn-card">
+          <p class="fn-sig">void OctreeNode::insert(Model *model)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>scene/Octree.cpp:145-176</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> ルートに対する <code>Octree::insert</code>(<code>362-379</code>)。これを <code>RenderScene::addModel</code>、<code>Octree::update</code>、<code>Octree::resize</code>(<code>358</code>)が呼ぶ。そして子の一つに対する自分自身から。</p>
+          <dl>
+            <dt>model</dt><dd>ワールドボックスを持つモデル。現在のノードがあれば <code>model-&gt;getOctreeNode()</code> から読まれ、新しい住処が分かった後にそこから切り離せるようにする。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <div class="fn-card">
           <p class="fn-sig">void OctreeNode::insert(Model *model)</p>
@@ -160,7 +199,7 @@ class CC_DLL Octree final {
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>void OctreeNode::insert(Model *model) {
     bool split = false;
     if (_depth &lt; _owner-&gt;getMaxDepth() - 1) {
@@ -194,7 +233,39 @@ class CC_DLL Octree final {
         }
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>void OctreeNode::insert(Model *model) {
+    bool split = false;
+    if (_depth &lt; _owner-&gt;getMaxDepth() - 1) {
+        BBox modelBox(*model-&gt;getWorldBounds());
+        const cc::Vec3 &amp;modelCenter = modelBox.getCenter();
+        const cc::Vec3 &amp;nodeCenter = _aabb.getCenter();
+
+        uint32_t index = modelCenter.x &lt; nodeCenter.x ? 0 : 1;
+        index += modelCenter.y &lt; nodeCenter.y ? 0 : 2;
+        index += modelCenter.z &lt; nodeCenter.z ? 0 : 4;
+
+        BBox childBox = getChildBox(index);
+        if (childBox.contain(modelBox)) {
+            split = true;
+
+            // insert to child node recursively
+            OctreeNode *child = getOrCreateChild(index);
+            child-&gt;insert(model);
+        }
+    }
+
+    if (!split) {
+        // insert to this node
+        OctreeNode *lastNode = model-&gt;getOctreeNode();
+        if (lastNode != this) {
+            add(model);   // push_back + model-&gt;setOctreeNode(this)
+
+            if (lastNode) {
+                lastNode-&gt;remove(model);
+            }
+        }
+    }
+}</code></pre></div>
         <div data-lang="vi">
 <pre><code>void OctreeNode::insert(Model *model) {
     bool split = false;
@@ -230,9 +301,9 @@ class CC_DLL Octree final {
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.A.2: Finding a model’s node; the comment on add() is mine (scene/Octree.cpp:145-176)</span><span data-lang="vi">Listing 4.A.2: Tìm nút cho một model; chú thích ở add() là của tôi (scene/Octree.cpp:145-176)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 4.A.2: Finding a model’s node; the comment on add() is mine (scene/Octree.cpp:145-176)</span><span data-lang="ja">リスト 4.A.2:モデルのノードを見つける。add() のコメントは私が付けたもの(scene/Octree.cpp:145-176)</span><span data-lang="vi">Listing 4.A.2: Tìm nút cho một model; chú thích ở add() là của tôi (scene/Octree.cpp:145-176)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>At each level only one child is considered: the octant that holds the model’s centre. If that octant contains the whole model, the model goes down; if not, the model stays at this node, however small it is. This is the classic “loose objects stay at the parent” rule. It keeps each model in exactly one node, and it means that a small model lying across a split plane is tested at a high level, by every query that reaches that level.</p>
         <p>Where are the split planes? <code>Octree::initialize</code> builds the root box as <code>BBox{_minPos - expand, _maxPos}</code> with <code>expand</code> = (10, 10, 10) (<code>Octree.cpp:308-317</code>; <code>resize</code> does the same at <code>350</code>). Only the minimum is pushed out. With the default world bounds the root is [−1034, 1024] on each axis, and its centre, the first split, is at −5, not at 0.</p>
         <div class="worked">
@@ -245,7 +316,18 @@ class CC_DLL Octree final {
           </ul>
           <p>With a symmetric root box [−1034, 1034]³ the first split would be at 0 and the crate at the origin, which spans 0, would be the one stuck at the root. The asymmetric box happens to rescue objects around the origin and to trap objects around −5 instead; either way, some small objects on a split plane stay high in the tree. Edge case: a model with no world box is never inserted (<code>Octree.cpp:365-367</code>); the culling code adds such models by a linear scan instead (§4.5.3, <code>NativeSceneCulling.cpp:264-274</code>).</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>各階層では、一つの子だけが検討される。モデルの中心を含む八分空間である。その八分空間がモデル全体を含むなら、モデルは下へ降り、含まなければ、どれほど小さくても、モデルはこのノードに留まる。これは古典的な「ゆるいオブジェクトは親に留まる」規則である。それは各モデルをちょうど一つのノードに保ち、分割平面をまたぐ小さなモデルが、その階層に到達するすべてのクエリによって高い階層で検査されることを意味する。</p>
+        <p>分割平面はどこにあるのか。<code>Octree::initialize</code> は、ルートのボックスを <code>BBox{_minPos - expand, _maxPos}</code>、<code>expand</code> = (10, 10, 10) として作る(<code>Octree.cpp:308-317</code>。<code>resize</code> は <code>350</code> で同じことをする)。押し広げられるのは最小値だけである。既定のワールド境界では、ルートは各軸で [−1034, 1024] になり、その中心、つまり最初の分割は 0 ではなく −5 にある。</p>
+        <div class="worked">
+          <p class="worked-title">実例:既定の設定での三つのモデル</p>
+          <p>ルートのボックスは [−1034, 1024]³、最大深度は 8 なので、深度 d のノードがモデルを下へ渡せるのは d &lt; 8 − 1 = 7 の間だけである。最も深いノードは深度 7 である。</p>
+          <ul>
+            <li><strong>原点にある、半径 0.5 の木箱</strong>。深度 0:中心 −5、モデルの中心 0 はすべての軸で ≥ −5、インデックス 7、子のボックス [−5, 1024]³ は [−0.5, 0.5]³ を含む:下へ降りる。深度 1〜6:中心は 509.5、252.25、123.625、59.3125、27.15625、11.078125 である。毎回、モデルは中心の下(インデックス 0)にあり、子 [−5, 中心] はまだそれを含む。深度 7 で、深度の検査が降下を止める。住処:ボックス <strong>[−5, 11.078125]³</strong>、一辺 16.08 の深度 7 のノード。</li>
+            <li><strong>(−5.2, 0, 0) にある、半径 1 の樽</strong>。深度 0:x = −5.2 &lt; −5 でインデックス 6(y と z は上)、子の x の範囲は [−1034, −5]。樽は x が −6.2 から −4.2 までに広がり、−5 をまたぐので、子はそれを含まない。住処:<strong>ルート</strong>。ルートで棄却されないすべてのクエリが、この樽を検査する。</li>
+            <li><strong>(0.3, 0.3, 0.3) にある同じ木箱</strong>は、最初のものと同じ経路をたどり、同じ深度 7 のノードで終わる。</li>
+          </ul>
+          <p>対称なルートボックス [−1034, 1034]³ なら、最初の分割は 0 にあり、0 をまたぐ原点の木箱がルートに引っかかるものになる。非対称なボックスは、たまたま原点付近のオブジェクトを救い、代わりに −5 付近のオブジェクトを捕らえる。どちらにせよ、分割平面上の小さなオブジェクトのいくつかは、木の高いところに留まる。境界ケース:ワールドボックスのないモデルは決して挿入されない(<code>Octree.cpp:365-367</code>)。カリングのコードは、そのようなモデルを代わりに線形走査で追加する(§4.5.3、<code>NativeSceneCulling.cpp:264-274</code>)。</p>
+        </div></div>
       <div data-lang="vi">
         <p>Ở mỗi tầng chỉ một con được xét: phần tám chứa tâm của model. Nếu phần tám ấy chứa trọn model, model đi xuống; nếu không, model ở lại nút này, dù nó nhỏ đến đâu. Đây là quy tắc kinh điển “vật lỏng lẻo ở lại nút cha”. Nó giữ mỗi model ở đúng một nút, và nó có nghĩa là một model nhỏ nằm vắt qua một mặt chia sẽ bị thử ở một tầng cao, bởi mọi truy vấn chạm tới tầng đó.</p>
         <p>Các mặt chia nằm ở đâu? <code>Octree::initialize</code> dựng hộp gốc là <code>BBox{_minPos - expand, _maxPos}</code> với <code>expand</code> = (10, 10, 10) (<code>Octree.cpp:308-317</code>; <code>resize</code> làm y hệt ở <code>350</code>). Chỉ có điểm min bị đẩy ra. Với giới hạn thế giới mặc định, hộp gốc là [−1034, 1024] trên mỗi trục, và tâm của nó, mặt chia đầu tiên, nằm ở −5 chứ không phải 0.</p>
@@ -272,7 +354,7 @@ class CC_DLL Octree final {
           <text class="t-mono t-s" x="338" y="236" text-anchor="middle">x = −5</text>
           <text class="t-mono t-s" x="368" y="240" text-anchor="middle">0</text>
           <path class="ln" d="M368,222 V226"/>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-s" x="556" y="60">child 7 (upper x, y)</text>
             <text class="t-s" x="556" y="76">contains the crate:</text>
             <text class="t-s" x="556" y="92">it goes down</text>
@@ -281,7 +363,14 @@ class CC_DLL Octree final {
             <text class="t-s" x="20" y="162">at the root</text>
             <text class="t-muted t-s" x="20" y="40">root box, slice z = 0</text>
             <text class="t-muted t-s" x="20" y="56">(not to scale)</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-s" x="556" y="60">子 7 (x, y が上)</text>
+            <text class="t-s" x="556" y="76">は木箱を含む:</text>
+            <text class="t-s" x="556" y="92">下へ降りる</text>
+            <text class="t-s" x="20" y="130">樽は x = −5 を</text>
+            <text class="t-s" x="20" y="146">またぐ: ルートに</text>
+            <text class="t-s" x="20" y="162">留まる</text>
+            <text class="t-muted t-s" x="20" y="40">ルートのボックス, 断面 z = 0</text>
+            <text class="t-muted t-s" x="20" y="56">(縮尺は不正確)</text></g>
           <g data-lang="vi">
             <text class="t-s" x="556" y="60">con 7 (x, y nửa trên)</text>
             <text class="t-s" x="556" y="76">chứa cái thùng:</text>
@@ -293,11 +382,11 @@ class CC_DLL Octree final {
             <text class="t-muted t-s" x="20" y="56">(không theo tỉ lệ)</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.A.2: The first split of the default root box is at −5 on each axis. The crate at the origin (small blue square) fits in child 7 and keeps descending; the barrel at x = −5.2 (red) straddles the split and stays at the root.</span><span data-lang="vi">Hình 4.A.2: Mặt chia đầu tiên của hộp gốc mặc định nằm ở −5 trên mỗi trục. Cái thùng ở gốc toạ độ (ô vuông xanh nhỏ) vừa trong con 7 và tiếp tục đi xuống; thùng gỗ ở x = −5,2 (đỏ) vắt qua mặt chia và ở lại nút gốc.</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 4.A.2: The first split of the default root box is at −5 on each axis. The crate at the origin (small blue square) fits in child 7 and keeps descending; the barrel at x = −5.2 (red) straddles the split and stays at the root.</span><span data-lang="ja">図 4.A.2:既定のルートボックスの最初の分割は、各軸で −5 にある。原点の木箱(小さな青い四角)は子 7 に収まり、降り続ける。x = −5.2 の樽(赤)は分割をまたぎ、ルートに留まる。</span><span data-lang="vi">Hình 4.A.2: Mặt chia đầu tiên của hộp gốc mặc định nằm ở −5 trên mỗi trục. Cái thùng ở gốc toạ độ (ô vuông xanh nhỏ) vừa trong con 7 và tiếp tục đi xuống; thùng gỗ ở x = −5,2 (đỏ) vắt qua mặt chia và ở lại nút gốc.</span></figcaption>
       </figure>
 
-      <h2 id="oc-remove"><span class="sec-num">4.A.3</span><span data-lang="en" class="lang-active ja-fallback">Removal and pruning</span><span data-lang="vi">Gỡ bỏ và tỉa cành</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="oc-remove"><span class="sec-num">4.A.3</span><span data-lang="en" class="lang-active">Removal and pruning</span><span data-lang="ja">削除と枝刈り</span><span data-lang="vi">Gỡ bỏ và tỉa cành</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>A node that loses its last model and has no children deletes itself, and the parent then checks itself the same way, so empty branches disappear from the bottom up. This keeps the query from walking into empty boxes, at the price of re-creating nodes when a model moves back.</p>
         <div class="fn-card">
           <p class="fn-sig">void OctreeNode::remove(Model *model) · void OctreeNode::onRemoved()</p>
@@ -306,7 +395,14 @@ class CC_DLL Octree final {
             <dt>model</dt><dd>The model to unlink. It is searched linearly in <code>_models</code>; if it is not there, nothing is erased but the pruning check still runs.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>最後のモデルを失い、子を持たないノードは自分自身を削除し、親が同じ方法で自分を確認するので、空の枝は下から上へ消えていく。これはクエリが空のボックスに入るのを防ぐが、代償として、モデルが戻ってきたときにノードを作り直すことになる。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void OctreeNode::remove(Model *model) · void OctreeNode::onRemoved()</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>scene/Octree.cpp:183-210</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> モデルがシーンを離れるときの <code>Octree::remove</code>(<code>381-389</code>)と、モデルが新しいノードへ移るときの <code>OctreeNode::insert</code>。</p>
+          <dl>
+            <dt>model</dt><dd>切り離すモデル。<code>_models</code> の中を線形に検索する。そこになければ何も erase されないが、枝刈りの検査は走る。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Một nút mất model cuối cùng và không có con sẽ tự xoá, rồi nút cha tự kiểm tra theo cùng cách, nên các nhánh rỗng biến mất từ dưới lên. Điều này giữ cho truy vấn không đi vào những hộp rỗng, với cái giá là phải tạo lại nút khi một model dời về chỗ cũ.</p>
         <div class="fn-card">
@@ -318,7 +414,7 @@ class CC_DLL Octree final {
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>void OctreeNode::remove(Model *model) {
     auto iter = std::find(_models.begin(), _models.end(), model);
     if (iter != _models.end()) {
@@ -347,7 +443,34 @@ void OctreeNode::onRemoved() {
         parent-&gt;onRemoved();
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>void OctreeNode::remove(Model *model) {
+    auto iter = std::find(_models.begin(), _models.end(), model);
+    if (iter != _models.end()) {
+        _models.erase(iter);
+    }
+
+    onRemoved();
+}
+
+void OctreeNode::onRemoved() {
+    // delete empty node
+    if (!_models.empty()) {
+        return;
+    }
+
+    for (auto *child : _children) {
+        if (child) {
+            return;
+        }
+    }
+
+    // delete recursively
+    OctreeNode *parent = _parent;
+    if (parent) {
+        parent-&gt;deleteChild(_index);   // ~OctreeNode が走る
+        parent-&gt;onRemoved();
+    }
+}</code></pre></div>
         <div data-lang="vi">
 <pre><code>void OctreeNode::remove(Model *model) {
     auto iter = std::find(_models.begin(), _models.end(), model);
@@ -378,19 +501,20 @@ void OctreeNode::onRemoved() {
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.A.3: Unlinking a model and pruning upwards; the comment on deleteChild is mine (scene/Octree.cpp:183-210)</span><span data-lang="vi">Listing 4.A.3: Gỡ một model và tỉa cành ngược lên; chú thích ở deleteChild là của tôi (scene/Octree.cpp:183-210)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 4.A.3: Unlinking a model and pruning upwards; the comment on deleteChild is mine (scene/Octree.cpp:183-210)</span><span data-lang="ja">リスト 4.A.3:モデルを切り離し、上へ向かって枝刈りする。deleteChild のコメントは私が付けたもの(scene/Octree.cpp:183-210)</span><span data-lang="vi">Listing 4.A.3: Gỡ một model và tỉa cành ngược lên; chú thích ở deleteChild là của tôi (scene/Octree.cpp:183-210)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Note the delicate line: <code>parent-&gt;deleteChild(_index)</code> destroys the very object whose member function is running. The code survives because it copied <code>_parent</code> into a local first and touches no member afterwards. It is a legal but fragile pattern; any line added after <code>deleteChild</code> that reads a member would read freed memory.</p>
         <p>The other ordering question is in <code>insert</code>: the model is added to its new node <em>before</em> it is removed from the old one. Could pruning the old node delete the new one? No. The new node now holds the model, so it is not empty, and every ancestor of the new node has at least one child on the path down to it, so the upward pruning stops before reaching any of them.</p>
-      </div>
+      </div><div data-lang="ja">        <p>繊細な行に注目しよう。<code>parent-&gt;deleteChild(_index)</code> は、そのメンバ関数が走っているオブジェクト自身を破棄する。このコードが無事なのは、先に <code>_parent</code> をローカルにコピーしており、その後はメンバに触れないからである。これは合法だが脆いパターンで、<code>deleteChild</code> の後に追加された、メンバを読む行は、解放済みメモリを読むことになる。</p>
+        <p>もう一つの順序の問題は <code>insert</code> にある。モデルは、古いノードから削除される<em>前に</em>、新しいノードへ追加される。古いノードの枝刈りが新しいノードを削除することはないのか。ない。新しいノードはいまモデルを保持しているので空ではなく、新しいノードのすべての祖先は、そこへ降りる経路上に少なくとも一つの子を持つので、上向きの枝刈りは、それらのどれにも到達する前に止まる。</p></div>
       <div data-lang="vi">
         <p>Hãy để ý dòng tinh tế: <code>parent-&gt;deleteChild(_index)</code> huỷ chính đối tượng có hàm thành viên đang chạy. Mã sống sót vì nó đã chép <code>_parent</code> ra một biến cục bộ trước và không chạm vào thành viên nào sau đó. Đây là một mẫu hợp lệ nhưng mong manh; bất kỳ dòng nào thêm vào sau <code>deleteChild</code> mà đọc một thành viên sẽ đọc vùng nhớ đã giải phóng.</p>
         <p>Câu hỏi thứ tự còn lại nằm trong <code>insert</code>: model được thêm vào nút mới <em>trước khi</em> bị gỡ khỏi nút cũ. Việc tỉa nút cũ có thể xoá nút mới không? Không. Nút mới giờ đang giữ model, nên nó không rỗng, và mọi tổ tiên của nút mới đều có ít nhất một con trên đường đi xuống tới nó, nên việc tỉa ngược lên dừng lại trước khi chạm tới bất kỳ tổ tiên nào trong số đó.</p>
       </div>
 
-      <h2 id="oc-query"><span class="sec-num">4.A.4</span><span data-lang="en" class="lang-active ja-fallback">The query, sequential and parallel</span><span data-lang="vi">Truy vấn, tuần tự và song song</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="oc-query"><span class="sec-num">4.A.4</span><span data-lang="en" class="lang-active">The query, sequential and parallel</span><span data-lang="ja">クエリ:逐次と並列</span><span data-lang="vi">Truy vấn, tuần tự và song song</span></h2>
+      <div data-lang="en" class="lang-active">
         <div class="fn-card">
           <p class="fn-sig">void Octree::queryVisibility(const Camera *camera, const geometry::Frustum &amp;frustum, bool isShadow, ccstd::vector&lt;const Model *&gt; &amp;results) const</p>
           <p class="fn-ctx"><b>File:</b> <code>scene/Octree.cpp:396-402</code>, workers at <code>224-295</code><br><b>Thread:</b> main, plus up to eight extra threads in the parallel case<br><b>Called by:</b> <code>octreeCulling</code> (<code>NativeSceneCulling.cpp:276</code>) and the legacy <code>SceneCulling.cpp:232</code>, once per culling question.</p>
@@ -401,7 +525,16 @@ void OctreeNode::onRemoved() {
             <dt>results</dt><dd>Output, appended to.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="fn-card">
+          <p class="fn-sig">void Octree::queryVisibility(const Camera *camera, const geometry::Frustum &amp;frustum, bool isShadow, ccstd::vector&lt;const Model *&gt; &amp;results) const</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>scene/Octree.cpp:396-402</code>、ワーカーは <code>224-295</code><br><b>スレッド:</b> メイン。並列の場合はさらに最大八つの追加スレッド<br><b>呼び出し元:</b> <code>octreeCulling</code>(<code>NativeSceneCulling.cpp:276</code>)とレガシーの <code>SceneCulling.cpp:232</code>。カリングの問いごとに一度。</p>
+          <dl>
+            <dt>camera</dt><dd>その可視性マスクだけが読まれる。</dd>
+            <dt>frustum</dt><dd>§4.5.3 と同じ、カメラまたはライトの視錐台。</dd>
+            <dt>isShadow</dt><dd><code>true</code>:影を落とすモデルだけを残す。</dd>
+            <dt>results</dt><dd>出力。追記される。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <div class="fn-card">
           <p class="fn-sig">void Octree::queryVisibility(const Camera *camera, const geometry::Frustum &amp;frustum, bool isShadow, ccstd::vector&lt;const Model *&gt; &amp;results) const</p>
@@ -415,7 +548,7 @@ void OctreeNode::onRemoved() {
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>void OctreeNode::queryVisibilitySequentially(/* same params */) const {
     geometry::AABB box;
     geometry::AABB::fromPoints(_aabb.min, _aabb.max, &amp;box);
@@ -470,7 +603,60 @@ void Octree::queryVisibility(/* see the card */) const {
                                            results);
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>void OctreeNode::queryVisibilitySequentially(/* same params */) const {
+    geometry::AABB box;
+    geometry::AABB::fromPoints(_aabb.min, _aabb.max, &amp;box);
+    if (!box.aabbFrustum(frustum)) {
+        return;
+    }
+
+    doQueryVisibility(camera, frustum, isShadow, results);
+
+    // query recursively.
+    for (auto *child : _children) {
+        if (child) {
+            child-&gt;queryVisibilitySequentially(camera, frustum,
+                                               isShadow, results);
+        }
+    }
+}
+
+void OctreeNode::queryVisibilityParallelly(/* same params */) const {
+    // ... (同じルートのボックス検査)
+    ccstd::array&lt;std::future&lt;ccstd::vector&lt;const Model *&gt;&gt;,
+                 OCTREE_CHILDREN_NUM&gt; futures{};
+    for (auto i = 0; i &lt; OCTREE_CHILDREN_NUM; i++) {
+        if (_children[i]) {
+            futures[i] = std::async(std::launch::async,
+                                    [=, &amp;frustum] {
+                ccstd::vector&lt;const Model *&gt; models;
+                _children[i]-&gt;queryVisibilitySequentially(
+                    camera, frustum, isShadow, models);
+                return models;
+            });
+        }
+    }
+
+    doQueryVisibility(camera, frustum, isShadow, results);
+
+    for (auto i = 0; i &lt; OCTREE_CHILDREN_NUM; i++) {
+        if (_children[i]) {
+            auto models = futures[i].get();
+            results.insert(results.end(), models.begin(),
+                           models.end());
+        }
+    }
+}
+
+void Octree::queryVisibility(/* see the card */) const {
+    if (_totalCount &gt; USE_MULTI_THRESHOLD) {
+        _root-&gt;queryVisibilityParallelly(camera, frustum, isShadow,
+                                         results);
+    } else {
+        _root-&gt;queryVisibilitySequentially(camera, frustum, isShadow,
+                                           results);
+    }
+}</code></pre></div>
         <div data-lang="vi">
 <pre><code>void OctreeNode::queryVisibilitySequentially(/* cùng tham số */) const {
     geometry::AABB box;
@@ -527,12 +713,13 @@ void Octree::queryVisibility(/* xem thẻ hàm */) const {
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.A.4: The octree query (scene/Octree.cpp:252-295, 396-402)</span><span data-lang="vi">Listing 4.A.4: Truy vấn của octree (scene/Octree.cpp:252-295, 396-402)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 4.A.4: The octree query (scene/Octree.cpp:252-295, 396-402)</span><span data-lang="ja">リスト 4.A.4:八分木のクエリ(scene/Octree.cpp:252-295, 396-402)</span><span data-lang="vi">Listing 4.A.4: Truy vấn của octree (scene/Octree.cpp:252-295, 396-402)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>The sequential walk is the textbook one: test the node’s box, test the models stored at the node one by one (<code>doQueryVisibility</code>, <code>224-250</code>, with the same layer test and the same fast <code>aabbFrustum</code> as §4.5.3, but without the brute-force path’s planar-shadow transform of the bounds, <code>NativeSceneCulling.cpp:243-246</code>, and without its skip of models that have no node, <code>304</code>), then recurse into the children that exist. Reflection-probe passes do not use the octree at all (<code>339</code>). Two refinements are absent. When a node’s box is <em>entirely</em> inside the frustum, every model below it is visible as far as the frustum is concerned, but the walk keeps testing each one; <code>aabbFrustumCompletelyInside</code> exists in <code>Intersect.cpp</code> and is used only by the legacy shadow code (<code>SceneCulling.cpp:162</code>). And a node’s box is rebuilt from min/max into a centre/extents <code>AABB</code> on the stack at every visit, which is the conversion cost of the two representations of §4.4.1.</p>
         <p>The parallel walk starts when the tree holds more than 1,024 models. It splits only at the root: each existing child becomes one <code>std::async(std::launch::async, …)</code> task that walks its subtree sequentially into its own vector, while the calling thread handles the root’s own models; then the caller collects the eight vectors in child order. Because each task writes only its own vector and every task only reads models, nodes and the frustum, there is no data race, and the result order is the same as the sequential walk’s.</p>
-      </div>
+      </div><div data-lang="ja">        <p>逐次の歩行は教科書どおりである。ノードのボックスを検査し、ノードに格納されたモデルを一つずつ検査し(<code>doQueryVisibility</code>、<code>224-250</code>。§4.5.3 と同じレイヤーの検査と同じ速い <code>aabbFrustum</code> だが、力ずくの経路が行う平面シャドウの境界の変換(<code>NativeSceneCulling.cpp:243-246</code>)と、ノードを持たないモデルの除外(<code>304</code>)はない)、それから存在する子へ再帰する。リフレクションプローブのパスは八分木をまったく使わない(<code>339</code>)。二つの改良が欠けている。ノードのボックスが視錐台の<em>完全に</em>内側にあるとき、その下のすべてのモデルは、視錐台に関する限り可視だが、歩行はそれぞれを検査し続ける。<code>aabbFrustumCompletelyInside</code> は <code>Intersect.cpp</code> にあり、レガシーのシャドウコードだけが使う(<code>SceneCulling.cpp:162</code>)。そしてノードのボックスは、訪れるたびに min/max から中心/半径の <code>AABB</code> へとスタック上で作り直され、これが §4.4.1 の二つの表現の変換コストである。</p>
+        <p>並列の歩行は、木が 1,024 個を超えるモデルを保持するときに始まる。分割はルートでのみ行われる。存在する各子が一つの <code>std::async(std::launch::async, …)</code> タスクになり、自分の部分木を逐次に歩いて自前のベクタに入れ、その間に呼び出しスレッドがルート自身のモデルを処理する。その後、呼び出し側が八つのベクタを子の順に集める。各タスクが書くのは自分のベクタだけで、すべてのタスクがモデル、ノード、視錐台を読むだけなので、データ競合はなく、結果の順序は逐次の歩行と同じである。</p></div>
       <div data-lang="vi">
         <p>Phép duyệt tuần tự là phép duyệt sách giáo khoa: thử hộp của nút, thử từng model lưu ở nút (<code>doQueryVisibility</code>, <code>224-250</code>, với cùng phép thử layer và cùng <code>aabbFrustum</code> nhanh như §4.5.3, nhưng không có phép biến đổi hộp cho bóng phẳng của đường vét cạn, <code>NativeSceneCulling.cpp:243-246</code>, và không bỏ qua các model không có node như nó, <code>304</code>), rồi đệ quy vào những con đang tồn tại. Các pass reflection probe hoàn toàn không dùng octree (<code>339</code>). Có hai cải tiến vắng mặt. Khi hộp của một nút nằm <em>trọn</em> trong frustum, mọi model bên dưới đều nhìn thấy được xét theo frustum, nhưng phép duyệt vẫn thử từng cái; <code>aabbFrustumCompletelyInside</code> có trong <code>Intersect.cpp</code> và chỉ được mã bóng kiểu cũ dùng (<code>SceneCulling.cpp:162</code>). Và hộp của một nút được dựng lại từ min/max thành một <code>AABB</code> tâm/nửa kích thước trên stack ở mỗi lần ghé, đó là chi phí chuyển đổi giữa hai cách biểu diễn ở §4.4.1.</p>
         <p>Phép duyệt song song bắt đầu khi cây chứa hơn 1.024 model. Nó chỉ tách ở gốc: mỗi con đang tồn tại trở thành một tác vụ <code>std::async(std::launch::async, …)</code> duyệt tuần tự cây con của nó vào vector riêng, trong khi luồng gọi xử lý các model của chính nút gốc; rồi luồng gọi thu tám vector theo thứ tự con. Vì mỗi tác vụ chỉ ghi vector của nó và mọi tác vụ chỉ đọc model, nút và frustum, không có data race, và thứ tự kết quả giống hệt phép duyệt tuần tự.</p>
@@ -565,12 +752,15 @@ void Octree::queryVisibility(/* xem thẻ hàm */) const {
           <text class="t-mono t-s" x="475" y="134" text-anchor="middle">5</text>
           <text class="t-mono t-s" x="559" y="134" text-anchor="middle">6</text>
           <text class="t-mono t-s" x="636" y="134" text-anchor="middle">7</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-b" x="340" y="45" text-anchor="middle">root: calling thread</text>
             <text class="t-s" x="340" y="176" text-anchor="middle">green: one std::async task per existing child, each walks its subtree</text>
             <text class="t-s" x="340" y="194" text-anchor="middle">dashed: no child there, no task</text>
             <text class="t-muted t-s" x="340" y="212" text-anchor="middle">then future::get() in order 0…7, appending each vector</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-b" x="340" y="45" text-anchor="middle">ルート: 呼び出しスレッド</text>
+            <text class="t-s" x="340" y="176" text-anchor="middle">緑: 存在する子ごとに一つの std::async タスク, それぞれが部分木を歩く</text>
+            <text class="t-s" x="340" y="194" text-anchor="middle">破線: 子がないのでタスクもない</text>
+            <text class="t-muted t-s" x="340" y="212" text-anchor="middle">その後 future::get() を 0…7 の順に, 各ベクタを追記</text></g>
           <g data-lang="vi">
             <text class="t-b" x="340" y="45" text-anchor="middle">gốc: luồng gọi</text>
             <text class="t-s" x="340" y="176" text-anchor="middle">xanh lá: mỗi con đang có một tác vụ std::async, duyệt cây con của nó</text>
@@ -578,15 +768,19 @@ void Octree::queryVisibility(/* xem thẻ hàm */) const {
             <text class="t-muted t-s" x="340" y="212" text-anchor="middle">rồi future::get() theo thứ tự 0…7, nối từng vector</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.A.3: The parallel query splits only at the root. Six children exist here, so one query starts six tasks.</span><span data-lang="vi">Hình 4.A.3: Truy vấn song song chỉ tách ở gốc. Ở đây có sáu con, nên một truy vấn khởi động sáu tác vụ.</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 4.A.3: The parallel query splits only at the root. Six children exist here, so one query starts six tasks.</span><span data-lang="ja">図 4.A.3:並列クエリは、ルートでのみ分割する。ここでは六つの子が存在するので、一つのクエリが六つのタスクを開始する。</span><span data-lang="vi">Hình 4.A.3: Truy vấn song song chỉ tách ở gốc. Ở đây có sáu con, nên một truy vấn khởi động sáu tác vụ.</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: tasks per frame</p>
           <p>A scene with 3,000 models in the tree (more than 1,024) and the five culling questions of §4.5.3 (a camera and four cascades). If all eight children of the root exist, each question starts 8 tasks, so a frame starts <strong>5 × 8 = 40</strong> <code>std::async</code> tasks and waits on 40 futures. The standard specifies that <code>std::launch::async</code> runs the task as if on a new <code>std::thread</code>; whether a thread is actually created and destroyed every time is up to the standard library. None of these tasks uses the engine’s own job system or thread pools (Chapter 1, appendix 1.C). With 1,024 models or fewer the same query runs on one thread with no tasks at all.</p>
           <p>Also note the balance: the split is by octant, not by work. If 2,900 of the 3,000 models sit in child 7 (a town near the origin of a large empty world), one task does almost everything and the other seven finish at once.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:フレームあたりのタスク</p>
+          <p>木に 3,000 個のモデル(1,024 より多い)があり、§4.5.3 の五つのカリングの問い(カメラとカスケード四つ)がある場合を考える。ルートの八つの子すべてが存在するなら、各問いは 8 個のタスクを開始するので、フレームは <strong>5 × 8 = 40</strong> 個の <code>std::async</code> タスクを開始し、40 個の future を待つ。標準は、<code>std::launch::async</code> がタスクを新しい <code>std::thread</code> 上であるかのように実行すると規定しているが、毎回スレッドが実際に作られて破棄されるかどうかは、標準ライブラリ次第である。これらのタスクのどれも、エンジン自身のジョブシステムやスレッドプールを使わない(第 1 章、付録 1.C)。モデルが 1,024 個以下なら、同じクエリはタスクなしで一つのスレッドで走る。</p>
+          <p>バランスにも注意しよう。分割は仕事ではなく八分空間で行われる。3,000 個のモデルのうち 2,900 個が子 7 にあるなら(広大な空のワールドの原点付近にある町)、一つのタスクがほとんどすべてを行い、ほかの七つはすぐに終わる。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: số tác vụ mỗi khung</p>
@@ -595,14 +789,14 @@ void Octree::queryVisibility(/* xem thẻ hàm */) const {
         </div>
       </div>
 
-      <h2 id="oc-cracks"><span class="sec-num">4.A.5</span><span data-lang="en" class="lang-active ja-fallback">Five cracks</span><span data-lang="vi">Năm vết nứt</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="oc-cracks"><span class="sec-num">4.A.5</span><span data-lang="en" class="lang-active">Five cracks</span><span data-lang="ja">五つの亀裂</span><span data-lang="vi">Năm vết nứt</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>First, how a model enters the tree in the normal case, because two of the cracks depend on it. On native, <code>Scene._activate</code> activates the nodes first and the scene globals afterwards (<code>cocos/scene-graph/scene.jsb.ts:125-138</code>), and it is the globals that switch the octree on (<code>OctreeInfo::activate</code> → <code>Octree::initialize</code> → <code>setEnabled</code>, <code>Octree.cpp:65-68</code>, <code>308-317</code>) and the render scene’s <code>activate</code> that fetches the octree pointer (<code>RenderScene.cpp:118-121</code>). So a model attached while the nodes are being activated finds no enabled octree in <code>RenderScene::addModel</code> and is not inserted. It enters the tree at the next <code>RenderScene::update</code>: <code>Model::_worldBoundsDirty</code> starts as <code>true</code> (<code>Model.h:293</code>) and is set again when the bounding shape is created (<code>Model.cpp:284</code>) and whenever the node’s transform has changed (<code>124-129</code>), so <code>update</code> calls <code>updateOctree</code> (<code>RenderScene.cpp:185</code>), which calls <code>Octree::update</code>, which is <code>insert</code> (<code>Octree.cpp:392-394</code>). The normal path works because that dirty flag is set before the first update.</p>
-      </div>
+      </div><div data-lang="ja">        <p>まず、通常の場合にモデルが木に入る方法である。二つの亀裂がそれに依存するからだ。ネイティブでは、<code>Scene._activate</code> がノードを先にアクティブにし、シーングローバルをあとでアクティブにする(<code>cocos/scene-graph/scene.jsb.ts:125-138</code>)。八分木を有効にするのはそのグローバルであり(<code>OctreeInfo::activate</code> → <code>Octree::initialize</code> → <code>setEnabled</code>、<code>Octree.cpp:65-68</code>、<code>308-317</code>)、八分木のポインタを取得するのはレンダーシーンの <code>activate</code> である(<code>RenderScene.cpp:118-121</code>)。したがって、ノードのアクティブ化の間にアタッチされるモデルは、<code>RenderScene::addModel</code> で有効な八分木を見つけられず、挿入されない。それは次の <code>RenderScene::update</code> で木に入る。<code>Model::_worldBoundsDirty</code> は <code>true</code> から始まり(<code>Model.h:293</code>)、バウンディングシェイプが作られるとき(<code>Model.cpp:284</code>)と、ノードのトランスフォームが変わるたびに(<code>124-129</code>)再び設定されるので、<code>update</code> は <code>updateOctree</code>(<code>RenderScene.cpp:185</code>)を呼び、それが <code>Octree::update</code> を呼び、これは <code>insert</code> である(<code>Octree.cpp:392-394</code>)。通常の経路が動くのは、そのダーティフラグが最初の更新の前に設定されるからである。</p></div>
       <div data-lang="vi">
         <p>Trước hết, cách một model vào cây trong trường hợp bình thường, vì hai trong số các vết nứt phụ thuộc vào nó. Trên native, <code>Scene._activate</code> kích hoạt các node trước và các thiết lập toàn cục của scene sau (<code>cocos/scene-graph/scene.jsb.ts:125-138</code>), và chính các thiết lập toàn cục bật octree lên (<code>OctreeInfo::activate</code> → <code>Octree::initialize</code> → <code>setEnabled</code>, <code>Octree.cpp:65-68</code>, <code>308-317</code>), còn <code>activate</code> của render scene thì lấy con trỏ octree (<code>RenderScene.cpp:118-121</code>). Vì vậy một model được gắn vào trong lúc các node đang được kích hoạt sẽ không thấy octree nào đang bật trong <code>RenderScene::addModel</code> và không được chèn. Nó vào cây ở lần <code>RenderScene::update</code> kế tiếp: <code>Model::_worldBoundsDirty</code> bắt đầu bằng <code>true</code> (<code>Model.h:293</code>) và còn được đặt lại khi hình bao được tạo (<code>Model.cpp:284</code>) và mỗi khi transform của node đổi (<code>124-129</code>), nên <code>update</code> gọi <code>updateOctree</code> (<code>RenderScene.cpp:185</code>), hàm này gọi <code>Octree::update</code>, chính là <code>insert</code> (<code>Octree.cpp:392-394</code>). Đường đi bình thường hoạt động được vì cờ dirty ấy đã bật trước lần update đầu tiên.</p>
       </div>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="callout">
           <p class="callout-title">Crack 1: switching the octree on at run time hides static models</p>
           <p><code>Model::updateOctree</code> clears <code>_worldBoundsDirty</code> <em>before</em> asking the scene to update the octree, and <code>RenderScene::updateOctree</code> does nothing while the octree is disabled (<code>Model.cpp:251-256</code>, <code>RenderScene.cpp:393-397</code>). So in a scene that runs with the octree off, every model’s flag is cleared on the first frame without an insert. If a script later sets <code>scene.globals.octree.enabled = true</code>, <code>Octree::setEnabled</code> only flips the flag (<code>Octree.cpp:319-324</code>). Moving models re-enter the tree when their bounds next change; static models stay out until something re-adds them (toggling the renderer re-runs <code>addModel</code>, <code>RenderScene.cpp:346-347</code>) or changes their bounds. And <code>octreeCulling</code> only adds models <em>without</em> world bounds by scanning (<code>NativeSceneCulling.cpp:264-274</code>), so the static models vanish from the screen.</p>
@@ -623,7 +817,26 @@ void Octree::queryVisibility(/* xem thẻ hàm */) const {
           <p class="callout-title">Crack 5: one setter forgets the guard</p>
           <p><code>initialize</code> and <code>resize</code> both clamp the depth with <code>std::max(depth, 1U)</code> (<code>Octree.cpp:312</code>, <code>354</code>), because <code>insert</code> computes <code>getMaxDepth() - 1</code> on an unsigned value. <code>setMaxDepth</code>, which <code>OctreeInfo::setDepth</code> calls when a script changes the depth at run time, stores the value as it is (<code>334-336</code>). The editor slider keeps the value between 4 and 12 (<code>@range([4, 12, 1])</code> in <code>scene-globals.ts</code>), but a script can write 0, and then <code>0 - 1</code> wraps to 4,294,967,295: the depth limit disappears, and a descent stops only when the child box no longer contains the model. For a model whose world box has zero size, for example under a node scaled to 0, that never happens: once the node box is one float step wide, its centre rounds onto a corner, the chosen child is the same box, and the inclusive <code>contain</code> (<code>Octree.h:115-123</code>) accepts it again, so the recursion runs until the stack overflows.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="callout">
+          <p class="callout-title">亀裂 1:実行時に八分木をオンにすると静的モデルが隠れる</p>
+          <p><code>Model::updateOctree</code> は、シーンに八分木の更新を求める<em>前に</em> <code>_worldBoundsDirty</code> をクリアし、<code>RenderScene::updateOctree</code> は、八分木が無効な間は何もしない(<code>Model.cpp:251-256</code>、<code>RenderScene.cpp:393-397</code>)。したがって、八分木をオフにして動くシーンでは、すべてのモデルのフラグが、挿入なしに最初のフレームでクリアされる。のちにスクリプトが <code>scene.globals.octree.enabled = true</code> を設定しても、<code>Octree::setEnabled</code> はフラグを反転させるだけである(<code>Octree.cpp:319-324</code>)。動くモデルは、境界が次に変わったときに木に再び入る。静的モデルは、何かがそれらを再追加する(レンダラのトグルが <code>addModel</code> を再実行する、<code>RenderScene.cpp:346-347</code>)か、境界を変えるまで外に留まる。そして <code>octreeCulling</code> がワールド境界を持た<em>ない</em>モデルだけを走査で追加する(<code>NativeSceneCulling.cpp:264-274</code>)ので、静的モデルは画面から消える。</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">亀裂 2:オフにするとポインタが残る</p>
+          <p><code>RenderScene::removeModel</code> と <code>removeModels</code> は、八分木が有効なときだけ、モデルを八分木から切り離す(<code>RenderScene.cpp:350-372</code>)。八分木を無効にしてモデルを破棄すると、木の <code>OctreeNode::_models</code> はまだその生ポインタを保持している。八分木を再び有効にすると、次のクエリは <code>doQueryVisibility</code> でそれに対して <code>model-&gt;isEnabled()</code> を呼ぶ。そのときまでにモデルが解放されていれば、それは解放済みメモリの読み出しである。</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">亀裂 3:ワールドボックスを離れたモデルは古いノードを保つ</p>
+          <p>動いたモデルがもはやルートのボックスに触れないとき、<code>Octree::insert</code> は警告をログに出して戻る(<code>Octree.cpp:369-372</code>)。モデルは古いノードから削除されないので、木は、モデルがすでに離れた領域の下にそれを分類したままである。クエリがそれを検査するのは、その古い領域のボックスが視錐台の検査を通るときだけである。したがって、モデルはワールドボックスの外にあるのに描画されることがある(ワールド境界のドキュメントは、それがカリングされると述べている、<code>cocos/scene-graph/scene-globals.ts:1059</code>、<code>1075</code>)。あるいは、古い領域が通らなければ、視界内にあるのにカリングされることがある。そして <code>update</code> はモデルの境界が変わるたびに走るので、警告はモデルが動くすべてのフレームで繰り返される。</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">亀裂 4:すべてのシーンに一本の木</p>
+          <p>八分木はパイプラインの <code>PipelineSceneData</code> に属し、これがちょうど一つを作り(<code>PipelineSceneData.cpp:53</code>)、すべての <code>RenderScene</code> が <code>activate</code> で同じポインタを取得する。<code>doQueryVisibility</code> は、レイヤーとシャドウのフラグでフィルタするが、シーンではしない。ゲームに、やはりアクティブにされた二つ目のレンダーシーンがあるなら、両方のシーンのモデルが一本の木に住み(レンダーシーンは <code>activate</code> でのみ八分木を取得し、その唯一の呼び出し元は <code>Scene._activate</code> である。一度もアクティブにされていないものは八分木を持たず、力ずくでカリングされる、<code>NativeSceneCulling.cpp:339-340</code>)、一方のシーンへのクエリは、レイヤーが合う限りもう一方のモデルを返す。力ずくの経路にはこれはできない。一つのシーンのモデル配列をループするからである。</p>
+        </div>
+        <div class="callout">
+          <p class="callout-title">亀裂 5:一つのセッターがガードを忘れる</p>
+          <p><code>initialize</code> と <code>resize</code> は、どちらも深度を <code>std::max(depth, 1U)</code> でクランプする(<code>Octree.cpp:312</code>、<code>354</code>)。<code>insert</code> が符号なしの値に対して <code>getMaxDepth() - 1</code> を計算するからである。<code>setMaxDepth</code> は、スクリプトが実行時に深度を変えるときに <code>OctreeInfo::setDepth</code> が呼ぶもので、値をそのまま格納する(<code>334-336</code>)。エディタのスライダーは値を 4 から 12 の間に保つ(<code>scene-globals.ts</code> の <code>@range([4, 12, 1])</code>)が、スクリプトは 0 を書け、そうすると <code>0 - 1</code> は 4,294,967,295 に巻き戻る。深度の上限が消え、降下が止まるのは、子のボックスがもはやモデルを含まなくなったときだけになる。ワールドボックスのサイズがゼロのモデル(たとえば 0 にスケールされたノードの下のもの)では、それは決して起こらない。ノードのボックスが float 一歩の幅になると、その中心が角に丸められ、選ばれる子は同じボックスになり、包含的な <code>contain</code>(<code>Octree.h:115-123</code>)がそれを再び受け入れるので、再帰はスタックがあふれるまで走る。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="callout">
           <p class="callout-title">Vết nứt 1: bật octree lúc chạy làm biến mất các model tĩnh</p>
@@ -647,8 +860,8 @@ void Octree::queryVisibility(/* xem thẻ hàm */) const {
         </div>
       </div>
 
-      <h2 id="oc-lessons"><span class="sec-num">4.A.6</span><span data-lang="en" class="lang-active ja-fallback">What to take from it</span><span data-lang="vi">Mang được gì về</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="oc-lessons"><span class="sec-num">4.A.6</span><span data-lang="en" class="lang-active">What to take from it</span><span data-lang="ja">そこから何を持ち帰るか</span><span data-lang="vi">Mang được gì về</span></h2>
+      <div data-lang="en" class="lang-active">
         <ul>
           <li><strong>A spatial index is a second copy of the truth, and every write must reach it.</strong> Cracks 1–3 are all the same bug: a path that changes the scene without changing the tree. Route every add, remove and move through one function that updates both, and never make that function’s work depend on a flag that can change later.</li>
           <li><strong>Give each tree one owner.</strong> Crack 4 comes from sharing a structure whose queries assume it belongs to one scene.</li>
@@ -656,7 +869,13 @@ void Octree::queryVisibility(/* xem thẻ hàm */) const {
           <li><strong>Parallelism needs a pool and a balanced split.</strong> Starting <code>std::async</code> tasks per query and per octant may pay for a thread start each time (whether it does depends on the standard library) and gets only the balance the geometry happens to give.</li>
           <li><strong>Accept whole subtrees when you can.</strong> A node box fully inside the frustum makes every per-model frustum test below it redundant.</li>
         </ul>
-      </div>
+      </div><div data-lang="ja">        <ul>
+          <li><strong>空間インデックスは真実の二つ目のコピーであり、すべての書き込みがそこに届かなければならない。</strong>亀裂 1〜3 はすべて同じバグである。木を変えずにシーンを変える経路。すべての追加、削除、移動を、両方を更新する一つの関数を通し、その関数の仕事を、あとで変わりうるフラグに依存させてはならない。</li>
+          <li><strong>各木に一人の所有者を与える。</strong>亀裂 4 は、クエリが一つのシーンに属することを前提とする構造を共有することから来る。</li>
+          <li><strong>ゆるいオブジェクトには計画が要る。</strong>またぐものが高いところに留まるのを受け入れるか、ルーズ八分木(モデルがその中心の八分空間に必ず収まるよう、子のボックスを拡大する)を使うか、またぐものを触れるすべての子に格納してクエリ時に重複を除く。</li>
+          <li><strong>並列性にはプールと、バランスの取れた分割が要る。</strong>クエリごと、八分空間ごとに <code>std::async</code> タスクを開始すると、毎回スレッドの開始の代金を払うかもしれず(払うかどうかは標準ライブラリによる)、得られるバランスは、幾何がたまたま与えるものだけである。</li>
+          <li><strong>できるときは部分木ごと受け入れる。</strong>視錐台の完全に内側にあるノードのボックスは、その下のモデルごとの視錐台検査をすべて不要にする。</li>
+        </ul></div>
       <div data-lang="vi">
         <ul>
           <li><strong>Một chỉ mục không gian là bản sao thứ hai của sự thật, và mọi lần ghi đều phải tới được nó.</strong> Vết nứt 1–3 đều là cùng một lỗi: một đường đi thay đổi scene mà không thay đổi cây. Hãy đưa mọi thao tác thêm, gỡ và dời qua một hàm duy nhất cập nhật cả hai, và đừng bao giờ để công việc của hàm đó phụ thuộc vào một cờ có thể đổi về sau.</li>

@@ -1,15 +1,16 @@
 
-      <h2 id="se-minimal"><span class="sec-num">3.5</span><span data-lang="en" class="lang-active ja-fallback">A minimal V8 integration, in three steps</span><span data-lang="vi">Một bản tích hợp V8 tối thiểu, trong ba bước</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="se-minimal"><span class="sec-num">3.5</span><span data-lang="en" class="lang-active">A minimal V8 integration, in three steps</span><span data-lang="ja">最小の V8 統合を三段階で</span><span data-lang="vi">Một bản tích hợp V8 tối thiểu, trong ba bước</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Here is what “day one” and “week one” of §3.4.10 look like as code. It is a sketch: I assembled it from the V8 calls that Cocos itself makes (so the forms match the V8 generation that Cocos’s own code supports: its <code>#if</code> branches cover V8 above 9.7 and above 10.4) and from V8’s public documentation, and I <strong>did not compile it</strong> against a V8 build. Function names and a few signatures differ between V8 versions; Cocos has <code>#if V8_MAJOR_VERSION</code> branches for exactly that (<code>v8/ScriptEngine.cpp:256,294</code>). Treat it as a map of what to write, and check each call against the headers of the V8 you link.</p>
         <p>Step 1 brings the VM up, runs a string and tears it down. It also defines two helpers that the other steps reuse.</p>
-      </div>
+      </div><div data-lang="ja">        <p>§3.4.10 の「初日」と「第一週」をコードにすると、こうなる。これはスケッチである。Cocos 自身が行う V8 呼び出しと V8 の公開ドキュメントから組み立てたもので(だから形は、Cocos 自身のコードがサポートする V8 の世代に合っている。その <code>#if</code> の分岐は V8 の 9.7 超と 10.4 超をカバーしている)、V8 のビルドに対しては<strong>コンパイルしていない</strong>。関数名といくつかのシグネチャは V8 のバージョン間で異なり、Cocos にはまさにそのための <code>#if V8_MAJOR_VERSION</code> の分岐がある(<code>v8/ScriptEngine.cpp:256,294</code>)。何を書くべきかの地図として扱い、各呼び出しは、リンクする V8 のヘッダで確認すること。</p>
+        <p>ステップ 1 は VM を立ち上げ、文字列を実行し、片付ける。ほかのステップが再利用する二つのヘルパーも定義する。</p></div>
       <div data-lang="vi">
         <p>Đây là “ngày đầu” và “tuần đầu” của §3.4.10 khi viết thành mã. Nó là một sketch: tôi ghép nó từ các lời gọi V8 mà chính Cocos dùng (nên dạng khớp với thế hệ V8 mà mã của Cocos hỗ trợ: các nhánh <code>#if</code> của nó phủ V8 trên 9.7 và trên 10.4) và từ tài liệu công khai của V8, và tôi <strong>chưa biên dịch</strong> nó với một bản build V8 nào. Tên hàm và một vài chữ ký khác nhau giữa các phiên bản V8; Cocos có các nhánh <code>#if V8_MAJOR_VERSION</code> đúng vì việc đó (<code>v8/ScriptEngine.cpp:256,294</code>). Hãy coi nó là bản đồ của thứ cần viết, và kiểm từng lời gọi với header của bản V8 bạn liên kết.</p>
         <p>Bước 1 dựng VM, chạy một chuỗi và tháo nó xuống. Nó cũng định nghĩa hai hàm phụ mà các bước khác dùng lại.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>// Sketch, not compiled. Needs v8.h and libplatform/libplatform.h.
 #include &lt;cstdio&gt;
 #include &lt;memory&gt;
@@ -64,7 +65,60 @@ int main() {
     v8::V8::DisposePlatform();   // the name depends on the V8 version
     return 0;
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>// スケッチ。未コンパイル。v8.h と libplatform/libplatform.h が必要。
+#include &lt;cstdio&gt;
+#include &lt;memory&gt;
+#include &lt;libplatform/libplatform.h&gt;
+#include &lt;v8.h&gt;
+
+static v8::Local&lt;v8::String&gt; Str(v8::Isolate *isolate, const char *s) {
+    return v8::String::NewFromUtf8(isolate, s).ToLocalChecked();
+}
+
+// 要素 4 と 8: テキストをコンパイルして実行し, 失敗を報告する。
+static bool RunScript(v8::Isolate *isolate, v8::Local&lt;v8::Context&gt; ctx,
+                      const char *text, const char *fileName) {
+    v8::TryCatch tryCatch(isolate);
+    v8::ScriptOrigin origin(isolate, Str(isolate, fileName));
+    v8::Local&lt;v8::Script&gt; script;
+    if (!v8::Script::Compile(ctx, Str(isolate, text), &amp;origin)
+             .ToLocal(&amp;script) ||
+        script-&gt;Run(ctx).IsEmpty()) {
+        v8::String::Utf8Value err(isolate, tryCatch.Exception());
+        std::fprintf(stderr, "script error: %s\n", *err);
+        return false;
+    }
+    return true;
+}
+
+int main() {
+    // プロセスごとに一度。
+    std::unique_ptr&lt;v8::Platform&gt; platform =
+        v8::platform::NewDefaultPlatform();
+    v8::V8::InitializePlatform(platform.get());
+    v8::V8::Initialize();
+
+    // 要素 1: isolate が一つ (ヒープ + コレクタ) ...
+    v8::Isolate::CreateParams params;
+    params.array_buffer_allocator =
+        v8::ArrayBuffer::Allocator::NewDefaultAllocator();
+    v8::Isolate *isolate = v8::Isolate::New(params);
+    {
+        v8::Isolate::Scope isolateScope(isolate);
+        v8::HandleScope handles(isolate);   // 以下の Local をすべて所有
+        // ... と context が一つ (グローバル + 組み込み)。
+        v8::Local&lt;v8::Context&gt; ctx = v8::Context::New(isolate);
+        v8::Context::Scope ctxScope(ctx);
+
+        RunScript(isolate, ctx, "var answer = 6 * 7;", "boot.js");
+        // ステップ 2 と 3 はここに入る。
+    }
+    isolate-&gt;Dispose();
+    delete params.array_buffer_allocator;
+    v8::V8::Dispose();
+    v8::V8::DisposePlatform();   // 名前は V8 のバージョンによる
+    return 0;
+}</code></pre></div>
         <div data-lang="vi">
 <pre><code>// Sketch, chưa biên dịch. Cần v8.h và libplatform/libplatform.h.
 #include &lt;cstdio&gt;
@@ -121,18 +175,19 @@ int main() {
     return 0;
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.3: Step 1: bring V8 up, run a string, take it down (sketch built from the calls at <code>v8/ScriptEngine.cpp:229-250,456-461,688-720</code>)</span><span data-lang="vi">Listing 3.3: Bước 1: dựng V8, chạy một chuỗi, tháo xuống (sketch dựng từ các lời gọi ở <code>v8/ScriptEngine.cpp:229-250,456-461,688-720</code>)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.3: Step 1: bring V8 up, run a string, take it down (sketch built from the calls at <code>v8/ScriptEngine.cpp:229-250,456-461,688-720</code>)</span><span data-lang="ja">リスト 3.3:ステップ 1:V8 を立ち上げ、文字列を実行し、片付ける(<code>v8/ScriptEngine.cpp:229-250,456-461,688-720</code> の呼び出しから組んだスケッチ)</span><span data-lang="vi">Listing 3.3: Bước 1: dựng V8, chạy một chuỗi, tháo xuống (sketch dựng từ các lời gọi ở <code>v8/ScriptEngine.cpp:229-250,456-461,688-720</code>)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Compare the shape with Listing 3.1. Lua needed one line to create its VM and nothing at all for scopes; V8 needs a platform, an isolate, two scopes and a context, but the nine pieces are the same. The <code>HandleScope</code> in <code>main</code> owns every <code>Local</code> created before the closing brace. Notice that the isolate is destroyed <em>after</em> that scope closes; destroying the isolate while a scope still holds locals is an error.</p>
         <p>Step 2 gives script its first host function and lets the host call into script, which together are the first day of real use: <code>log</code> goes from script to C++, and <code>update</code> goes from C++ to script.</p>
-      </div>
+      </div><div data-lang="ja">        <p>形をリスト 3.1 と比べてみよう。Lua は VM の作成に一行で済み、スコープはまったく不要だった。V8 にはプラットフォーム、isolate、二つのスコープ、context が必要だが、九つの要素は同じである。<code>main</code> の中の <code>HandleScope</code> は、閉じ括弧の前に作られたすべての <code>Local</code> を所有する。isolate は、そのスコープが閉じた<em>後</em>に破棄されることに注意すること。スコープがまだ Local を保持している間に isolate を破棄するとエラーになる。</p>
+        <p>ステップ 2 は、スクリプトに最初のホスト関数を与え、ホストがスクリプトを呼べるようにする。この二つで、実際に使う最初の一日になる。<code>log</code> はスクリプトから C++ へ、<code>update</code> は C++ からスクリプトへ向かう。</p></div>
       <div data-lang="vi">
         <p>Hãy so hình dạng với Listing 3.1. Lua cần một dòng để tạo VM và không cần gì cho scope; V8 cần một platform, một isolate, hai scope và một context, nhưng chín bộ phận là như nhau. <code>HandleScope</code> trong <code>main</code> sở hữu mọi <code>Local</code> tạo ra trước dấu ngoặc đóng. Để ý rằng isolate bị huỷ <em>sau</em> khi scope đó đóng; huỷ isolate trong khi một scope còn giữ local là một lỗi.</p>
         <p>Bước 2 cho script hàm host đầu tiên và để host gọi vào script, hai việc này cùng là ngày dùng thật đầu tiên: <code>log</code> đi từ script xuống C++, còn <code>update</code> đi từ C++ lên script.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>// Piece 5: a host function. V8 fixes the signature.
 using Info = const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;;
 static void LogCallback(Info info) {
@@ -172,7 +227,45 @@ if (value-&gt;IsFunction()) {
         }
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>// 要素 5: ホスト関数。シグネチャは V8 が固定している。
+using Info = const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;;
+static void LogCallback(Info info) {
+    v8::Isolate *iso = info.GetIsolate();
+    v8::String::Utf8Value text(iso, info[0]);  // 引数 0
+    std::printf("[js] %s\n", *text);
+    // info.GetReturnValue().Set(x) で x がスクリプトへ返る
+}
+
+static void SetGlobalFunction(v8::Isolate *isolate,
+                              v8::Local&lt;v8::Context&gt; ctx,
+                              const char *name,
+                              v8::FunctionCallback cb) {
+    auto tpl = v8::FunctionTemplate::New(isolate, cb);
+    v8::Local&lt;v8::Function&gt; fn = tpl-&gt;GetFunction(ctx).ToLocalChecked();
+    ctx-&gt;Global()-&gt;Set(ctx, Str(isolate, name), fn).Check();
+}
+
+// ---- main の中, 「ステップ 2 と 3 はここ」の位置 ----
+SetGlobalFunction(isolate, ctx, "log", LogCallback);
+RunScript(isolate, ctx, "function update(dt) { log('tick ' + dt); }",
+          "game.js");
+
+// 要素 4: ホストのフレームループがスクリプトを呼ぶ。
+v8::Local&lt;v8::Value&gt; value =
+    ctx-&gt;Global()-&gt;Get(ctx, Str(isolate, "update")).ToLocalChecked();
+if (value-&gt;IsFunction()) {
+    v8::Local&lt;v8::Function&gt; update = value.As&lt;v8::Function&gt;();
+    for (int frame = 0; frame &lt; 3; ++frame) {
+        v8::HandleScope frameScope(isolate);  // 毎フレーム解放
+        v8::TryCatch tryCatch(isolate);
+        auto dt = v8::Number::New(isolate, 0.016);
+        v8::Local&lt;v8::Value&gt; argv[1] = {dt};
+        if (update-&gt;Call(ctx, ctx-&gt;Global(), 1, argv).IsEmpty()) {
+            v8::String::Utf8Value err(isolate, tryCatch.Exception());
+            std::fprintf(stderr, "update failed: %s\n", *err);
+        }
+    }
+}</code></pre></div>
         <div data-lang="vi">
 <pre><code>// Bộ phận 5: một hàm host. V8 cố định chữ ký.
 using Info = const v8::FunctionCallbackInfo&lt;v8::Value&gt; &amp;;
@@ -214,9 +307,9 @@ if (value-&gt;IsFunction()) {
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.4: Step 2: a host function, and the host calling a script function (sketch; compare <code>v8/Object.cpp:829-846,813</code> and <code>EventDispatcher.cpp:388-407</code>)</span><span data-lang="vi">Listing 3.4: Bước 2: một hàm host, và host gọi một hàm script (sketch; so với <code>v8/Object.cpp:829-846,813</code> và <code>EventDispatcher.cpp:388-407</code>)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.4: Step 2: a host function, and the host calling a script function (sketch; compare <code>v8/Object.cpp:829-846,813</code> and <code>EventDispatcher.cpp:388-407</code>)</span><span data-lang="ja">リスト 3.4:ステップ 2:ホスト関数と、スクリプト関数を呼ぶホスト(スケッチ。<code>v8/Object.cpp:829-846,813</code> と <code>EventDispatcher.cpp:388-407</code> と比較)</span><span data-lang="vi">Listing 3.4: Bước 2: một hàm host, và host gọi một hàm script (sketch; so với <code>v8/Object.cpp:829-846,813</code> và <code>EventDispatcher.cpp:388-407</code>)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: one frame of Listing 3.4</p>
           <ul>
@@ -228,7 +321,17 @@ if (value-&gt;IsFunction()) {
           <p>Edge case: <code>info[0]</code> on a call with no argument is <code>undefined</code>, not an error, so <code>log()</code> would print <code>undefined</code>. A production binding checks <code>info.Length()</code> first. Cocos’s wrappers copy every argument into a <code>se::Value</code> array before the native function runs, so the function sees the count and the types explicitly (§3.11).</p>
         </div>
         <p>Step 3 is the hard one: a host <em>class</em>. A script says <code>new Entity()</code>, gets an object, and calls <code>e.getX()</code>. The object must carry a native <code>Entity</code>, and the native memory must be freed when the script object dies. This is pieces 6 and 7 together, and it is the same job as Listing 3.2 in Lua.</p>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:リスト 3.4 の一フレーム</p>
+          <ul>
+            <li><strong>ループの前:</strong><code>value</code> と <code>update</code> は、<code>main</code> の大きな <code>HandleScope</code> が所有する <code>Local</code> である。ループ全体の間、有効である。<code>update</code> はここでしか使わないので、<code>Persistent</code> には何も格納していない。</li>
+            <li><strong>フレーム 1:</strong><code>frameScope</code> が開く。<code>v8::Number::New</code> が数値のハンドルを作る。<code>Call</code> が <code>update(0.016)</code> を実行し、その本体が <code>log('tick ' + dt)</code> を呼ぶ。V8 は文字列 <code>tick 0.016</code> を組み立て、<code>info.Length() == 1</code> で <code>LogCallback</code> を呼ぶ。コールバックはそれを出力する。</li>
+            <li><strong>フレーム 1 の終わり:</strong><code>frameScope</code> が閉じ、数値のハンドルと、V8 がその呼び出しのために作ったすべての <code>Local</code> を解放する。ハンドルはフレームをまたいで蓄積しない。<code>frameScope</code> を外せば、このループでは、<code>main</code> のスコープが終わるまでそれらが積み上がる。</li>
+            <li><strong><code>update</code> が throw したら:</strong><code>Call</code> は空のハンドルを返し、<code>TryCatch</code> が例外を保持し、ホストはそれを出力して次のフレームへ進む。</li>
+          </ul>
+          <p>境界ケース:引数なしの呼び出しでの <code>info[0]</code> はエラーではなく <code>undefined</code> なので、<code>log()</code> は <code>undefined</code> を出力する。実運用のバインディングは、先に <code>info.Length()</code> を確認する。Cocos のラッパは、ネイティブ関数が走る前にすべての引数を <code>se::Value</code> の配列にコピーするので、関数は個数と型を明示的に見られる(§3.11)。</p>
+        </div>
+        <p>ステップ 3 が難しいところで、ホストの<em>クラス</em>である。スクリプトが <code>new Entity()</code> と言ってオブジェクトを得て、<code>e.getX()</code> を呼ぶ。オブジェクトはネイティブの <code>Entity</code> を運ばなければならず、スクリプトオブジェクトが死ぬときにそのネイティブメモリは解放されなければならない。要素 6 と 7 が組み合わさったもので、Lua のリスト 3.2 と同じ仕事である。</p></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: một khung của Listing 3.4</p>
@@ -243,7 +346,7 @@ if (value-&gt;IsFunction()) {
         <p>Bước 3 là bước khó: một <em>lớp</em> host. Một script viết <code>new Entity()</code>, nhận một đối tượng, và gọi <code>e.getX()</code>. Đối tượng phải mang một <code>Entity</code> native, và bộ nhớ native phải được giải phóng khi đối tượng script chết. Đây là bộ phận 6 và 7 cùng nhau, và là cùng một việc với Listing 3.2 trong Lua.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>struct Entity { float x = 0, y = 0; };        // the host's native class
 
 struct Wrapper {   // owns the native object
@@ -283,7 +386,45 @@ static void RegisterEntity(v8::Isolate *isolate,
 }
 // Call RegisterEntity(isolate, ctx) in main; then script can run
 //   var e = new Entity(); log(e.getX());</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>struct Entity { float x = 0, y = 0; };        // ネイティブクラス
+
+struct Wrapper {   // ネイティブオブジェクトを所有
+    Entity entity;
+    v8::Global&lt;v8::Object&gt; handle;  // JS オブジェクト (弱参照)
+};
+
+static void EntityCtor(Info info) {   // Info: リスト 3.4 を参照
+    if (!info.IsConstructCall()) return;   // `new` が必要
+    Wrapper *w = new Wrapper();
+    info.This()-&gt;SetAlignedPointerInInternalField(0, w);  // JS-&gt;native
+    w-&gt;handle.Reset(info.GetIsolate(), info.This());  // native-&gt;JS
+    w-&gt;handle.SetWeak(w, [](const v8::WeakCallbackInfo&lt;Wrapper&gt; &amp;data) {
+        Wrapper *w = data.GetParameter();
+        w-&gt;handle.Reset();  // V8 が最初に要求する
+        delete w;           // ネイティブオブジェクトが死ぬ
+    }, v8::WeakCallbackType::kParameter);
+}
+
+static void EntityGetX(Info info) {
+    auto *w = static_cast&lt;Wrapper *&gt;(
+        info.This()-&gt;GetAlignedPointerFromInternalField(0));
+    info.GetReturnValue().Set(static_cast&lt;double&gt;(w-&gt;entity.x));
+}
+
+static void RegisterEntity(v8::Isolate *isolate,
+                           v8::Local&lt;v8::Context&gt; ctx) {
+    v8::Local&lt;v8::FunctionTemplate&gt; tpl =
+        v8::FunctionTemplate::New(isolate, EntityCtor);
+    tpl-&gt;SetClassName(Str(isolate, "Entity"));
+    tpl-&gt;InstanceTemplate()-&gt;SetInternalFieldCount(1);  // スロット 1 つ
+    tpl-&gt;PrototypeTemplate()-&gt;Set(
+        Str(isolate, "getX"),
+        v8::FunctionTemplate::New(isolate, EntityGetX));
+    ctx-&gt;Global()-&gt;Set(ctx, Str(isolate, "Entity"),
+                       tpl-&gt;GetFunction(ctx).ToLocalChecked()).Check();
+}
+// main で RegisterEntity(isolate, ctx) を呼ぶと, スクリプトは
+//   var e = new Entity(); log(e.getX());   を実行できる</code></pre></div>
         <div data-lang="vi">
 <pre><code>struct Entity { float x = 0, y = 0; };        // lớp native của host
 
@@ -325,9 +466,9 @@ static void RegisterEntity(v8::Isolate *isolate,
 // Gọi RegisterEntity(isolate, ctx) trong main; khi đó script chạy được
 //   var e = new Entity(); log(e.getX());</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 3.5: Step 3: a host class with a weak handle (sketch; compare <code>v8/Class.cpp:92-118</code>, <code>v8/ObjectWrap.cpp:53-115</code> and <code>v8/HelperMacros.cpp:116-151</code>)</span><span data-lang="vi">Listing 3.5: Bước 3: một lớp host với handle yếu (sketch; so với <code>v8/Class.cpp:92-118</code>, <code>v8/ObjectWrap.cpp:53-115</code> và <code>v8/HelperMacros.cpp:116-151</code>)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.5: Step 3: a host class with a weak handle (sketch; compare <code>v8/Class.cpp:92-118</code>, <code>v8/ObjectWrap.cpp:53-115</code> and <code>v8/HelperMacros.cpp:116-151</code>)</span><span data-lang="ja">リスト 3.5:ステップ 3:弱ハンドルを持つホストクラス(スケッチ。<code>v8/Class.cpp:92-118</code>、<code>v8/ObjectWrap.cpp:53-115</code>、<code>v8/HelperMacros.cpp:116-151</code> と比較)</span><span data-lang="vi">Listing 3.5: Bước 3: một lớp host với handle yếu (sketch; so với <code>v8/Class.cpp:92-118</code>, <code>v8/ObjectWrap.cpp:53-115</code> và <code>v8/HelperMacros.cpp:116-151</code>)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: the life of one <code>Entity</code></p>
           <ul>
@@ -346,7 +487,24 @@ static void RegisterEntity(v8::Isolate *isolate,
           <li><strong>Argument checking, conversions and cost.</strong> Every function here trusts its arguments (§3.11, §3.12).</li>
           <li><strong>Threads, errors, shipping.</strong> Which thread may call this, where uncaught exceptions go, and how to ship without source (§3.13 to §3.16).</li>
         </ul>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:ある <code>Entity</code> の一生</p>
+          <ul>
+            <li><strong><code>var e = new Entity()</code>。</strong>V8 はインスタンステンプレートから JS オブジェクトを確保する。空の隠しスロットが一つあり、<code>EntityCtor</code> が呼ばれる。コールバックは C++ ヒープに <code>Wrapper</code> を確保し、そのアドレスをスロット 0 に格納し(JS → ネイティブ)、その内部に JS オブジェクトへの弱ハンドルを格納する(ネイティブ → JS)。<code>Wrapper</code> はこれで JS オブジェクトに所有される。オブジェクトが回収されるときに delete されるという意味においてである。</li>
+            <li><strong><code>e.getX()</code>。</strong>V8 はプロトタイプで <code>getX</code> を見つけ、<code>info.This() == e</code> で <code>EntityGetX</code> を呼ぶ。スロット 0 を読み、<code>Wrapper*</code> にキャストし直し、JS の数値として <code>0</code> を返す。ネイティブオブジェクトを見つけるコストは、ポインタ一回の読み出しですべてである。</li>
+            <li><strong>スクリプトが <code>e</code> を手放す。</strong>のちに V8 は、そのオブジェクトに誰も到達できないと判断し(ハンドルは弱いので数えない)、弱コールバックを呼ぶ。ハンドルを <code>Reset()</code> し、それから <code>delete w</code> する。これは Lua の <code>__gc</code> である。</li>
+          </ul>
+          <p>境界ケース:弱コールバックはコレクションの<em>最中</em>に走り、そのとき V8 は自分の API のほとんどを禁じる。ハンドルをリセットして C++ のメモリを解放するだけなのはそのためである。スクリプトが <code>e</code> をグローバルに保持していれば、オブジェクトは到達可能で、<code>Wrapper</code> は isolate が破棄されるまで生き、そしてリークする。このスケッチは、終了時に残った弱ハンドルを一度も巡回しないからである。</p>
+        </div>
+        <p>このスケッチは、<em>スクリプトがオブジェクトを作る</em>場合には正しいが、本物のエンジンの大半では誤りである。次のリストが、この章の残りの本当の主題である。各項目は、リスト 3.5 が行わないことと、それを行う節である:</p>
+        <ul>
+          <li><strong>エンジンが所有するオブジェクト。</strong>C++ が作ってスクリプトに渡すノードは、<code>Wrapper</code> が所有することはできない。ツインは所有権を共有するか、指すだけでなければならない(§3.10.3)。</li>
+          <li><strong>同一性。</strong>同じ <code>Entity*</code> を二回の呼び出しから返すと、ここでは二つの JS オブジェクトができる。本物のエンジンは、ネイティブポインタから JS オブジェクトへのマップを保持する(§3.10.2)。</li>
+          <li><strong>コールバックの保持。</strong>ここには、スクリプト関数をあとのために保存するものがない(§3.15.2)。</li>
+          <li><strong>終了。</strong>決して発火しない弱ハンドルは、その <code>Wrapper</code> をリークする(§3.15.3)。</li>
+          <li><strong>引数の検査、変換、コスト。</strong>ここのすべての関数は引数を信用している(§3.11、§3.12)。</li>
+          <li><strong>スレッド、エラー、出荷。</strong>どのスレッドがこれを呼んでよいか、捕まえられなかった例外がどこへ行くか、ソースなしでどう出荷するか(§3.13 から §3.16)。</li>
+        </ul></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: cuộc đời của một <code>Entity</code></p>
@@ -368,8 +526,8 @@ static void RegisterEntity(v8::Isolate *isolate,
         </ul>
       </div>
 
-      <h2 id="se-decisions"><span class="sec-num">3.6</span><span data-lang="en" class="lang-active ja-fallback">The eight decisions every integration makes</span><span data-lang="vi">Tám quyết định mà mọi bản tích hợp phải đưa ra</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="se-decisions"><span class="sec-num">3.6</span><span data-lang="en" class="lang-active">The eight decisions every integration makes</span><span data-lang="ja">すべての統合が行う八つの決定</span><span data-lang="vi">Tám quyết định mà mọi bản tích hợp phải đưa ra</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>The sketch above hid the interesting part, which is a set of design choices. Every engine that embeds a VM answers the same eight questions, whether it does so on purpose or by accident. The table gives the question, the usual options, what Cocos picked, and where Part B examines it. Reading Part B with this table open will keep you oriented.</p>
         <figure class="table-wrap">
           <table class="data-table">
@@ -387,7 +545,23 @@ static void RegisterEntity(v8::Isolate *isolate,
           </table>
         </figure>
         <p>Decisions 1 and 2 are about control flow, and Figure 3.3 shows them in one frame. The main thread runs the engine’s C++ systems, then the single call into JavaScript that is the script’s whole frame, then a drain of callbacks that worker threads have posted. Worker threads never call the VM; they hand work back through a queue.</p>
-      </div>
+      </div><div data-lang="ja">        <p>上のスケッチは興味深い部分、つまり一連の設計上の選択を隠していた。VM を組み込むすべてのエンジンは、意図してであれ偶然であれ、同じ八つの問いに答える。表は、問い、通常の選択肢、Cocos が選んだもの、Part B がそれを検討する場所を示す。この表を開いたまま Part B を読めば、方向を見失わずに済む。</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>#</th><th>問い</th><th>通常の選択肢</th><th>Cocos</th><th>参照</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td>どのスレッドが VM に触れてよいか。</td><td>一つのスレッドで、他はキューに仕事を積む。またはスレッドごとに一つの VM</td><td>isolate は一つ。ワーカーはラムダをメインスレッドへ post する</td><td>§3.13.4</td></tr>
+              <tr><td>2</td><td>スクリプトは毎フレームどう出番を得るか。</td><td>ホストが <code>update</code> を呼ぶ。またはスクリプトがループを所有する</td><td>フレームごとに <code>gameTick</code> への呼び出し一回で、残りはスクリプトが所有する</td><td>§3.13.1</td></tr>
+              <tr><td>3</td><td>境界はどう書くか。</td><td>手書き、テンプレート、ジェネレータ</td><td>SWIG で生成し、ホットパスは手書き</td><td>§3.11、3.B</td></tr>
+              <tr><td>4</td><td>ネイティブオブジェクトは誰が解放するか。</td><td>スクリプトの GC、エンジン、共有カウント</td><td>三種類のホルダー型をクラスごとに選ぶ</td><td>§3.10.3</td></tr>
+              <tr><td>5</td><td>一つのネイティブオブジェクトは常に一つのスクリプトオブジェクトか。</td><td>マップなし、マップあり、キャッシュしたポインタ</td><td>ポインタからツインへのマップと、クラス内のキャッシュしたポインタ</td><td>§3.10.2</td></tr>
+              <tr><td>6</td><td>C++ はコールバックをどう生かし続けるか。</td><td>永続ハンドル(root)、所有者に格納</td><td>両方:root と <code>attachObject</code></td><td>§3.15.2</td></tr>
+              <tr><td>7</td><td>境界越えをどう安くするか。</td><td>引数プール、共有メモリ、少数の大きな呼び出し</td><td>引数プール、共有ノードブロック、引数なしの高速呼び出し</td><td>§3.11.1、§3.14</td></tr>
+              <tr><td>8</td><td>エラー、デバッグ、出荷はどうするか。</td><td>リスナー、インスペクタ、コードキャッシュ、暗号化</td><td>メッセージリスナー、Node インスペクタ、コードキャッシュと XXTEA</td><td>§3.16</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>決定 1 と 2 は制御フローの話で、図 3.3 は一つのフレームの中でそれらを示している。メインスレッドはエンジンの C++ システムを実行し、続いてスクリプトのフレーム全体にあたる JavaScript への唯一の呼び出しを行い、それからワーカースレッドが post したコールバックを排出する。ワーカースレッドは VM を決して呼ばず、キューを通して仕事を返す。</p></div>
       <div data-lang="vi">
         <p>Sketch trên giấu phần thú vị, là một tập các lựa chọn thiết kế. Engine nào nhúng một VM cũng trả lời cùng tám câu hỏi, dù có chủ ý hay vô tình. Bảng cho câu hỏi, các lựa chọn thường gặp, Cocos đã chọn gì, và Phần B xem xét nó ở đâu. Đọc Phần B với bảng này mở bên cạnh sẽ giúp bạn không lạc hướng.</p>
         <figure class="table-wrap">
@@ -430,22 +604,24 @@ static void RegisterEntity(v8::Isolate *isolate,
             <text x="125" y="186">decode image</text>
             <text x="335" y="186">HTTP</text>
           </g>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-b" x="20" y="34">Main thread: the only one that calls the VM</text>
             <text class="t-b" x="20" y="140">Worker threads: never call the VM</text>
             <text class="t-s t-muted" x="20" y="258">post a lambda; the main thread runs it at the end of a later frame</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-b" x="20" y="34">メインスレッド: VM を呼ぶ唯一のスレッド</text>
+            <text class="t-b" x="20" y="140">ワーカースレッド: VM を決して呼ばない</text>
+            <text class="t-s t-muted" x="20" y="258">ラムダを post する。メインスレッドが後のフレームの終わりに実行する</text></g>
           <g data-lang="vi">
             <text class="t-b" x="20" y="34">Luồng chính: luồng duy nhất gọi VM</text>
             <text class="t-b" x="20" y="140">Luồng worker: không bao giờ gọi VM</text>
             <text class="t-s t-muted" x="20" y="258">gửi một lambda; luồng chính chạy nó ở cuối một khung sau</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 3.3: One frame in Cocos. Green: C++. Blue: the JavaScript frame. Orange: callbacks queued by workers, run at the end of the frame (§3.13.4). The order follows <code>Engine::tick</code> (<code>engine/Engine.cpp:314-324</code>).</span><span data-lang="vi">Hình 3.3: Một khung hình trong Cocos. Xanh lá: C++. Xanh dương: khung JavaScript. Cam: callback do worker xếp hàng, chạy ở cuối khung (§3.13.4). Thứ tự theo <code>Engine::tick</code> (<code>engine/Engine.cpp:314-324</code>).</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.3: One frame in Cocos. Green: C++. Blue: the JavaScript frame. Orange: callbacks queued by workers, run at the end of the frame (§3.13.4). The order follows <code>Engine::tick</code> (<code>engine/Engine.cpp:314-324</code>).</span><span data-lang="ja">図 3.3:Cocos の一フレーム。緑:C++。青:JavaScript のフレーム。橙:ワーカーがキューに入れ、フレームの終わりに実行されるコールバック(§3.13.4)。順序は <code>Engine::tick</code>(<code>engine/Engine.cpp:314-324</code>)に従う。</span><span data-lang="vi">Hình 3.3: Một khung hình trong Cocos. Xanh lá: C++. Xanh dương: khung JavaScript. Cam: callback do worker xếp hàng, chạy ở cuối khung (§3.13.4). Thứ tự theo <code>Engine::tick</code> (<code>engine/Engine.cpp:314-324</code>).</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>With the vocabulary, the nine pieces, the sketch and the eight decisions in hand, Part B can go faster. It begins with Cocos’s own overview of the same picture.</p>
-      </div>
+      </div><div data-lang="ja">        <p>語彙、九つの要素、スケッチ、八つの決定が手元に揃ったので、Part B は速く進める。Cocos 自身による、同じ図の概観から始める。</p></div>
       <div data-lang="vi">
         <p>Với bộ từ vựng, chín bộ phận, sketch và tám quyết định trong tay, Phần B có thể đi nhanh hơn. Nó bắt đầu bằng bức tổng quan của chính Cocos về cùng bức tranh.</p>
       </div>

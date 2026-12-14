@@ -1,23 +1,24 @@
 
-      <h2 id="crossing-the-border"><span class="sec-num">2.2</span><span data-lang="en" class="lang-active ja-fallback">Crossing the border without copying</span><span data-lang="vi">Băng qua biên giới mà không chép</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="crossing-the-border"><span class="sec-num">2.2</span><span data-lang="en" class="lang-active">Crossing the border without copying</span><span data-lang="ja">コピーせずに境界を越える</span><span data-lang="vi">Băng qua biên giới mà không chép</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Every call from TypeScript into C++ goes through a binding function. The ordinary kind receives an <code>se::State</code>, pulls each argument out of it as an <code>se::Value</code>, converts each value to a C++ type, calls the real function, and converts the result back. For a function called a handful of times per frame, nobody cares. For <code>setPosition</code>, called for every moving node in every frame, the conversions cost more than the work they deliver.</p>
         <p>Cocos answers with a trick that is worth stealing: do not pass the arguments at all. Put them in memory that both languages already see, and pass nothing. This section shows the two places where the trick is used on our path: a tiny global mailbox for arguments, and a 36-byte block inside every node.</p>
-      </div>
+      </div><div data-lang="ja">        <p>TypeScript から C++ へのあらゆる呼び出しは、バインディング関数を通る。通常の種類の関数は <code>se::State</code> を受け取り、そこから引数を一つずつ <code>se::Value</code> として取り出し、それぞれを C++ の型に変換して本物の関数を呼び、結果をまた変換して返す。フレームあたり数回しか呼ばれない関数なら、誰も気にしない。だが、動いているすべてのノードについて毎フレーム呼ばれる <code>setPosition</code> では、変換のコストが、それが届ける仕事そのものより大きくなる。</p>
+        <p>Cocos はそこで、盗む価値のある工夫で答える。引数をそもそも渡さないのである。両方の言語がすでに見ているメモリに置き、何も渡さずに呼ぶ。この節では、私たちの経路でこの工夫が使われている二か所を示す。引数用の小さなグローバルメールボックスと、すべてのノードの中にある 36 バイトのブロックである。</p></div>
       <div data-lang="vi">
         <p>Mọi lời gọi từ TypeScript vào C++ đều đi qua một hàm binding. Loại thông thường nhận một <code>se::State</code>, lấy từng tham số ra dưới dạng <code>se::Value</code>, đổi từng giá trị sang kiểu C++, gọi hàm thật, rồi đổi kết quả ngược lại. Với một hàm được gọi vài lần mỗi khung, không ai bận tâm. Với <code>setPosition</code>, được gọi cho mọi nút đang di chuyển trong mọi khung, các bước chuyển đổi tốn hơn cả công việc chúng mang tới.</p>
         <p>Cocos trả lời bằng một mẹo đáng học lỏm: đừng truyền tham số gì cả. Hãy đặt chúng vào vùng nhớ mà cả hai ngôn ngữ đều đã nhìn thấy, rồi không truyền gì. Mục này cho thấy hai chỗ dùng mẹo ấy trên con đường của chúng ta: một hộp thư toàn cục bé xíu cho tham số, và một khối 36 byte nằm trong mỗi nút.</p>
       </div>
 
-      <h3 id="mailbox"><span class="sec-num">2.2.1</span><span data-lang="en" class="lang-active ja-fallback">An 80-byte mailbox</span><span data-lang="vi">Hộp thư 80 byte</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="mailbox"><span class="sec-num">2.2.1</span><span data-lang="en" class="lang-active">An 80-byte mailbox</span><span data-lang="ja">80 バイトのメールボックス</span><span data-lang="vi">Hộp thư 80 byte</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>At start-up, the TypeScript side of the node asks C++ for an external buffer of 80 bytes, wraps it in a <code>Float32Array</code> and tells C++ where it is. From then on, <code>setPosition</code> writes its numbers into that array and calls a binding that takes no arguments.</p>
-      </div>
+      </div><div data-lang="ja">        <p>起動時に、ノードの TypeScript 側は C++ に 80 バイトの外部バッファを要求し、それを <code>Float32Array</code> で包み、その場所を C++ に伝える。以後、<code>setPosition</code> は数値をその配列に書き込み、引数を取らないバインディングを呼ぶ。</p></div>
       <div data-lang="vi">
         <p>Lúc khởi động, phía TypeScript của nút xin C++ một buffer ngoài dài 80 byte, bọc nó trong một <code>Float32Array</code> và báo cho C++ biết nó nằm ở đâu. Từ đó trở đi, <code>setPosition</code> ghi các con số của nó vào mảng ấy rồi gọi một binding không nhận tham số nào.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>// scene-graph/utils.jsb.ts:30: 20 floats = 80 bytes, created once
 export const _tempFloatArray = new Float32Array(
     jsb.createExternalArrayBuffer(20 * 4));
@@ -42,7 +43,30 @@ nodeProto.setPosition = function setPosition(
     }
     this._setPosition();                      // no arguments!
 };</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>// scene-graph/utils.jsb.ts:30: float 20 個 = 80 B, 一度だけ作る
+export const _tempFloatArray = new Float32Array(
+    jsb.createExternalArrayBuffer(20 * 4));
+
+// scene-graph/node.jsb.ts:92: アドレスを C++ へ渡す(一度だけ)
+(Node as any)._setTempFloatArray(_tempFloatArray.buffer);
+
+// node.jsb.ts:675
+nodeProto.setPosition = function setPosition(
+    val: Readonly&lt;Vec3&gt; | number, y?: number, z?: number) {
+    if (y === undefined &amp;&amp; z === undefined) {
+        _tempFloatArray[0] = 3;               // 引数の個数
+        const pos = val as Vec3;
+        this._lpos.x = _tempFloatArray[1] = pos.x;
+        this._lpos.y = _tempFloatArray[2] = pos.y;
+        this._lpos.z = _tempFloatArray[3] = pos.z;
+    } else if (z === undefined) {
+        _tempFloatArray[0] = 2;               // x と y のみ
+        // ...
+    } else {
+        // ... 三つの数値。最初の分岐と同様
+    }
+    this._setPosition();                      // 引数なし!
+};</code></pre></div>
         <div data-lang="vi">
 <pre><code>// scene-graph/utils.jsb.ts:30: 20 float = 80 byte, tạo một lần
 export const _tempFloatArray = new Float32Array(
@@ -69,9 +93,9 @@ nodeProto.setPosition = function setPosition(
     this._setPosition();                      // không tham số!
 };</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.1: The TypeScript side writes its arguments into shared memory, then calls a function without arguments</span><span data-lang="vi">Listing 2.1: Phía TypeScript ghi tham số vào bộ nhớ dùng chung, rồi gọi một hàm không tham số</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.1: The TypeScript side writes its arguments into shared memory, then calls a function without arguments</span><span data-lang="ja">リスト 2.1:TypeScript 側は引数を共有メモリに書き込み、引数のない関数を呼ぶ</span><span data-lang="vi">Listing 2.1: Phía TypeScript ghi tham số vào bộ nhớ dùng chung, rồi gọi một hàm không tham số</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Notice two things before we cross to C++. The number of arguments travels in slot 0, <em>as a float</em>; small integers are exact in a float, so <code>3</code> stays <code>3</code>. And every number is written twice: once into the mailbox, once into <code>this._lpos</code>, a <code>Vec3</code> that lives on the JavaScript object. That second copy is deliberate. <code>getPosition</code> simply returns <code>this._lpos</code>, so the most common read of a transform never crosses the border at all.</p>
         <div class="fn-card">
           <p class="fn-sig">static bool js_scene_Node_setPosition(void *s)</p>
@@ -80,7 +104,14 @@ nodeProto.setPosition = function setPosition(
             <dt>s</dt><dd>The native object, a <code>cc::Node *</code> passed as <code>void *</code>. The generated wrapper (<code>bindings/jswrapper/v8/HelperMacros.h:142</code>) reads it from internal field 0 of the JavaScript <code>this</code>, takes the <code>se::Object</code> stored there and asks for its private data. No JavaScript argument is read, converted or even counted.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>C++ へ渡る前に二点に注目してほしい。引数の個数はスロット 0 に<em> float として</em>載って届く。小さな整数は float で正確に表せるので、<code>3</code> は <code>3</code> のままである。そして、すべての数値は二度書かれる。一度はメールボックスに、もう一度は <code>this._lpos</code>、つまり JavaScript オブジェクト上にある <code>Vec3</code> にである。この二つ目のコピーは意図的なものだ。<code>getPosition</code> は単に <code>this._lpos</code> を返すので、トランスフォームの最も一般的な読み出しは境界をまったく越えない。</p>
+        <div class="fn-card">
+          <p class="fn-sig">static bool js_scene_Node_setPosition(void *s)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>bindings/manual/jsb_scene_manual.cpp</code><br><b>スレッド:</b> メイン(唯一の JavaScript スレッド)<br><b>呼び出し元:</b> V8。リスト 2.1 の末尾で TypeScript が <code>this._setPosition()</code> を呼ぶたびに、<code>SE_BIND_FUNC_FAST</code> が生成するラッパを通して呼ばれる。</p>
+          <dl>
+            <dt>s</dt><dd>ネイティブオブジェクト。<code>cc::Node *</code> が <code>void *</code> として渡される。生成されたラッパ(<code>bindings/jswrapper/v8/HelperMacros.h:142</code>)は、JavaScript の <code>this</code> の内部フィールド 0 からこれを読み、そこに格納された <code>se::Object</code> を取り出して、そのプライベートデータを尋ねる。JavaScript の引数は読まれることも、変換されることも、数えられることすらない。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Hãy để ý hai điều trước khi sang phía C++. Số lượng tham số đi trong ô 0, <em>dưới dạng float</em>; số nguyên nhỏ được biểu diễn chính xác trong float, nên <code>3</code> vẫn là <code>3</code>. Và mỗi con số được ghi hai lần: một lần vào hộp thư, một lần vào <code>this._lpos</code>, một <code>Vec3</code> sống trên đối tượng JavaScript. Bản thứ hai là có chủ ý. <code>getPosition</code> chỉ việc trả về <code>this._lpos</code>, nên lần đọc transform phổ biến nhất không bao giờ phải băng qua biên giới.</p>
         <div class="fn-card">
@@ -92,7 +123,7 @@ nodeProto.setPosition = function setPosition(
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (bindings/manual/jsb_scene_manual.cpp)
 class TempFloatArray final {             // in an anonymous namespace
     float *_data{nullptr};               // points into the JS buffer
@@ -123,7 +154,36 @@ static bool js_scene_Node_setPosition(void *s) {
     return true;
 }
 SE_BIND_FUNC_FAST(js_scene_Node_setPosition)</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言 (bindings/manual/jsb_scene_manual.cpp)
+class TempFloatArray final {             // 無名名前空間内
+    float *_data{nullptr};               // JS バッファの中を指す
+public:
+    void setData(float *data) { _data = data; }
+    float &amp;operator[](size_t index) { return _data[index]; }
+    // ... readVec3, writeMat4, writeRay ...
+};
+TempFloatArray tempFloatArray;           // 全呼び出しで共有</code></pre>
+<pre><code>static bool js_scene_Node_setTempFloatArray(se::State &amp;s) {
+    // ... argc は 1 でなければならない
+    uint8_t *buffer = nullptr;
+    s.args()[0].toObject()-&gt;getArrayBufferData(&amp;buffer, nullptr);
+    tempFloatArray.setData(reinterpret_cast&lt;float *&gt;(buffer));
+    return true;
+}
+
+static bool js_scene_Node_setPosition(void *s) {
+    auto *cobj = reinterpret_cast&lt;cc::Node *&gt;(s);
+    auto argc = static_cast&lt;size_t&gt;(tempFloatArray[0]);
+    if (argc == 2) {
+        cobj-&gt;setPositionInternal(tempFloatArray[1],
+                                  tempFloatArray[2], true);
+    } else {
+        cobj-&gt;setPositionInternal(tempFloatArray[1],
+            tempFloatArray[2], tempFloatArray[3], true);
+    }
+    return true;
+}
+SE_BIND_FUNC_FAST(js_scene_Node_setPosition)</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo dùng bên dưới (bindings/manual/jsb_scene_manual.cpp)
 class TempFloatArray final {             // trong một namespace ẩn danh
@@ -156,11 +216,11 @@ static bool js_scene_Node_setPosition(void *s) {
 }
 SE_BIND_FUNC_FAST(js_scene_Node_setPosition)</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.2: The C++ side remembers the address once, then reads arguments straight out of the mailbox</span><span data-lang="vi">Listing 2.2: Phía C++ nhớ địa chỉ một lần, rồi đọc tham số thẳng từ hộp thư</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.2: The C++ side remembers the address once, then reads arguments straight out of the mailbox</span><span data-lang="ja">リスト 2.2:C++ 側はアドレスを一度だけ記憶し、以後は引数をメールボックスから直接読む</span><span data-lang="vi">Listing 2.2: Phía C++ nhớ địa chỉ một lần, rồi đọc tham số thẳng từ hộp thư</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Why 20 slots, when <code>setPosition</code> needs four? Because the same mailbox serves every fast binding of the node and the camera, in both directions. Figure 2.2 shows the slots our call uses and the widest users of the rest.</p>
-      </div>
+      </div><div data-lang="ja">        <p><code>setPosition</code> に必要なのは四スロットなのに、なぜ 20 スロットなのか。同じメールボックスが、ノードとカメラのすべての高速バインディングを、両方向で担当するからである。図 2.2 は、私たちの呼び出しが使うスロットと、残りのスロットの最も幅広い利用者を示している。</p></div>
       <div data-lang="vi">
         <p>Vì sao 20 ô, khi <code>setPosition</code> chỉ cần bốn? Vì cùng một hộp thư phục vụ mọi binding nhanh của nút và của camera, theo cả hai chiều. Hình 2.2 cho thấy các ô mà lời gọi của chúng ta dùng, và những nơi dùng nhiều ô nhất trong phần còn lại.</p>
       </div>
@@ -198,14 +258,19 @@ SE_BIND_FUNC_FAST(js_scene_Node_setPosition)</code></pre>
           <text class="t-muted t-s" x="420" y="157" text-anchor="middle">12</text>
           <text class="t-muted t-s" x="548" y="157" text-anchor="middle">16</text>
           <text class="t-muted t-s" x="644" y="157" text-anchor="middle">19</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-s" x="68" y="80">write 0–3</text>
             <text class="t-s" x="360" y="80" text-anchor="middle">read 0–3 inside _setPosition()</text>
             <text class="t-muted t-s" x="404" y="129" text-anchor="middle">slots 4–19 untouched by this call</text>
             <text class="t-s" x="24" y="184">setRTS: rotation, position, scale (13 slots)</text>
             <text class="t-s" x="24" y="214">Mat4 results, e.g. getWorldMatrix (16 slots)</text>
             <text class="t-s" x="24" y="244">worldMatrixToScreen: a Mat4 plus width, height (18 slots)</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-s" x="68" y="80">書き込み 0–3</text>
+            <text class="t-s" x="360" y="80" text-anchor="middle">_setPosition() 内で 0–3 を読む</text>
+            <text class="t-muted t-s" x="404" y="129" text-anchor="middle">スロット 4–19 はこの呼び出しでは未使用</text>
+            <text class="t-s" x="24" y="184">setRTS: 回転, 位置, スケール (13 スロット)</text>
+            <text class="t-s" x="24" y="214">Mat4 の結果, 例: getWorldMatrix (16 スロット)</text>
+            <text class="t-s" x="24" y="244">worldMatrixToScreen: Mat4 + 幅, 高さ (18 スロット)</text></g>
           <g data-lang="vi">
             <text class="t-s" x="68" y="80">ghi 0–3</text>
             <text class="t-s" x="360" y="80" text-anchor="middle">đọc 0–3 bên trong _setPosition()</text>
@@ -215,9 +280,9 @@ SE_BIND_FUNC_FAST(js_scene_Node_setPosition)</code></pre>
             <text class="t-s" x="24" y="244">worldMatrixToScreen: một Mat4 cùng rộng, cao (18 ô)</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.2: One 80-byte block, two names: _tempFloatArray in TypeScript, tempFloatArray._data in C++. Slot 0 carries the argument count of setPosition(1, 2, 3); the brackets show the widest users of the other slots</span><span data-lang="vi">Hình 2.2: Một khối 80 byte, hai cái tên: _tempFloatArray trong TypeScript, tempFloatArray._data trong C++. Ô 0 mang số lượng tham số của setPosition(1, 2, 3); các ngoặc cho thấy những nơi dùng nhiều ô nhất</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 2.2: One 80-byte block, two names: _tempFloatArray in TypeScript, tempFloatArray._data in C++. Slot 0 carries the argument count of setPosition(1, 2, 3); the brackets show the widest users of the other slots</span><span data-lang="ja">図 2.2:一つの 80 バイトブロックに二つの名前。TypeScript では _tempFloatArray、C++ では tempFloatArray._data。スロット 0 は setPosition(1, 2, 3) の引数の個数を運ぶ。括弧は他のスロットの最も幅広い利用者を示す</span><span data-lang="vi">Hình 2.2: Một khối 80 byte, hai cái tên: _tempFloatArray trong TypeScript, tempFloatArray._data trong C++. Ô 0 mang số lượng tham số của setPosition(1, 2, 3); các ngoặc cho thấy những nơi dùng nhiều ô nhất</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: three calls through the mailbox</p>
           <ul>
@@ -228,7 +293,16 @@ SE_BIND_FUNC_FAST(js_scene_Node_setPosition)</code></pre>
           <p>The widest user is <code>worldMatrixToScreen</code>, which reads a matrix from slots 0–15 and the screen size from 16 and 17: 18 slots, 72 bytes. The 80-byte block leaves two slots spare.</p>
         </div>
         <p>A single global mailbox sounds dangerous. Why can two calls never trample each other’s arguments? Two rules make it safe, and both are worth stating because your own engine would need them too. First, JavaScript in Cocos has exactly one thread, so two bindings never run at the same time. Second, every fast binding reads all its arguments <em>before</em> doing anything that might run JavaScript. <code>setPositionInternal</code> may emit a <code>TransformChanged</code> event to script listeners, and a listener may well call <code>setPosition</code> on another node and overwrite slots 0–3; by then the three numbers are already in registers, passed by value. The getters follow the mirror rule: C++ writes the result as its very last step, and TypeScript reads it immediately after the call returns.</p>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:メールボックスを通る三つの呼び出し</p>
+          <ul>
+            <li><strong><code>node.setPosition(1, 2, 3)</code></strong>:<code>y</code> と <code>z</code> が定義されているので、三つ目の分岐が走る。TypeScript は float 4 個、16 バイトを書く。スロット 0–3 は <code>3, 1, 2, 3</code> になり、<code>_lpos</code> は (1, 2, 3) になる。C++ は <code>static_cast&lt;size_t&gt;(3.0f) = 3</code> を読み、<code>else</code> 分岐に入って <code>setPositionInternal(1, 2, 3, true)</code> を呼ぶ。</li>
+            <li>直後の <strong><code>node.setPosition(5, 6)</code></strong>:スロット 0–2 が <code>2, 5, 6</code> になる。スロット 3 には前の呼び出しの <code>3</code> が残っているが、<code>argc == 2</code> なので C++ はそこを見ず、引数二つのオーバーロードを呼ぶ。こちらはノードの現在の <code>z</code>(ここでは 3)を保つ。</li>
+            <li><strong><code>node.setRTS(q, p, s)</code></strong>(<code>node.jsb.ts:637–663</code>):スロット 0 = 4 に続いて 1–4 にクォータニオン、スロット 5 = 3 に続いて 6–8 に位置、スロット 9 = 3 に続いて 10–12 にスケール。それぞれの個数はフラグも兼ねており、個数 0 は「この部分は渡されなかった」を意味する。使われる最大のスロットは 12 なので、13 スロットである。</li>
+          </ul>
+          <p>最も幅広い利用者は <code>worldMatrixToScreen</code> で、スロット 0–15 から行列を、16 と 17 から画面サイズを読む。18 スロット、72 バイトである。80 バイトのブロックには二スロットの余裕が残る。</p>
+        </div>
+        <p>グローバルなメールボックスが一つだけというのは危険に聞こえる。なぜ二つの呼び出しが互いの引数を踏みつぶすことは決してないのか。それを安全にする規則は二つあり、どちらも自分のエンジンに必要になるので書き留める価値がある。第一に、Cocos の JavaScript はスレッドがちょうど一つなので、二つのバインディングが同時に走ることはない。第二に、すべての高速バインディングは、JavaScript を実行しうる処理を行う<em>前に</em>引数をすべて読み終える。<code>setPositionInternal</code> はスクリプトのリスナーに <code>TransformChanged</code> イベントを発行することがあり、リスナーが別のノードの <code>setPosition</code> を呼んでスロット 0–3 を上書きしても不思議はない。だがその時点で三つの数値はすでにレジスタにあり、値渡しされている。ゲッターは鏡像の規則に従う。C++ は結果を最後の最後に書き込み、TypeScript は呼び出しが戻った直後にそれを読む。</p></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: ba lời gọi qua hộp thư</p>
@@ -242,15 +316,15 @@ SE_BIND_FUNC_FAST(js_scene_Node_setPosition)</code></pre>
         <p>Một hộp thư toàn cục duy nhất nghe có vẻ nguy hiểm. Vì sao hai lời gọi không bao giờ giẫm lên tham số của nhau? Hai quy tắc làm nó an toàn, và cả hai đáng phát biểu rõ vì engine của bạn cũng sẽ cần chúng. Thứ nhất, JavaScript trong Cocos chỉ có đúng một luồng, nên hai binding không bao giờ chạy cùng lúc. Thứ hai, mọi binding nhanh đọc hết tham số của nó <em>trước khi</em> làm bất cứ việc gì có thể chạy JavaScript. <code>setPositionInternal</code> có thể phát sự kiện <code>TransformChanged</code> tới các listener trong script, và một listener hoàn toàn có thể gọi <code>setPosition</code> trên nút khác rồi ghi đè ô 0–3; lúc đó ba con số đã nằm trong thanh ghi, được truyền theo giá trị. Các hàm get theo quy tắc đối xứng: C++ ghi kết quả ở bước cuối cùng, và TypeScript đọc nó ngay sau khi lời gọi trả về.</p>
       </div>
 
-      <h3 id="shared-node-block"><span class="sec-num">2.2.2</span><span data-lang="en" class="lang-active ja-fallback">Thirty-six bytes that both languages own</span><span data-lang="vi">Ba mươi sáu byte mà cả hai ngôn ngữ cùng sở hữu</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="shared-node-block"><span class="sec-num">2.2.2</span><span data-lang="en" class="lang-active">Thirty-six bytes that both languages own</span><span data-lang="ja">両方の言語が所有する 36 バイト</span><span data-lang="vi">Ba mươi sáu byte mà cả hai ngôn ngữ cùng sở hữu</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>The mailbox carries arguments for a moment. Some state, though, is read and written by both languages all the time: whether a node is active, which layer it is on, which of its transform parts are dirty, whether anybody listens to its events. For these, Cocos goes one step further and lets JavaScript look directly into the C++ object.</p>
-      </div>
+      </div><div data-lang="ja">        <p>メールボックスは、ほんの一瞬だけ引数を運ぶ。だが一部の状態は、両方の言語が絶えず読み書きする。ノードがアクティブかどうか、どのレイヤーにいるか、トランスフォームのどの部分がダーティか、誰かがそのイベントを購読しているかどうか。こうした状態については、Cocos はさらに一歩進めて、JavaScript に C++ オブジェクトを直接のぞかせる。</p></div>
       <div data-lang="vi">
         <p>Hộp thư chỉ chở tham số trong chốc lát. Nhưng có những trạng thái mà cả hai ngôn ngữ đọc và ghi liên tục: nút có đang bật không, nó ở layer nào, phần nào trong transform của nó đang bẩn, có ai đang nghe sự kiện của nó không. Với những thứ này, Cocos tiến thêm một bước và cho JavaScript nhìn thẳng vào bên trong đối tượng C++.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// core/scene-graph/Node.h:689, declared before the transforms
 bindings::NativeMemorySharedToScriptActor _sharedMemoryActor;
 // Node.h:702-718, the shared members, in this order
@@ -296,7 +370,51 @@ this._sharedUint32Arr  = new Uint32Array(buf, 0, 3);
 this._sharedInt32Arr   = new Int32Array(buf, 12, 1);
 this._sharedUint8Arr   = new Uint8Array(buf, 16, 4);
 this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// core/scene-graph/Node.h:689, トランスフォームより前に宣言
+bindings::NativeMemorySharedToScriptActor _sharedMemoryActor;
+// Node.h:702-718, 共有メンバ (この順序)
+// Shared memory with JS
+uint32_t _eventMask{0};            // Uint32: 0
+uint32_t _layer{/* DEFAULT */};    // Uint32: 1
+uint32_t _transformFlags{/*...*/}; // Uint32: 2
+index_t  _siblingIndex{0};         // Int32:  0 (index_t は int32_t)
+uint8_t  _activeInHierarchy : 1;   // Uint8:  0, bit 0
+uint8_t  _active : 1;              //            bit 1
+uint8_t  _isStatic : 1;            //            bit 2
+uint8_t  _colorDirty : 1;          //            bit 3
+uint8_t  _boolBitPaddings : 4;     //            bit 4-7
+uint8_t  _skewType{/* NONE */};    // Uint8:  1
+uint8_t  _u8Paddings[2];           // Uint8:  2, 3
+float    _skewX{.0F};              // Float32: 0
+float    _skewY{.0F};              // Float32: 1
+float    _localOpacity{1.F};       // Float32: 2
+float    _finalOpacity{1.F};       // Float32: 3</code></pre>
+<pre><code>// core/scene-graph/Node.cpp:59, コンストラクタ内
+#define NODE_SHARED_MEMORY_BYTE_LENGTH (36)
+static_assert(offsetof(Node, _finalOpacity) + sizeof(_finalOpacity)
+              - offsetof(Node, _eventMask)
+              == NODE_SHARED_MEMORY_BYTE_LENGTH,
+              "Wrong shared memory size");
+_sharedMemoryActor.initialize(&amp;_eventMask,
+                              NODE_SHARED_MEMORY_BYTE_LENGTH);
+
+// bindings/utils/BindingUtils.cpp:34
+void NativeMemorySharedToScriptActor::initialize(void *ptr,
+                                                 uint32_t byteLength) {
+    CC_ASSERT_NULL(_sharedArrayBufferObject);
+    // メモリはネイティブ側のもの: 解放コールバックは空
+    _sharedArrayBufferObject =
+        se::Object::createExternalArrayBufferObject(ptr, byteLength,
+            [](void *, size_t, void *) {});
+    _sharedArrayBufferObject-&gt;root();   // GC から守る
+}
+
+// scene-graph/node.jsb.ts:1553, TypeScript 側
+const buf = this._initAndReturnSharedBuffer();
+this._sharedUint32Arr  = new Uint32Array(buf, 0, 3);
+this._sharedInt32Arr   = new Int32Array(buf, 12, 1);
+this._sharedUint8Arr   = new Uint8Array(buf, 16, 4);
+this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// core/scene-graph/Node.h:689, khai báo trước các transform
 bindings::NativeMemorySharedToScriptActor _sharedMemoryActor;
@@ -344,9 +462,9 @@ this._sharedInt32Arr   = new Int32Array(buf, 12, 1);
 this._sharedUint8Arr   = new Uint8Array(buf, 16, 4);
 this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.3: A slice of cc::Node, exposed to JavaScript as an ArrayBuffer and read through four typed-array views</span><span data-lang="vi">Listing 2.3: Một lát cắt của cc::Node, được phơi ra cho JavaScript như một ArrayBuffer và đọc qua bốn typed-array view</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.3: A slice of cc::Node, exposed to JavaScript as an ArrayBuffer and read through four typed-array views</span><span data-lang="ja">リスト 2.3:cc::Node の一部を ArrayBuffer として JavaScript に公開し、四つの型付き配列ビューで読む</span><span data-lang="vi">Listing 2.3: Một lát cắt của cc::Node, được phơi ra cho JavaScript như một ArrayBuffer và đọc qua bốn typed-array view</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="fn-card">
           <p class="fn-sig">void NativeMemorySharedToScriptActor::initialize(void *ptr, uint32_t byteLength)</p>
           <p class="fn-ctx"><b>File:</b> <code>bindings/utils/BindingUtils.cpp</code><br><b>Thread:</b> main<br><b>Called by:</b> the <code>cc::Node</code> constructor, once per node; also by <code>RenderEntity</code> and <code>RenderDrawInfo</code> in the 2D renderer, which share their own blocks the same way.</p>
@@ -357,7 +475,16 @@ this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
         </div>
         <p>Figure 2.3 lays the 36 bytes out with the four views on top. Each view covers only members of its own type, which is why the C++ declaration order is carefully grouped: three <code>uint32_t</code>, one <code>int32_t</code>, four bytes, four floats. A typed array must also start at a multiple of its element size, so the <code>Float32Array</code> can begin at byte 20 but not at byte 18; the two padding bytes exist to make that true.</p>
         <p>The “four bytes” come from eight <code>uint8_t</code> declarations, and the <code>: 1</code> after a name explains the difference. It makes the member a <em>bit-field</em>: a member that is only that many bits wide. Bit-fields of the same type that follow each other share one storage unit of that type, here one byte, as long as their widths fit. <code>_activeInHierarchy</code>, <code>_active</code>, <code>_isStatic</code> and <code>_colorDirty</code> take one bit each, and <code>_boolBitPaddings : 4</code> fills the other four. That is 1 + 1 + 1 + 1 + 4 = 8 bits, so the five members together use byte 16. <code>_skewType</code> is an ordinary <code>uint8_t</code> and takes byte 17. <code>_u8Paddings[2]</code> is an array of two bytes, 18 and 19. So eight declarations, four bytes. A bit-field has no address of its own: C++ cannot take <code>&amp;_active</code>, and JavaScript cannot see a single bit either. Both read the whole byte and mask the bit they want, as the list below shows.</p>
-      </div>
+      </div><div data-lang="ja">        <div class="fn-card">
+          <p class="fn-sig">void NativeMemorySharedToScriptActor::initialize(void *ptr, uint32_t byteLength)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>bindings/utils/BindingUtils.cpp</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> <code>cc::Node</code> のコンストラクタ(ノードごとに一度)。2D レンダラの <code>RenderEntity</code> と <code>RenderDrawInfo</code> も、それぞれ自前のブロックを同じ方法で共有するために呼ぶ。</p>
+          <dl>
+            <dt>ptr</dt><dd>共有される最初のバイト。ノードオブジェクト<em>の内部</em>にある <code>_eventMask</code> のアドレスである。このメモリは共有のために確保されたものではなく、単にノードの一部であり、ノードとまったく同じ期間だけ生きる。</dd>
+            <dt>byteLength</dt><dd>ノードでは 36。JavaScript の <code>ArrayBuffer</code> はちょうどこの長さなので、それを越えるビューは、次の C++ メンバを読むのではなく JavaScript 側で例外を投げる。</dd>
+          </dl>
+        </div>
+        <p>図 2.3 は、四つのビューを上に重ねて 36 バイトを並べたものである。各ビューは自分の型のメンバだけを覆う。C++ の宣言順が注意深くグループ化されているのはそのためで、<code>uint32_t</code> が三つ、<code>int32_t</code> が一つ、バイトが四つ、float が四つである。また型付き配列は要素サイズの倍数の位置から始まらなければならないので、<code>Float32Array</code> はバイト 20 から始められるが、バイト 18 からは始められない。二つのパディングバイトは、これを成り立たせるために存在する。</p>
+        <p>「バイトが四つ」というのは八つの <code>uint8_t</code> 宣言からなり、その差を説明するのが名前の後ろの <code>: 1</code> である。これはメンバを<em>ビットフィールド</em>(bit-field)、つまりそのビット数しかないメンバにする。同じ型で連続するビットフィールドは、幅が収まる限り、その型の一つの格納単位(ここでは一バイト)を共有する。<code>_activeInHierarchy</code>、<code>_active</code>、<code>_isStatic</code>、<code>_colorDirty</code> はそれぞれ 1 ビットを使い、<code>_boolBitPaddings : 4</code> が残りの 4 ビットを埋める。1 + 1 + 1 + 1 + 4 = 8 ビットなので、この五つのメンバは合わせてバイト 16 を使う。<code>_skewType</code> は通常の <code>uint8_t</code> でバイト 17 を取る。<code>_u8Paddings[2]</code> は二バイトの配列で、バイト 18 と 19 である。つまり八つの宣言で四バイトである。ビットフィールドは自分のアドレスを持たない。C++ は <code>&amp;_active</code> を取れず、JavaScript も一つのビットだけを見ることはできない。どちらも一バイト全体を読み、欲しいビットをマスクする。その様子は下のリストで示す。</p></div>
       <div data-lang="vi">
         <div class="fn-card">
           <p class="fn-sig">void NativeMemorySharedToScriptActor::initialize(void *ptr, uint32_t byteLength)</p>
@@ -424,18 +551,19 @@ this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
           <text class="t-mono t-s" x="522" y="174" text-anchor="middle">(20, 4)</text>
           <text class="t-mono t-s" x="32" y="256">b: bit 0 _activeInHierarchy · bit 1 _active · bit 2 _isStatic</text>
           <text class="t-mono t-s" x="32" y="276">   bit 3 _colorDirty · bits 4-7 padding · t: _skewType</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-b" x="16" y="30">cc::Node, starting at &amp;_eventMask (byte offsets above)</text>
             <text class="t-b" x="32" y="236">Inside the two one-byte fields</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-b" x="16" y="30">cc::Node, &amp;_eventMask から開始 (上はバイトオフセット)</text>
+            <text class="t-b" x="32" y="236">一バイトの二つのフィールドの内側</text></g>
           <g data-lang="vi">
             <text class="t-b" x="16" y="30">cc::Node, bắt đầu từ &amp;_eventMask (vị trí byte ở trên)</text>
             <text class="t-b" x="32" y="236">Bên trong hai trường một byte</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.3: The 36 shared bytes of every node, with the four JavaScript views below. The red byte holds four bit-fields whose bit order C++ does not guarantee (see the crack below)</span><span data-lang="vi">Hình 2.3: 36 byte dùng chung của mỗi nút, với bốn view JavaScript bên dưới. Byte màu đỏ chứa bốn bit-field mà C++ không đảm bảo thứ tự bit (xem vết nứt bên dưới)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 2.3: The 36 shared bytes of every node, with the four JavaScript views below. The red byte holds four bit-fields whose bit order C++ does not guarantee (see the crack below)</span><span data-lang="ja">図 2.3:すべてのノードの共有 36 バイトと、その下に並ぶ四つの JavaScript ビュー。赤いバイトには四つのビットフィールドが入っており、そのビット順は C++ が保証しない(下の「小さな亀裂」を参照)</span><span data-lang="vi">Hình 2.3: 36 byte dùng chung của mỗi nút, với bốn view JavaScript bên dưới. Byte màu đỏ chứa bốn bit-field mà C++ không đảm bảo thứ tự bit (xem vết nứt bên dưới)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: following three properties</p>
           <ul>
@@ -450,7 +578,20 @@ this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
           <p>The <code>static_assert</code> guards the bytes but not the bits. In C++ the order in which bit-fields are placed inside their storage unit is implementation-defined. GCC, Clang and MSVC on little-endian targets all give the first declared field the lowest bit, so <code>0x01</code> is <code>_activeInHierarchy</code> on every platform Cocos ships to today. But nothing checks it: a compiler or ABI that allocates from the top would make every <code>active</code> and <code>activeInHierarchy</code> getter in JavaScript read the wrong bit, silently. A plain <code>uint8_t _flags</code> with named masks, used by both sides, would turn the convention into a contract.</p>
         </div>
         <p>The free callback in Listing 2.3 is empty on purpose: JavaScript must never free memory that is part of a C++ object. The flip side is that a typed-array view is only safe while the node is alive. Cocos keeps the views on the node’s own wrapper object, and that wrapper holds the reference that keeps the C++ node alive (§2.4.2), so the two die together. The rule for you follows directly: never keep <code>node._sharedUint8Arr</code> or its siblings anywhere else. A view stored in a cache would outlive the node and read freed memory, and no garbage collector could save you, because the collector does not own those bytes. Appendix 2.A takes this lifetime question further.</p>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:三つのプロパティを追う</p>
+          <ul>
+            <li><strong>オフセット</strong>:4 + 4 + 4 + 4 = 整数が 16 バイト。バイト 16 にビット、17 にスキュー種別、18 と 19 はパディング。float は 20、24、28、32 に並ぶ。最後の float は 32 + 4 = 36 で終わり、これが <code>static_assert</code> の検査している値である。</li>
+            <li><strong><code>node.layer = 1 &lt;&lt; 20</code></strong>:セッターは <code>_sharedUint32Arr[1]</code>、バイト 4–7 に書く。そこがまさに <code>cc::Node::_layer</code> である。次に C++ でカメラの可視判定が走るとき、新しいレイヤーが見える。バインディングは呼ばれず、何もコピーされていない。</li>
+            <li><strong><code>node.active</code></strong>(読み出し):<code>(_sharedUint8Arr[0] &amp; 0x02) !== 0</code>、すなわちバイト 16 のビット 1 で、コンパイラが最初のビットフィールドを最下位ビットに置くなら、それが <code>_active</code> である。</li>
+            <li><strong><code>node.on(TRANSFORM_CHANGED, …)</code></strong>:スクリプトが <code>_sharedUint32Arr[0]</code> を通して <code>_eventMask</code> のビット 0 を立てる。<code>setPositionInternal</code> は <code>_eventMask &amp; TRANSFORM_ON</code> を調べ、そのときだけイベントを発行する。JavaScript の書き込みがネイティブの分岐を決めているわけである。</li>
+          </ul>
+        </div>
+        <div class="callout">
+          <p class="callout-title">小さな亀裂</p>
+          <p><code>static_assert</code> が守っているのはバイトであってビットではない。C++ では、ビットフィールドが格納単位の中で置かれる順序は処理系定義である。リトルエンディアンのターゲットでは GCC、Clang、MSVC のいずれも最初に宣言したフィールドを最下位ビットに置くので、現在 Cocos が出荷するすべてのプラットフォームで <code>0x01</code> は <code>_activeInHierarchy</code> である。だがそれを検査するものはない。上位から割り当てるコンパイラや ABI があれば、JavaScript のすべての <code>active</code> と <code>activeInHierarchy</code> のゲッターが、黙って誤ったビットを読むことになる。両側で使う名前付きマスクを備えた素の <code>uint8_t _flags</code> にすれば、この慣習を契約に変えられるだろう。</p>
+        </div>
+        <p>リスト 2.3 の解放コールバックが空なのは意図的である。JavaScript は C++ オブジェクトの一部であるメモリを決して解放してはならない。その裏返しとして、型付き配列ビューが安全なのはノードが生きている間だけである。Cocos はビューをノード自身のラッパオブジェクトに持たせており、そのラッパが C++ ノードを生かす参照を保持している(§2.4.2)ので、両者は一緒に死ぬ。ここから導かれる規則は明快である。<code>node._sharedUint8Arr</code> やその兄弟を、ほかの場所に保持してはならない。キャッシュに入れたビューはノードより長生きして解放済みメモリを読み、ガベージコレクタもあなたを救えない。コレクタはそのバイトを所有していないからである。付録 2.A はこの寿命の問題をさらに掘り下げる。</p></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: lần theo ba thuộc tính</p>
@@ -468,11 +609,12 @@ this._sharedFloat32Arr = new Float32Array(buf, 20, 4);</code></pre>
         <p>Hàm giải phóng trong Listing 2.3 để trống là có chủ ý: JavaScript không bao giờ được giải phóng vùng nhớ là một phần của đối tượng C++. Mặt trái là một typed-array view chỉ an toàn khi nút còn sống. Cocos giữ các view trên chính đối tượng bọc của nút, và đối tượng bọc ấy giữ tham chiếu khiến nút C++ còn sống (§2.4.2), nên cả hai cùng chết một lúc. Quy tắc cho bạn suy ra ngay: đừng bao giờ cất <code>node._sharedUint8Arr</code> hay anh em của nó ở chỗ khác. Một view nằm trong cache sẽ sống lâu hơn nút và đọc vào vùng nhớ đã giải phóng, và không bộ thu gom rác nào cứu được bạn, vì bộ thu gom không sở hữu những byte ấy. Phụ lục 2.A đi sâu hơn vào câu hỏi về thời gian sống này.</p>
       </div>
 
-      <h3 id="two-copies"><span class="sec-num">2.2.3</span><span data-lang="en" class="lang-active ja-fallback">Two copies on purpose</span><span data-lang="vi">Hai bản sao có chủ ý</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="two-copies"><span class="sec-num">2.2.3</span><span data-lang="en" class="lang-active">Two copies on purpose</span><span data-lang="ja">意図的な二つのコピー</span><span data-lang="vi">Hai bản sao có chủ ý</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>If sharing is so good, why is the position not shared too? Why does the node keep <code>_lpos</code> in JavaScript and <code>_localPosition</code> in C++, 12 bytes each, and copy between them?</p>
         <p>Because the two kinds of state are used differently. Flags are tiny, change rarely and are read by both sides; one copy is plenty. Transforms are read from script far more often than they are written, often several times per frame per node, and a <code>Vec3</code> returned to script must be a real JavaScript object with <code>x</code>, <code>y</code> and <code>z</code> properties. A shared <code>Float32Array</code> could hold the numbers, but every <code>getPosition</code> would then have to build a <code>Vec3</code> from it. Keeping a ready-made <code>Vec3</code> on the JavaScript side trades 12 bytes per node for reads that cost nothing, and the mailbox keeps the writes cheap. The cost of the trade is discipline: every path that changes the position must update both copies. That is why <code>Node.h</code> also has <code>setPositionForJS</code>, which updates only the C++ copy after deserialisation, when the JavaScript copy has already been set.</p>
-      </div>
+      </div><div data-lang="ja">        <p>共有がそれほど優れているなら、なぜ位置は共有されないのか。なぜノードは JavaScript に <code>_lpos</code>、C++ に <code>_localPosition</code> を、それぞれ 12 バイトずつ持ち、その間でコピーするのか。</p>
+        <p>二種類の状態は使われ方が違うからである。フラグは小さく、めったに変わらず、両側から読まれる。コピーは一つで十分だ。トランスフォームはスクリプトから、書き込まれるよりはるかに頻繁に、しばしばノードごとにフレームあたり数回読まれる。しかもスクリプトに返される <code>Vec3</code> は、<code>x</code>、<code>y</code>、<code>z</code> プロパティを持つ本物の JavaScript オブジェクトでなければならない。共有の <code>Float32Array</code> に数値を持たせることはできるが、そうすると <code>getPosition</code> のたびにそこから <code>Vec3</code> を組み立てることになる。出来合いの <code>Vec3</code> を JavaScript 側に持っておけば、ノードあたり 12 バイトと引き換えに読み出しのコストがゼロになり、書き込みはメールボックスが安く保つ。この取引の代償は規律である。位置を変えるすべての経路が、両方のコピーを更新しなければならない。<code>Node.h</code> に <code>setPositionForJS</code> もあるのはそのためで、これはデシリアライズの後、JavaScript のコピーがすでに設定されているときに、C++ のコピーだけを更新する。</p></div>
       <div data-lang="vi">
         <p>Nếu chia sẻ tốt như vậy, sao vị trí lại không được chia sẻ? Sao nút giữ <code>_lpos</code> bên JavaScript và <code>_localPosition</code> bên C++, mỗi bên 12 byte, rồi chép qua lại?</p>
         <p>Vì hai loại trạng thái được dùng khác nhau. Cờ thì nhỏ, ít thay đổi và được cả hai bên đọc; một bản là đủ. Transform thì được script đọc nhiều hơn ghi rất nhiều, thường vài lần mỗi khung cho mỗi nút, và một <code>Vec3</code> trả về cho script phải là một đối tượng JavaScript thật có các thuộc tính <code>x</code>, <code>y</code>, <code>z</code>. Một <code>Float32Array</code> dùng chung có thể chứa các con số, nhưng khi đó mỗi lần <code>getPosition</code> sẽ phải dựng một <code>Vec3</code> từ nó. Giữ sẵn một <code>Vec3</code> bên JavaScript là đổi 12 byte mỗi nút lấy những lần đọc không tốn gì, còn hộp thư giữ cho việc ghi rẻ. Cái giá của cuộc trao đổi là kỷ luật: mọi con đường thay đổi vị trí đều phải cập nhật cả hai bản. Vì thế <code>Node.h</code> còn có <code>setPositionForJS</code>, chỉ cập nhật bản C++ sau khi giải tuần tự hóa, khi bản JavaScript đã được gán rồi.</p>

@@ -1,11 +1,11 @@
 
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>The main chapter used <code>malloc</code> and <code>new</code> as if they were the only ways Cocos gets memory. They are the default, but four smaller allocators sit on the hot paths, each shaped by how its memory is used and when it can be thrown away. This appendix reads all four: an object pool for 2D draw batches, a bump allocator that lives for one message, the pool resources of the new render graph, and a linear allocator in GPU-visible memory for uploads. Paths are relative to <code>native/cocos/</code>.</p>
-      </div>
+      </div><div data-lang="ja">        <p>本編では、<code>malloc</code> と <code>new</code> を Cocos がメモリを得る唯一の方法であるかのように使った。それらは既定だが、ホットパスにはさらに四つの小さなアロケータがあり、それぞれ、メモリの使われ方と捨てられる時期によって形が決まっている。この付録ではその四つをすべて読む。2D の描画バッチ用のオブジェクトプール、一つのメッセージの間だけ生きるバンプアロケータ、新しいレンダーグラフのプールリソース、アップロード用の GPU から見えるメモリ上のリニアアロケータである。パスは <code>native/cocos/</code> からの相対パスである。</p></div>
       <div data-lang="vi">
         <p>Chương chính dùng <code>malloc</code> và <code>new</code> như thể đó là cách duy nhất Cocos lấy bộ nhớ. Chúng là mặc định, nhưng có bốn bộ cấp phát nhỏ hơn nằm trên những đường nóng, mỗi cái được định hình bởi cách bộ nhớ của nó được dùng và khi nào có thể vứt đi. Phụ lục này đọc cả bốn: một pool đối tượng cho các draw batch 2D, một bộ cấp phát kiểu dời con trỏ (bump allocator) sống trong một thông điệp, các pool resource của render graph mới, và một bộ cấp phát tuyến tính trong bộ nhớ GPU nhìn thấy được để tải dữ liệu lên. Đường dẫn tính từ <code>native/cocos/</code>.</p>
       </div>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <figure class="table-wrap"><table class="data-table">
           <thead><tr><th>Allocator</th><th>Hands out</th><th>Gives back</th><th>Users</th></tr></thead>
           <tbody>
@@ -15,7 +15,15 @@
             <tr><td><code>CCVKGPUStagingBufferPool</code></td><td>slices of 16 MB host-visible buffers</td><td>all at once, per back buffer</td><td>Vulkan uploads and readbacks</td></tr>
           </tbody>
         </table></figure>
-      </div>
+      </div><div data-lang="ja">        <figure class="table-wrap"><table class="data-table">
+          <thead><tr><th>アロケータ</th><th>渡すもの</th><th>戻し方</th><th>利用者</th></tr></thead>
+          <tbody>
+            <tr><td><code>memop::Pool&lt;T&gt;</code></td><td>オブジェクト丸ごと</td><td>一つずつ、フリースタックへ</td><td><code>Batcher2d</code> のみ</td></tr>
+            <tr><td><code>ThreadSafeLinearAllocator</code></td><td>バイト列(バンプ方式)</td><td>削除により一括で</td><td><code>DeviceAgent</code> のテクスチャコピーのみ</td></tr>
+            <tr><td>boost の <code>unsynchronized_pool_resource</code></td><td>バイト列(サイズクラス別)</td><td>自分のプールへ、再利用のため保持</td><td>レンダーグラフのコンテナ</td></tr>
+            <tr><td><code>CCVKGPUStagingBufferPool</code></td><td>16 MB の host-visible バッファのスライス</td><td>バックバッファごとに一括で</td><td>Vulkan のアップロードとリードバック</td></tr>
+          </tbody>
+        </table></figure></div>
       <div data-lang="vi">
         <figure class="table-wrap"><table class="data-table">
           <thead><tr><th>Bộ cấp phát</th><th>Cấp ra</th><th>Nhận lại</th><th>Nơi dùng</th></tr></thead>
@@ -28,8 +36,8 @@
         </table></figure>
       </div>
 
-      <h2 id="pl-pool"><span class="sec-num">2.B.1</span><span data-lang="en" class="lang-active ja-fallback">An object pool with a free stack</span><span data-lang="vi">Một pool đối tượng với stack tự do</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="pl-pool"><span class="sec-num">2.B.1</span><span data-lang="en" class="lang-active">An object pool with a free stack</span><span data-lang="ja">フリースタックを持つオブジェクトプール</span><span data-lang="vi">Một pool đối tượng với stack tự do</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Every frame, the 2D batcher groups sprites into <code>DrawBatch2D</code> objects and throws them all away at the end. Allocating and deleting a few dozen objects per frame is cheap, but not free, and it scatters them in the heap. <code>memop::Pool</code> keeps them instead: a vector of pointers used as a stack, and an index <code>_nextAvail</code> pointing at the top.</p>
         <div class="fn-card">
           <p class="fn-sig">T *Pool&lt;T&gt;::alloc() · void Pool&lt;T&gt;::free(T *obj)</p>
@@ -38,7 +46,14 @@
             <dt>obj</dt><dd>An object previously returned by <code>alloc</code>. Nothing checks this; a foreign pointer is simply adopted.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>毎フレーム、2D バッチャはスプライトを <code>DrawBatch2D</code> オブジェクトにまとめ、フレームの終わりにそのすべてを捨てる。フレームあたり数十個のオブジェクトを確保して削除するのは安いが、無料ではなく、しかもヒープ上にばらまかれる。<code>memop::Pool</code> はそれらを代わりに保持する。スタックとして使うポインタのベクタと、その先頭を指すインデックス <code>_nextAvail</code> である。</p>
+        <div class="fn-card">
+          <p class="fn-sig">T *Pool&lt;T&gt;::alloc() · void Pool&lt;T&gt;::free(T *obj)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>core/memop/Pool.h</code><br><b>スレッド:</b> メイン。プールにロックはない<br><b>呼び出し元:</b> 新しいバッチを始めるときの <code>Batcher2d</code>(<code>Batcher2d.cpp:406, 518, 559, 724</code>)。<code>free</code> については、毎フレームの終わりの <code>Batcher2d::reset</code>(<code>Batcher2d.cpp:670</code>、<code>Root.cpp:450</code> 経由)。</p>
+          <dl>
+            <dt>obj</dt><dd>以前 <code>alloc</code> が返したオブジェクト。これを検査するものはなく、外部のポインタも単に取り込まれる。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Mỗi khung, bộ gom batch 2D nhóm các sprite vào những đối tượng <code>DrawBatch2D</code> và vứt hết chúng ở cuối khung. Cấp phát rồi xóa vài chục đối tượng mỗi khung thì rẻ, nhưng không miễn phí, và nó rải chúng khắp heap. <code>memop::Pool</code> giữ chúng lại: một vector con trỏ dùng như một stack, và một chỉ số <code>_nextAvail</code> trỏ vào đỉnh.</p>
         <div class="fn-card">
@@ -50,7 +65,7 @@
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (core/memop/Pool.h, base/TypeDef.h)
 using index_t = int32_t;
 CtorFunc _ctor;                       // std::function&lt;T *()&gt;
@@ -94,7 +109,49 @@ void destroy() {
 // 2d/renderer/Batcher2d.cpp:106
 _drawBatchPool([]() { return ccnew scene::DrawBatch2D(); },
                [](auto *obj) { delete obj; }, 10U)</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言 (core/memop/Pool.h, base/TypeDef.h)
+using index_t = int32_t;
+CtorFunc _ctor;                       // std::function&lt;T *()&gt;
+DtorFunc _dtor;                       // std::function&lt;void(T *)&gt;
+uint32_t _elementsPerBatch{0};        // 補充する数 (最低 1)
+index_t _nextAvail{-1};               // フリースタックの先頭
+ccstd::vector&lt;T *&gt; _freepool;</code></pre>
+<pre><code>T *alloc() {
+    if (_nextAvail &lt; 0) {                     // スタックが空: 補充
+        _freepool.resize(_elementsPerBatch);
+        for (uint32_t i = 0; i &lt; _elementsPerBatch; ++i) {
+            _freepool[i] = _ctor();
+        }
+        _nextAvail = static_cast&lt;index_t&gt;(_elementsPerBatch - 1);
+    }
+    return _freepool[_nextAvail--];
+}
+
+void free(T *obj) {
+    ++_nextAvail;
+    if (_nextAvail &gt;= _freepool.size()) {     // スロットを一つ増やす
+        _freepool.resize(_freepool.size() + 1);
+    }
+    _freepool[_nextAvail] = obj;
+}
+
+void freeArray(const ccstd::vector&lt;T *&gt; &amp;objs) {
+    _freepool.reserve(_nextAvail + 1 + objs.size());
+    _freepool.insert(_freepool.begin() + _nextAvail + 1,
+                     objs.begin(), objs.end());
+    _nextAvail += static_cast&lt;index_t&gt;(objs.size());
+}
+
+void destroy() {
+    for (int i = 0; i &lt;= _nextAvail; ++i) {   // 空きのものだけ
+        _dtor(_freepool[i]);
+    }
+    // ...
+}
+
+// 2d/renderer/Batcher2d.cpp:106
+_drawBatchPool([]() { return ccnew scene::DrawBatch2D(); },
+               [](auto *obj) { delete obj; }, 10U)</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo dùng bên dưới (core/memop/Pool.h, base/TypeDef.h)
 using index_t = int32_t;
@@ -140,9 +197,9 @@ void destroy() {
 _drawBatchPool([]() { return ccnew scene::DrawBatch2D(); },
                [](auto *obj) { delete obj; }, 10U)</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.B.1: A pool that refills in batches and gives objects back one slot at a time (doc comments removed)</span><span data-lang="vi">Listing 2.B.1: Một pool nạp thêm theo lô và nhận đối tượng lại từng ô một (đã bỏ chú thích tài liệu)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.B.1: A pool that refills in batches and gives objects back one slot at a time (doc comments removed)</span><span data-lang="ja">リスト 2.B.1:まとめて補充し、オブジェクトを一スロットずつ返すプール(ドキュメントコメントは省略)</span><span data-lang="vi">Listing 2.B.1: Một pool nạp thêm theo lô và nhận đối tượng lại từng ô một (đã bỏ chú thích tài liệu)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: a frame with 25 draw batches</p>
           <p>The constructor creates 10 batches, so <code>_freepool</code> holds 10 pointers and <code>_nextAvail</code> is 9.</p>
@@ -154,7 +211,17 @@ _drawBatchPool([]() { return ccnew scene::DrawBatch2D(); },
           </ul>
           <p>From the second frame on, a frame with at most 30 batches allocates nothing. The pool never shrinks: a single frame with 200 batches leaves 200 objects in it for the rest of the game.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:25 個の描画バッチがあるフレーム</p>
+          <p>コンストラクタは 10 個のバッチを作るので、<code>_freepool</code> は 10 個のポインタを持ち、<code>_nextAvail</code> は 9 である。</p>
+          <ul>
+            <li><strong>確保 1–10</strong> はインデックス 9 から 0 までを pop し、<code>_nextAvail</code> は −1 で終わる。</li>
+            <li><strong>確保 11</strong> はスタックが空なので補充する。<code>resize(10)</code>(サイズはすでに 10)、10 個の新しいオブジェクトが古いポインタを上書きし、<code>_nextAvail</code> = 9 となり、一つが pop される。</li>
+            <li><strong>確保 21</strong> が二度目の補充を行う。確保 25 の後、<code>_nextAvail</code> = 4 で、インデックス 0 から 4 には誰も使わなかった五つのオブジェクトがある。存在するオブジェクトは全部で三十個。</li>
+            <li><strong>フレーム終了</strong>:<code>reset()</code> が 25 個のバッチを free する。インデックス 5 から 9 はその場で上書きされ、続く 20 回の free はそれぞれベクタを一スロットずつ増やすので、最終的に 30 個のポインタがすべて空きとなり、<code>_nextAvail</code> = 29 になる。</li>
+          </ul>
+          <p>二フレーム目以降、バッチが多くて 30 個のフレームは何も確保しない。プールは決して縮まない。200 個のバッチがあるフレームが一度でもあれば、その 200 個のオブジェクトはゲームの終わりまでプールに残る。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: một khung có 25 draw batch</p>
@@ -168,12 +235,15 @@ _drawBatchPool([]() { return ccnew scene::DrawBatch2D(); },
           <p>Từ khung thứ hai trở đi, một khung có tối đa 30 batch không cấp phát gì cả. Pool không bao giờ co lại: chỉ một khung có 200 batch là để lại 200 đối tượng trong đó cho tới hết game.</p>
         </div>
       </div>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="callout">
           <p class="callout-title">A small crack</p>
           <p><code>freeArray</code> inserts the returned objects at <code>_nextAvail + 1</code> instead of overwriting the slots there. The slots above the top of the stack are stale copies of pointers already handed out, and <code>insert</code> pushes them up instead of reusing them. Take the frame above, with <code>_nextAvail</code> = 4 and a vector of 10: <code>freeArray</code> of 25 objects leaves a vector of 35, whose last five entries are dead. Do it every frame and the vector grows by 25 pointers per frame, 200 bytes, about 43 MB per hour at 60 frames per second, and never shrinks, because <code>alloc</code> only resizes when the stack is empty. Nothing in 3.8.8 calls <code>freeArray</code>, so the crack is latent. Note also that <code>destroy</code> deletes only the objects that are in the pool; anything still handed out at that moment leaks, which <code>~Batcher2d</code> gets away with because <code>reset</code> has returned every batch by the end of each frame.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="callout">
+          <p class="callout-title">小さな亀裂</p>
+          <p><code>freeArray</code> は返されたオブジェクトを、そこにあるスロットを上書きするのではなく、<code>_nextAvail + 1</code> の位置に挿入する。スタックの先頭より上のスロットは、すでに払い出したポインタの古いコピーであり、<code>insert</code> はそれらを再利用せず押し上げる。上のフレーム、<code>_nextAvail</code> = 4 でベクタが 10 の場合を考えよう。25 個のオブジェクトを <code>freeArray</code> すると、ベクタは 35 になり、その最後の五つのエントリは死んでいる。これを毎フレーム行うと、ベクタはフレームごとに 25 ポインタ、200 バイトずつ、毎秒 60 フレームで 1 時間あたり約 43 MB 増え続け、決して縮まない。<code>alloc</code> がリサイズするのはスタックが空のときだけだからである。3.8.8 では <code>freeArray</code> を呼ぶものはないので、この亀裂は潜在的なものである。<code>destroy</code> がプール内のオブジェクトしか delete しないことにも注意したい。その時点でまだ払い出されているものはリークするが、<code>~Batcher2d</code> が済ませられるのは、<code>reset</code> が毎フレームの終わりまでにすべてのバッチを返しているからである。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="callout">
           <p class="callout-title">Một vết nứt nhỏ</p>
@@ -181,8 +251,8 @@ _drawBatchPool([]() { return ccnew scene::DrawBatch2D(); },
         </div>
       </div>
 
-      <h2 id="pl-linear"><span class="sec-num">2.B.2</span><span data-lang="en" class="lang-active ja-fallback">A bump allocator that lives for one message</span><span data-lang="vi">Một bump allocator sống trong một thông điệp</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="pl-linear"><span class="sec-num">2.B.2</span><span data-lang="en" class="lang-active">A bump allocator that lives for one message</span><span data-lang="ja">一つのメッセージの間だけ生きるバンプアロケータ</span><span data-lang="vi">Một bump allocator sống trong một thông điệp</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>When the main thread uploads texture data with the device thread running, it must copy the caller’s pixels, because the caller may reuse its buffers as soon as the call returns (<a href="01-multithreading.html#round-trip">§1.8.2</a>). The copies, the region descriptions and the array of pointers to them all have the same lifetime: until the device thread has executed the message. So <code>doBufferTextureCopy</code> measures everything first, makes one block of exactly that size, and carves it up with a bump allocator.</p>
         <div class="fn-card">
           <p class="fn-sig">void *ThreadSafeLinearAllocator::doAllocate(size_t size, size_t alignment)</p>
@@ -192,7 +262,15 @@ _drawBatchPool([]() { return ccnew scene::DrawBatch2D(); },
             <dt>alignment</dt><dd>Alignment of the returned address, a power of two. The default, 1, means no padding.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>デバイススレッドが動いているときにメインスレッドがテクスチャデータをアップロードするには、呼び出し側のピクセルをコピーしなければならない。呼び出し側は、呼び出しが戻ればすぐにバッファを再利用するかもしれないからである(<a href="01-multithreading.html#round-trip">§1.8.2</a>)。コピー、領域の記述、それらを指すポインタの配列は、すべて同じ寿命を持つ。デバイススレッドがそのメッセージを実行し終えるまでである。そこで <code>doBufferTextureCopy</code> は、まずすべてを計測し、ちょうどその大きさのブロックを一つ作り、バンプアロケータで切り分ける。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void *ThreadSafeLinearAllocator::doAllocate(size_t size, size_t alignment)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>base/threading/ThreadSafeLinearAllocator.cpp</code><br><b>スレッド:</b> 任意。ロックフリー<br><b>呼び出し元:</b> <code>renderer/gfx-agent/DeviceAgent.cpp:312</code> の <code>doBufferTextureCopy</code> から呼ばれる <code>allocate&lt;T&gt;</code>。ツリー内でこれを作る唯一の場所である。</p>
+          <dl>
+            <dt>size</dt><dd>必要なバイト数。0 なら <code>nullptr</code> を返す。</dd>
+            <dt>alignment</dt><dd>返すアドレスのアラインメント(2 の冪)。既定の 1 はパディングなしを意味する。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Khi luồng chính tải dữ liệu texture lên trong lúc luồng thiết bị đang chạy, nó phải chép điểm ảnh của nơi gọi, vì nơi gọi có thể dùng lại buffer của mình ngay khi lời gọi trả về (<a href="01-multithreading.html#round-trip">§1.8.2</a>). Các bản sao, các mô tả vùng và mảng con trỏ tới chúng đều có cùng vòng đời: tới khi luồng thiết bị đã thực thi thông điệp. Vì thế <code>doBufferTextureCopy</code> đo mọi thứ trước, tạo một khối đúng bằng kích thước đó, rồi cắt nó ra bằng một bump allocator.</p>
         <div class="fn-card">
@@ -205,7 +283,7 @@ _drawBatchPool([]() { return ccnew scene::DrawBatch2D(); },
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (base/threading/ThreadSafeLinearAllocator.h)
 class ALIGNAS(16) ThreadSafeLinearAllocator final {
     void *_buffer{nullptr};           // one malloc, made in the ctor
@@ -247,7 +325,47 @@ for (uint32_t i = 0U; i &lt; count; i++) {
                  region.texSubres.layerCount;
 }
 auto *allocator = ccnew ThreadSafeLinearAllocator(totalSize, alignment);</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言 (base/threading/ThreadSafeLinearAllocator.h)
+class ALIGNAS(16) ThreadSafeLinearAllocator final {
+    void *_buffer{nullptr};           // ctor で一度だけ malloc
+    size_t _capacity{0};
+    size_t _alignment{1};
+    std::atomic&lt;size_t&gt; _usedSize{0};
+};</code></pre>
+<pre><code>void *ThreadSafeLinearAllocator::doAllocate(size_t size,
+                                            size_t alignment) noexcept {
+    if (size == 0) {
+        return nullptr;
+    }
+    void *allocatedMemory = nullptr;
+    size_t oldUsedSize = 0;
+    uint64_t newUsedSize = 0;    // オーバーフロー検出のため 64 bit
+    do {
+        oldUsedSize = getUsedSize();
+        allocatedMemory = acl::align_to(
+            acl::add_offset_to_ptr&lt;void&gt;(_buffer, oldUsedSize),
+            alignment);
+        newUsedSize = reinterpret_cast&lt;uintptr_t&gt;(allocatedMemory) -
+                      reinterpret_cast&lt;uintptr_t&gt;(_buffer) + size;
+        if (newUsedSize &gt; _capacity) {
+            return nullptr;      // あふれた
+        }
+    } while (!_usedSize.compare_exchange_weak(
+        oldUsedSize, static_cast&lt;size_t&gt;(newUsedSize),
+        std::memory_order_relaxed, std::memory_order_relaxed));
+    return allocatedMemory;
+}
+
+// renderer/gfx-agent/DeviceAgent.cpp:303, ブロックのサイズ計算
+size_t totalSize = boost::alignment::align_up(
+    sizeof(BufferTextureCopy) * count + sizeof(uint8_t *) * bufferCount,
+    alignment);                                    // alignment = 16
+for (uint32_t i = 0U; i &lt; count; i++) {
+    uint32_t size = formatSize(/* ... 領域 i ... */);
+    totalSize += boost::alignment::align_up(size, alignment) *
+                 region.texSubres.layerCount;
+}
+auto *allocator = ccnew ThreadSafeLinearAllocator(totalSize, alignment);</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Khai báo dùng bên dưới (base/threading/ThreadSafeLinearAllocator.h)
 class ALIGNAS(16) ThreadSafeLinearAllocator final {
@@ -291,9 +409,9 @@ for (uint32_t i = 0U; i &lt; count; i++) {
 }
 auto *allocator = ccnew ThreadSafeLinearAllocator(totalSize, alignment);</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.B.2: A compare-and-swap bump allocator, and the one caller that sizes it exactly</span><span data-lang="vi">Listing 2.B.2: Một bump allocator dùng compare-and-swap, và nơi gọi duy nhất tính kích thước chính xác cho nó</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.B.2: A compare-and-swap bump allocator, and the one caller that sizes it exactly</span><span data-lang="ja">リスト 2.B.2:compare-and-swap を使うバンプアロケータと、そのサイズを正確に決める唯一の呼び出し元</span><span data-lang="vi">Listing 2.B.2: Một bump allocator dùng compare-and-swap, và nơi gọi duy nhất tính kích thước chính xác cho nó</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: uploading a 512×512 RGBA8 texture with its mips</p>
           <p>Ten mip levels, 512 down to 1, one region each, so <code>count</code> = <code>bufferCount</code> = 10. A <code>BufferTextureCopy</code> is three <code>uint32_t</code>, an <code>Offset</code>, an <code>Extent</code> and a <code>TextureSubresLayers</code>, each 12 bytes: 48 bytes.</p>
@@ -304,7 +422,16 @@ auto *allocator = ccnew ThreadSafeLinearAllocator(totalSize, alignment);</code><
           </ul>
           <p>Carving: the regions land at offset 0 (480 bytes, alignment 1), the pointer array at 480 (80 bytes), and the first level at 560, which is already a multiple of 16. The last level ends at 1,398,660, leaving 12 bytes unused: the padding the sizing loop reserved for the 1×1 level and that the bump never needed. The whole block is freed with one <code>delete</code> when the message has run.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:ミップ付きの 512×512 RGBA8 テクスチャのアップロード</p>
+          <p>ミップは 512 から 1 まで 10 レベルで、領域は各一つなので、<code>count</code> = <code>bufferCount</code> = 10 である。<code>BufferTextureCopy</code> は、三つの <code>uint32_t</code>、<code>Offset</code>、<code>Extent</code>、<code>TextureSubresLayers</code>(それぞれ 12 バイト)で、48 バイトである。</p>
+          <ul>
+            <li>ヘッダ:<code>align_up(48 × 10 + 8 × 10, 16)</code> = 560 バイト。</li>
+            <li>ピクセル:1,048,576 + 262,144 + 65,536 + 16,384 + 4,096 + 1,024 + 256 + 64 + 16 + 4。最後の 1×1 レベルだけが 16 の倍数でなく、16 に切り上げられるので、合計 1,398,112 バイト。</li>
+            <li>1,398,672 バイトの <code>malloc</code> が一回。</li>
+          </ul>
+          <p>切り分け:領域はオフセット 0(480 バイト、アラインメント 1)、ポインタ配列は 480(80 バイト)、最初のレベルは 560 に置かれ、これはすでに 16 の倍数である。最後のレベルは 1,398,660 で終わり、12 バイトが未使用で残る。これはサイズ計算のループが 1×1 レベル用に予約したパディングで、バンプは必要としなかった分である。ブロック全体は、メッセージが実行された後、一回の <code>delete</code> で解放される。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: tải lên một texture 512×512 RGBA8 kèm các mip</p>
@@ -317,22 +444,22 @@ auto *allocator = ccnew ThreadSafeLinearAllocator(totalSize, alignment);</code><
           <p>Cắt khối: các vùng nằm ở offset 0 (480 byte, căn lề 1), mảng con trỏ ở 480 (80 byte), và mức đầu tiên ở 560, vốn đã là bội của 16. Mức cuối kết thúc ở 1.398.660, để thừa 12 byte: phần đệm mà vòng lặp tính kích thước giữ cho mức 1×1 và bump không bao giờ cần tới. Cả khối được giải phóng bằng một lần <code>delete</code> khi thông điệp đã chạy xong.</p>
         </div>
       </div>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>The name promises thread safety, and the compare-and-swap loop delivers it, but in its only use the allocator is created, filled and handed over by one thread, and the device thread only reads it. The atomics are paid for and never needed. That is a fair price for a general tool; it is also a reminder to grep for callers before you take a class name as a description of how the engine behaves.</p>
-      </div>
+      </div><div data-lang="ja">        <p>名前はスレッドセーフを約束しており、compare-and-swap のループはそれを果たしているが、唯一の使用箇所では、アロケータは一つのスレッドが作り、埋め、引き渡し、デバイススレッドは読むだけである。アトミック操作の代金は払われているのに、必要とされたことがない。汎用の道具としては妥当な代償だが、クラス名をエンジンの振る舞いの説明として受け取る前に、呼び出し元を grep せよという注意でもある。</p></div>
       <div data-lang="vi">
         <p>Cái tên hứa hẹn an toàn đa luồng, và vòng lặp compare-and-swap giữ đúng lời hứa, nhưng ở nơi dùng duy nhất, bộ cấp phát được tạo, điền dữ liệu và trao đi bởi một luồng, còn luồng thiết bị chỉ đọc. Các phép atomic được trả tiền mà không bao giờ cần tới. Đó là cái giá hợp lý cho một công cụ tổng quát; nó cũng nhắc ta grep tìm nơi gọi trước khi coi tên một lớp là mô tả cách engine hoạt động.</p>
       </div>
 
-      <h2 id="pl-pmr"><span class="sec-num">2.B.3</span><span data-lang="en" class="lang-active ja-fallback">Pool resources in the render graph</span><span data-lang="vi">Các pool resource trong render graph</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="pl-pmr"><span class="sec-num">2.B.3</span><span data-lang="en" class="lang-active">Pool resources in the render graph</span><span data-lang="ja">レンダーグラフのプールリソース</span><span data-lang="vi">Các pool resource trong render graph</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>The new render pipeline rebuilds its graph every frame: passes, resources, barriers, and dozens of temporary sets and vectors. Its containers are <code>ccstd::pmr</code> types, which are boost’s polymorphic-allocator containers (<code>base/std/container/vector.h:33</code>), so each container can be pointed at a memory resource chosen by the caller. <code>NativePipeline</code> owns a <code>boost::container::pmr::unsynchronized_pool_resource</code> (<code>NativePipelineTypes.h:1696</code>), and <code>executeRenderGraph</code> passes it down as the scratch resource of every container built during execution.</p>
-      </div>
+      </div><div data-lang="ja">        <p>新しいレンダーパイプラインは、毎フレームグラフを組み立て直す。パス、リソース、バリア、そして数十の一時的な集合とベクタである。そのコンテナは <code>ccstd::pmr</code> 型、つまり boost のポリモーフィックアロケータ付きコンテナ(<code>base/std/container/vector.h:33</code>)であり、各コンテナは呼び出し側が選んだメモリリソースを指せる。<code>NativePipeline</code> は <code>boost::container::pmr::unsynchronized_pool_resource</code>(<code>NativePipelineTypes.h:1696</code>)を所有し、<code>executeRenderGraph</code> はそれを、実行中に作られるすべてのコンテナのスクラッチリソースとして下へ渡す。</p></div>
       <div data-lang="vi">
         <p>Pipeline render mới dựng lại đồ thị của nó mỗi khung: các pass, tài nguyên, barrier, và hàng chục set và vector tạm thời. Các container của nó là kiểu <code>ccstd::pmr</code>, tức các container dùng bộ cấp phát đa hình của boost (<code>base/std/container/vector.h:33</code>), nên mỗi container có thể được trỏ vào một memory resource do nơi gọi chọn. <code>NativePipeline</code> sở hữu một <code>boost::container::pmr::unsynchronized_pool_resource</code> (<code>NativePipelineTypes.h:1696</code>), và <code>executeRenderGraph</code> truyền nó xuống làm resource nháp cho mọi container được dựng trong lúc thực thi.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>// renderer/pipeline/custom/NativeExecutor.cpp:1300
 void NativePipeline::executeRenderGraph(const RenderGraph &amp;rg) {
     auto &amp;ppl = *this;
@@ -353,7 +480,26 @@ ccstd::pmr::vector&lt;const gfx::BufferBarrier *&gt;
 ccstd::pmr::vector&lt;const gfx::Texture *&gt; textures(ctx.scratch);
 ccstd::pmr::vector&lt;const gfx::TextureBarrier *&gt;
     textureBarriers(ctx.scratch);</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre><code>// renderer/pipeline/custom/NativeExecutor.cpp:1300
+void NativePipeline::executeRenderGraph(const RenderGraph &amp;rg) {
+    auto &amp;ppl = *this;
+    auto *scratch = &amp;ppl.unsyncPool;
+    // ...
+    FrameGraphDispatcher fgd(ppl.resourceGraph, rg, lg,
+                             &amp;ppl.unsyncPool, scratch);
+    fgd.enableMemoryAliasing(false);   // 一時メモリは共有しない
+    fgd.enablePassReorder(false);
+    // ...
+}
+
+// NativeExecutor.cpp:338, パスの中: バリアグループごとに
+// ベクタ四つ, すべて同じプールから確保
+ccstd::pmr::vector&lt;const gfx::Buffer *&gt; buffers(ctx.scratch);
+ccstd::pmr::vector&lt;const gfx::BufferBarrier *&gt;
+    bufferBarriers(ctx.scratch);
+ccstd::pmr::vector&lt;const gfx::Texture *&gt; textures(ctx.scratch);
+ccstd::pmr::vector&lt;const gfx::TextureBarrier *&gt;
+    textureBarriers(ctx.scratch);</code></pre></div>
         <div data-lang="vi">
 <pre><code>// renderer/pipeline/custom/NativeExecutor.cpp:1300
 void NativePipeline::executeRenderGraph(const RenderGraph &amp;rg) {
@@ -376,19 +522,20 @@ ccstd::pmr::vector&lt;const gfx::Texture *&gt; textures(ctx.scratch);
 ccstd::pmr::vector&lt;const gfx::TextureBarrier *&gt;
     textureBarriers(ctx.scratch);</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.B.3: One pool resource feeds every temporary container of a frame</span><span data-lang="vi">Listing 2.B.3: Một pool resource cấp cho mọi container tạm của một khung</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.B.3: One pool resource feeds every temporary container of a frame</span><span data-lang="ja">リスト 2.B.3:一つのプールリソースが、フレームのすべての一時コンテナを支える</span><span data-lang="vi">Listing 2.B.3: Một pool resource cấp cho mọi container tạm của một khung</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>An <code>unsynchronized_pool_resource</code> keeps one free list per size class and gets its blocks from <code>new</code> in growing chunks. When a container is destroyed its blocks return to the free lists, not to the system, and the pipeline never calls <code>release()</code>. So after the first few frames, building the graph allocates nothing from the heap; the pool settles at the size of the busiest frame so far, and stays there. “Unsynchronized” is the honest half of the name: the render graph runs on one thread, so the pool needs no lock.</p>
         <p>The other line in Listing 2.B.3 matters more for memory. The dispatcher contains a <code>memoryAliasing</code> pass that would let transient textures whose lifetimes do not overlap share the same memory, the classic render-graph saving. In 3.8.8 it is switched off at the only call site, so every transient target gets its own allocation, and the only memory sharing the new pipeline does is the memoryless flag of §2.5.1.</p>
-      </div>
+      </div><div data-lang="ja">        <p><code>unsynchronized_pool_resource</code> はサイズクラスごとに一つのフリーリストを持ち、ブロックを <code>new</code> から、増えていくチャンク単位で得る。コンテナが破棄されるとそのブロックはシステムではなくフリーリストへ戻り、パイプラインは <code>release()</code> を決して呼ばない。したがって最初の数フレームの後は、グラフの組み立てがヒープから何も確保しなくなる。プールはそれまでで最も忙しかったフレームのサイズに落ち着き、そこに留まる。「Unsynchronized」は名前の正直な半分である。レンダーグラフは一つのスレッドで動くので、プールにロックは要らない。</p>
+        <p>リスト 2.B.3 のもう一行は、メモリにとってより重要である。ディスパッチャには <code>memoryAliasing</code> パスがあり、寿命が重ならない一時テクスチャに同じメモリを共有させられる。レンダーグラフの古典的な節約である。3.8.8 では、唯一の呼び出し箇所でこれが無効にされており、すべての一時ターゲットが自前の確保を持つ。新しいパイプラインが行うメモリ共有は、§2.5.1 の memoryless フラグだけである。</p></div>
       <div data-lang="vi">
         <p>Một <code>unsynchronized_pool_resource</code> giữ mỗi lớp kích thước một danh sách tự do và lấy các khối của nó từ <code>new</code> theo những chunk lớn dần. Khi một container bị hủy, các khối của nó quay về danh sách tự do, không về hệ thống, và pipeline không bao giờ gọi <code>release()</code>. Vậy sau vài khung đầu, việc dựng đồ thị không cấp phát gì từ heap nữa; pool ổn định ở kích thước của khung bận nhất từ trước tới giờ, và nằm yên ở đó. “Unsynchronized” là nửa trung thực của cái tên: render graph chạy trên một luồng, nên pool không cần khóa.</p>
         <p>Dòng còn lại trong Listing 2.B.3 quan trọng hơn với bộ nhớ. Bộ điều phối có một bước <code>memoryAliasing</code> có thể cho các texture tạm có vòng đời không chồng lên nhau dùng chung một vùng nhớ, phần tiết kiệm kinh điển của render graph. Trong 3.8.8, nó bị tắt ở nơi gọi duy nhất, nên mỗi target tạm có lần cấp phát riêng, và cách chia sẻ bộ nhớ duy nhất mà pipeline mới làm là cờ memoryless ở §2.5.1.</p>
       </div>
 
-      <h2 id="pl-staging"><span class="sec-num">2.B.4</span><span data-lang="en" class="lang-active ja-fallback">A linear allocator in GPU-visible memory</span><span data-lang="vi">Một bộ cấp phát tuyến tính trong bộ nhớ GPU nhìn thấy được</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="pl-staging"><span class="sec-num">2.B.4</span><span data-lang="en" class="lang-active">A linear allocator in GPU-visible memory</span><span data-lang="ja">GPU から見えるメモリ上のリニアアロケータ</span><span data-lang="vi">Một bộ cấp phát tuyến tính trong bộ nhớ GPU nhìn thấy được</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Device-local buffers and textures cannot be written by the CPU, so Vulkan uploads go through <em>staging</em> memory: the CPU writes into a host-visible buffer, and a copy command moves the bytes on the GPU (§2.3.4). Staging memory is needed only until the copy has executed, which is exactly the lifetime of one back-buffer index. <code>CCVKGPUStagingBufferPool</code>, one per index, is therefore a linear allocator over a list of 16 MB buffers that is reset as a whole in <code>present()</code> (§2.4.4).</p>
         <div class="fn-card">
           <p class="fn-sig">IntrusivePtr&lt;CCVKGPUBufferView&gt; CCVKGPUStagingBufferPool::alloc(uint32_t size, uint32_t alignment)</p>
@@ -398,7 +545,15 @@ ccstd::pmr::vector&lt;const gfx::TextureBarrier *&gt;
             <dt>alignment</dt><dd>The returned offset is rounded up to a multiple of this.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>device-local のバッファとテクスチャは CPU から書き込めないので、Vulkan のアップロードは<em>ステージング</em>メモリを通る。CPU が host-visible のバッファに書き込み、コピーコマンドが GPU 上でそのバイト列を移動する(§2.3.4)。ステージングメモリが必要なのはコピーが実行されるまでで、それはちょうど一つのバックバッファインデックスの寿命である。したがって、インデックスごとに一つある <code>CCVKGPUStagingBufferPool</code> は、16 MB のバッファのリスト上のリニアアロケータで、<code>present()</code> で全体がリセットされる(§2.4.4)。</p>
+        <div class="fn-card">
+          <p class="fn-sig">IntrusivePtr&lt;CCVKGPUBufferView&gt; CCVKGPUStagingBufferPool::alloc(uint32_t size, uint32_t alignment)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>renderer/gfx-vulkan/VKGPUObjects.h:805</code><br><b>スレッド:</b> エージェントが有効ならデバイススレッド<br><b>呼び出し元:</b> バッファの更新(<code>VKCommands.cpp:1282</code>)、テクスチャのアップロード(<code>VKCommands.cpp:1406</code>)、テクスチャのリードバック(<code>VKDevice.cpp:939</code>)。</p>
+          <dl>
+            <dt>size</dt><dd>必要なバイト数。最大 16 MB でなければならず、検査しているのは assert だけである。</dd>
+            <dt>alignment</dt><dd>返すオフセットはこの倍数に切り上げられる。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Buffer và texture nằm trong bộ nhớ thiết bị (device-local) không thể được CPU ghi vào, nên việc tải lên trên Vulkan đi qua bộ nhớ <em>staging</em>: CPU ghi vào một buffer nhìn thấy được từ host, rồi một lệnh chép di chuyển các byte trên GPU (§2.3.4). Bộ nhớ staging chỉ cần cho tới khi lệnh chép đã chạy, đúng bằng vòng đời của một chỉ số back buffer. Vì vậy <code>CCVKGPUStagingBufferPool</code>, mỗi chỉ số một cái, là một bộ cấp phát tuyến tính trên một danh sách buffer 16 MB được đặt lại cả khối trong <code>present()</code> (§2.4.4).</p>
         <div class="fn-card">
@@ -411,7 +566,7 @@ ccstd::pmr::vector&lt;const gfx::TextureBarrier *&gt;
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (renderer/gfx-vulkan/VKGPUObjects.h)
 static constexpr VkDeviceSize CHUNK_SIZE = 16 * 1024 * 1024;
 struct Buffer {
@@ -470,7 +625,64 @@ void shrinkSize(size_t minimalSize = CHUNK_SIZE) {
         }
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言 (renderer/gfx-vulkan/VKGPUObjects.h)
+static constexpr VkDeviceSize CHUNK_SIZE = 16 * 1024 * 1024;
+struct Buffer {
+    IntrusivePtr&lt;CCVKGPUBuffer&gt; gpuBuffer;   // HOST, マップ済み
+    VkDeviceSize curOffset = 0U;
+};
+ccstd::vector&lt;Buffer&gt; _pool;</code></pre>
+<pre><code>IntrusivePtr&lt;CCVKGPUBufferView&gt; alloc(uint32_t size,
+                                      uint32_t alignment) {
+    CC_ASSERT_LE(size, CHUNK_SIZE);        // release では除去される
+    size_t bufferCount = _pool.size();
+    Buffer *buffer = nullptr;
+    VkDeviceSize offset = 0U;
+    for (size_t idx = 0U; idx &lt; bufferCount; idx++) {   // first fit
+        Buffer *cur = &amp;_pool[idx];
+        offset = roundUp(cur-&gt;curOffset, alignment);
+        if (size + offset &lt;= CHUNK_SIZE) {
+            buffer = cur;
+            break;
+        }
+    }
+    if (!buffer) {                          // 収まらない: 新チャンク
+        _pool.resize(bufferCount + 1);
+        buffer = &amp;_pool.back();
+        buffer-&gt;gpuBuffer = new CCVKGPUBuffer();
+        buffer-&gt;gpuBuffer-&gt;size = CHUNK_SIZE;
+        buffer-&gt;gpuBuffer-&gt;memUsage = MemoryUsage::HOST;
+        // ...
+        buffer-&gt;gpuBuffer-&gt;init();
+        offset = 0U;
+    }
+    auto *bufferView = new CCVKGPUBufferView;
+    bufferView-&gt;gpuBuffer = buffer-&gt;gpuBuffer;
+    bufferView-&gt;offset = offset;
+    buffer-&gt;curOffset = offset + size;
+    return bufferView;
+}
+
+void reset() {
+    for (Buffer &amp;buffer : _pool) { buffer.curOffset = 0U; }
+}
+
+void shrinkSize(size_t minimalSize = CHUNK_SIZE) {
+    size_t reservedSize = 0;
+    for (auto iter = _pool.begin();
+         iter != _pool.end() &amp;&amp; _pool.size() &gt; 1;) {
+        if (reservedSize &lt; minimalSize) {   // 最初の 16 MB は残す
+            reservedSize += iter-&gt;gpuBuffer-&gt;size;
+            ++iter;
+            continue;
+        }
+        if (iter-&gt;curOffset == 0) {         // reset 後は常に真
+            iter = _pool.erase(iter);
+        } else {
+            ++iter;
+        }
+    }
+}</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo dùng bên dưới (renderer/gfx-vulkan/VKGPUObjects.h)
 static constexpr VkDeviceSize CHUNK_SIZE = 16 * 1024 * 1024;
@@ -531,7 +743,7 @@ void shrinkSize(size_t minimalSize = CHUNK_SIZE) {
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.B.4: First fit over 16 MB chunks, reset and shrunk once per swapchain cycle</span><span data-lang="vi">Listing 2.B.4: First fit trên các chunk 16 MB, đặt lại và thu nhỏ mỗi vòng swapchain một lần</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.B.4: First fit over 16 MB chunks, reset and shrunk once per swapchain cycle</span><span data-lang="ja">リスト 2.B.4:16 MB チャンク上の first fit。swapchain の一周期ごとにリセットされ縮小される</span><span data-lang="vi">Listing 2.B.4: First fit trên các chunk 16 MB, đặt lại và thu nhỏ mỗi vòng swapchain một lần</span></figcaption>
       </figure>
       <figure class="diagram">
         <svg class="dg" viewBox="0 0 680 176" role="img" aria-label="Three uploads placed first-fit into 16 MB staging chunks">
@@ -547,20 +759,22 @@ void shrinkSize(size_t minimalSize = CHUNK_SIZE) {
           <text class="t-mono t-s" x="632" y="164" text-anchor="middle">16 MB</text>
           <text class="t-b" x="20" y="65">chunk 0</text>
           <text class="t-b" x="20" y="129">chunk 1</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-muted t-s" x="120" y="28">order of requests: A (6 MB), B (12 MB), C (2 MB)</text>
             <text class="t-muted t-s" x="504" y="65" text-anchor="middle">free</text>
             <text class="t-muted t-s" x="568" y="129" text-anchor="middle">free</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-muted t-s" x="120" y="28">要求の順序: A (6 MB), B (12 MB), C (2 MB)</text>
+            <text class="t-muted t-s" x="504" y="65" text-anchor="middle">空き</text>
+            <text class="t-muted t-s" x="568" y="129" text-anchor="middle">空き</text></g>
           <g data-lang="vi">
             <text class="t-muted t-s" x="120" y="28">thứ tự yêu cầu: A (6 MB), B (12 MB), C (2 MB)</text>
             <text class="t-muted t-s" x="504" y="65" text-anchor="middle">trống</text>
             <text class="t-muted t-s" x="568" y="129" text-anchor="middle">trống</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.B.1: First fit. B does not fit after A, so a second chunk is created; C goes back to the first chunk, which still has room</span><span data-lang="vi">Hình 2.B.1: First fit. B không vừa sau A, nên một chunk thứ hai được tạo; C quay về chunk đầu, nơi vẫn còn chỗ</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 2.B.1: First fit. B does not fit after A, so a second chunk is created; C goes back to the first chunk, which still has room</span><span data-lang="ja">図 2.B.1:First fit。B は A の後に収まらないので二つ目のチャンクが作られ、C はまだ空きのある最初のチャンクへ戻る</span><span data-lang="vi">Hình 2.B.1: First fit. B không vừa sau A, nên một chunk thứ hai được tạo; C quay về chunk đầu, nơi vẫn còn chỗ</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: uploads in frame 5, and what happens three frames later</p>
           <p>Frame 5 uses index 2. Its pool starts with one chunk, offset 0.</p>
@@ -572,7 +786,17 @@ void shrinkSize(size_t minimalSize = CHUNK_SIZE) {
           <p>At the end of frame 7 the index returns to 2: <code>reset()</code> sets both offsets to 0, then <code>shrinkSize()</code> keeps the first 16 MB and erases every later chunk whose offset is 0, which after a reset is all of them. Chunk 1 goes to the recycle bin. If the game uploads 18 MB every frame, index 2 creates and destroys a 16 MB buffer on every visit. The shrink keeps the steady-state footprint at 3 × 16 MB = 48 MB, but a sustained upload pattern above 16 MB per frame pays for an allocation each frame.</p>
           <p>Texture uploads respect the limit by splitting: <code>VKCommands.cpp:1383</code> halves the number of rows per chunk until a slice fits in 16 MB. A 4096×4096 RGBA8 level, 64 MB, goes up in four slices of 1,024 rows each.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:フレーム 5 のアップロードと、三フレーム後に起こること</p>
+          <p>フレーム 5 はインデックス 2 を使う。そのプールは、オフセット 0 の一つのチャンクで始まる。</p>
+          <ul>
+            <li>A、6 MB:チャンク 0 に空きがあり、オフセット 0。チャンク 0 は 6 MB になる。</li>
+            <li>B、12 MB:6 + 12 = 18 &gt; 16 なので収まるチャンクがなく、チャンク 1 が作られ、B はオフセット 0 に置かれる。</li>
+            <li>C、2 MB:チャンク 0、6 + 2 = 8 ≤ 16 で、オフセット 6 MB。プールは 32 MB の host-visible メモリを保持することになる。</li>
+          </ul>
+          <p>フレーム 7 の終わりにインデックスが 2 に戻る。<code>reset()</code> が両方のオフセットを 0 にし、続いて <code>shrinkSize()</code> が最初の 16 MB を残して、オフセットが 0 の後続チャンクをすべて消す。reset の後ではそのすべてが該当する。チャンク 1 はリサイクルビンへ行く。ゲームが毎フレーム 18 MB をアップロードするなら、インデックス 2 は訪れるたびに 16 MB のバッファを作って壊す。縮小によって定常状態のフットプリントは 3 × 16 MB = 48 MB に保たれるが、フレームあたり 16 MB を超えるアップロードが続くパターンでは、毎フレーム確保の代金を払うことになる。</p>
+          <p>テクスチャのアップロードは、分割によって制限を守る。<code>VKCommands.cpp:1383</code> は、スライスが 16 MB に収まるまで、チャンクあたりの行数を半分にしていく。64 MB の 4096×4096 RGBA8 レベルは、それぞれ 1,024 行の四つのスライスでアップロードされる。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: các lần tải lên ở khung 5, và chuyện xảy ra ba khung sau</p>
@@ -586,12 +810,15 @@ void shrinkSize(size_t minimalSize = CHUNK_SIZE) {
           <p>Việc tải texture lên tôn trọng giới hạn bằng cách chia nhỏ: <code>VKCommands.cpp:1383</code> giảm một nửa số hàng mỗi chunk cho tới khi một lát vừa trong 16 MB. Một mức 4096×4096 RGBA8, 64 MB, được tải lên thành bốn lát, mỗi lát 1.024 hàng.</p>
         </div>
       </div>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="callout">
           <p class="callout-title">A small crack</p>
           <p>Readbacks do not split. <code>CCVKDevice::copyTextureToBuffers</code> (<code>VKDevice.cpp:925</code>) adds up the size of every region and asks the pool for one slice of that size. Reading back a 3840×2160 RGBA8 render target, for a 4K screenshot through <code>RenderTexture.readPixels</code>, asks for 33,177,600 bytes. In a debug build, the assertion fires. In a release build it is compiled out (<code>base/Assertf.h:169</code>), so the pool creates a 16 MB chunk, returns offset 0, and the copy command writes twice the buffer’s size into it; the <code>memcpy</code> that follows then reads 33 MB from a 16 MB mapping. Splitting the readback into row bands, as the upload path already does, fixes it. Up to 16,777,216 bytes is safe: 2560×1600 RGBA8 (16,384,000 bytes) works, and anything larger fails.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="callout">
+          <p class="callout-title">小さな亀裂</p>
+          <p>リードバックは分割されない。<code>CCVKDevice::copyTextureToBuffers</code>(<code>VKDevice.cpp:925</code>)はすべての領域のサイズを合計し、その大きさのスライスを一つプールに要求する。4K のスクリーンショットのために <code>RenderTexture.readPixels</code> を通して 3840×2160 の RGBA8 レンダーターゲットを読み戻すと、33,177,600 バイトが要求される。デバッグビルドでは assert が発火する。リリースビルドではそれは除去されている(<code>base/Assertf.h:169</code>)ので、プールは 16 MB のチャンクを作ってオフセット 0 を返し、コピーコマンドはバッファの二倍のサイズをそこへ書き込む。続く <code>memcpy</code> は 16 MB のマッピングから 33 MB を読む。リードバックを、アップロード経路がすでにしているように行の帯に分割すれば直る。16,777,216 バイトまでは安全で、2560×1600 の RGBA8(16,384,000 バイト)は動き、それより大きいものは失敗する。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="callout">
           <p class="callout-title">Một vết nứt nhỏ</p>

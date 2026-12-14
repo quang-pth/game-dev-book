@@ -1,15 +1,16 @@
-      <h2 id="ds-world-transform"><span class="sec-num">4.3</span><span data-lang="en" class="lang-active ja-fallback">World transforms on demand</span><span data-lang="vi">Transform thế giới khi cần mới tính</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="ds-world-transform"><span class="sec-num">4.3</span><span data-lang="en" class="lang-active">World transforms on demand</span><span data-lang="ja">オンデマンドのワールドトランスフォーム</span><span data-lang="vi">Transform thế giới khi cần mới tính</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>A node stores where it is relative to its parent. The renderer needs where it is in the world. Turning one into the other is a matrix product down the chain of ancestors, and the question every engine must answer is <em>when</em> to do it. Doing it eagerly, every time a position changes, wastes work when the game moves a parent ten times in one frame. Doing it for the whole tree every frame wastes work on the thousands of nodes that did not move.</p>
         <p>Cocos does neither. A setter such as <code>setPositionInternal</code> (<code>Node.cpp:410-425</code>) first returns early if the new value is approximately equal to the old one, then stores the value and calls <code>invalidateChildren</code>, which sets a bit in <code>_transformFlags</code> on the node and on every descendant that does not already have it in both its transform flags and its changed flags (<code>Node.cpp:612</code>); children also get <code>POSITION</code>. <a href="02-memory.html#dirty-flags">Section 2.3.1</a> traced that function and its “stop when already dirty” test. The bits are <code>POSITION = 1</code>, <code>ROTATION = 2</code>, <code>SCALE = 4</code> and <code>SKEW = 8</code> (<code>core/scene-graph/NodeEnum.h:34-44</code>). Nothing is multiplied yet. The multiplication happens later, when somebody asks.</p>
-      </div>
+      </div><div data-lang="ja">        <p>ノードは、親に対する自分の位置を格納する。レンダラが必要とするのは、ワールドでの位置である。一方を他方に変えるのは、祖先の連鎖を下る行列の積であり、あらゆるエンジンが答えなければならない問いは、それを<em>いつ</em>やるかである。位置が変わるたびに先行して行うと、ゲームが一フレームで親を十回動かすときに、仕事が無駄になる。フレームごとに木全体について行うと、動かなかった数千のノードの分だけ仕事が無駄になる。</p>
+        <p>Cocos はどちらもしない。<code>setPositionInternal</code>(<code>Node.cpp:410-425</code>)のようなセッターは、まず新しい値が古い値とほぼ等しければ早期に戻り、そうでなければ値を格納して <code>invalidateChildren</code> を呼ぶ。これは、トランスフォームフラグと変更フラグの両方にまだそのビットを持たないノードと、すべての子孫に、<code>_transformFlags</code> のビットを立てる(<code>Node.cpp:612</code>)。子は <code>POSITION</code> も得る。<a href="02-memory.html#dirty-flags">第 2.3.1 節</a>は、その関数と「すでにダーティなら止まる」検査をたどった。ビットは <code>POSITION = 1</code>、<code>ROTATION = 2</code>、<code>SCALE = 4</code>、<code>SKEW = 8</code> である(<code>core/scene-graph/NodeEnum.h:34-44</code>)。まだ何も掛け合わされていない。乗算は、誰かが尋ねたときにあとで行われる。</p></div>
       <div data-lang="vi">
         <p>Một node lưu vị trí của nó so với cha. Renderer cần vị trí của nó trong thế giới. Biến cái này thành cái kia là một tích ma trận dọc theo chuỗi tổ tiên, và câu hỏi mà engine nào cũng phải trả lời là <em>khi nào</em> làm việc đó. Làm ngay, mỗi lần vị trí thay đổi, sẽ phí công khi game di chuyển một node cha mười lần trong một khung. Làm cho cả cây mỗi khung sẽ phí công cho hàng nghìn node không hề nhúc nhích.</p>
         <p>Cocos không làm cách nào trong hai cách đó. Một setter như <code>setPositionInternal</code> (<code>Node.cpp:410-425</code>) trước hết trả về sớm nếu giá trị mới xấp xỉ bằng giá trị cũ, rồi mới cất giá trị và gọi <code>invalidateChildren</code>, hàm này bật một bit trong <code>_transformFlags</code> của node và của mọi hậu duệ chưa có bit đó trong cả cờ transform lẫn cờ đã đổi (<code>Node.cpp:612</code>); các con còn được thêm <code>POSITION</code>. <a href="02-memory.html#dirty-flags">Mục 2.3.1</a> đã lần theo hàm ấy cùng phép thử “dừng khi đã bẩn” của nó. Các bit là <code>POSITION = 1</code>, <code>ROTATION = 2</code>, <code>SCALE = 4</code> và <code>SKEW = 8</code> (<code>core/scene-graph/NodeEnum.h:34-44</code>). Chưa có phép nhân nào. Phép nhân xảy ra sau, khi có ai hỏi tới.</p>
       </div>
 
-      <h3 id="ds-walk-up"><span class="sec-num">4.3.1</span><span data-lang="en" class="lang-active ja-fallback">Walk up, compute down</span><span data-lang="vi">Đi lên, tính xuống</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="ds-walk-up"><span class="sec-num">4.3.1</span><span data-lang="en" class="lang-active">Walk up, compute down</span><span data-lang="ja">上へ歩き、下へ計算する</span><span data-lang="vi">Đi lên, tính xuống</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>Asking means calling <code>updateWorldTransform()</code>, directly or through a getter such as <code>getWorldMatrix()</code> (<code>Node.cpp:589-592</code>). It hands a zeroed accumulator to the recursive worker in Listing 4.3.</p>
         <div class="fn-card">
           <p class="fn-sig">void Node::updateWorldTransformRecursive(uint32_t &amp;dirtyBits)</p>
@@ -18,7 +19,14 @@
             <dt>dirtyBits</dt><dd>An accumulator of <code>TransformBit</code>s, passed by reference along the whole chain. It starts at 0. Each node on the way back down ORs its own flags into it, so a descendant also recomputes whatever an ancestor recomputed.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>尋ねるとは、<code>updateWorldTransform()</code> を直接、または <code>getWorldMatrix()</code> のようなゲッターを通して呼ぶことである(<code>Node.cpp:589-592</code>)。それは、ゼロにしたアキュムレータを、リスト 4.3 の再帰ワーカーに渡す。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Node::updateWorldTransformRecursive(uint32_t &amp;dirtyBits)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>core/scene-graph/Node.cpp:517-587</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> <code>updateWorldTransform()</code>(<code>Node.cpp:474-477</code>)。これは、すべてのワールド空間ゲッター、<code>setParent(…, true)</code>、<code>Model::updateTransform</code>(§4.3.2)が呼ぶ。そして自分自身が、親に対して。</p>
+          <dl>
+            <dt>dirtyBits</dt><dd><code>TransformBit</code> のアキュムレータ。連鎖全体を通して参照渡しされる。0 から始まる。戻りの途中で各ノードが自分のフラグをそこへ OR するので、子孫は、祖先が再計算したものをすべて再計算することにもなる。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Hỏi tới nghĩa là gọi <code>updateWorldTransform()</code>, trực tiếp hoặc qua một getter như <code>getWorldMatrix()</code> (<code>Node.cpp:589-592</code>). Hàm này đưa một biến tích luỹ bằng 0 cho hàm làm việc đệ quy trong Listing 4.3.</p>
         <div class="fn-card">
@@ -30,7 +38,7 @@
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (core/scene-graph/Node.h, NodeEnum.h)
 uint32_t _transformFlags;  // TransformBit mask, 0 = clean
 Vec3 _localPosition, _localScale;   Quaternion _localRotation;
@@ -84,7 +92,59 @@ enum class TransformBit : uint32_t;</code></pre>
 
     _transformFlags = (static_cast&lt;uint32_t&gt;(TransformBit::NONE));
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言 (core/scene-graph/Node.h, NodeEnum.h)
+uint32_t _transformFlags;  // TransformBit のマスク, 0 = クリーン
+Vec3 _localPosition, _localScale;   Quaternion _localRotation;
+Vec3 _worldPosition, _worldScale;   Quaternion _worldRotation;
+Mat4 _worldMatrix;         // float 16 個, 列優先, 64 バイト
+// POSITION = 1, ROTATION = 2, SCALE = 4, SKEW = 8, RSS = 14
+enum class TransformBit : uint32_t;</code></pre>
+<pre><code>void Node::updateWorldTransformRecursive(uint32_t &amp;dirtyBits) {
+    const uint32_t currDirtyBits = _transformFlags;
+    if (!currDirtyBits) {
+        return;
+    }
+
+    Node *parent = getParent();
+    if (parent &amp;&amp; parent-&gt;_transformFlags) {
+        parent-&gt;updateWorldTransformRecursive(dirtyBits);
+    }
+    dirtyBits |= currDirtyBits;
+    bool positionDirty =
+        dirtyBits &amp; static_cast&lt;uint32_t&gt;(TransformBit::POSITION);
+    bool rotationScaleSkewDirty =
+        dirtyBits &amp; static_cast&lt;uint32_t&gt;(TransformBit::RSS);
+    // ...
+    if (parent) {
+        if (positionDirty &amp;&amp; !rotationScaleSkewDirty) {
+            _worldPosition.transformMat4(_localPosition,
+                                         parent-&gt;_worldMatrix);
+            _worldMatrix.m[12] = _worldPosition.x;
+            _worldMatrix.m[13] = _worldPosition.y;
+            _worldMatrix.m[14] = _worldPosition.z;
+        }
+        if (rotationScaleSkewDirty) {
+            static Mat4 tempMat4;
+            static Mat4 localMatrix;
+            Mat4 *originalWorldMatrix = &amp;_worldMatrix;
+            Mat4::fromRTS(_localRotation, _localPosition,
+                          _localScale, &amp;localMatrix);
+            // ... (スキューの処理。skewCompCount &gt; 0 のときのみ)
+            Mat4::multiply(parent-&gt;_worldMatrix, localMatrix,
+                           &amp;_worldMatrix);
+            const bool rotChanged = dirtyBits &amp;
+                static_cast&lt;uint32_t&gt;(TransformBit::ROTATION);
+            Quaternion *rotTmp = rotChanged ? &amp;_worldRotation : nullptr;
+            Mat4::toRTS(*originalWorldMatrix, rotTmp,
+                        &amp;_worldPosition, &amp;_worldScale);
+            // ...
+        }
+    } else {
+        // ... (ルート: ローカルをワールドへコピーし, 行列を作り直す)
+    }
+
+    _transformFlags = (static_cast&lt;uint32_t&gt;(TransformBit::NONE));
+}</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo được dùng bên dưới (Node.h, NodeEnum.h)
 uint32_t _transformFlags;  // mặt nạ TransformBit, 0 = sạch
@@ -140,12 +200,13 @@ enum class TransformBit : uint32_t;</code></pre>
     _transformFlags = (static_cast&lt;uint32_t&gt;(TransformBit::NONE));
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.3: Bringing a world transform up to date (core/scene-graph/Node.cpp:517-587)</span><span data-lang="vi">Listing 4.3: Cập nhật một transform thế giới (core/scene-graph/Node.cpp:517-587)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 4.3: Bringing a world transform up to date (core/scene-graph/Node.cpp:517-587)</span><span data-lang="ja">リスト 4.3:ワールドトランスフォームを最新にする(core/scene-graph/Node.cpp:517-587)</span><span data-lang="vi">Listing 4.3: Cập nhật một transform thế giới (core/scene-graph/Node.cpp:517-587)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>The shape of the algorithm is in the first eight lines, and Figure 4.3 draws it. A clean node returns at once. A dirty node first recurses into its parent, but only if the parent is dirty too; the recursion therefore climbs exactly the dirty part of the chain and stops at the first clean ancestor, whose world matrix is already right. On the way back, each node computes its own world transform from its parent’s fresh one and <strong>clears its flags</strong>. That last line is a memo. A sibling that asks a moment later will find the shared ancestors clean and will not climb past them. Each node is computed at most once per change, however many descendants ask.</p>
         <p>Inside a node there are two speeds. If only the position bit is set anywhere along the chain, the node’s orientation and scale in the world have not changed, so one point transform (the local position through the parent matrix) and three stores into the translation column are enough. If any rotation, scale or skew bit is set, the node rebuilds its local matrix, multiplies it by the parent’s and then decomposes the result again with <code>toRTS</code>, which computes the three axis lengths (three square roots) and a determinant (<code>math/Mat4.cpp:509-560</code>), plus the rotation when the rotation bit is set.</p>
-      </div>
+      </div><div data-lang="ja">        <p>アルゴリズムの形は最初の八行にあり、図 4.3 がそれを描いている。クリーンなノードはすぐに戻る。ダーティなノードはまず親に再帰するが、親もダーティなときだけである。したがって再帰は、連鎖のダーティな部分だけを登り、最初のクリーンな祖先(そのワールド行列はすでに正しい)で止まる。戻る途中で、各ノードは親の新しいものから自分のワールドトランスフォームを計算し、<strong>フラグをクリアする</strong>。この最後の行がメモである。少し後に尋ねる兄弟は、共有の祖先がクリーンなのを見つけ、それより上へは登らない。各ノードは、何個の子孫が尋ねようと、変更ごとに多くて一度だけ計算される。</p>
+        <p>ノードの内部には二つの速度がある。連鎖のどこでも位置のビットだけが立っているなら、ノードのワールドでの向きとスケールは変わっていないので、点の変換一回(ローカル位置を親の行列に通す)と、平行移動の列への三回の格納で足りる。回転、スケール、スキューのいずれかのビットが立っていれば、ノードはローカル行列を作り直し、親のものと掛け、結果を <code>toRTS</code> で再び分解する。それは三つの軸の長さ(平方根三回)と行列式(<code>math/Mat4.cpp:509-560</code>)、そして回転のビットが立っていれば回転を計算する。</p></div>
       <div data-lang="vi">
         <p>Hình dạng của thuật toán nằm trong tám dòng đầu, và Hình 4.3 vẽ nó ra. Một node sạch trả về ngay. Một node bẩn trước hết đệ quy lên cha, nhưng chỉ khi cha cũng bẩn; vì thế phép đệ quy leo đúng phần bẩn của chuỗi và dừng ở tổ tiên sạch đầu tiên, nơi ma trận thế giới vốn đã đúng. Trên đường về, mỗi node tính transform thế giới của chính nó từ transform vừa được làm mới của cha và <strong>xoá cờ của nó</strong>. Dòng cuối ấy là một bản ghi nhớ (memo). Một anh em hỏi tới ngay sau đó sẽ thấy các tổ tiên chung đã sạch và sẽ không leo qua chúng. Mỗi node được tính nhiều nhất một lần cho mỗi lần thay đổi, dù có bao nhiêu hậu duệ hỏi tới.</p>
         <p>Bên trong một node có hai tốc độ. Nếu chỉ có bit vị trí được bật ở đâu đó dọc chuỗi, hướng và tỉ lệ của node trong thế giới không đổi, nên một phép biến đổi điểm (vị trí cục bộ qua ma trận cha) và ba lần ghi vào cột tịnh tiến là đủ. Nếu có bất kỳ bit xoay, tỉ lệ hay skew nào, node dựng lại ma trận cục bộ, nhân nó với ma trận cha rồi lại phân rã kết quả bằng <code>toRTS</code>, hàm này tính độ dài ba trục (ba phép căn bậc hai) và một định thức (<code>math/Mat4.cpp:509-560</code>), cộng thêm phép quay khi bit xoay được bật.</p>
@@ -169,14 +230,19 @@ enum class TransformBit : uint32_t;</code></pre>
           <text class="t-mono" x="340" y="105" text-anchor="middle">A   POSITION</text>
           <text class="t-mono" x="340" y="165" text-anchor="middle">B   POSITION</text>
           <text class="t-mono" x="340" y="225" text-anchor="middle">C   POSITION</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-b" x="214" y="150" text-anchor="end">1. climb while</text>
             <text class="t-b" x="214" y="168" text-anchor="end">the parent is dirty</text>
             <text class="t-b t-acc" x="466" y="150">2. compute on the way</text>
             <text class="t-b t-acc" x="466" y="168">back, clear the flags</text>
             <text class="t-muted t-s" x="444" y="45">clean: the climb stops</text>
             <text class="t-muted t-s" x="214" y="225" text-anchor="end">model on C asks</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-b" x="214" y="150" text-anchor="end">1. 親がダーティな間</text>
+            <text class="t-b" x="214" y="168" text-anchor="end">登る</text>
+            <text class="t-b t-acc" x="466" y="150">2. 戻りながら計算し,</text>
+            <text class="t-b t-acc" x="466" y="168">フラグをクリア</text>
+            <text class="t-muted t-s" x="444" y="45">クリーン: 登りはここで止まる</text>
+            <text class="t-muted t-s" x="214" y="225" text-anchor="end">C のモデルが尋ねる</text></g>
           <g data-lang="vi">
             <text class="t-b" x="214" y="150" text-anchor="end">1. leo lên khi</text>
             <text class="t-b" x="214" y="168" text-anchor="end">cha còn bẩn</text>
@@ -186,9 +252,9 @@ enum class TransformBit : uint32_t;</code></pre>
             <text class="t-muted t-s" x="214" y="225" text-anchor="end">model trên C hỏi</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.3: The game moved A, so A, B and C carry the POSITION bit. When C’s model asks for C’s world matrix, the recursion climbs to A, stops at the clean root R, and computes A, B, C in that order on the way back.</span><span data-lang="vi">Hình 4.3: Game di chuyển A, nên A, B và C mang bit POSITION. Khi model của C hỏi ma trận thế giới của C, phép đệ quy leo tới A, dừng ở gốc sạch R, và tính A, B, C theo thứ tự đó trên đường về.</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 4.3: The game moved A, so A, B and C carry the POSITION bit. When C’s model asks for C’s world matrix, the recursion climbs to A, stops at the clean root R, and computes A, B, C in that order on the way back.</span><span data-lang="ja">図 4.3:ゲームが A を動かしたので、A、B、C は POSITION のビットを持つ。C のモデルが C のワールド行列を尋ねると、再帰は A まで登り、クリーンなルート R で止まり、戻りながら A、B、C の順に計算する。</span><span data-lang="vi">Hình 4.3: Game di chuyển A, nên A, B và C mang bit POSITION. Khi model của C hỏi ma trận thế giới của C, phép đệ quy leo tới A, dừng ở gốc sạch R, và tính A, B, C theo thứ tự đó trên đường về.</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: what one move costs</p>
           <p>Take the chain of Figure 4.3, R → A → B → C, plus a second child D of B. C and D both carry a model. Everything was clean at the start of the frame.</p>
@@ -199,7 +265,16 @@ enum class TransformBit : uint32_t;</code></pre>
           </ul>
           <p>Edge cases. A node with no parent takes the root branch: it copies its local values and, if a rotation, scale or skew bit is set, rebuilds its world matrix with <code>fromRTS</code> (<code>Node.cpp:567-575</code>). A model whose node did not move pays only a handful of loads and compares (§4.3.2). And the two <code>static Mat4</code> scratch matrices are shared by every level of the recursion: this is safe only because a parent finishes using <code>localMatrix</code> before control returns to the child, and because all of it runs on one thread. The function is not re-entrant and must never be called from a worker.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:一回の移動のコスト</p>
+          <p>図 4.3 の連鎖 R → A → B → C に、B の二つ目の子 D を加えて考える。C と D はどちらもモデルを運ぶ。フレームの開始時には、すべてクリーンだった。</p>
+          <ul>
+            <li><strong>ゲームが <code>A.setPosition</code> を一回呼ぶ。</strong><code>invalidateChildren(POSITION)</code> が A、B、C、D のビットを立てる。続いて C のモデルが尋ねる。登りは B と A を訪れ、R(フラグ 0)で止まる。A、B、C はそれぞれ速い分岐を通る。それぞれ点の変換一回で、<code>MathUtil::transformVec4</code> での 3 × (乗算 16 回 + 加算 12 回)に、<code>Vec3::transformMat4C</code> での w による除算が加わる(<code>math/Vec3.cpp:251-258</code>)。続いて D のモデルが尋ねる。D はダーティで B はもうクリーンなので、登りはなく、D はもう一回点の変換を行う。トランスフォームの合計は<strong>点の変換 4 回、行列の積はなし</strong>。その後、二つのモデルそれぞれが、ボックスをワールド空間へ運ぶ(§4.4.2)。arm64 では、<code>Vec3::transformMat4</code> はスカラ版ではなく NEON の経路を取る(<code>math/Vec3.cpp:260-271</code>)。</li>
+            <li><strong>ゲームがフレーム内で <code>A.setPosition</code> を十回呼ぶ。</strong>最初の呼び出しが四つのノードに印を付け、呼び出し 2〜10 は A がすでに印付きなのを見つけて A で止まる(§2.3.1)。描画時の仕事は同じ 4 回の点の変換である。書き込みは十回で、計算は一回。これが「オンデマンド」が買うものである。</li>
+            <li><strong>代わりにゲームが A を回転させる。</strong>A は <code>ROTATION</code> を得て、その子孫は <code>ROTATION | POSITION</code> を得る。すると、すべてのノードが遅い分岐を通る。<code>fromRTS</code>、4×4 の積(スカラ版では乗算 64 回と加算 48 回。プラットフォームにあれば SSE か NEON、<code>Mat4.cpp:839-845</code>、<code>MathUtil.cpp:37-53</code>)、そして三つの平方根を伴う <code>toRTS</code> である。四つのノードで、それぞれ四回。</li>
+          </ul>
+          <p>境界ケース。親のないノードはルートの分岐を通る。ローカルの値をコピーし、回転、スケール、スキューのビットが立っていれば <code>fromRTS</code> でワールド行列を作り直す(<code>Node.cpp:567-575</code>)。ノードが動かなかったモデルが払うのは、わずかなロードと比較だけである(§4.3.2)。そして二つの <code>static Mat4</code> のスクラッチ行列は、再帰のすべての階層で共有される。これが安全なのは、制御が子に戻る前に親が <code>localMatrix</code> を使い終えるからと、すべてが一つのスレッドで走るからにすぎない。この関数は再入可能ではなく、ワーカーから呼んではならない。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: một lần di chuyển tốn bao nhiêu</p>
@@ -213,8 +288,8 @@ enum class TransformBit : uint32_t;</code></pre>
         </div>
       </div>
 
-      <h3 id="ds-who-asks"><span class="sec-num">4.3.2</span><span data-lang="en" class="lang-active ja-fallback">Who asks, and when</span><span data-lang="vi">Ai hỏi, và khi nào</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="ds-who-asks"><span class="sec-num">4.3.2</span><span data-lang="en" class="lang-active">Who asks, and when</span><span data-lang="ja">誰が、いつ尋ねるか</span><span data-lang="vi">Ai hỏi, và khi nào</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>In a normal frame the asker is the model. <code>Root::frameMoveProcess</code> calls <code>RenderScene::update</code> for each scene (<code>core/Root.cpp:412-415</code>), and that loops over every enabled model and calls three methods on it in a row: <code>updateTransform</code>, <code>updateUBOs</code> and <code>updateOctree</code> (<code>scene/RenderScene.cpp:181-187</code>). The first one is Listing 4.4.</p>
         <div class="fn-card">
           <p class="fn-sig">void Model::updateTransform(uint32_t stamp)</p>
@@ -223,7 +298,14 @@ enum class TransformBit : uint32_t;</code></pre>
             <dt>stamp</dt><dd>The frame counter, set from JavaScript (<code>Root.cpp:405-406</code>). The native path ignores it; it is forwarded to models whose logic lives in TypeScript.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>通常のフレームでは、尋ねるのはモデルである。<code>Root::frameMoveProcess</code> が各シーンについて <code>RenderScene::update</code> を呼び(<code>core/Root.cpp:412-415</code>)、それが有効なすべてのモデルをループして、その上で三つのメソッドを続けて呼ぶ。<code>updateTransform</code>、<code>updateUBOs</code>、<code>updateOctree</code> である(<code>scene/RenderScene.cpp:181-187</code>)。最初のものがリスト 4.4 である。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void Model::updateTransform(uint32_t stamp)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>scene/Model.cpp:113-132</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> <code>RenderScene::update</code>。有効なモデルごとに、フレームごとに一度、カリングの前に。</p>
+          <dl>
+            <dt>stamp</dt><dd>フレームカウンタ。JavaScript から設定される(<code>Root.cpp:405-406</code>)。ネイティブの経路はこれを無視する。ロジックが TypeScript にあるモデルのために転送される。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Trong một khung bình thường, người hỏi là model. <code>Root::frameMoveProcess</code> gọi <code>RenderScene::update</code> cho từng scene (<code>core/Root.cpp:412-415</code>), và hàm đó lặp qua mọi model đang bật, gọi liền ba phương thức trên nó: <code>updateTransform</code>, <code>updateUBOs</code> và <code>updateOctree</code> (<code>scene/RenderScene.cpp:181-187</code>). Phương thức đầu tiên là Listing 4.4.</p>
         <div class="fn-card">
@@ -235,7 +317,7 @@ enum class TransformBit : uint32_t;</code></pre>
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (scene/Model.h)
 IntrusivePtr&lt;Node&gt; _transform;         // the node this model follows
 IntrusivePtr&lt;geometry::AABB&gt; _modelBounds;  // box in mesh space
@@ -260,7 +342,30 @@ bool _worldBoundsDirty{true};           // octree must re-insert</code></pre>
         }
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言 (scene/Model.h)
+IntrusivePtr&lt;Node&gt; _transform;         // このモデルが追従するノード
+IntrusivePtr&lt;geometry::AABB&gt; _modelBounds;  // メッシュ空間のボックス
+IntrusivePtr&lt;geometry::AABB&gt; _worldBounds;  // ワールド空間
+bool _localDataUpdated;                 // UBO の書き直しが必要
+bool _worldBoundsDirty{true};           // 八分木に再挿入が必要</code></pre>
+<pre><code>void Model::updateTransform(uint32_t stamp) {
+    CC_PROFILE(ModelUpdateTransform);
+    if (isModelImplementedInJS()) {
+        // ... (TypeScript へ転送。JS からの呼び出しでなければ return)
+    }
+
+    Node *node = _transform;
+    if (node-&gt;getChangedFlags() || node-&gt;isTransformDirty()) {
+        node-&gt;updateWorldTransform();
+        _localDataUpdated = true;
+        if (_modelBounds != nullptr &amp;&amp; _modelBounds-&gt;isValid() &amp;&amp;
+            _worldBounds != nullptr) {
+            _modelBounds-&gt;transform(node-&gt;getWorldMatrix(),
+                                    _worldBounds);
+            _worldBoundsDirty = true;
+        }
+    }
+}</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo được dùng bên dưới (scene/Model.h)
 IntrusivePtr&lt;Node&gt; _transform;         // node mà model này đi theo
@@ -287,30 +392,32 @@ bool _worldBoundsDirty{true};           // octree phải chèn lại</code></pre
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.4: The per-frame question each model asks (scene/Model.cpp:113-132)</span><span data-lang="vi">Listing 4.4: Câu hỏi mỗi khung mà từng model đặt ra (scene/Model.cpp:113-132)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 4.4: The per-frame question each model asks (scene/Model.cpp:113-132)</span><span data-lang="ja">リスト 4.4:各モデルがフレームごとに尋ねる問い(scene/Model.cpp:113-132)</span><span data-lang="vi">Listing 4.4: Câu hỏi mỗi khung mà từng model đặt ra (scene/Model.cpp:113-132)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>For a model that did not move, the whole function is a handful of loads and compares: the check that the model is not implemented in JS, the changed flags (two version counters and the flags word, valid only for the current frame, <code>Node.h:480-482</code>, §2.3.1) and the transform flags. For a model that moved, it pays for the world transform and then for one more thing: its bounding box is carried into world space. That box is the structure that culling will test, so it deserves a section of its own.</p>
-      </div>
+      </div><div data-lang="ja">        <p>動かなかったモデルでは、関数全体がわずかなロードと比較である。モデルが JS で実装されていないことの確認、変更フラグ(二つのバージョンカウンタとフラグのワードで、現在のフレームでのみ有効、<code>Node.h:480-482</code>、§2.3.1)、そしてトランスフォームフラグである。動いたモデルでは、ワールドトランスフォームの代金を払い、さらにもう一つ払う。バウンディングボックスがワールド空間へ運ばれるのである。そのボックスは、カリングが検査する構造なので、独立した節に値する。</p></div>
       <div data-lang="vi">
         <p>Với một model không di chuyển, cả hàm chỉ là vài lần đọc và so sánh: phép kiểm tra model không được cài bằng JS, cờ đã đổi (hai bộ đếm phiên bản và từ cờ, chỉ có giá trị trong khung hiện tại, <code>Node.h:480-482</code>, §2.3.1) và cờ transform. Với một model đã di chuyển, nó trả tiền cho transform thế giới và thêm một việc nữa: hộp bao của nó được mang sang không gian thế giới. Hộp ấy là cấu trúc mà culling sẽ thử, nên nó xứng đáng có một mục riêng.</p>
       </div>
 
-      <h2 id="ds-boxes"><span class="sec-num">4.4</span><span data-lang="en" class="lang-active ja-fallback">Boxes</span><span data-lang="vi">Hộp bao</span></h2>
-      <h3 id="ds-aabb-layout"><span class="sec-num">4.4.1</span><span data-lang="en" class="lang-active ja-fallback">A centre and half extents</span><span data-lang="vi">Một tâm và nửa kích thước</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="ds-boxes"><span class="sec-num">4.4</span><span data-lang="en" class="lang-active">Boxes</span><span data-lang="ja">ボックス</span><span data-lang="vi">Hộp bao</span></h2>
+      <h3 id="ds-aabb-layout"><span class="sec-num">4.4.1</span><span data-lang="en" class="lang-active">A centre and half extents</span><span data-lang="ja">中心と半径</span><span data-lang="vi">Một tâm và nửa kích thước</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>An axis-aligned bounding box can be stored as two corners (min, max) or as a centre and half extents. <code>geometry::AABB</code> uses the second form: <code>Vec3 center</code> and <code>Vec3 halfExtents</code>, 24 bytes of payload, plus a validity flag (<code>core/geometry/AABB.h</code>). The choice matters for the two operations a renderer does most. Transforming a box needs the centre (it moves like a point) and the half extents (they stretch like vectors), as you will see next. Testing a box against a plane needs the same two (§4.5.2). Merging boxes, which needs corners, is rarer, and <code>AABB::merge</code> converts on the fly (<code>AABB.cpp:47-53</code>).</p>
         <p>The octree uses the other form. Its <code>BBox</code> stores <code>min</code> and <code>max</code> because its work is containment tests, which compare corners (appendix 4.A). Two representations of the same idea, each chosen for the operation it serves.</p>
         <p>One thing about the AABB is less tidy. It derives from <code>ShapeBase</code>, which derives from <code>RefCounted</code> with its virtual destructor, so every box carries a vtable pointer, a reference count and a shape type in front of its 24 bytes, and lives in its own heap allocation (<code>ccnew geometry::AABB()</code>, <code>Model.cpp:276</code>). A model reaches its world box through an <code>IntrusivePtr</code>. When culling walks a thousand models, it follows a thousand pointers to a thousand separate small objects, which is the access pattern caches like least.</p>
-      </div>
+      </div><div data-lang="ja">        <p>軸平行バウンディングボックスは、二つの角(min、max)としても、中心と半径(half extents)としても格納できる。<code>geometry::AABB</code> は後者を使う。<code>Vec3 center</code> と <code>Vec3 halfExtents</code>、ペイロードは 24 バイトで、それに有効性フラグが付く(<code>core/geometry/AABB.h</code>)。この選択は、レンダラが最も多く行う二つの操作にとって重要である。ボックスの変換には中心(点のように動く)と半径(ベクトルのように伸びる)が必要で、それは次に見る。ボックスと平面の検査にも同じ二つが必要である(§4.5.2)。角を必要とするボックスのマージはより稀で、<code>AABB::merge</code> はその場で変換する(<code>AABB.cpp:47-53</code>)。</p>
+        <p>八分木は別の形式を使う。その <code>BBox</code> は <code>min</code> と <code>max</code> を格納する。その仕事は、角を比較する包含検査だからである(付録 4.A)。同じ考えの二つの表現で、それぞれが担う操作のために選ばれている。</p>
+        <p>AABB について、一つだけ整っていない点がある。これは <code>ShapeBase</code> を継承し、それが仮想デストラクタを持つ <code>RefCounted</code> を継承するので、すべてのボックスは 24 バイトの前に、vtable ポインタ、参照カウント、シェイプの種別を運び、自前のヒープ確保の中に存在する(<code>ccnew geometry::AABB()</code>、<code>Model.cpp:276</code>)。モデルは <code>IntrusivePtr</code> を通してワールドボックスに到達する。カリングが千個のモデルを歩くとき、千個の別々の小さなオブジェクトへの千個のポインタをたどることになり、これはキャッシュが最も嫌うアクセスパターンである。</p></div>
       <div data-lang="vi">
         <p>Một hộp bao thẳng trục có thể lưu bằng hai góc (min, max) hoặc bằng tâm và nửa kích thước. <code>geometry::AABB</code> dùng cách thứ hai: <code>Vec3 center</code> và <code>Vec3 halfExtents</code>, 24 byte dữ liệu, cộng một cờ hợp lệ (<code>core/geometry/AABB.h</code>). Lựa chọn này quan trọng với hai phép toán mà renderer làm nhiều nhất. Biến đổi một hộp cần tâm (nó di chuyển như một điểm) và nửa kích thước (chúng co giãn như vector), như bạn sẽ thấy ngay sau đây. Thử một hộp với một mặt phẳng cần đúng hai thứ ấy (§4.5.2). Gộp hộp, việc cần góc, hiếm hơn, và <code>AABB::merge</code> chuyển đổi tại chỗ (<code>AABB.cpp:47-53</code>).</p>
         <p>Octree dùng dạng kia. <code>BBox</code> của nó lưu <code>min</code> và <code>max</code> vì việc của nó là thử bao chứa, vốn so sánh các góc (phụ lục 4.A). Hai cách biểu diễn cùng một ý, mỗi cách được chọn cho phép toán mà nó phục vụ.</p>
         <p>Có một điều về AABB kém gọn gàng hơn. Nó kế thừa <code>ShapeBase</code>, lớp này kế thừa <code>RefCounted</code> với destructor ảo, nên mỗi hộp mang một con trỏ vtable, một bộ đếm tham chiếu và một kiểu hình dạng đứng trước 24 byte dữ liệu, và sống trong một lần cấp phát heap riêng (<code>ccnew geometry::AABB()</code>, <code>Model.cpp:276</code>). Một model với tới hộp thế giới của nó qua một <code>IntrusivePtr</code>. Khi culling đi qua một nghìn model, nó lần theo một nghìn con trỏ tới một nghìn đối tượng nhỏ rời rạc, đúng kiểu truy cập mà cache ghét nhất.</p>
       </div>
 
-      <h3 id="ds-aabb-transform"><span class="sec-num">4.4.2</span><span data-lang="en" class="lang-active ja-fallback">Transforming a box without its corners</span><span data-lang="vi">Biến đổi một hộp mà không cần các góc</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="ds-aabb-transform"><span class="sec-num">4.4.2</span><span data-lang="en" class="lang-active">Transforming a box without its corners</span><span data-lang="ja">角を使わずにボックスを変換する</span><span data-lang="vi">Biến đổi một hộp mà không cần các góc</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>The obvious way to put a box into world space is to transform its eight corners and take the min and max of the results: eight point transforms and a pile of comparisons. Cocos uses a shortcut that its source credits to a 2010 article on zeuxcg.org (the comment above <code>transformExtentM4</code>).</p>
         <div class="fn-card">
           <p class="fn-sig">void AABB::transform(const Mat4 &amp;m, AABB *out) const</p>
@@ -320,7 +427,15 @@ bool _worldBoundsDirty{true};           // octree phải chèn lại</code></pre
             <dt>out</dt><dd>The box to write, normally the model’s <code>_worldBounds</code>.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">        <p>ボックスをワールド空間に置く明白な方法は、八つの角を変換して、結果の min と max を取ることである。点の変換八回と、多くの比較である。Cocos は、ソースが 2010 年の zeuxcg.org の記事に帰している近道を使う(<code>transformExtentM4</code> の上のコメント)。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void AABB::transform(const Mat4 &amp;m, AABB *out) const</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>core/geometry/AABB.cpp:146-149</code>、ヘルパー <code>transformExtentM4</code> は <code>161-174</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> ノードが動いたときの <code>Model::updateTransform</code>(リスト 4.4)。平面シャドウのカリングからも(§4.5.3)。</p>
+          <dl>
+            <dt>m</dt><dd>ノードのワールド行列。列優先:<code>m[0..2]</code> が x 軸の像、<code>m[4..6]</code> が y、<code>m[8..10]</code> が z、<code>m[12..14]</code> が平行移動である。</dd>
+            <dt>out</dt><dd>書き込むボックス。通常はモデルの <code>_worldBounds</code>。</dd>
+          </dl>
+        </div></div>
       <div data-lang="vi">
         <p>Cách hiển nhiên để đưa một hộp vào không gian thế giới là biến đổi tám góc của nó rồi lấy min và max của kết quả: tám phép biến đổi điểm và cả đống phép so sánh. Cocos dùng một lối tắt mà mã nguồn ghi công cho một bài viết năm 2010 trên zeuxcg.org (chú thích phía trên <code>transformExtentM4</code>).</p>
         <div class="fn-card">
@@ -333,7 +448,7 @@ bool _worldBoundsDirty{true};           // octree phải chèn lại</code></pre
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (core/geometry/AABB.h, math/Mat3.h)
 Vec3 center;          // moves like a point
 Vec3 halfExtents;     // stretches like a vector, always &gt;= 0
@@ -358,7 +473,30 @@ void AABB::transformExtentM4(Vec3 *out, const Vec3 &amp;extent,
     m3Tmp.m[8] = std::abs(m4.m[10]);
     out-&gt;transformMat3(extent, m3Tmp);
 }</code></pre>
-        </div>
+        </div><div data-lang="ja"><pre class="decl"><code>// 以下で使う宣言 (core/geometry/AABB.h, math/Mat3.h)
+Vec3 center;          // 点のように動く
+Vec3 halfExtents;     // ベクトルのように伸びる。常に &gt;= 0
+// Mat3::m[9]: 列優先の 3x3, m[0..2] = 最初の列</code></pre>
+<pre><code>void AABB::transform(const Mat4 &amp;m, AABB *out) const {
+    Vec3::transformMat4(center, m, &amp;out-&gt;center);
+    transformExtentM4(&amp;out-&gt;halfExtents, getHalfExtents(), m);
+}
+
+// https://zeuxcg.org/2010/10/17/aabb-from-obb-with-component-wise-abs/
+void AABB::transformExtentM4(Vec3 *out, const Vec3 &amp;extent,
+                             const Mat4 &amp;m4) {
+    Mat3 m3Tmp;
+    m3Tmp.m[0] = std::abs(m4.m[0]);
+    m3Tmp.m[1] = std::abs(m4.m[1]);
+    m3Tmp.m[2] = std::abs(m4.m[2]);
+    m3Tmp.m[3] = std::abs(m4.m[4]);
+    m3Tmp.m[4] = std::abs(m4.m[5]);
+    m3Tmp.m[5] = std::abs(m4.m[6]);
+    m3Tmp.m[6] = std::abs(m4.m[8]);
+    m3Tmp.m[7] = std::abs(m4.m[9]);
+    m3Tmp.m[8] = std::abs(m4.m[10]);
+    out-&gt;transformMat3(extent, m3Tmp);
+}</code></pre></div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo được dùng bên dưới (AABB.h, math/Mat3.h)
 Vec3 center;          // di chuyển như một điểm
@@ -385,11 +523,11 @@ void AABB::transformExtentM4(Vec3 *out, const Vec3 &amp;extent,
     out-&gt;transformMat3(extent, m3Tmp);
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 4.5: A box through a matrix in one point transform and nine absolute values (core/geometry/AABB.cpp:146-174)</span><span data-lang="vi">Listing 4.5: Đưa một hộp qua ma trận bằng một phép biến đổi điểm và chín trị tuyệt đối (core/geometry/AABB.cpp:146-174)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 4.5: A box through a matrix in one point transform and nine absolute values (core/geometry/AABB.cpp:146-174)</span><span data-lang="ja">リスト 4.5:点の変換一回と絶対値九回で、ボックスを行列に通す(core/geometry/AABB.cpp:146-174)</span><span data-lang="vi">Listing 4.5: Đưa một hộp qua ma trận bằng một phép biến đổi điểm và chín trị tuyệt đối (core/geometry/AABB.cpp:146-174)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Why does this work? The new half extent along world x is the largest x-offset any corner can reach from the centre. A corner sits at <code>(±hx, ±hy, ±hz)</code> from the centre, and its world x-offset is <code>m[0]·(±hx) + m[4]·(±hy) + m[8]·(±hz)</code>. Each term is largest when its sign matches the sign of its matrix entry, which gives exactly <code>|m[0]|·hx + |m[4]|·hy + |m[8]|·hz</code>. That is row x of the absolute matrix times the extent vector, which is what <code>transformMat3</code> computes. Appendix 4.C gives the same argument for all three axes. The result is the tightest axis-aligned box around the transformed box, at the cost of one point transform, nine <code>abs</code> and nine multiply-adds.</p>
-      </div>
+      </div><div data-lang="ja">        <p>なぜこれでうまくいくのか。ワールドの x に沿った新しい半径は、どの角も中心から到達しうる最大の x オフセットである。角は中心から <code>(±hx, ±hy, ±hz)</code> の位置にあり、そのワールドでの x オフセットは <code>m[0]·(±hx) + m[4]·(±hy) + m[8]·(±hz)</code> である。各項は、その符号が行列の要素の符号と一致するときに最大になり、まさに <code>|m[0]|·hx + |m[4]|·hy + |m[8]|·hz</code> を与える。これは絶対値行列の x の行と半径ベクトルの積であり、<code>transformMat3</code> が計算するものである。付録 4.C が三つの軸すべてについて同じ議論を示す。結果は、変換されたボックスのまわりの最も狭い軸平行ボックスで、コストは点の変換一回、<code>abs</code> 九回、積和九回である。</p></div>
       <div data-lang="vi">
         <p>Vì sao cách này đúng? Nửa kích thước mới theo trục x thế giới là độ lệch x lớn nhất mà một góc có thể đạt tới tính từ tâm. Một góc nằm ở <code>(±hx, ±hy, ±hz)</code> so với tâm, và độ lệch x thế giới của nó là <code>m[0]·(±hx) + m[4]·(±hy) + m[8]·(±hz)</code>. Mỗi số hạng lớn nhất khi dấu của nó trùng dấu của phần tử ma trận tương ứng, cho ra đúng <code>|m[0]|·hx + |m[4]|·hy + |m[8]|·hz</code>. Đó là hàng x của ma trận trị tuyệt đối nhân với vector nửa kích thước, chính là thứ <code>transformMat3</code> tính. Phụ lục 4.C trình bày cùng lập luận cho cả ba trục. Kết quả là hộp thẳng trục chặt nhất bao quanh hộp đã biến đổi, với giá một phép biến đổi điểm, chín phép <code>abs</code> và chín phép nhân-cộng.</p>
       </div>
@@ -409,12 +547,15 @@ void AABB::transformExtentM4(Vec3 *out, const Vec3 &amp;extent,
           <text class="t-mono t-s" x="522" y="124" text-anchor="middle">2.12</text>
           <text class="t-mono t-s" x="486" y="90">2.12</text>
           <text class="t-mono t-s" x="150" y="170" text-anchor="middle">(1, 0.5)</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-b" x="150" y="96" text-anchor="middle">model box</text>
             <text class="t-s t-muted" x="290" y="120" text-anchor="middle">rotate 45°, scale 2</text>
             <text class="t-b" x="480" y="236" text-anchor="middle">world box (dashed)</text>
             <text class="t-muted t-s" x="20" y="24">top view: x to the right, z down</text>
-          </g>
+          </g><g data-lang="ja">            <text class="t-b" x="150" y="96" text-anchor="middle">モデルのボックス</text>
+            <text class="t-s t-muted" x="290" y="120" text-anchor="middle">45° 回転, スケール 2</text>
+            <text class="t-b" x="480" y="236" text-anchor="middle">ワールドボックス (破線)</text>
+            <text class="t-muted t-s" x="20" y="24">上から見た図: x は右, z は下</text></g>
           <g data-lang="vi">
             <text class="t-b" x="150" y="96" text-anchor="middle">hộp của model</text>
             <text class="t-s t-muted" x="290" y="120" text-anchor="middle">xoay 45°, tỉ lệ 2</text>
@@ -422,9 +563,9 @@ void AABB::transformExtentM4(Vec3 *out, const Vec3 &amp;extent,
             <text class="t-muted t-s" x="20" y="24">nhìn từ trên: x sang phải, z xuống dưới</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 4.4: The worked example below, seen from above. The rotated box (blue) touches its new axis-aligned box (purple, dashed) at four corners, so no tighter AABB exists; but the AABB covers 2.25 times the volume of the box inside it.</span><span data-lang="vi">Hình 4.4: Ví dụ cụ thể bên dưới, nhìn từ trên xuống. Hộp đã xoay (xanh dương) chạm hộp thẳng trục mới (tím, nét đứt) ở bốn góc, nên không có AABB nào chặt hơn; nhưng AABB chiếm thể tích gấp 2,25 lần hộp nằm bên trong.</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 4.4: The worked example below, seen from above. The rotated box (blue) touches its new axis-aligned box (purple, dashed) at four corners, so no tighter AABB exists; but the AABB covers 2.25 times the volume of the box inside it.</span><span data-lang="ja">図 4.4:下の実例を上から見たもの。回転したボックス(青)は、新しい軸平行ボックス(紫、破線)に四つの角で接するので、これより狭い AABB は存在しない。だが AABB は、その内側のボックスの 2.25 倍の体積を覆う。</span><span data-lang="vi">Hình 4.4: Ví dụ cụ thể bên dưới, nhìn từ trên xuống. Hộp đã xoay (xanh dương) chạm hộp thẳng trục mới (tím, nét đứt) ở bốn góc, nên không có AABB nào chặt hơn; nhưng AABB chiếm thể tích gấp 2,25 lần hộp nằm bên trong.</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: a box turned by 45°</p>
           <p>A model’s box has centre (0, 1, 0) and half extents (1, 1, 0.5). Its node is rotated 45° about y, scaled by 2 and moved to (10, 0, 0). With c = s = cos 45° ≈ 0.7071, the upper 3×3 of the world matrix has columns 2·(c, 0, −s), (0, 2, 0) and 2·(s, 0, c), so <code>m[0] = 1.4142</code>, <code>m[2] = −1.4142</code>, <code>m[5] = 2</code>, <code>m[8] = 1.4142</code>, <code>m[10] = 1.4142</code>, and the other upper entries are 0.</p>
@@ -437,7 +578,18 @@ void AABB::transformExtentM4(Vec3 *out, const Vec3 &amp;extent,
           </ul>
           <p>Check against the corners: the corner at offset (1, 1, 0.5) lands at x-offset 1.4142·1 + 1.4142·0.5 = 2.1213. It matches. The cost of tightness: the box inside has full size 4 × 4 × 2 = 32 cubic units, the AABB 4.2426 × 4 × 4.2426 ≈ 72, so a 45° turn makes the culler test a volume 2.25 times larger than the object’s box. Edge cases: with no rotation the absolute matrix is just the scale and the extents scale exactly; with a negative scale (a mirrored node) <code>abs</code> removes the sign, which is correct, since extents are lengths.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">        <div class="worked">
+          <p class="worked-title">実例:45° 回したボックス</p>
+          <p>モデルのボックスの中心は (0, 1, 0)、半径は (1, 1, 0.5) である。そのノードは y 軸まわりに 45° 回転し、2 倍にスケールされ、(10, 0, 0) に移動している。c = s = cos 45° ≈ 0.7071 とすると、ワールド行列の上側の 3×3 の列は 2·(c, 0, −s)、(0, 2, 0)、2·(s, 0, c) なので、<code>m[0] = 1.4142</code>、<code>m[2] = −1.4142</code>、<code>m[5] = 2</code>、<code>m[8] = 1.4142</code>、<code>m[10] = 1.4142</code> で、ほかの上側の要素は 0 である。</p>
+          <ul>
+            <li><strong>中心</strong>:(0, 1, 0) → 回転とスケール → (0, 2, 0) → 平行移動 → <strong>(10, 2, 0)</strong>。</li>
+            <li><strong>絶対値行列</strong>:<code>m3Tmp = [1.4142, 0, 1.4142,  0, 2, 0,  1.4142, 0, 1.4142]</code>(列)。</li>
+            <li><strong>x の半径</strong> = 1.4142·1 + 0·1 + 1.4142·0.5 = <strong>2.1213</strong>。</li>
+            <li><strong>y の半径</strong> = 0·1 + 2·1 + 0·0.5 = <strong>2</strong>。</li>
+            <li><strong>z の半径</strong> = 1.4142·1 + 0·1 + 1.4142·0.5 = <strong>2.1213</strong>。</li>
+          </ul>
+          <p>角で確かめる。オフセット (1, 1, 0.5) の角は、x オフセット 1.4142·1 + 1.4142·0.5 = 2.1213 に着地する。一致する。狭さの代償:内側のボックスの全体サイズは 4 × 4 × 2 = 32 立方単位、AABB は 4.2426 × 4 × 4.2426 ≈ 72 なので、45° の回転は、カリングが検査する体積をオブジェクトのボックスの 2.25 倍にする。境界ケース:回転がなければ、絶対値行列は単にスケールで、半径は正確にスケールされる。負のスケール(鏡像のノード)では <code>abs</code> が符号を取り除くが、半径は長さなので、これは正しい。</p>
+        </div></div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: một hộp xoay 45°</p>
