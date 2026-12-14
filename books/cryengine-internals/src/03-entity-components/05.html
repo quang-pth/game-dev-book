@@ -1,0 +1,744 @@
+
+      <h2 id="removing"><span class="sec-num">3.12</span><span data-lang="en" class="lang-active">Removing things</span><span data-lang="ja">物を取り除く</span><span data-lang="vi">Gỡ bỏ</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>This section answers Q6: what happens to the things that point at an entity or component when it goes away? CRYENGINE gives two different answers. Entities are removed in two steps, with the real deletion deferred to the end of the frame. Components are destroyed on the spot (§3.10.2).</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::RemoveEntity(EntityId entity, bool forceRemoveImmediately = false)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Thread:</b> main; the only locks on the path are those inside the component vectors (<code>EntityComponentsVector.h:179</code>, <code>:276</code>)<br><b>Called by:</b> game code, Lua, Schematyc, the network layer; anyone holding an id. It looks the entity up (<code>:725</code>) and calls the <code>CEntity*</code> overload (<code>:747-843</code>).</p>
+          <dl>
+            <dt>entity</dt><dd>The id. A stale id finds nothing and does nothing; an id whose salt has wrapped finds the wrong entity and removes it (§3.6.3). The extra check at <code>:727</code> compares the full id of the found entity with the argument, which is already guaranteed equal by the salt comparison.</dd>
+            <dt>forceRemoveImmediately</dt><dd><code>false</code>: delete in the delete-pending step of <code>CEntitySystem::Update</code>, the current one if it has not reached that step yet, otherwise the next (<code>EntitySystem.cpp:826</code>, <code>:1047-1050</code>). <code>true</code>: delete now, inside this call.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <p>この節は Q6 に答える。エンティティやコンポーネントが去るとき、それを指しているものはどうなるのか。CRYENGINE は 2 つの異なる答えを与える。エンティティは 2 段階で取り除かれ、本当の削除はフレームの終わりまで遅延される。コンポーネントは、その場で破棄される(§3.10.2)。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::RemoveEntity(EntityId entity, bool forceRemoveImmediately = false)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>スレッド:</b> メイン。この経路にある唯一のロックは、コンポーネント vector の内部のもの(<code>EntityComponentsVector.h:179</code>、<code>:276</code>)<br><b>呼び出し元:</b> ゲームコード、Lua、Schematyc、ネットワーク層。id を保持する誰でも。エンティティを引き(<code>:725</code>)、<code>CEntity*</code> のオーバーロード(<code>:747-843</code>)を呼ぶ。</p>
+          <dl>
+            <dt>entity</dt><dd>id。古い id は何も見つけず何もしない。ソルトが折り返した id は、誤ったエンティティを見つけてそれを削除する(§3.6.3)。<code>:727</code> の追加の検査は、見つかったエンティティの完全な id を引数と比較するが、これはソルトの比較によって、すでに等しいことが保証されている。</dd>
+            <dt>forceRemoveImmediately</dt><dd><code>false</code>: <code>CEntitySystem::Update</code> の削除保留のステップで削除する。現在の更新がまだそのステップに達していなければそれ、そうでなければ次(<code>EntitySystem.cpp:826</code>、<code>:1047-1050</code>)。<code>true</code>: この呼び出しの中で、いま削除する。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Mục này trả lời Q6: những thứ đang trỏ tới một entity hay component sẽ ra sao khi nó biến mất? CRYENGINE đưa ra hai câu trả lời khác nhau. Entity được gỡ theo hai bước, việc xóa thật bị hoãn tới cuối khung hình. Component bị hủy ngay tại chỗ (§3.10.2).</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::RemoveEntity(EntityId entity, bool forceRemoveImmediately = false)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Luồng:</b> luồng chính; các khóa duy nhất trên đường đi là khóa bên trong các vector component (<code>EntityComponentsVector.h:179</code>, <code>:276</code>)<br><b>Được gọi bởi:</b> mã game, Lua, Schematyc, tầng mạng; bất kỳ ai giữ một ID. Hàm tra entity (<code>:725</code>) rồi gọi bản nạp chồng nhận <code>CEntity*</code> (<code>:747-843</code>).</p>
+          <dl>
+            <dt>entity</dt><dd>ID. Một ID đã cũ không tìm thấy gì và không làm gì; một ID có salt đã quay vòng tìm thấy nhầm entity và gỡ nó (§3.6.3). Phép kiểm tra thêm ở <code>:727</code> so ID đầy đủ của entity tìm được với tham số, điều vốn đã được phép so salt bảo đảm là bằng nhau.</dd>
+            <dt>forceRemoveImmediately</dt><dd><code>false</code>: xóa ở bước xóa chờ của <code>CEntitySystem::Update</code>, lượt hiện tại nếu nó chưa tới bước đó, nếu không thì lượt sau (<code>EntitySystem.cpp:826</code>, <code>:1047-1050</code>). <code>true</code>: xóa ngay, bên trong lời gọi này.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void CEntitySystem::RemoveEntity(CEntity* pEntity,
+    bool forceRemoveImmediately, bool ignoreSinks)
+{
+    // ...
+    if (pEntity-&gt;IsGarbage())
+    {
+        // Entity was already queued for deletion
+        // ... if forced and still queued: DeleteEntity now
+    }
+    else
+    {
+        // ... a listener (sink) may refuse: then Hide(true), return
+
+        // Mark the entity for deletion before sending the
+        // ENTITY_EVENT_DONE event
+        // This protects against cases where the event results in
+        // another deletion request for the same entity
+        pEntity-&gt;SetInternalFlag(
+            CEntity::EInternalFlag::MarkedForDeletion, true);
+
+        pEntity-&gt;GetPhysicalProxy()-&gt;PrepareForDeletion();
+
+        // Send deactivate event.
+        SEntityEvent entevent;
+        entevent.event = ENTITY_EVENT_DONE;
+        entevent.nParam[0] = pEntity-&gt;GetId();
+        pEntity-&gt;SendEventInternal(entevent);
+        // ... mark the slots' characters as garbage
+
+        pEntity-&gt;PrepareForDeletion();
+
+        if (!(pEntity-&gt;m_flags &amp; ENTITY_FLAG_UNREMOVABLE)
+            &amp;&amp; pEntity-&gt;m_keepAliveCounter == 0)
+        {
+            if (forceRemoveImmediately)
+            {
+                DeleteEntity(pEntity);
+            }
+            else
+            {
+                // add entity to deleted list, and actually delete
+                // entity on next update.
+                stl::push_back_unique(m_deletedEntities, pEntity);
+            }
+        }
+        else
+        {
+            // Unremovable entities. are hidden and deactivated.
+            pEntity-&gt;Hide(true);
+            // ... kept-alive ones are remembered for later
+        }
+    }
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>void CEntitySystem::RemoveEntity(CEntity* pEntity,
+    bool forceRemoveImmediately, bool ignoreSinks)
+{
+    // ...
+    if (pEntity-&gt;IsGarbage())
+    {
+        // Entity was already queued for deletion
+        // ... if forced and still queued: DeleteEntity now
+    }
+    else
+    {
+        // ... a listener (sink) may refuse: then Hide(true), return
+
+        // Mark the entity for deletion before sending the
+        // ENTITY_EVENT_DONE event
+        // This protects against cases where the event results in
+        // another deletion request for the same entity
+        pEntity-&gt;SetInternalFlag(
+            CEntity::EInternalFlag::MarkedForDeletion, true);
+
+        pEntity-&gt;GetPhysicalProxy()-&gt;PrepareForDeletion();
+
+        // Send deactivate event.
+        SEntityEvent entevent;
+        entevent.event = ENTITY_EVENT_DONE;
+        entevent.nParam[0] = pEntity-&gt;GetId();
+        pEntity-&gt;SendEventInternal(entevent);
+        // ... mark the slots' characters as garbage
+
+        pEntity-&gt;PrepareForDeletion();
+
+        if (!(pEntity-&gt;m_flags &amp; ENTITY_FLAG_UNREMOVABLE)
+            &amp;&amp; pEntity-&gt;m_keepAliveCounter == 0)
+        {
+            if (forceRemoveImmediately)
+            {
+                DeleteEntity(pEntity);
+            }
+            else
+            {
+                // add entity to deleted list, and actually delete
+                // entity on next update.
+                stl::push_back_unique(m_deletedEntities, pEntity);
+            }
+        }
+        else
+        {
+            // Unremovable entities. are hidden and deactivated.
+            pEntity-&gt;Hide(true);
+            // ... kept-alive ones are remembered for later
+        }
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void CEntitySystem::RemoveEntity(CEntity* pEntity,
+    bool forceRemoveImmediately, bool ignoreSinks)
+{
+    // ...
+    if (pEntity-&gt;IsGarbage())
+    {
+        // Entity đã được xếp hàng chờ xóa
+        // ... nếu bị ép và vẫn còn trong hàng: DeleteEntity ngay
+    }
+    else
+    {
+        // ... một listener (sink) có thể từ chối: Hide(true), return
+
+        // Đánh dấu entity sẽ bị xóa trước khi gửi sự kiện
+        // ENTITY_EVENT_DONE
+        // Việc này chặn trường hợp sự kiện đó lại sinh ra một
+        // yêu cầu xóa khác cho chính entity này
+        pEntity-&gt;SetInternalFlag(
+            CEntity::EInternalFlag::MarkedForDeletion, true);
+
+        pEntity-&gt;GetPhysicalProxy()-&gt;PrepareForDeletion();
+
+        // Gửi sự kiện ngừng hoạt động.
+        SEntityEvent entevent;
+        entevent.event = ENTITY_EVENT_DONE;
+        entevent.nParam[0] = pEntity-&gt;GetId();
+        pEntity-&gt;SendEventInternal(entevent);
+        // ... đánh dấu các character của slot là rác
+
+        pEntity-&gt;PrepareForDeletion();
+
+        if (!(pEntity-&gt;m_flags &amp; ENTITY_FLAG_UNREMOVABLE)
+            &amp;&amp; pEntity-&gt;m_keepAliveCounter == 0)
+        {
+            if (forceRemoveImmediately)
+            {
+                DeleteEntity(pEntity);
+            }
+            else
+            {
+                // thêm entity vào danh sách đã xóa, và xóa thật
+                // ở lần update kế tiếp.
+                stl::push_back_unique(m_deletedEntities, pEntity);
+            }
+        }
+        else
+        {
+            // Entity không gỡ được thì bị ẩn và ngừng hoạt động.
+            pEntity-&gt;Hide(true);
+            // ... entity được giữ sống thì được ghi nhớ để xử lý sau
+        }
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.18: Mark, tell, unsubscribe, then queue (EntitySystem.cpp:747-843)</span><span data-lang="ja">リスト 3.18: 印を付け、伝え、購読解除し、それからキューに入れる(EntitySystem.cpp:747-843)</span><span data-lang="vi">Listing 3.18: Đánh dấu, báo tin, hủy đăng ký, rồi xếp hàng (EntitySystem.cpp:747-843)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>“Garbage” is exactly the <code>MarkedForDeletion</code> flag (<code>Entity.h:130</code>). From the moment it is set, <code>SendEvent</code> drops every event to the entity (<code>Entity.cpp:116-124</code>), which is why <code>ENTITY_EVENT_DONE</code> is sent with <code>SendEventInternal</code>. <code>CEntity::PrepareForDeletion</code> detaches children, cuts the physics entity’s link back to the entity, and clears every component’s mask with <code>ClearComponentEventListeners</code> (<code>Entity.cpp:986-1002</code>, <code>:201-215</code>), which takes the components out of the listener sets and the update lists. What stays until the end of the frame is the entity object, its components, its slot in the id table, and its timers.</p>
+        <p>At the end of <code>CEntitySystem::Update</code>, after components, proximity triggers and areas have run, <code>DeletePendingEntities</code> pops the queue and calls <code>DeleteEntity</code> on each (<code>EntitySystem.cpp:1047-1050</code>, <code>:3368-3378</code>). <code>DeleteEntity</code> notifies the 3D engine and the network, calls <code>CEntity::ShutDown</code> (which removes the entity’s timers by id, destroys the game object first and then the other components in reverse creation order, §3.10.3), clears the table slot and frees the id with a salt increment, then deletes the object, or only destroys it if it lives in the level buffer (<code>EntitySystem.cpp:656-704</code>, <code>Entity.cpp:398-455</code>).</p>
+      </div><div data-lang="ja">
+        <p>「ガベージ」とは、まさに <code>MarkedForDeletion</code> フラグのことである(<code>Entity.h:130</code>)。それが設定された瞬間から、<code>SendEvent</code> はそのエンティティへのすべてのイベントを落とす(<code>Entity.cpp:116-124</code>)。だから <code>ENTITY_EVENT_DONE</code> は <code>SendEventInternal</code> で送られる。<code>CEntity::PrepareForDeletion</code> は、子を切り離し、物理エンティティからエンティティへの逆向きのリンクを断ち、<code>ClearComponentEventListeners</code> ですべてのコンポーネントのマスクをクリアする(<code>Entity.cpp:986-1002</code>、<code>:201-215</code>)。これが、コンポーネントをリスナー集合と更新リストから取り出す。フレームの終わりまで残るのは、エンティティのオブジェクト、そのコンポーネント、id テーブルでのスロット、そしてタイマーである。</p>
+        <p><code>CEntitySystem::Update</code> の終わり、コンポーネント、近接トリガー、エリアが走った後で、<code>DeletePendingEntities</code> がキューを取り出し、それぞれに <code>DeleteEntity</code> を呼ぶ(<code>EntitySystem.cpp:1047-1050</code>、<code>:3368-3378</code>)。<code>DeleteEntity</code> は、3D エンジンとネットワークに通知し、<code>CEntity::ShutDown</code>(エンティティのタイマーを id で削除し、ゲームオブジェクトを最初に、続いて他のコンポーネントを作成の逆順で破棄する、§3.10.3)を呼び、テーブルのスロットをクリアし、ソルトのインクリメントとともに id を解放し、それからオブジェクトを削除する。レベルのバッファに住んでいる場合は、破棄するだけである(<code>EntitySystem.cpp:656-704</code>、<code>Entity.cpp:398-455</code>)。</p>
+</div>
+      <div data-lang="vi">
+        <p>“Rác” chính xác là cờ <code>MarkedForDeletion</code> (<code>Entity.h:130</code>). Từ lúc cờ được bật, <code>SendEvent</code> bỏ mọi sự kiện gửi tới entity (<code>Entity.cpp:116-124</code>), vì vậy <code>ENTITY_EVENT_DONE</code> được gửi bằng <code>SendEventInternal</code>. <code>CEntity::PrepareForDeletion</code> tách các entity con, cắt liên kết từ entity vật lý về entity, và xóa mặt nạ của mọi component bằng <code>ClearComponentEventListeners</code> (<code>Entity.cpp:986-1002</code>, <code>:201-215</code>), việc này đưa các component ra khỏi tập listener và danh sách cập nhật. Thứ còn ở lại tới cuối khung hình là đối tượng entity, các component của nó, ô của nó trong bảng ID, và các timer của nó.</p>
+        <p>Ở cuối <code>CEntitySystem::Update</code>, sau khi component, trigger tiệm cận và area đã chạy, <code>DeletePendingEntities</code> lấy dần từ hàng đợi và gọi <code>DeleteEntity</code> cho từng cái (<code>EntitySystem.cpp:1047-1050</code>, <code>:3368-3378</code>). <code>DeleteEntity</code> báo cho engine 3D và tầng mạng, gọi <code>CEntity::ShutDown</code> (hàm gỡ các timer của entity theo ID, hủy game object trước rồi tới các component khác theo thứ tự ngược với lúc tạo, §3.10.3), xóa ô trong bảng và trả ID kèm một lần tăng salt, rồi delete đối tượng, hoặc chỉ hủy nó nếu nó nằm trong buffer level (<code>EntitySystem.cpp:656-704</code>, <code>Entity.cpp:398-455</code>).</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: a projectile removes itself in its own update</p>
+          <p>A projectile entity, id <code>0x00020009</code>, has one modern component that wants <code>Update</code>. In frame <em>N</em> its update decides it has hit something and calls <code>gEnv-&gt;pEntitySystem-&gt;RemoveEntity(GetEntityId())</code>.</p>
+          <ol>
+            <li>We are inside <code>m_updatedEntityComponents.ForEach</code>, scope 1. <code>RemoveEntity</code> sets the flag, sends DONE, and <code>PrepareForDeletion</code> clears the component’s mask: <code>EnableComponentUpdates(…, false)</code> leaves a null in the update list and, as the entity has no other updated component, sends <code>ENTITY_EVENT_DEACTIVATED</code>, which <code>SendEvent</code> drops because the entity is already garbage.</li>
+            <li>The entity goes into <code>m_deletedEntities</code>. The component’s <code>ProcessEvent</code> returns normally: its object is still alive.</li>
+            <li>The update walk continues, skips the null, and at the end removes it.</li>
+            <li>Areas run; then <code>DeletePendingEntities</code> deletes the projectile. Slot 9’s salt goes from 2 to 3.</li>
+            <li>In frame <em>N</em>+1, an AI that still holds <code>0x00020009</code> calls <code>GetEntity</code>: slot 9 is empty, or holds an entity with salt 3. Either way it gets <code>nullptr</code>.</li>
+          </ol>
+          <p>With <code>forceRemoveImmediately = true</code> step 4 would happen inside step 1, while the component’s own <code>ProcessEvent</code> is still running: the object whose member function is executing is destroyed under it. Deferral is what makes self-removal safe.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 弾丸が、自分自身の更新の中で自分を削除する</p>
+          <p>id <code>0x00020009</code> の弾丸エンティティが、<code>Update</code> を欲しがる現代的なコンポーネントを 1 つ持つ。フレーム <em>N</em> で、その更新が何かに当たったと判断し、<code>gEnv-&gt;pEntitySystem-&gt;RemoveEntity(GetEntityId())</code> を呼ぶ。</p>
+          <ol>
+            <li>私たちは <code>m_updatedEntityComponents.ForEach</code> の中、スコープ 1 にいる。<code>RemoveEntity</code> はフラグを設定し、DONE を送り、<code>PrepareForDeletion</code> がコンポーネントのマスクをクリアする。<code>EnableComponentUpdates(…, false)</code> は更新リストに null を残し、エンティティに他の更新対象のコンポーネントがないので <code>ENTITY_EVENT_DEACTIVATED</code> を送るが、エンティティがすでにガベージなので、<code>SendEvent</code> がそれを落とす。</li>
+            <li>エンティティは <code>m_deletedEntities</code> に入る。コンポーネントの <code>ProcessEvent</code> は通常どおり戻る。そのオブジェクトはまだ生きている。</li>
+            <li>更新の走査は続き、null を飛ばして、最後にそれを取り除く。</li>
+            <li>エリアが走り、その後 <code>DeletePendingEntities</code> が弾丸を削除する。スロット 9 のソルトは 2 から 3 になる。</li>
+            <li>フレーム <em>N</em>+1 で、まだ <code>0x00020009</code> を保持している AI が <code>GetEntity</code> を呼ぶ。スロット 9 は空か、ソルト 3 のエンティティを保持している。どちらでも、<code>nullptr</code> を得る。</li>
+          </ol>
+          <p><code>forceRemoveImmediately = true</code> なら、ステップ 4 がステップ 1 の中で起きる。コンポーネント自身の <code>ProcessEvent</code> がまだ走っている間に、メンバ関数を実行中のオブジェクトが、その足元で破棄される。自己削除を安全にしているのは、遅延である。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một viên đạn tự gỡ mình trong lượt cập nhật của nó</p>
+          <p>Một entity viên đạn, ID <code>0x00020009</code>, có một component hiện đại muốn nhận <code>Update</code>. Ở khung hình <em>N</em>, lượt cập nhật của nó quyết định là đã trúng đích và gọi <code>gEnv-&gt;pEntitySystem-&gt;RemoveEntity(GetEntityId())</code>.</p>
+          <ol>
+            <li>Ta đang ở trong <code>m_updatedEntityComponents.ForEach</code>, scope 1. <code>RemoveEntity</code> bật cờ, gửi DONE, và <code>PrepareForDeletion</code> xóa mặt nạ của component: <code>EnableComponentUpdates(…, false)</code> để lại một null trong danh sách cập nhật và, vì entity không còn component nào khác được cập nhật, gửi <code>ENTITY_EVENT_DEACTIVATED</code>, sự kiện mà <code>SendEvent</code> bỏ qua vì entity đã là rác.</li>
+            <li>Entity vào <code>m_deletedEntities</code>. <code>ProcessEvent</code> của component trả về bình thường: đối tượng của nó vẫn còn sống.</li>
+            <li>Lượt duyệt cập nhật tiếp tục, bỏ qua null, và ở cuối thì xóa nó đi.</li>
+            <li>Area chạy; rồi <code>DeletePendingEntities</code> xóa viên đạn. Salt của ô 9 đi từ 2 lên 3.</li>
+            <li>Ở khung hình <em>N</em>+1, một AI vẫn giữ <code>0x00020009</code> gọi <code>GetEntity</code>: ô 9 trống, hoặc chứa một entity có salt 3. Đằng nào nó cũng nhận <code>nullptr</code>.</li>
+          </ol>
+          <p>Với <code>forceRemoveImmediately = true</code>, bước 4 sẽ xảy ra bên trong bước 1, trong lúc <code>ProcessEvent</code> của chính component vẫn đang chạy: đối tượng mà hàm thành viên của nó đang thực thi bị hủy ngay dưới chân nó. Chính việc hoãn lại làm cho việc tự gỡ trở nên an toàn.</p>
+        </div>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <p>Components get none of that protection. <code>IEntity::RemoveComponent</code> is one line, <code>m_components.Remove(pComponent)</code> (<code>Entity.cpp:1846-1849</code>), and Listing 3.10 showed that the component is shut down and destroyed before <code>Remove</code> returns. Every raw pointer to it elsewhere (a sibling’s cached pointer from <code>GetComponent</code>, the update list, the timer queue) has to be cleaned up by that shutdown, or it dangles. The shutdown clears the mask, so listener sets and update lists are cleaned. The next section is about what it does not clean.</p>
+      </div><div data-lang="ja">
+        <p>コンポーネントには、そのような保護は一切ない。<code>IEntity::RemoveComponent</code> は 1 行、<code>m_components.Remove(pComponent)</code> である(<code>Entity.cpp:1846-1849</code>)。そしてリスト 3.10 が示したとおり、コンポーネントは <code>Remove</code> が戻る前にシャットダウンされ、破棄される。他の場所にあるそれへの生のポインタ(兄弟が <code>GetComponent</code> からキャッシュしたポインタ、更新リスト、タイマーキュー)はすべて、そのシャットダウンによって掃除されなければ、宙に浮く。シャットダウンはマスクをクリアするので、リスナー集合と更新リストは掃除される。次の節は、それが掃除しないものについてである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Component không được sự bảo vệ đó. <code>IEntity::RemoveComponent</code> chỉ có một dòng, <code>m_components.Remove(pComponent)</code> (<code>Entity.cpp:1846-1849</code>), và Listing 3.10 đã cho thấy component bị tắt và hủy trước khi <code>Remove</code> trả về. Mọi con trỏ thô tới nó ở nơi khác (con trỏ mà một component anh em lưu lại từ <code>GetComponent</code>, danh sách cập nhật, hàng đợi timer) phải được lượt tắt đó dọn dẹp, nếu không sẽ treo lơ lửng. Lượt tắt xóa mặt nạ, nên tập listener và danh sách cập nhật được dọn. Mục kế tiếp nói về những thứ nó không dọn.</p>
+      </div>
+
+      <h2 id="cracks"><span class="sec-num">3.13</span><span data-lang="en" class="lang-active">Slow paths and cracks</span><span data-lang="ja">遅い経路と亀裂</span><span data-lang="vi">Đường chậm và vết nứt</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The mechanisms above each handle the common case well. The problems appear where two of them meet: a cache made at one time and used at another, a raw pointer kept by a structure that the owner does not know about, a second thread. I traced each case below through the code and give the lines; none of them is a measured crash report.</p>
+      </div><div data-lang="ja">
+        <p>上の仕組みは、どれも一般的なケースをうまく扱う。問題は、そのうちの 2 つが出会う場所に現れる。ある時点で作られたキャッシュが別の時点で使われる場合、所有者が知らない構造に保持された生のポインタ、2 本目のスレッドである。以下の各ケースをコードを通してたどり、行を示した。どれも、測定されたクラッシュの報告ではない。</p>
+</div>
+      <div data-lang="vi">
+        <p>Mỗi cơ chế ở trên đều xử lý tốt trường hợp thông thường. Vấn đề xuất hiện ở chỗ hai cơ chế gặp nhau: một thứ được lưu lại vào lúc này mà dùng vào lúc khác, một con trỏ thô do một cấu trúc giữ mà chủ sở hữu không hề biết, một luồng thứ hai. Tôi lần theo từng trường hợp dưới đây trong mã và ghi rõ các dòng; không trường hợp nào là báo cáo crash đo được.</p>
+      </div>
+
+      <h3 id="timer-crack"><span class="sec-num">3.13.1</span><span data-lang="en" class="lang-active">A timer that outlives its component</span><span data-lang="ja">コンポーネントより長生きするタイマー</span><span data-lang="vi">Một timer sống lâu hơn component của nó</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Timer entries hold a raw <code>ISimpleEntityEventListener*</code>. I searched the whole tree for what removes them (<code>RemoveAllTimerEvents</code>, <code>KillTimer</code>, <code>KillAllTimers</code>), and apart from clearing the whole map on reset and when a saved game is loaded (<code>EntitySystem.cpp:396</code>, <code>:2836</code>), and <code>SetTimer</code> replacing a timer with the same id (<code>Entity.cpp:1102</code>), there are two automatic paths:</p>
+        <ul>
+          <li><code>CEntity::ShutDown</code> removes every timer with the entity’s id (<code>Entity.cpp:435</code>);</li>
+          <li><code>UpdateComponentEventListeners</code> removes a component’s timers when bit 56 <em>leaves</em> its mask (<code>Entity.cpp:1087-1096</code>);</li>
+          <li>the remaining calls are explicit <code>KillTimer</code> and <code>KillAllTimers</code> in game code, for example in the Lua script component and in <code>CVehicle</code> (<code>ScriptProxy.cpp:489</code>, <code>:577</code>, <code>:707</code>, <code>Vehicle.cpp:1377</code>).</li>
+        </ul>
+        <p>Both removal functions walk <code>m_timersMap</code> only; neither touches the snapshot <code>m_currentTimers</code> (<code>EntitySystem.cpp:1596-1628</code>).</p>
+      </div><div data-lang="ja">
+        <p>タイマーの項目は、生の <code>ISimpleEntityEventListener*</code> を保持する。それらを取り除くものを、ツリー全体で検索した(<code>RemoveAllTimerEvents</code>、<code>KillTimer</code>、<code>KillAllTimers</code>)。リセット時とセーブゲームのロード時にマップ全体をクリアするもの(<code>EntitySystem.cpp:396</code>、<code>:2836</code>)と、同じ id のタイマーを置き換える <code>SetTimer</code>(<code>Entity.cpp:1102</code>)を除くと、自動の経路は 2 つある:</p>
+        <ul>
+          <li><code>CEntity::ShutDown</code> は、エンティティの id を持つすべてのタイマーを取り除く(<code>Entity.cpp:435</code>)。</li>
+          <li><code>UpdateComponentEventListeners</code> は、ビット 56 がマスクから<em>消えた</em>とき、コンポーネントのタイマーを取り除く(<code>Entity.cpp:1087-1096</code>)。</li>
+          <li>残りの呼び出しは、ゲームコード中の明示的な <code>KillTimer</code> と <code>KillAllTimers</code> である。たとえば Lua スクリプトコンポーネントや <code>CVehicle</code>(<code>ScriptProxy.cpp:489</code>、<code>:577</code>、<code>:707</code>、<code>Vehicle.cpp:1377</code>)にある。</li>
+        </ul>
+        <p>2 つの削除関数はどちらも <code>m_timersMap</code> だけを歩き、スナップショットの <code>m_currentTimers</code> には触れない(<code>EntitySystem.cpp:1596-1628</code>)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Các mục timer giữ một <code>ISimpleEntityEventListener*</code> thô. Tôi đã tìm khắp cây mã những gì gỡ chúng (<code>RemoveAllTimerEvents</code>, <code>KillTimer</code>, <code>KillAllTimers</code>), và có ngoài việc xóa sạch cả map khi reset và khi nạp một bản lưu game (<code>EntitySystem.cpp:396</code>, <code>:2836</code>), và <code>SetTimer</code> thay một timer cùng ID (<code>Entity.cpp:1102</code>), chỉ có hai đường tự động:</p>
+        <ul>
+          <li><code>CEntity::ShutDown</code> gỡ mọi timer mang ID của entity (<code>Entity.cpp:435</code>);</li>
+          <li><code>UpdateComponentEventListeners</code> gỡ các timer của một component khi bit 56 <em>rời khỏi</em> mặt nạ của nó (<code>Entity.cpp:1087-1096</code>);</li>
+          <li>các lời gọi còn lại là <code>KillTimer</code> và <code>KillAllTimers</code> tường minh trong mã game, ví dụ trong component script Lua và trong <code>CVehicle</code> (<code>ScriptProxy.cpp:489</code>, <code>:577</code>, <code>:707</code>, <code>Vehicle.cpp:1377</code>).</li>
+        </ul>
+        <p>Cả hai hàm gỡ chỉ duyệt <code>m_timersMap</code>; không hàm nào đụng tới bản chụp <code>m_currentTimers</code> (<code>EntitySystem.cpp:1596-1628</code>).</p>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 290" role="img" aria-label="A timer entry outliving its component">
+          <defs>
+            <marker id="ah-3-11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+            <marker id="ahr-3-11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+          </defs>
+          <rect class="lane" x="10" y="20" width="660" height="70" rx="6"/>
+          <rect class="lane" x="10" y="110" width="660" height="70" rx="6"/>
+          <rect class="c-wrk" x="110" y="35" width="130" height="40" rx="5"/>
+          <rect class="c-main" x="290" y="35" width="150" height="40" rx="5"/>
+          <rect class="c-off" x="470" y="35" width="120" height="40" rx="5"/>
+          <rect class="c-data" x="110" y="125" width="480" height="40" rx="5"/>
+          <rect class="c-warn" x="520" y="210" width="140" height="44" rx="5"/>
+          <text class="t-mono t-s" x="175" y="60" text-anchor="middle">SetTimer(1, 500)</text>
+          <text class="t-mono t-s" x="365" y="60" text-anchor="middle">RemoveComponent</text>
+          <text class="t-mono t-s" x="590" y="236" text-anchor="middle">ProcessEvent</text>
+          <path class="ln" d="M175,75 V122" marker-end="url(#ah-3-11)"/>
+          <path class="ln-warn dash" d="M560,165 V207" marker-end="url(#ahr-3-11)"/>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="20" y="60">component</text>
+            <text class="t-b t-s" x="20" y="150">m_timersMap</text>
+            <text class="t-s" x="530" y="60" text-anchor="middle">destroyed</text>
+            <text class="t-s" x="350" y="150" text-anchor="middle">{pListener = component, due in 500 ms}: still here</text>
+            <text class="t-s" x="365" y="104" text-anchor="middle">mask has no bit 56: no RemoveAllTimerEvents</text>
+            <text class="t-s" x="505" y="232" text-anchor="end">UpdateTimers, 500 ms later:</text>
+            <text class="t-s" x="505" y="248" text-anchor="end">call through a dangling pointer</text>
+            <text class="t-muted t-s" x="20" y="280">time →</text>
+          </g><g data-lang="ja">
+            <text class="t-b t-s" x="20" y="60">コンポーネント</text>
+            <text class="t-b t-s" x="20" y="150">m_timersMap</text>
+            <text class="t-s" x="530" y="60" text-anchor="middle">破棄</text>
+            <text class="t-s" x="350" y="150" text-anchor="middle">{pListener = component, 500 ms 後が期限}: まだある</text>
+            <text class="t-s" x="365" y="104" text-anchor="middle">マスクにビット 56 なし: RemoveAllTimerEvents なし</text>
+            <text class="t-s" x="505" y="232" text-anchor="end">500 ms 後の UpdateTimers:</text>
+            <text class="t-s" x="505" y="248" text-anchor="end">宙に浮いたポインタ経由の呼び出し</text>
+            <text class="t-muted t-s" x="20" y="280">時間 →</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="60">component</text>
+            <text class="t-b t-s" x="20" y="150">m_timersMap</text>
+            <text class="t-s" x="530" y="60" text-anchor="middle">đã bị hủy</text>
+            <text class="t-s" x="350" y="150" text-anchor="middle">{pListener = component, hạn 500 ms}: vẫn còn đây</text>
+            <text class="t-s" x="365" y="104" text-anchor="middle">mặt nạ không có bit 56: không RemoveAllTimerEvents</text>
+            <text class="t-s" x="505" y="232" text-anchor="end">UpdateTimers, 500 ms sau:</text>
+            <text class="t-s" x="505" y="248" text-anchor="end">gọi qua con trỏ treo</text>
+            <text class="t-muted t-s" x="20" y="280">thời gian →</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.11: Crack A. The timer entry is cleaned only when bit 56 leaves the mask or the whole entity shuts down.</span><span data-lang="ja">図 3.11: 亀裂 A。タイマーの項目が掃除されるのは、ビット 56 がマスクから消えたときか、エンティティ全体がシャットダウンするときだけである。</span><span data-lang="vi">Hình 3.11: Vết nứt A. Mục timer chỉ được dọn khi bit 56 rời mặt nạ hoặc khi cả entity tắt.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="callout">
+          <p class="callout-title">A small crack: two ways for a timer to call a dead component</p>
+          <p><strong>A. The mask does not list the timer.</strong> A component calls <code>SetTimer</code> but its <code>GetEventMask</code> does not contain <code>ENTITY_EVENT_TIMER</code>. Everything works, because <code>UpdateTimers</code> calls <code>ProcessEvent</code> without looking at the mask (Listing 3.17), so nothing tells the author the bit is missing. Now the component is removed with <code>RemoveComponent</code> while the entity lives on, before the timer is due. <code>ShutDownComponent</code> clears the mask, but bit 56 was never in it, so <code>RemoveAllTimerEvents(pComponent)</code> is not called; the entity does not shut down, so the id-based removal does not run either. The component is destroyed (Listing 3.10). When the timer comes due, <code>event.pListener-&gt;ProcessEvent</code> is a virtual call on freed memory. If the pool has handed the block to a new component of the same type in the meantime, the call even succeeds, on the wrong object.</p>
+          <p><strong>B. Removal inside the same batch.</strong> Even with the bit in the mask, two components on one entity that both have a timer due in the same frame are delivered from the snapshot <code>m_currentTimers</code>. If the first handler removes the second component, or removes the entity with <code>forceRemoveImmediately = true</code>, the second component is destroyed. Its timer entry is no longer in the map, because due entries are erased before any of them is delivered (<code>EntitySystem.cpp:1704-1713</code>), so there is nothing to remove, and its copy in the snapshot is still delivered a moment later.</p>
+          <p>A fix that closes both: have <code>ShutDownComponent</code> call <code>RemoveAllTimerEvents(pComponent)</code> unconditionally, and make <code>UpdateTimers</code> skip snapshot entries removed during the batch (for instance by nulling <code>pListener</code> in the snapshot from <code>RemoveAllTimerEvents</code>). For your own engine: a store of raw pointers needs to be cleaned by the destructor of what it points at, not by a flag the user may forget.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="callout">
+          <p class="callout-title">小さな亀裂: タイマーが死んだコンポーネントを呼ぶ 2 つの経路</p>
+          <p><strong>A. マスクがタイマーを挙げていない。</strong>コンポーネントが <code>SetTimer</code> を呼ぶが、その <code>GetEventMask</code> は <code>ENTITY_EVENT_TIMER</code> を含まない。<code>UpdateTimers</code> はマスクを見ずに <code>ProcessEvent</code> を呼ぶ(リスト 3.17)ので、すべてが動き、ビットが欠けていることを作者に教えるものは何もない。ここで、タイマーの期限が来る前に、エンティティが生き続ける間に、コンポーネントが <code>RemoveComponent</code> で削除される。<code>ShutDownComponent</code> はマスクをクリアするが、ビット 56 はそこになかったので、<code>RemoveAllTimerEvents(pComponent)</code> は呼ばれない。エンティティはシャットダウンしないので、id による削除も走らない。コンポーネントは破棄される(リスト 3.10)。タイマーの期限が来ると、<code>event.pListener-&gt;ProcessEvent</code> は、解放済みのメモリに対する仮想呼び出しになる。その間にプールがそのブロックを同じ型の新しいコンポーネントに渡していれば、呼び出しは成功さえする。誤ったオブジェクトに対して。</p>
+          <p><strong>B. 同じバッチの中での削除。</strong>ビットがマスクにあっても、1 つのエンティティ上の 2 つのコンポーネントが、同じフレームに期限の来たタイマーを持てば、スナップショット <code>m_currentTimers</code> から配送される。最初のハンドラが 2 番目のコンポーネントを削除するか、<code>forceRemoveImmediately = true</code> でエンティティを削除すると、2 番目のコンポーネントは破棄される。そのタイマーの項目は、もうマップにない。期限の来た項目は、どれかが配送される前に消去される(<code>EntitySystem.cpp:1704-1713</code>)ので、取り除くものがなく、スナップショットにあるそのコピーは、少し後で配送される。</p>
+          <p>両方を塞ぐ修正: <code>ShutDownComponent</code> が無条件に <code>RemoveAllTimerEvents(pComponent)</code> を呼び、<code>UpdateTimers</code> が、バッチ中に削除されたスナップショットの項目を飛ばすようにする(たとえば <code>RemoveAllTimerEvents</code> から、スナップショット内の <code>pListener</code> を null にする)。自分のエンジンのために: 生のポインタの格納庫は、ユーザーが忘れるかもしれないフラグではなく、それが指す先のデストラクタによって掃除される必要がある。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: hai cách để timer gọi vào một component đã chết</p>
+          <p><strong>A. Mặt nạ không ghi timer.</strong> Một component gọi <code>SetTimer</code> nhưng <code>GetEventMask</code> của nó không chứa <code>ENTITY_EVENT_TIMER</code>. Mọi thứ vẫn chạy, vì <code>UpdateTimers</code> gọi <code>ProcessEvent</code> mà không nhìn mặt nạ (Listing 3.17), nên không có gì báo cho tác giả biết là thiếu bit. Giờ component bị gỡ bằng <code>RemoveComponent</code> trong khi entity vẫn sống, trước khi timer đến hạn. <code>ShutDownComponent</code> xóa mặt nạ, nhưng bit 56 chưa bao giờ có trong đó, nên <code>RemoveAllTimerEvents(pComponent)</code> không được gọi; entity không tắt, nên việc gỡ theo ID cũng không chạy. Component bị hủy (Listing 3.10). Khi timer đến hạn, <code>event.pListener-&gt;ProcessEvent</code> là một lời gọi ảo trên bộ nhớ đã giải phóng. Nếu trong lúc đó bể nhớ đã trao khối ấy cho một component mới cùng kiểu, lời gọi thậm chí còn thành công, trên nhầm đối tượng.</p>
+          <p><strong>B. Gỡ ngay trong cùng một lô.</strong> Kể cả khi mặt nạ có bit, hai component trên một entity cùng có timer đến hạn trong một khung hình sẽ được giao từ bản chụp <code>m_currentTimers</code>. Nếu handler thứ nhất gỡ component thứ hai, hoặc gỡ entity với <code>forceRemoveImmediately = true</code>, component thứ hai bị hủy. Mục timer của nó đã không còn trong map, vì các mục đến hạn bị xóa trước khi mục nào được giao (<code>EntitySystem.cpp:1704-1713</code>), nên chẳng có gì để gỡ, còn bản sao của nó trong bản chụp vẫn được giao ngay sau đó.</p>
+          <p>Một cách sửa bịt cả hai: cho <code>ShutDownComponent</code> gọi <code>RemoveAllTimerEvents(pComponent)</code> vô điều kiện, và cho <code>UpdateTimers</code> bỏ qua các mục trong bản chụp đã bị gỡ trong lô (chẳng hạn để <code>RemoveAllTimerEvents</code> đặt <code>pListener</code> trong bản chụp thành null). Với engine của bạn: một kho con trỏ thô cần được dọn bởi destructor của thứ mà nó trỏ tới, không phải bởi một cờ mà người dùng có thể quên.</p>
+        </div>
+      </div>
+
+      <h3 id="physics-thread-events"><span class="sec-num">3.13.2</span><span data-lang="en" class="lang-active">Events from the physics thread</span><span data-lang="ja">物理スレッドからのイベント</span><span data-lang="vi">Sự kiện từ luồng vật lý</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Most physics events reach entities through the logged queue that the main thread pumps at the start of the frame (§3.5.2). At least two that end in an entity event do not. The entity system registers <code>OnPostStepImmediate</code> and <code>OnCollisionImmediate</code> as clients with the logged flag set to 0 (<code>PhysicsEventListener.cpp:588</code>, <code>:596</code>), and the physical world calls such clients from inside the step (<code>physicalworld.h:558-559</code>), which runs on the physics thread when there is one (<a href="01-multithreading.html#physics-thread">§1.8</a>). I follow the post-step event; <code>ENTITY_EVENT_COLLISION_IMMEDIATE</code> goes through the same <code>SendEvent</code> (<code>PhysicsEventListener.cpp:400-437</code>) and has the same problem.</p>
+      </div><div data-lang="ja">
+        <p>ほとんどの物理イベントは、メインスレッドがフレームの最初にポンプする、ログされたキューを通ってエンティティに届く(§3.5.2)。エンティティイベントで終わるものの中には、そうでないものが少なくとも 2 つある。エンティティシステムは、<code>OnPostStepImmediate</code> と <code>OnCollisionImmediate</code> を、ログフラグ 0 のクライアントとして登録し(<code>PhysicsEventListener.cpp:588</code>、<code>:596</code>)、物理ワールドは、そのようなクライアントをステップの内側から呼ぶ(<code>physicalworld.h:558-559</code>)。それは、物理スレッドがあるときは、そのスレッド上で走る(<a href="01-multithreading.html#physics-thread">§1.8</a>)。post-step イベントを追う。<code>ENTITY_EVENT_COLLISION_IMMEDIATE</code> も同じ <code>SendEvent</code> を通り(<code>PhysicsEventListener.cpp:400-437</code>)、同じ問題を持つ。</p>
+</div>
+      <div data-lang="vi">
+        <p>Phần lớn sự kiện vật lý tới entity qua hàng đợi có ghi log mà luồng chính bơm ra lúc đầu khung hình (§3.5.2). Ít nhất hai đường kết thúc bằng một sự kiện entity thì không. Hệ thống entity đăng ký <code>OnPostStepImmediate</code> và <code>OnCollisionImmediate</code> làm client với cờ ghi log bằng 0 (<code>PhysicsEventListener.cpp:588</code>, <code>:596</code>), và thế giới vật lý gọi các client như vậy ngay bên trong bước mô phỏng (<code>physicalworld.h:558-559</code>), bước này chạy trên luồng vật lý khi có luồng đó (<a href="01-multithreading.html#physics-thread">§1.8</a>). Tôi lần theo sự kiện post-step; <code>ENTITY_EVENT_COLLISION_IMMEDIATE</code> đi qua đúng <code>SendEvent</code> đó (<code>PhysicsEventListener.cpp:400-437</code>) và mắc cùng vấn đề.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// CryEntitySystem/PhysicsEventListener.cpp:128-139
+int CPhysicsEventListener::OnPostStepImmediate(const EventPhys* pEvent)
+{
+    EventPhysPostStep* pPostStep = (EventPhysPostStep*)pEvent;
+    if (CEntity* pEntity = GetEntity(pPostStep-&gt;pForeignData,
+                                     pPostStep-&gt;iForeignData))
+    {
+        SEntityEvent event(ENTITY_EVENT_PHYS_POSTSTEP);
+        event.fParam[0] = pPostStep-&gt;dt;
+        pEntity-&gt;SendEvent(event);
+    }
+
+    return 1;
+}
+
+// CryEntitySystem/PhysicsEventListener.cpp:588
+m_pPhysics-&gt;AddEventClient(EventPhysPostStep::id,
+    OnPostStepImmediate, 0);
+
+// CryPhysics/physicalworld.h:558-559, in CPhysicalWorld::OnEvent
+if ((flags &amp; Etype::flagsCall)==Etype::flagsCall)
+    res = SignalEvent(pEvent, 0);
+
+// CryPhysics/rigidentity.cpp:3019-3022, end of a rigid body's step
+if (m_flags &amp; (pef_monitor_poststep | pef_log_poststep)) {
+    EventPhysPostStep event; InitEvent(&amp;event,this,iCaller);
+    // ...
+    m_pWorld-&gt;OnEvent(m_flags&amp;pef_monitor_poststep, &amp;event);</code></pre>
+        </div><div data-lang="ja">
+<pre><code>// CryEntitySystem/PhysicsEventListener.cpp:128-139
+int CPhysicsEventListener::OnPostStepImmediate(const EventPhys* pEvent)
+{
+    EventPhysPostStep* pPostStep = (EventPhysPostStep*)pEvent;
+    if (CEntity* pEntity = GetEntity(pPostStep-&gt;pForeignData,
+                                     pPostStep-&gt;iForeignData))
+    {
+        SEntityEvent event(ENTITY_EVENT_PHYS_POSTSTEP);
+        event.fParam[0] = pPostStep-&gt;dt;
+        pEntity-&gt;SendEvent(event);
+    }
+
+    return 1;
+}
+
+// CryEntitySystem/PhysicsEventListener.cpp:588
+m_pPhysics-&gt;AddEventClient(EventPhysPostStep::id,
+    OnPostStepImmediate, 0);
+
+// CryPhysics/physicalworld.h:558-559, in CPhysicalWorld::OnEvent
+if ((flags &amp; Etype::flagsCall)==Etype::flagsCall)
+    res = SignalEvent(pEvent, 0);
+
+// CryPhysics/rigidentity.cpp:3019-3022, end of a rigid body's step
+if (m_flags &amp; (pef_monitor_poststep | pef_log_poststep)) {
+    EventPhysPostStep event; InitEvent(&amp;event,this,iCaller);
+    // ...
+    m_pWorld-&gt;OnEvent(m_flags&amp;pef_monitor_poststep, &amp;event);</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// CryEntitySystem/PhysicsEventListener.cpp:128-139
+int CPhysicsEventListener::OnPostStepImmediate(const EventPhys* pEvent)
+{
+    EventPhysPostStep* pPostStep = (EventPhysPostStep*)pEvent;
+    if (CEntity* pEntity = GetEntity(pPostStep-&gt;pForeignData,
+                                     pPostStep-&gt;iForeignData))
+    {
+        SEntityEvent event(ENTITY_EVENT_PHYS_POSTSTEP);
+        event.fParam[0] = pPostStep-&gt;dt;
+        pEntity-&gt;SendEvent(event);
+    }
+
+    return 1;
+}
+
+// CryEntitySystem/PhysicsEventListener.cpp:588
+m_pPhysics-&gt;AddEventClient(EventPhysPostStep::id,
+    OnPostStepImmediate, 0);
+
+// CryPhysics/physicalworld.h:558-559, trong CPhysicalWorld::OnEvent
+if ((flags &amp; Etype::flagsCall)==Etype::flagsCall)
+    res = SignalEvent(pEvent, 0);
+
+// CryPhysics/rigidentity.cpp:3019-3022, cuối bước của một rigid body
+if (m_flags &amp; (pef_monitor_poststep | pef_log_poststep)) {
+    EventPhysPostStep event; InitEvent(&amp;event,this,iCaller);
+    // ...
+    m_pWorld-&gt;OnEvent(m_flags&amp;pef_monitor_poststep, &amp;event);</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.19: A rigid body with pef_monitor_poststep calls the entity system from inside the physics step, and the entity system calls SendEvent on that thread</span><span data-lang="ja">リスト 3.19: pef_monitor_poststep を持つ剛体は、物理ステップの内側からエンティティシステムを呼び、エンティティシステムはそのスレッド上で SendEvent を呼ぶ</span><span data-lang="vi">Listing 3.19: Một rigid body có pef_monitor_poststep gọi hệ thống entity từ bên trong bước vật lý, và hệ thống entity gọi SendEvent trên luồng đó</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>The event’s documentation warns: <em>“the handler should be thread safe!”</em> (<code>IEntityBasicTypes.h:211</code>). The thruster’s handler mostly is: <code>ApplySingleThrust</code> reads the entity’s world transform and calls the physics entity’s <code>Action</code>, though that read is itself unsynchronized with a main thread that may be moving the entity (<code>ThrusterComponent.cpp:36-43</code>). But the code that runs before the handler, <code>SendEventInternal</code> (Listing 3.14), is not. It reads <code>m_eventListenerMask</code>, binary-searches <code>m_simpleEventListeners</code>, increments and decrements the plain <code>uint8</code> counter, and walks the set’s <code>listeners</code> array, all without a lock, on an entity that the main thread is free to change at the same time (Figure 3.3).</p>
+      </div><div data-lang="ja">
+        <p>このイベントのドキュメントは警告している。<em>「ハンドラはスレッドセーフであるべき!」</em>(<code>IEntityBasicTypes.h:211</code>)。スラスターのハンドラは、おおむねそうである。<code>ApplySingleThrust</code> はエンティティのワールドトランスフォームを読み、物理エンティティの <code>Action</code> を呼ぶ。ただし、その読み出し自体は、エンティティを動かしているかもしれないメインスレッドと同期されていない(<code>ThrusterComponent.cpp:36-43</code>)。しかし、ハンドラより前に走るコード <code>SendEventInternal</code>(リスト 3.14)は、そうではない。それは <code>m_eventListenerMask</code> を読み、<code>m_simpleEventListeners</code> を二分探索し、素の <code>uint8</code> のカウンタをインクリメントとデクリメントし、集合の <code>listeners</code> 配列を歩く。すべてロックなしで、メインスレッドが同時に自由に変更できるエンティティに対して行う(図 3.3)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Tài liệu của sự kiện này cảnh báo: <em>“handler phải thread safe!”</em> (<code>IEntityBasicTypes.h:211</code>). Handler của thruster gần như vậy: <code>ApplySingleThrust</code> đọc transform thế giới của entity và gọi <code>Action</code> của entity vật lý, dù chính lần đọc đó cũng không được đồng bộ với luồng chính, nơi có thể đang di chuyển entity (<code>ThrusterComponent.cpp:36-43</code>). Nhưng đoạn mã chạy trước handler, <code>SendEventInternal</code> (Listing 3.14), thì không. Nó đọc <code>m_eventListenerMask</code>, tìm nhị phân trong <code>m_simpleEventListeners</code>, tăng rồi giảm bộ đếm <code>uint8</code> thường, và duyệt mảng <code>listeners</code> của tập, tất cả không có khóa, trên một entity mà luồng chính được tự do thay đổi cùng lúc đó (Hình 3.3).</p>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 290" role="img" aria-label="Interleaving of the physics thread and the main thread on one entity">
+          <defs>
+            <marker id="ahr-3-12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+          </defs>
+          <rect class="lane" x="10" y="30" width="320" height="230" rx="6"/>
+          <rect class="lane" x="350" y="30" width="320" height="230" rx="6"/>
+          <rect class="c-dev" x="30" y="60" width="280" height="36" rx="5"/>
+          <rect class="c-dev" x="30" y="108" width="280" height="36" rx="5"/>
+          <rect class="c-warn" x="30" y="204" width="280" height="40" rx="5"/>
+          <rect class="c-main" x="370" y="108" width="280" height="36" rx="5"/>
+          <rect class="c-main" x="370" y="156" width="280" height="36" rx="5"/>
+          <text class="t-mono t-s" x="170" y="83" text-anchor="middle">SendEventInternal(POSTSTEP)</text>
+          <text class="t-mono t-s" x="510" y="131" text-anchor="middle">EnableConstantThrust(false)</text>
+          <path class="ln-warn dash" d="M370,176 C330,180 330,215 313,222" marker-end="url(#ahr-3-12)"/>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="170" y="50" text-anchor="middle">physics thread</text>
+            <text class="t-b t-s" x="510" y="50" text-anchor="middle">main thread</text>
+            <text class="t-s" x="170" y="131" text-anchor="middle">listenerSet = set for bit 24</text>
+            <text class="t-s" x="510" y="179" text-anchor="middle">RemoveSimpleEventListener: erase set</text>
+            <text class="t-s" x="170" y="168" text-anchor="middle">… walks listenerSet.listeners …</text>
+            <text class="t-s" x="170" y="222" text-anchor="middle">reads a freed set and array</text>
+            <text class="t-s" x="170" y="237" text-anchor="middle">counter: two threads, no lock</text>
+          </g><g data-lang="ja">
+            <text class="t-b t-s" x="170" y="50" text-anchor="middle">物理スレッド</text>
+            <text class="t-b t-s" x="510" y="50" text-anchor="middle">メインスレッド</text>
+            <text class="t-s" x="170" y="131" text-anchor="middle">listenerSet = ビット 24 の集合</text>
+            <text class="t-s" x="510" y="179" text-anchor="middle">RemoveSimpleEventListener: 集合を消去</text>
+            <text class="t-s" x="170" y="168" text-anchor="middle">… listenerSet.listeners を歩く …</text>
+            <text class="t-s" x="170" y="222" text-anchor="middle">解放済みの集合と配列を読む</text>
+            <text class="t-s" x="170" y="237" text-anchor="middle">カウンタ: 2 本のスレッド、ロックなし</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="170" y="50" text-anchor="middle">luồng vật lý</text>
+            <text class="t-b t-s" x="510" y="50" text-anchor="middle">luồng chính</text>
+            <text class="t-s" x="170" y="131" text-anchor="middle">listenerSet = tập của bit 24</text>
+            <text class="t-s" x="510" y="179" text-anchor="middle">RemoveSimpleEventListener: xóa tập</text>
+            <text class="t-s" x="170" y="168" text-anchor="middle">… duyệt listenerSet.listeners …</text>
+            <text class="t-s" x="170" y="222" text-anchor="middle">đọc tập và mảng đã giải phóng</text>
+            <text class="t-s" x="170" y="237" text-anchor="middle">bộ đếm: hai luồng, không khóa</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.12: Crack C. The main thread frees the listener set the physics thread is walking.</span><span data-lang="ja">図 3.12: 亀裂 C。メインスレッドが、物理スレッドが歩いているリスナー集合を解放する。</span><span data-lang="vi">Hình 3.12: Vết nứt C. Luồng chính giải phóng tập listener mà luồng vật lý đang duyệt.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="callout">
+          <p class="callout-title">A small crack: the post-step event and the listener sets</p>
+          <p>Take the worked example of §3.11.2. The physics thread is stepping the thruster’s body and has entered <code>SendEventInternal</code> for bit 24: it holds <code>listenerSet</code>, a reference to the heap object owned by the <code>unique_ptr</code> in <code>m_simpleEventListeners</code>, and is in the loop of <code>SEventListenerSet::SendEvent</code>. On the main thread, during <code>CEntitySystem::Update</code>, game code calls <code>EnableConstantThrust(false)</code>. <code>RemoveSimpleEventListener</code> reads <code>m_sendEventRecursionCount</code>; whether it sees 0 or 1 depends on timing, because the counter is a plain <code>uint8</code> that the physics thread changes. If it sees 0, it erases the element, finds the set empty and erases the set (<code>Entity.cpp:296-304</code>): the <code>unique_ptr</code> frees the object the physics thread is iterating. Other interleavings break differently. A main-thread <code>AddSimpleEventListener</code> for a new event inserts into <code>m_simpleEventListeners</code> and can reallocate it under the physics thread’s binary search. Two unsynchronized <code>++</code>/<code>--</code> on the counter can lose an update and leave it stuck at 1, after which the entity never cleans its sets again, or at 0 while a loop is running. These are data races, undefined behaviour in C++, not just stale reads. A safe shape would route the post-step event through the same logged queue as the others, or give the physics thread its own small listener list that the main thread only changes between steps.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="callout">
+          <p class="callout-title">小さな亀裂: post-step イベントとリスナー集合</p>
+          <p>§3.11.2 の実例を取る。物理スレッドがスラスターの剛体をステップしており、ビット 24 の <code>SendEventInternal</code> に入っている。<code>m_simpleEventListeners</code> の中の <code>unique_ptr</code> が所有するヒープオブジェクトへの参照である <code>listenerSet</code> を保持し、<code>SEventListenerSet::SendEvent</code> のループの中にいる。メインスレッドでは、<code>CEntitySystem::Update</code> の間に、ゲームコードが <code>EnableConstantThrust(false)</code> を呼ぶ。<code>RemoveSimpleEventListener</code> は <code>m_sendEventRecursionCount</code> を読む。0 を見るか 1 を見るかはタイミングによる。カウンタは、物理スレッドが変更する素の <code>uint8</code> だからである。0 を見れば、要素を消去し、集合が空なのを見て集合を消去する(<code>Entity.cpp:296-304</code>)。<code>unique_ptr</code> が、物理スレッドが反復しているオブジェクトを解放する。他の割り込み順序は、別の壊れ方をする。メインスレッドの、新しいイベントのための <code>AddSimpleEventListener</code> は <code>m_simpleEventListeners</code> に挿入し、物理スレッドの二分探索の足元でそれを再確保しうる。カウンタに対する 2 つの同期されていない <code>++</code>/<code>--</code> は、更新を失い、カウンタを 1 に貼り付かせることがあり、そうなるとエンティティは二度と集合を掃除しなくなる。あるいは、ループが走っている間に 0 になる。これらはデータ競合であり、C++ では未定義動作であって、単なる古い値の読み出しではない。安全な形は、post-step イベントを他と同じログされたキューを通すか、物理スレッドに専用の小さなリスナーリストを与え、メインスレッドがステップの間にだけそれを変更するようにすることだろう。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: sự kiện post-step và các tập listener</p>
+          <p>Lấy ví dụ cụ thể ở §3.11.2. Luồng vật lý đang mô phỏng vật thể của thruster và đã vào <code>SendEventInternal</code> cho bit 24: nó giữ <code>listenerSet</code>, tham chiếu tới đối tượng trên heap do <code>unique_ptr</code> trong <code>m_simpleEventListeners</code> sở hữu, và đang ở trong vòng lặp của <code>SEventListenerSet::SendEvent</code>. Trên luồng chính, trong <code>CEntitySystem::Update</code>, mã game gọi <code>EnableConstantThrust(false)</code>. <code>RemoveSimpleEventListener</code> đọc <code>m_sendEventRecursionCount</code>; nó thấy 0 hay 1 là tùy thời điểm, vì bộ đếm là một <code>uint8</code> thường mà luồng vật lý đang thay đổi. Nếu thấy 0, nó xóa phần tử, thấy tập rỗng và xóa luôn tập (<code>Entity.cpp:296-304</code>): <code>unique_ptr</code> giải phóng đúng đối tượng mà luồng vật lý đang duyệt. Các cách xen kẽ khác hỏng theo kiểu khác. Một lần <code>AddSimpleEventListener</code> trên luồng chính cho một sự kiện mới sẽ chèn vào <code>m_simpleEventListeners</code> và có thể cấp phát lại mảng này ngay dưới lần tìm nhị phân của luồng vật lý. Hai lần <code>++</code>/<code>--</code> không đồng bộ trên bộ đếm có thể mất một lần cập nhật và để nó kẹt ở 1, sau đó entity không bao giờ dọn các tập của mình nữa, hoặc kẹt ở 0 trong khi một vòng lặp đang chạy. Đây là data race, hành vi không xác định trong C++, chứ không chỉ là đọc phải giá trị cũ. Một dạng an toàn là đưa sự kiện post-step qua cùng hàng đợi có ghi log như các sự kiện khác, hoặc cho luồng vật lý một danh sách listener nhỏ riêng mà luồng chính chỉ thay đổi giữa các bước.</p>
+        </div>
+      </div>
+
+      <h3 id="lua-priorities"><span class="sec-num">3.13.3</span><span data-lang="en" class="lang-active">Two priorities for one Lua script</span><span data-lang="ja">1 つの Lua スクリプトに 2 つの優先度</span><span data-lang="vi">Hai độ ưu tiên cho một script Lua</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>§3.11.4 showed that the Lua script component has priority 10,000 in its entity’s record and 12 through its virtual function. The comment next to the 10,000 says <em>“Proxy component must be last in the order of the event processing”</em> (<code>Entity.cpp:1814</code>). That holds for entity events. It does not hold for <code>Update</code>, where the virtual 12 decides.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: an actor entity with a script and one modern component</p>
+          <p>The entity has a game object (13), an actor extension (15), a Lua script, and a modern component (14). All four listen for <code>ENTITY_EVENT_RESET</code> and want <code>Update</code>.</p>
+          <ul>
+            <li>A reset, sent to the entity, goes through the listener set sorted by record priorities: game object 13, modern 14, actor 15, script 10,000. The script is last, as the comment wants.</li>
+            <li>The frame’s update goes through the global list sorted by virtual priorities: script 12, game object 13, modern 14, actor 15. The script is first.</li>
+          </ul>
+          <p>So a Lua <code>OnUpdate</code> that reads state written by the C++ components’ updates sees last frame’s values, while a Lua handler for a reset sees this event’s. Whether that matters depends on the script; what matters for the reader is that there is no single “order of components” on an entity.</p>
+        </div>
+      </div><div data-lang="ja">
+        <p>§3.11.4 は、Lua スクリプトコンポーネントが、エンティティのレコードでは優先度 10,000、仮想関数を通すと 12 であることを示した。10,000 の隣のコメントは <em>「プロキシコンポーネントは、イベント処理の順序で最後でなければならない」</em>(<code>Entity.cpp:1814</code>)と言う。これはエンティティイベントについては成り立つ。<code>Update</code> については成り立たない。そこでは、仮想関数の 12 が決める。</p>
+        <div class="worked">
+          <p class="worked-title">実例: スクリプトと現代的なコンポーネント 1 つを持つアクターのエンティティ</p>
+          <p>エンティティは、ゲームオブジェクト(13)、アクターの拡張(15)、Lua スクリプト、現代的なコンポーネント(14)を持つ。4 つすべてが <code>ENTITY_EVENT_RESET</code> を聞き、<code>Update</code> を欲しがる。</p>
+          <ul>
+            <li>エンティティへ送られるリセットは、レコードの優先度でソートされたリスナー集合を通る。ゲームオブジェクト 13、現代的 14、アクター 15、スクリプト 10,000。スクリプトは、コメントが望むとおり、最後である。</li>
+            <li>フレームの更新は、仮想の優先度でソートされたグローバルなリストを通る。スクリプト 12、ゲームオブジェクト 13、現代的 14、アクター 15。スクリプトが最初である。</li>
+          </ul>
+          <p>したがって、C++ のコンポーネントの更新が書いた状態を読む Lua の <code>OnUpdate</code> は、前のフレームの値を見るが、リセットのための Lua のハンドラは、このイベントの値を見る。それが問題になるかどうかはスクリプトによる。読者にとって重要なのは、エンティティ上に「コンポーネントの順序」が 1 つだけ存在するわけではない、ということである。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>§3.11.4 đã cho thấy component script Lua có độ ưu tiên 10.000 trong bản ghi của entity và 12 qua hàm ảo của nó. Chú thích cạnh con số 10.000 nói <em>“component proxy phải đứng cuối trong thứ tự xử lý sự kiện”</em> (<code>Entity.cpp:1814</code>). Điều đó đúng với sự kiện entity. Nó không đúng với <code>Update</code>, nơi con số 12 của hàm ảo quyết định.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một entity actor có script và một component hiện đại</p>
+          <p>Entity có một game object (13), một phần mở rộng actor (15), một script Lua, và một component hiện đại (14). Cả bốn đều nghe <code>ENTITY_EVENT_RESET</code> và muốn nhận <code>Update</code>.</p>
+          <ul>
+            <li>Một lần reset, gửi tới entity, đi qua tập listener sắp theo độ ưu tiên trong bản ghi: game object 13, hiện đại 14, actor 15, script 10.000. Script đứng cuối, đúng như chú thích muốn.</li>
+            <li>Lượt cập nhật của khung hình đi qua danh sách toàn cục sắp theo độ ưu tiên ảo: script 12, game object 13, hiện đại 14, actor 15. Script đứng đầu.</li>
+          </ul>
+          <p>Vậy một <code>OnUpdate</code> Lua đọc trạng thái do lượt cập nhật của các component C++ ghi sẽ thấy giá trị của khung hình trước, trong khi một handler Lua cho reset thấy giá trị của chính sự kiện đó. Điều đó có quan trọng hay không tùy vào script; điều quan trọng với người đọc là trên một entity không có một “thứ tự component” duy nhất.</p>
+        </div>
+      </div>
+
+      <h3 id="foreach-comment"><span class="sec-num">3.13.4</span><span data-lang="en" class="lang-active">What the comment says and what the loop does</span><span data-lang="ja">コメントが言うことと、ループがすること</span><span data-lang="vi">Chú thích nói gì và vòng lặp làm gì</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Above the loop of <code>ForEach</code> (Listing 3.11) the comment reads <em>“Iterate only until current count, ignore new elements added during the loop”</em>, but the condition is <code>index &lt; m_vector.size()</code>, re-read on every pass, so elements appended during the loop are visited (§3.10.2). Most callers do not care. One does: the level loader’s initialize loop (Listing 3.9) calls <code>Initialize</code> on every record with proxy type 14 that the walk reaches.</p>
+        <div class="callout">
+          <p class="callout-title">A small crack: Initialize twice</p>
+          <p>Suppose a component A, loaded with a level, creates a sibling B in its <code>Initialize</code> with <code>GetOrCreateComponent&lt;B&gt;()</code>, and B is not in the saved data, for example because the level was saved before A’s code started creating it, or because B carries <code>NoSave</code> (the saver skips those, <code>Entity.cpp:1601-1602</code>). Then <code>GetOrCreateComponent</code> finds nothing and calls <code>CreateComponent</code>, which adds B (appended, since the loader’s walk is active) and calls <code>B::Initialize</code> (<code>Entity.cpp:1768</code>). The loader’s walk then reaches B’s record, sees proxy type 14, and calls <code>B::Initialize</code> a second time. Nothing in <code>IEntityComponent</code> says <code>Initialize</code> may run twice; a component that creates slots, registers with another system or allocates there does it twice. If the loop honoured its comment, by reading the size once before the loop, B would be initialized exactly once.</p>
+        </div>
+      </div><div data-lang="ja">
+        <p><code>ForEach</code>(リスト 3.11)のループの上のコメントは<em>「現在の数までだけ反復し、ループ中に追加された新しい要素は無視する」</em>と読めるが、条件は <code>index &lt; m_vector.size()</code> で、毎回読み直されるので、ループ中に追加された要素は訪問される(§3.10.2)。ほとんどの呼び出し側は気にしない。1 つは気にする。レベルローダの初期化ループ(リスト 3.9)は、走査が到達するプロキシの種類 14 のすべてのレコードに、<code>Initialize</code> を呼ぶ。</p>
+        <div class="callout">
+          <p class="callout-title">小さな亀裂: Initialize が 2 回</p>
+          <p>レベルとともにロードされたコンポーネント A が、その <code>Initialize</code> の中で <code>GetOrCreateComponent&lt;B&gt;()</code> によって兄弟 B を作り、B が保存データにないとする。たとえば、A のコードがそれを作り始める前にレベルが保存されたから、あるいは B が <code>NoSave</code> を持つから(セーバーはそれらを飛ばす、<code>Entity.cpp:1601-1602</code>)である。すると <code>GetOrCreateComponent</code> は何も見つけず、<code>CreateComponent</code> を呼び、これは B を追加し(ローダの走査が有効なので末尾に追加される)、<code>B::Initialize</code> を呼ぶ(<code>Entity.cpp:1768</code>)。その後ローダの走査が B のレコードに達し、プロキシの種類 14 を見て、<code>B::Initialize</code> を 2 度目に呼ぶ。<code>IEntityComponent</code> のどこにも、<code>Initialize</code> が 2 回走ってよいとは書かれていない。スロットを作る、別のシステムに登録する、確保する、といったことをそこで行うコンポーネントは、それを 2 回行う。ループが、ループの前にサイズを 1 度だけ読むことで、そのコメントを守っていれば、B はちょうど 1 回だけ初期化されただろう。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Phía trên vòng lặp của <code>ForEach</code> (Listing 3.11) chú thích viết <em>“Chỉ duyệt tới số lượng hiện tại, bỏ qua phần tử mới thêm trong lúc lặp”</em>, nhưng điều kiện là <code>index &lt; m_vector.size()</code>, được đọc lại ở mỗi lượt, nên các phần tử được nối vào trong lúc lặp vẫn được ghé (§3.10.2). Phần lớn bên gọi không bận tâm. Có một bên thì có: vòng khởi tạo của bộ nạp level (Listing 3.9) gọi <code>Initialize</code> trên mọi bản ghi có loại proxy 14 mà lượt duyệt đi tới.</p>
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: Initialize hai lần</p>
+          <p>Giả sử một component A, được nạp cùng level, tạo một component anh em B trong <code>Initialize</code> của nó bằng <code>GetOrCreateComponent&lt;B&gt;()</code>, và B không có trong dữ liệu đã lưu, chẳng hạn vì level được lưu trước khi mã của A bắt đầu tạo nó, hoặc vì B mang cờ <code>NoSave</code> (bộ lưu bỏ qua những cái đó, <code>Entity.cpp:1601-1602</code>). Khi đó <code>GetOrCreateComponent</code> không thấy gì và gọi <code>CreateComponent</code>, hàm này thêm B (nối vào cuối, vì lượt duyệt của bộ nạp đang chạy) và gọi <code>B::Initialize</code> (<code>Entity.cpp:1768</code>). Rồi lượt duyệt của bộ nạp đi tới bản ghi của B, thấy loại proxy 14, và gọi <code>B::Initialize</code> lần thứ hai. Không chỗ nào trong <code>IEntityComponent</code> nói <code>Initialize</code> được phép chạy hai lần; một component tạo slot, đăng ký với hệ thống khác hay cấp phát ở đó sẽ làm việc đó hai lần. Nếu vòng lặp làm đúng như chú thích, tức đọc kích thước một lần trước vòng lặp, B sẽ được khởi tạo đúng một lần.</p>
+        </div>
+      </div>
+
+      <h3 id="profiler"><span class="sec-num">3.13.5</span><span data-lang="en" class="lang-active">Profiler numbers to double-check</span><span data-lang="ja">再確認すべきプロファイラの数値</span><span data-lang="vi">Những con số profiler cần kiểm tra lại</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The console variable <code>es_profileComponentUpdates</code> switches <code>UpdateEntityComponents</code> to one of three profiling variants. Two of their outputs are wrong in ways you can see in the source.</p>
+        <ul>
+          <li><strong>Simple</strong> counts rendered and physicalized entities separately (<code>EntitySystem.cpp:1238-1257</code>), but the line labelled “Number of Physicalized Entities” prints <code>renderedEntityCount</code> (<code>:1270</code>). The physicalized count is computed and never shown.</li>
+          <li><strong>EventCostBreakdown</strong> measures each component as “now minus <code>timeBeforeComponentsUpdate</code>”, and that start time is taken once, before the walk (<code>:1369</code>, <code>:1379-1380</code>). So each component’s “cost” is the cumulative time of all components up to and including it, and the “most expensive entity” it reports is the last component whose running total beats the stored maximum, typically just the last one in the list.</li>
+        </ul>
+        <p>Neither affects the game. Both matter on the day someone uses these numbers to decide what to optimize.</p>
+      </div><div data-lang="ja">
+        <p>コンソール変数 <code>es_profileComponentUpdates</code> は、<code>UpdateEntityComponents</code> を 3 つのプロファイリング版のどれかへ切り替える。そのうち 2 つの出力は、ソースで確認できる形で誤っている。</p>
+        <ul>
+          <li><strong>Simple</strong> は、描画されるエンティティと物理化されたエンティティを別々に数える(<code>EntitySystem.cpp:1238-1257</code>)が、「Number of Physicalized Entities」と題された行は <code>renderedEntityCount</code> を出力する(<code>:1270</code>)。物理化された数は計算されるが、表示されることはない。</li>
+          <li><strong>EventCostBreakdown</strong> は、各コンポーネントを「現在 − <code>timeBeforeComponentsUpdate</code>」として計測し、その開始時刻は、走査の前に一度だけ取られる(<code>:1369</code>、<code>:1379-1380</code>)。したがって各コンポーネントの「コスト」は、それ自身までのすべてのコンポーネントの累積時間であり、報告される「最も高価なエンティティ」は、累積値が格納された最大値を超える最後のコンポーネント、たいていはリストの最後のものである。</li>
+        </ul>
+        <p>どちらもゲームには影響しない。だが、これらの数値を使って何を最適化するか決める日には、どちらも重要になる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Biến console <code>es_profileComponentUpdates</code> chuyển <code>UpdateEntityComponents</code> sang một trong ba biến thể profiling. Hai trong số các kết quả của chúng sai theo những cách nhìn thấy được trong mã nguồn.</p>
+        <ul>
+          <li><strong>Simple</strong> đếm riêng số entity được render và số entity có vật lý (<code>EntitySystem.cpp:1238-1257</code>), nhưng dòng có nhãn “Number of Physicalized Entities” lại in <code>renderedEntityCount</code> (<code>:1270</code>). Số entity có vật lý được tính ra mà không bao giờ được hiển thị.</li>
+          <li><strong>EventCostBreakdown</strong> đo mỗi component bằng “bây giờ trừ <code>timeBeforeComponentsUpdate</code>”, và thời điểm bắt đầu đó chỉ được lấy một lần, trước lượt duyệt (<code>:1369</code>, <code>:1379-1380</code>). Vậy “chi phí” của mỗi component là tổng thời gian cộng dồn của mọi component tính tới nó, và “entity đắt nhất” mà nó báo là component cuối cùng có tổng cộng dồn vượt mức tối đa đã lưu, thường chính là component cuối danh sách.</li>
+        </ul>
+        <p>Không cái nào ảnh hưởng tới game. Cả hai đều quan trọng vào ngày có người dùng những con số này để quyết định tối ưu cái gì.</p>
+      </div>
+
+      <h2 id="is-it-ecs"><span class="sec-num">3.14</span><span data-lang="en" class="lang-active">Is it an ECS?</span><span data-lang="ja">これは ECS か?</span><span data-lang="vi">Nó có phải ECS không?</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Back to the three meanings of §3.1. By the first, the object model, yes: entities are ids and containers, behaviour lives in components, composition replaces inheritance. By the second, the data-oriented ECS where systems walk dense arrays of one component type, no. The table compares the two on the seven decisions.</p>
+      </div><div data-lang="ja">
+        <p>§3.1 の 3 つの意味に戻る。最初の、オブジェクトモデルとしては、そうである。エンティティは id とコンテナであり、振る舞いはコンポーネントにあり、構成が継承に取って代わる。2 番目の、システムが 1 つのコンポーネント型の密な配列を歩くデータ指向の ECS としては、そうではない。この表は、7 つの判断について、両者を比較する。</p>
+</div>
+      <div data-lang="vi">
+        <p>Quay lại ba nghĩa ở §3.1. Theo nghĩa thứ nhất, mô hình đối tượng, thì có: entity là ID và bộ chứa, hành vi nằm trong component, lắp ghép thay cho kế thừa. Theo nghĩa thứ hai, ECS hướng dữ liệu nơi các system duyệt những mảng dày đặc của một kiểu component, thì không. Bảng dưới so sánh hai cách theo bảy quyết định.</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Decision</th><th>CRYENGINE 5.7</th><th>Data-oriented ECS (§3.1)</th></tr></thead>
+          <tbody>
+            <tr><td>Q1 identity</td><td>32-bit salted id into a fixed table of 65,534 pointers</td><td>Same idea, usually with a generation per slot</td></tr>
+            <tr><td>Q2 storage</td><td>Per entity: vector of 56-byte records; objects in per-type pools or the level buffer</td><td>Per component type: a dense array, or one array per archetype</td></tr>
+            <tr><td>Q3 lookup</td><td>Linear scan of the entity’s records</td><td>Sparse set or archetype column; O(1)</td></tr>
+            <tr><td>Q4 messages</td><td>64-bit mask, per-entity listener sets, virtual <code>ProcessEvent</code></td><td>Usually none; systems query state, or events are data in queues</td></tr>
+            <tr><td>Q5 update</td><td>One global list of pointers across all types, sorted by priority, one virtual call each</td><td>One system per behaviour walks the arrays it needs</td></tr>
+            <tr><td>Q6 lifetime</td><td>Entities deferred to end of frame; components destroyed at once</td><td>Commands buffered and applied at a sync point</td></tr>
+            <tr><td>Q7 types</td><td>Reflection registered with Schematyc, GUID per type</td><td>Type ids, often compile-time</td></tr>
+          </tbody>
+        </table>
+        </figure>
+        <p>The data-oriented book chapter on component-based objects argues for the right-hand column (<a href="../../data-oriented-design/chapters/05-component-based-objects.html">Data-Oriented Design, chapter 5</a>). CRYENGINE’s design buys other things with its left-hand column: a component is one C++ class that owns its data and its behaviour; the editor, Schematyc and the level format see every component the same way; legacy proxies, Lua and CryAction all fit in the same container. The cost shows up in the update path of §3.11.3 and in the number of raw pointers that someone must remember to clean.</p>
+      </div><div data-lang="ja">
+        <figure class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>判断</th><th>CRYENGINE 5.7</th><th>データ指向の ECS(§3.1)</th></tr></thead>
+          <tbody>
+            <tr><td>Q1 同一性</td><td>65,534 個のポインタの固定テーブルへの、32 ビットのソルト付き id</td><td>同じ考え。たいていはスロットごとに世代がある</td></tr>
+            <tr><td>Q2 格納</td><td>エンティティごと: 56 バイトのレコードの vector。オブジェクトは型ごとのプールか、レベルのバッファ</td><td>コンポーネント型ごと: 密な配列、またはアーキタイプごとに 1 つの配列</td></tr>
+            <tr><td>Q3 検索</td><td>エンティティのレコードの線形走査</td><td>スパースセットかアーキタイプの列。O(1)</td></tr>
+            <tr><td>Q4 メッセージ</td><td>64 ビットのマスク、エンティティごとのリスナー集合、仮想の <code>ProcessEvent</code></td><td>たいていなし。システムが状態を問い合わせるか、イベントがキュー内のデータになる</td></tr>
+            <tr><td>Q5 更新</td><td>全型にわたる、優先度順の、ポインタの 1 つのグローバルなリスト。それぞれ仮想呼び出し 1 回</td><td>振る舞いごとに 1 つのシステムが、必要な配列を歩く</td></tr>
+            <tr><td>Q6 寿命</td><td>エンティティはフレーム終わりまで遅延。コンポーネントは即座に破棄</td><td>コマンドをバッファし、同期点で適用する</td></tr>
+            <tr><td>Q7 型</td><td>Schematyc に登録されたリフレクション、型ごとに GUID</td><td>型 id。多くの場合コンパイル時</td></tr>
+          </tbody>
+        </table>
+        </figure>
+        <p>コンポーネントベースのオブジェクトについてのデータ指向の本の章は、右の列を支持している(<a href="../../data-oriented-design/chapters/05-component-based-objects.html">Data-Oriented Design、第 5 章</a>)。CRYENGINE の設計は、その左の列で別のものを買っている。コンポーネントは、自分のデータと振る舞いを所有する 1 つの C++ クラスであること。エディタ、Schematyc、レベル形式が、すべてのコンポーネントを同じように見ること。旧来のプロキシ、Lua、CryAction がすべて、同じコンテナに収まること。コストは、§3.11.3 の更新経路と、誰かが掃除を忘れずにいなければならない生のポインタの数に現れる。</p>
+</div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Quyết định</th><th>CRYENGINE 5.7</th><th>ECS hướng dữ liệu (§3.1)</th></tr></thead>
+          <tbody>
+            <tr><td>Q1 danh tính</td><td>ID 32 bit có salt trỏ vào bảng cố định 65.534 con trỏ</td><td>Cùng ý tưởng, thường có số thế hệ cho mỗi ô</td></tr>
+            <tr><td>Q2 chỗ lưu</td><td>Theo entity: vector bản ghi 56 byte; đối tượng nằm trong bể theo kiểu hoặc buffer level</td><td>Theo kiểu component: một mảng dày đặc, hoặc mỗi archetype một mảng</td></tr>
+            <tr><td>Q3 tra cứu</td><td>Quét tuyến tính các bản ghi của entity</td><td>Sparse set hoặc cột archetype; O(1)</td></tr>
+            <tr><td>Q4 thông điệp</td><td>Mặt nạ 64 bit, tập listener theo entity, <code>ProcessEvent</code> ảo</td><td>Thường không có; system truy vấn trạng thái, hoặc sự kiện là dữ liệu trong hàng đợi</td></tr>
+            <tr><td>Q5 cập nhật</td><td>Một danh sách con trỏ toàn cục trộn mọi kiểu, sắp theo ưu tiên, mỗi mục một lời gọi ảo</td><td>Mỗi hành vi một system duyệt các mảng nó cần</td></tr>
+            <tr><td>Q6 vòng đời</td><td>Entity hoãn tới cuối khung hình; component hủy ngay</td><td>Lệnh được đệm lại và áp dụng ở một điểm đồng bộ</td></tr>
+            <tr><td>Q7 kiểu</td><td>Reflection đăng ký với Schematyc, mỗi kiểu một GUID</td><td>ID kiểu, thường có từ lúc biên dịch</td></tr>
+          </tbody>
+        </table>
+        </figure>
+        <p>Chương về đối tượng dựa trên component của cuốn sách hướng dữ liệu bênh vực cột bên phải (<a href="../../data-oriented-design/chapters/05-component-based-objects.html">Data-Oriented Design, chương 5</a>). Thiết kế của CRYENGINE dùng cột bên trái để mua những thứ khác: một component là một lớp C++ sở hữu cả dữ liệu lẫn hành vi của nó; editor, Schematyc và định dạng level nhìn mọi component theo cùng một cách; proxy kiểu cũ, Lua và CryAction đều vừa trong cùng một bộ chứa. Cái giá hiện ra ở đường cập nhật của §3.11.3 và ở số lượng con trỏ thô mà ai đó phải nhớ dọn.</p>
+      </div>
+
+      <h2 id="takeaways"><span class="sec-num">3.15</span><span data-lang="en" class="lang-active">Takeaways for your own engine</span><span data-lang="ja">自分のエンジンのための持ち帰り</span><span data-lang="vi">Bài học cho engine của bạn</span></h2>
+      <div data-lang="en" class="lang-active">
+        <ul>
+          <li><strong>Salted ids are cheap and good; mind the free-list order.</strong> A branchless clamp to an always-empty slot 0 plus a salt compare makes every lookup safe against stale and garbage ids. A LIFO free list concentrates reuse on one slot; either wrap-check the salt in release builds or reuse from the tail.</li>
+          <li><strong>Cache derived state only with a rule for when it is recomputed.</strong> The mask cached at <code>AddComponentInternal</code> is read before <code>Initialize</code> and before saved properties have taken effect, which is the thruster’s checkbox bug. Either compute subscriptions after initialization or recompute on every state change.</li>
+          <li><strong>Iteration scopes work, and have one sharp edge.</strong> Deferring erase and sort until the outermost walk ends is a clean way to let callbacks change the container. Decide whether appended elements are visited, and write that decision into both the code and the comment.</li>
+          <li><strong>Every store of raw pointers needs an owner that cleans it.</strong> The listener sets and update lists are cleaned by the mask; the timer queue is not, and the snapshot never is.</li>
+          <li><strong>A callback that may run on another thread must not touch unlocked containers.</strong> Route cross-thread notifications through a queue, or give them their own data that the main thread changes only at a sync point.</li>
+          <li><strong>Defer destruction of anything that may be on the call stack.</strong> Entity removal does it and is safe; component removal does not, so a component that removes itself is destroyed while its own code runs.</li>
+          <li><strong>One order per entity is easier to reason about than two.</strong> If priority can be read from a cache and from a virtual function, make them agree, or name them differently.</li>
+          <li><strong>Batch allocation at load time pays off.</strong> One buffer for all of a level’s entities and their components replaces thousands of small allocations; it only needs the components to be destructible without freeing.</li>
+        </ul>
+        <p>The appendices go deeper:</p>
+        <ul class="appendix-list">
+          <li><a href="03a-salted-ids.html">3.A Salted ids, up close</a>: the free list state by state, ids chosen by the caller, static network ids, and the wrap arithmetic.</li>
+          <li><a href="03b-dispatch-cases.html">3.B Event dispatch, case by case</a>: listener sets under recursion, the mask macro bit by bit, iteration scopes, and references into growing vectors.</li>
+          <li><a href="03c-glossary.html">3.C Glossary and toolbox</a>: the terms of this chapter, and the C++ features it leans on, each tied to a line of the engine.</li>
+        </ul>
+      </div><div data-lang="ja">
+        <ul>
+          <li><strong>ソルト付き id は安価で良い。ただし空きリストの順序に注意。</strong>常に空であるスロット 0 への分岐なしのクランプとソルトの比較で、すべての検索が、古い id やゴミの id に対して安全になる。LIFO の空きリストは、再利用を 1 つのスロットに集中させる。Release ビルドでソルトの折り返しを検査するか、末尾から再利用するかである。</li>
+          <li><strong>導出された状態をキャッシュするのは、いつ再計算するかの規則がある場合だけにする。</strong><code>AddComponentInternal</code> でキャッシュされるマスクは、<code>Initialize</code> の前、そして保存されたプロパティが効果を持つ前に読まれる。これがスラスターのチェックボックスのバグである。購読を初期化の後で計算するか、状態が変わるたびに再計算すること。</li>
+          <li><strong>反復スコープは機能するが、鋭い縁が 1 つある。</strong>最も外側の走査が終わるまで消去とソートを遅延させるのは、コールバックにコンテナを変更させるきれいな方法である。追加された要素を訪問するかどうかを決め、その決定をコードとコメントの両方に書くこと。</li>
+          <li><strong>生のポインタの格納庫には、それを掃除する所有者が必要である。</strong>リスナー集合と更新リストはマスクによって掃除される。タイマーキューはされず、スナップショットは決してされない。</li>
+          <li><strong>別のスレッドで走りうるコールバックは、ロックのないコンテナに触れてはならない。</strong>スレッドをまたぐ通知はキューを通すか、メインスレッドが同期点でだけ変更する専用のデータを持たせること。</li>
+          <li><strong>コールスタックにありうるものの破棄は、遅延させる。</strong>エンティティの削除はそうしており、安全である。コンポーネントの削除はそうしないので、自分を削除するコンポーネントは、自分のコードが走っている間に破棄される。</li>
+          <li><strong>エンティティごとの順序は、2 つより 1 つのほうが推論しやすい。</strong>優先度がキャッシュと仮想関数の両方から読まれうるなら、両者を一致させるか、別の名前を付けること。</li>
+          <li><strong>ロード時の一括確保は報われる。</strong>レベルのすべてのエンティティとそのコンポーネントのための 1 つのバッファは、数千の小さな確保を置き換える。必要なのは、コンポーネントが、解放せずに破棄できることだけである。</li>
+        </ul>
+        <p>付録でさらに深く掘り下げる:</p>
+        <ul class="appendix-list">
+          <li><a href="03a-salted-ids.html">3.A ソルト付き id を間近で見る</a>: 空きリストを状態ごとに、呼び出し側が選ぶ id、静的なネットワーク id、そして折り返しの算術。</li>
+          <li><a href="03b-dispatch-cases.html">3.B イベント配送をケースごとに</a>: 再帰下のリスナー集合、マスクのマクロをビットごとに、反復スコープ、そして成長する vector への参照。</li>
+          <li><a href="03c-glossary.html">3.C 用語集と道具箱</a>: 本章の用語と、それが頼る C++ の機能を、それぞれエンジンの 1 行に結び付けて。</li>
+        </ul>
+</div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong>ID có salt rẻ và tốt; hãy để ý thứ tự của danh sách trống.</strong> Một phép kẹp không rẽ nhánh về ô 0 luôn trống cộng với một phép so salt làm mọi lần tra an toàn trước ID cũ và ID rác. Danh sách trống kiểu LIFO dồn việc dùng lại vào một ô; hoặc kiểm tra salt quay vòng ngay cả trong bản release, hoặc dùng lại từ đuôi.</li>
+          <li><strong>Chỉ lưu lại trạng thái suy ra khi có quy tắc về lúc tính lại nó.</strong> Mặt nạ được lưu ở <code>AddComponentInternal</code> bị đọc trước <code>Initialize</code> và trước khi các thuộc tính đã lưu có hiệu lực, đó chính là lỗi ô đánh dấu của thruster. Hoặc tính việc đăng ký sau khi khởi tạo, hoặc tính lại mỗi khi trạng thái đổi.</li>
+          <li><strong>Phạm vi duyệt dùng được, và có một cạnh sắc.</strong> Hoãn việc xóa và sắp xếp tới khi lượt duyệt ngoài cùng kết thúc là một cách gọn để cho callback thay đổi bộ chứa. Hãy quyết định phần tử nối thêm có được duyệt hay không, và viết quyết định đó vào cả mã lẫn chú thích.</li>
+          <li><strong>Mỗi kho con trỏ thô cần một chủ sở hữu dọn dẹp nó.</strong> Tập listener và danh sách cập nhật được dọn nhờ mặt nạ; hàng đợi timer thì không, còn bản chụp thì không bao giờ.</li>
+          <li><strong>Callback có thể chạy trên luồng khác thì không được đụng vào bộ chứa không có khóa.</strong> Hãy đưa thông báo xuyên luồng qua một hàng đợi, hoặc cho chúng dữ liệu riêng mà luồng chính chỉ thay đổi ở một điểm đồng bộ.</li>
+          <li><strong>Hoãn việc hủy bất cứ thứ gì có thể đang nằm trên call stack.</strong> Việc gỡ entity làm vậy và an toàn; việc gỡ component thì không, nên component tự gỡ mình sẽ bị hủy trong lúc mã của chính nó đang chạy.</li>
+          <li><strong>Mỗi entity một thứ tự thì dễ suy luận hơn hai.</strong> Nếu độ ưu tiên có thể đọc từ bản lưu và từ một hàm ảo, hãy làm chúng khớp nhau, hoặc đặt tên khác nhau.</li>
+          <li><strong>Cấp phát theo lô lúc nạp rất đáng.</strong> Một buffer cho mọi entity của level và component của chúng thay cho hàng nghìn lần cấp phát nhỏ; nó chỉ cần component hủy được mà không phải giải phóng bộ nhớ.</li>
+        </ul>
+        <p>Các phụ lục đi sâu hơn:</p>
+        <ul class="appendix-list">
+          <li><a href="03a-salted-ids.html">3.A Nhìn cận cảnh ID có salt</a>: danh sách trống qua từng trạng thái, ID do bên gọi chọn, ID mạng tĩnh, và phép tính quay vòng.</li>
+          <li><a href="03b-dispatch-cases.html">3.B Phân phát sự kiện, từng trường hợp</a>: tập listener khi đệ quy, macro mặt nạ từng bit, phạm vi duyệt, và tham chiếu vào vector đang lớn lên.</li>
+          <li><a href="03c-glossary.html">3.C Thuật ngữ và hộp đồ nghề</a>: thuật ngữ của chương, và các tính năng C++ mà chương dựa vào, mỗi tính năng gắn với một dòng của engine.</li>
+        </ul>
+      </div>

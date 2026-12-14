@@ -1,4 +1,4 @@
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>A newspaper is made twice every night. Upstairs, the editors are still writing tomorrow’s pages; downstairs, the press is printing the pages the editors finished an hour ago. Neither floor waits for the other, as long as there is a clear rule for handing the plates down the stairs. And when a story is late, the editor in chief does not stand idle while waiting for it: a freelancer is called in to help with the next one.</p>
         <p>Your PC probably has eight or sixteen hardware threads. How many of them does CRYENGINE keep busy, and how does it stop them from simply waiting for each other?</p>
         <p>This chapter opens the C++ source of CRYENGINE 5.7.1 and answers that question from the code. We will follow a frame from the main thread to the render thread, then a single job from the line that declares it to the worker that runs it and the thread that waits for it. On the way you will see a design that is very different from the “one message queue and one device thread” you may know from smaller engines: CRYENGINE pushes almost everything through a job system with fixed-size slots, and spends a lot of care on the moment one thread has to wait for another.</p>
@@ -11,7 +11,20 @@
           <li>Red “small crack” boxes describe bugs and races. Each one names the lines involved and the exact interleaving or input that triggers it.</li>
           <li>Three appendices go deeper: the job queue (1.A), job states and the semaphore pool (1.B), and the C++ and Windows features the code relies on (1.C).</li>
         </ul>
-      </div>
+      </div><div data-lang="ja">
+        <p>新聞は毎晩二度作られる。上の階では編集者たちが明日の紙面をまだ書いており、下の階では印刷機が、一時間前に編集者が仕上げた紙面を刷っている。刷版を階段で下へ渡す明確な決まりさえあれば、どちらの階も相手を待たない。そして記事が遅れても、編集長は待ちぼうけにはならない。次の記事を手伝うため、フリーランスの記者が呼ばれるのである。</p>
+        <p>手元の PC には、おそらく 8 本か 16 本のハードウェアスレッドがある。CRYENGINE はそのうち何本を働かせているのか。そして、互いに待ち合うだけの状態にならないようにするには、どうしているのか。</p>
+        <p>本章では CRYENGINE 5.7.1 の C++ ソースを開き、この問いにコードから答える。まず 1 フレームをメインスレッドからレンダースレッドまで追い、次に 1 つのジョブを、それを宣言する行から、実行するワーカー、そして完了を待つスレッドまで追う。その途中で、小さめのエンジンで見慣れた「メッセージキュー 1 本とデバイススレッド 1 本」とは大きく異なる設計に出会うだろう。CRYENGINE はほとんどすべてを、固定サイズのスロットを持つジョブシステムに通し、あるスレッドが別のスレッドを待たねばならない瞬間に細心の注意を払っている。</p>
+        <p>本章の読み方:</p>
+        <ul>
+          <li>パスはすべてソースツリーの <code>Code/CryEngine/</code> からの相対パスである。スレッド設定ファイルだけは <code>Engine/Config/</code> にある。抜粋は紙面に収まるよう短縮・再インデント・再折り返ししてあり、省略箇所にはすべて <code>// ...</code> を付けた。</li>
+          <li>重要な関数の前には<strong>関数カード</strong>を置く。どのスレッドが実行するか、誰がいつ呼ぶか、各引数が何を意味するかである。一度説明した引数は、再び説明しない。</li>
+          <li>リストがメンバ関数の本体を示すときは、それが使うメンバの宣言を、点線の枠に入れて<strong>その上</strong>に印刷する。</li>
+          <li>何かを計算するコード(スレッド数、サイズ、インデックス)には、エンジンの実際の数値を使った緑色の<strong>実例</strong>を添える。</li>
+          <li>赤い「小さな亀裂」の枠は、バグや競合を説明する。それぞれに、関係する行と、それを引き起こす正確な割り込み順序や入力を示す。</li>
+          <li>3 つの付録でさらに掘り下げる。ジョブキュー(1.A)、ジョブの状態とセマフォプール(1.B)、そしてコードが依拠する C++ と Windows の機能(1.C)である。</li>
+        </ul>
+</div>
       <div data-lang="vi">
         <p>Một tờ báo được làm hai lần mỗi đêm. Trên lầu, ban biên tập vẫn đang viết các trang của ngày mai; dưới lầu, máy in đang in những trang mà ban biên tập đã xong từ một giờ trước. Không tầng nào phải chờ tầng nào, miễn là có một quy tắc rõ ràng để chuyền các bản in xuống cầu thang. Và khi một bài bị trễ, tổng biên tập không đứng không trong lúc chờ: một cộng tác viên được gọi vào giúp bài kế tiếp.</p>
         <p>Máy PC của bạn có lẽ có tám hoặc mười sáu luồng phần cứng. CRYENGINE giữ cho bao nhiêu luồng trong số đó bận rộn, và nó làm cách nào để chúng không chỉ ngồi chờ nhau?</p>
@@ -27,10 +40,12 @@
         </ul>
       </div>
 
-      <h2 id="how-many-threads"><span class="sec-num">1.1</span><span data-lang="en" class="lang-active ja-fallback">How many threads?</span><span data-lang="vi">Có bao nhiêu luồng?</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="how-many-threads"><span class="sec-num">1.1</span><span data-lang="en" class="lang-active">How many threads?</span><span data-lang="ja">スレッドは何本あるか</span><span data-lang="vi">Có bao nhiêu luồng?</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Let us count first. Figure 1.1 shows the threads a CRYENGINE game creates on a PC with default settings, and the channels between the ones this chapter is about. Every box is a real thread with a real name; you will meet each name again in the thread configuration file at the end of this section.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>まず数えてみよう。図 1.1 は、既定の設定の PC で CRYENGINE のゲームが作るスレッドと、本章が扱うスレッド間のチャネルを示している。どの箱も実在するスレッドで、名前も実際のものである。各名前は、本節の末尾にあるスレッド設定ファイルで再び出会うことになる。</p>
+</div>
       <div data-lang="vi">
         <p>Trước hết hãy đếm. Hình 1.1 cho thấy các luồng mà một game CRYENGINE tạo ra trên PC với thiết lập mặc định, cùng các kênh nối giữa những luồng mà chương này bàn tới. Mỗi hộp là một luồng thật với một cái tên thật; bạn sẽ gặp lại từng cái tên trong tệp cấu hình luồng ở cuối mục này.</p>
       </div>
@@ -62,7 +77,7 @@
           <text class="t-mono t-s" x="252" y="102" text-anchor="middle">AddJob</text>
           <text class="t-mono t-s" x="335" y="256" text-anchor="middle">JobSystem_Worker_i</text>
           <text class="t-mono t-s" x="335" y="274" text-anchor="middle">N = min(8, max(hw − 2, 1))</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-b" x="115" y="42" text-anchor="middle">Main thread</text>
             <text class="t-s" x="115" y="61" text-anchor="middle">game logic, 3D engine</text>
             <text class="t-s t-muted" x="115" y="78" text-anchor="middle">builds frame N</text>
@@ -83,7 +98,28 @@
             <text class="t-b" x="607" y="234" text-anchor="middle">Blocking</text>
             <text class="t-s t-muted" x="607" y="253" text-anchor="middle">1 thread,</text>
             <text class="t-s t-muted" x="607" y="270" text-anchor="middle">own queue</text>
-          </g>
+          </g><g data-lang="ja">
+            <text class="t-b" x="115" y="42" text-anchor="middle">メインスレッド</text>
+            <text class="t-s" x="115" y="61" text-anchor="middle">ゲームロジック、3D エンジン</text>
+            <text class="t-s t-muted" x="115" y="78" text-anchor="middle">フレーム N を構築</text>
+            <text class="t-b" x="565" y="42" text-anchor="middle">レンダースレッド</text>
+            <text class="t-s" x="565" y="61" text-anchor="middle">GPU API 呼び出し</text>
+            <text class="t-s t-muted" x="565" y="78" text-anchor="middle">フレーム N − 1 を描画</text>
+            <text class="t-b" x="115" y="145" text-anchor="middle">物理スレッド</text>
+            <text class="t-s t-muted" x="115" y="164" text-anchor="middle">毎フレーム依頼、待つことは稀</text>
+            <text class="t-b" x="452" y="144" text-anchor="middle">ジョブキュー</text>
+            <text class="t-s" x="452" y="163" text-anchor="middle">4 優先度 × 4096 スロット × 512 B</text>
+            <text class="t-b" x="115" y="234" text-anchor="middle">その他の名前付きスレッド</text>
+            <text class="t-s t-muted" x="115" y="253" text-anchor="middle">ストリーミング IO、音声、</text>
+            <text class="t-s t-muted" x="115" y="270" text-anchor="middle">ネットワーク、ログ、…</text>
+            <text class="t-b" x="335" y="236" text-anchor="middle">ワーカー × N</text>
+            <text class="t-b" x="490" y="234" text-anchor="middle">ヘルパー × 2</text>
+            <text class="t-s t-muted" x="490" y="253" text-anchor="middle">main/render が</text>
+            <text class="t-s t-muted" x="490" y="270" text-anchor="middle">待つまで休眠</text>
+            <text class="t-b" x="607" y="234" text-anchor="middle">ブロッキング</text>
+            <text class="t-s t-muted" x="607" y="253" text-anchor="middle">1 スレッド、</text>
+            <text class="t-s t-muted" x="607" y="270" text-anchor="middle">専用キュー</text>
+</g>
           <g data-lang="vi">
             <text class="t-b" x="115" y="42" text-anchor="middle">Luồng chính</text>
             <text class="t-s" x="115" y="61" text-anchor="middle">logic game, 3D engine</text>
@@ -107,16 +143,23 @@
             <text class="t-s t-muted" x="607" y="270" text-anchor="middle">hàng đợi riêng</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 1.1: The threads of CRYENGINE 5.7.1 on a PC with default settings. Colours used throughout this chapter: blue is the main thread, orange the render thread, green the job workers, purple queues and buffers, dashed a thread that exists but sleeps until it is needed.</span><span data-lang="vi">Hình 1.1: Các luồng của CRYENGINE 5.7.1 trên PC với thiết lập mặc định. Màu dùng suốt chương: xanh dương là luồng chính, cam là luồng render, xanh lá là các worker của job system, tím là hàng đợi và bộ đệm, viền đứt là luồng có tồn tại nhưng ngủ cho tới khi cần.</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 1.1: The threads of CRYENGINE 5.7.1 on a PC with default settings. Colours used throughout this chapter: blue is the main thread, orange the render thread, green the job workers, purple queues and buffers, dashed a thread that exists but sleeps until it is needed.</span><span data-lang="ja">図 1.1: 既定の設定の PC における CRYENGINE 5.7.1 のスレッド。本章全体で使う色は、青がメインスレッド、オレンジがレンダースレッド、緑がジョブワーカー、紫がキューとバッファ、破線が「存在はするが必要になるまで眠っている」スレッドである。</span><span data-lang="vi">Hình 1.1: Các luồng của CRYENGINE 5.7.1 trên PC với thiết lập mặc định. Màu dùng suốt chương: xanh dương là luồng chính, cam là luồng render, xanh lá là các worker của job system, tím là hàng đợi và bộ đệm, viền đứt là luồng có tồn tại nhưng ngủ cho tới khi cần.</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Three relationships carry almost all of the load, and they get one section each:</p>
         <ul>
           <li>The <strong>main thread</strong> runs the game and the 3D engine for frame N while the <strong>render thread</strong> turns frame N − 1 into GPU calls. They hand work over through two command buffers that swap once per frame (§1.2).</li>
           <li>Any thread can cut work into <strong>jobs</strong> and push them into a queue. A pool of <strong>worker</strong> threads pulls them out (§1.3 to §1.5), two <strong>helper</strong> threads join in when the main or render thread has to wait (§1.6), and one extra thread takes the jobs that are allowed to block (§1.7).</li>
           <li>The <strong>physics thread</strong> is asked to advance the world by the frame time; the main thread waits for it only when physics is forced to run in sync (<code>bForceSyncPhysics</code>), and a caller that pauses it spins until the current step ends (§1.8).</li>
         </ul>
-      </div>
+      </div><div data-lang="ja">
+        <p>ほとんどの負荷は 3 つの関係が担っており、それぞれに 1 つの節を充てる:</p>
+        <ul>
+          <li><strong>メインスレッド</strong>がフレーム N のゲームと 3D エンジンを実行する間に、<strong>レンダースレッド</strong>がフレーム N − 1 を GPU 呼び出しへ変換する。両者は、フレームごとに一度入れ替わる 2 本のコマンドバッファで仕事を受け渡す(§1.2)。</li>
+          <li>どのスレッドも、仕事を<strong>ジョブ</strong>に切り分けてキューへ押し込める。<strong>ワーカー</strong>スレッドのプールがそれを取り出し(§1.3〜§1.5)、メインスレッドかレンダースレッドが待たねばならないときには 2 本の<strong>ヘルパー</strong>スレッドが加わり(§1.6)、ブロックを許されたジョブは追加の 1 スレッドが引き受ける(§1.7)。</li>
+          <li><strong>物理スレッド</strong>は、フレーム時間だけ世界を進めるよう依頼される。メインスレッドがそれを待つのは、物理を同期実行に強制したとき(<code>bForceSyncPhysics</code>)だけであり、物理を一時停止する呼び出し側は、現在のステップが終わるまでスピンする(§1.8)。</li>
+        </ul>
+</div>
       <div data-lang="vi">
         <p>Ba mối quan hệ gánh gần như toàn bộ tải, và mỗi mối quan hệ có một mục riêng:</p>
         <ul>
@@ -126,8 +169,8 @@
         </ul>
       </div>
 
-      <h3 id="on-by-default"><span class="sec-num">1.1.1</span><span data-lang="en" class="lang-active ja-fallback">What is switched on by default</span><span data-lang="vi">Cái gì được bật mặc định</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="on-by-default"><span class="sec-num">1.1.1</span><span data-lang="en" class="lang-active">What is switched on by default</span><span data-lang="ja">既定で有効なもの</span><span data-lang="vi">Cái gì được bật mặc định</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>Two build flags can strip parts of this out (<code>STRIP_RENDER_THREAD</code> removes the render thread, <code>EXCLUDE_PHYSICS_THREAD</code> turns the physics thread off by default), but neither is defined in a normal PC build. The console variables that control it are registered in <code>CrySystem/SystemInit.cpp</code> and <code>RenderDll/Common/RendererCVars.cpp</code>, and their defaults turn everything on:</p>
         <figure class="table-wrap">
           <table class="data-table">
@@ -143,7 +186,23 @@
           </table>
         </figure>
         <p>Two details are worth remembering. <code>sys_job_system_enable</code> and the filter are re-read every frame (<code>CSystem::RenderJobStats</code> in <code>SystemRender.cpp</code>), so you can turn the job system off at run time and watch a frame execute on one thread, which is a useful way to tell a threading bug from a logic bug. And <code>r_MultiThreaded</code> is flagged <code>VF_REQUIRE_APP_RESTART</code>: whether a render thread exists is decided once, in <code>SRenderThread::Init</code> (which creates the thread object; <code>StartRenderThread</code> spawns it later), and never toggled.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>2 つのビルドフラグで、これらの一部を取り除ける(<code>STRIP_RENDER_THREAD</code> はレンダースレッドを除去し、<code>EXCLUDE_PHYSICS_THREAD</code> は物理スレッドを既定で無効にする)が、通常の PC ビルドではどちらも定義されていない。これを制御するコンソール変数は <code>CrySystem/SystemInit.cpp</code> と <code>RenderDll/Common/RendererCVars.cpp</code> で登録され、既定値はすべてを有効にする:</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>変数</th><th>既定値</th><th>効果</th></tr></thead>
+            <tbody>
+              <tr><td><code>r_MultiThreaded</code></td><td>1</td><td>マシンが CPU を 2 つ以上報告し、かつ専用サーバでない場合に、レンダースレッドを分離する</td></tr>
+              <tr><td><code>sys_job_system_enable</code></td><td>1</td><td>0 にすると、すべてのジョブを、追加したスレッド上で即座に実行する</td></tr>
+              <tr><td><code>sys_job_system_max_worker</code></td><td>PC は 8、コンソールとモバイルは 4</td><td>常駐ワーカーの上限。<code>mobile.cfg</code> は 2 に下げる</td></tr>
+              <tr><td><code>sys_job_system_worker_boost_enabled</code></td><td>1</td><td>メインスレッドとレンダースレッドは、ジョブを待つ間にヘルパーを起こす</td></tr>
+              <tr><td><code>sys_physics_enable_MT</code></td><td>1</td><td>物理を専用スレッドでステップする(専用サーバでは行わない)</td></tr>
+              <tr><td><code>sys_job_system_filter</code></td><td>空</td><td>代わりにインラインで実行するジョブ名のカンマ区切りリスト(非リリースビルドのみ)</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>覚えておく価値のある点が 2 つある。1 つ目は、<code>sys_job_system_enable</code> とフィルタが毎フレーム読み直されること(<code>SystemRender.cpp</code> の <code>CSystem::RenderJobStats</code>)である。そのため実行時にジョブシステムを切り、1 フレームが 1 スレッドで実行される様子を観察できる。これはスレッドのバグとロジックのバグを見分ける有用な方法である。2 つ目は、<code>r_MultiThreaded</code> に <code>VF_REQUIRE_APP_RESTART</code> が付いていることである。レンダースレッドが存在するかどうかは <code>SRenderThread::Init</code>(スレッドオブジェクトを作る。<code>StartRenderThread</code> が後でそれを起動する)で一度だけ決まり、切り替わることはない。</p>
+</div>
       <div data-lang="vi">
         <p>Có hai cờ build có thể bỏ bớt một phần (<code>STRIP_RENDER_THREAD</code> bỏ luồng render, <code>EXCLUDE_PHYSICS_THREAD</code> làm luồng vật lý mặc định tắt), nhưng không cờ nào được định nghĩa trong bản build PC thông thường. Các biến console điều khiển nó được đăng ký trong <code>CrySystem/SystemInit.cpp</code> và <code>RenderDll/Common/RendererCVars.cpp</code>, và giá trị mặc định của chúng bật tất cả:</p>
         <figure class="table-wrap">
@@ -162,8 +221,8 @@
         <p>Có hai chi tiết đáng nhớ. <code>sys_job_system_enable</code> và bộ lọc được đọc lại mỗi khung hình (<code>CSystem::RenderJobStats</code> trong <code>SystemRender.cpp</code>), nên bạn có thể tắt job system lúc đang chạy và xem một khung hình thực thi trên một luồng; đó là một cách hữu ích để phân biệt lỗi đa luồng với lỗi logic. Còn <code>r_MultiThreaded</code> mang cờ <code>VF_REQUIRE_APP_RESTART</code>: việc có luồng render hay không được quyết định một lần, trong <code>SRenderThread::Init</code> (hàm này tạo đối tượng luồng; <code>StartRenderThread</code> khởi chạy nó sau), và không bao giờ bật tắt lại.</p>
       </div>
 
-      <h3 id="counting-workers"><span class="sec-num">1.1.2</span><span data-lang="en" class="lang-active ja-fallback">Counting the workers</span><span data-lang="vi">Đếm số worker</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="counting-workers"><span class="sec-num">1.1.2</span><span data-lang="en" class="lang-active">Counting the workers</span><span data-lang="ja">ワーカーを数える</span><span data-lang="vi">Đếm số worker</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>The workers are created once, when <code>CSystem::Initialize</code> calls <code>JobManager::Init</code> with the value of <code>sys_job_system_max_worker</code>. The job manager hands that number to its thread backend:</p>
         <div class="fn-card">
           <p class="fn-sig">bool CThreadBackEnd::Init(uint32 nSysMaxWorker)</p>
@@ -172,7 +231,16 @@
             <dt>nSysMaxWorker</dt><dd>The value of <code>sys_job_system_max_worker</code>: an upper limit on persistent workers. 0 means “one per available core”.</dd>
           </dl>
         </div>
-      </div>
+      </div><div data-lang="ja">
+        <p>ワーカーは、<code>CSystem::Initialize</code> が <code>sys_job_system_max_worker</code> の値を渡して <code>JobManager::Init</code> を呼んだときに、一度だけ作られる。ジョブマネージャはその数をスレッドバックエンドへ渡す:</p>
+        <div class="fn-card">
+          <p class="fn-sig">bool CThreadBackEnd::Init(uint32 nSysMaxWorker)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp</code><br><b>スレッド:</b> メイン、エンジン起動時<br><b>呼び出し元:</b> <code>CJobManager::Init</code>、一度だけ。コンソール変数はその直前に登録される(<code>CreateSystemVars</code>)。</p>
+          <dl>
+            <dt>nSysMaxWorker</dt><dd><code>sys_job_system_max_worker</code> の値。常駐ワーカーの上限である。0 は「利用可能なコアごとに 1 本」を意味する。</dd>
+          </dl>
+        </div>
+</div>
       <div data-lang="vi">
         <p>Các worker được tạo một lần, khi <code>CSystem::Initialize</code> gọi <code>JobManager::Init</code> với giá trị của <code>sys_job_system_max_worker</code>. Job manager chuyển con số đó cho backend luồng của nó:</p>
         <div class="fn-card">
@@ -184,7 +252,7 @@
         </div>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>bool CThreadBackEnd::Init(uint32 nSysMaxWorker)
 {
     const int numTempWorkerThreads = 2;
@@ -226,7 +294,49 @@
     }
     // ...
 }</code></pre>
-        </div>
+        </div><div data-lang="ja">
+<pre><code>bool CThreadBackEnd::Init(uint32 nSysMaxWorker)
+{
+    const int numTempWorkerThreads = 2;
+    // find out how many workers to create
+    // ... (Durango and Orbis: numAvailableCores = 4)
+    const int numPhysicalCores =
+        static_cast&lt;int&gt;(std::thread::hardware_concurrency());
+    // ...
+    // 2 cores are reserved for main thread and render thread,
+    // and we still make sure at least one persistent worker
+    // thread is created
+    const uint32 numAvailableCores =
+        std::max(numPhysicalCores - 2, 1);
+
+    uint32 numPersistentWorkerThreads = 0;
+    if (nSysMaxWorker)
+        numPersistentWorkerThreads =
+            std::min(nSysMaxWorker, numAvailableCores);
+    else
+        numPersistentWorkerThreads = numAvailableCores;
+
+    if (numPersistentWorkerThreads == 0)
+        return false;
+
+    m_nNumWorkerThreads =
+        numPersistentWorkerThreads + numTempWorkerThreads;
+    m_arrWorkerThreads.resize(m_nNumWorkerThreads);
+
+    for (uint32 i = 0; i &lt; m_nNumWorkerThreads; ++i)
+    {
+        const bool isTempWorker = i &gt;= numPersistentWorkerThreads;
+        m_arrWorkerThreads[i] = new CThreadBackEndWorkerThread(
+            this, m_Semaphore, m_JobQueue, i, isTempWorker);
+
+        const char* name = !isTempWorker ? "Worker" : "Helper";
+        if (!gEnv-&gt;pThreadManager-&gt;SpawnThread(m_arrWorkerThreads[i],
+                "JobSystem_%s_%u", name, i))
+        // ...
+    }
+    // ...
+}</code></pre>
+</div>
         <div data-lang="vi">
 <pre><code>bool CThreadBackEnd::Init(uint32 nSysMaxWorker)
 {
@@ -270,9 +380,9 @@
     // ...
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.1: How many workers and helpers the thread backend creates (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:36</code>)</span><span data-lang="vi">Listing 1.1: Backend luồng tạo bao nhiêu worker và luồng phụ (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:36</code>)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.1: How many workers and helpers the thread backend creates (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:36</code>)</span><span data-lang="ja">リスト 1.1: スレッドバックエンドが作るワーカーとヘルパーの数(<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:36</code>)</span><span data-lang="vi">Listing 1.1: Backend luồng tạo bao nhiêu worker và luồng phụ (<code>CrySystem/JobManager/PCBackEnd/ThreadBackEnd.cpp:36</code>)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>The rule is “every hardware thread except two, capped by the console variable, plus two helpers”. The two helpers are ordinary workers that park themselves until someone wakes them; §1.6 shows who does.</p>
         <div class="worked">
           <p class="worked-title">Worked example: workers on five machines</p>
@@ -286,7 +396,21 @@
           </ul>
           <p>Edge cases: if <code>hardware_concurrency()</code> returns 0 (the standard allows it when the value is unknown), the code logs a warning and <code>max(−2, 1) = 1</code> still gives one worker. With <code>mobile.cfg</code>’s value of 2 on an 8-thread phone: <code>min(2, 6) = 2</code> workers plus 2 helpers. The helpers are named by their index, so on a 16-thread PC they are <code>JobSystem_Helper_8</code> and <code>JobSystem_Helper_9</code>.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">
+        <p>規則は「ハードウェアスレッドから 2 本を除いた数を、コンソール変数で頭打ちにし、それにヘルパー 2 本を加える」である。2 本のヘルパーは、誰かが起こすまで自分で待機する普通のワーカーである。誰が起こすのかは §1.6 で示す。</p>
+        <div class="worked">
+          <p class="worked-title">実例: 5 種類のマシンでのワーカー数</p>
+          <p>PC の既定値 <code>nSysMaxWorker = 8</code> を取る。<code>hw</code> を <code>hardware_concurrency()</code> の値とすると:</p>
+          <ul>
+            <li><strong>hw = 2</strong>: 利用可能数は <code>max(2 − 2, 1) = 1</code>、<code>min(8, 1) = 1</code> でワーカー 1 本、それにヘルパー 2 本を加えて 3 スレッド。インデックス 0 が <code>JobSystem_Worker_0</code>、1 と 2 が <code>JobSystem_Helper_1</code> と <code>JobSystem_Helper_2</code> である。</li>
+            <li><strong>hw = 4</strong>: <code>max(2, 1) = 2</code>、<code>min(8, 2) = 2</code> でワーカー 2 本、ヘルパー 2 本を加えて 4 スレッド。</li>
+            <li><strong>hw = 8</strong>: 利用可能数は 6、ワーカー 6 本、ヘルパー 2 本を加えて 8 スレッド。</li>
+            <li><strong>hw = 16</strong>: 利用可能数は 14 だが <code>min(8, 14) = 8</code> でワーカー 8 本、ヘルパー 2 本を加えて 10 スレッド。ワーカーを持たないハードウェアスレッドが 6 本できる。</li>
+            <li><strong>hw = 32</strong>: やはりワーカー 8 本とヘルパー 2 本である。<code>sys_job_system_max_worker = 0</code> に設定すると上限が外れ、<code>32 − 2 = 30</code> 本のワーカーにヘルパー 2 本が加わる。</li>
+          </ul>
+          <p>端の場合: <code>hardware_concurrency()</code> が 0 を返したとき(値が不明な場合、標準はこれを許す)、コードは警告をログに出すが、<code>max(−2, 1) = 1</code> によってワーカーは 1 本確保される。8 スレッドのスマートフォンで <code>mobile.cfg</code> の値 2 を使えば、<code>min(2, 6) = 2</code> でワーカー 2 本にヘルパー 2 本が加わる。ヘルパーはインデックスで名付けられるので、16 スレッドの PC では <code>JobSystem_Helper_8</code> と <code>JobSystem_Helper_9</code> になる。</p>
+        </div>
+</div>
       <div data-lang="vi">
         <p>Quy tắc là “mọi luồng phần cứng trừ hai, bị chặn trên bởi biến console, cộng thêm hai luồng phụ”. Hai luồng phụ là những worker bình thường, tự đỗ lại cho tới khi có ai đánh thức; §1.6 cho thấy ai làm việc đó.</p>
         <div class="worked">
@@ -303,8 +427,8 @@
         </div>
       </div>
 
-      <h3 id="counting-cpus"><span class="sec-num">1.1.3</span><span data-lang="en" class="lang-active ja-fallback">Four ways to count a CPU</span><span data-lang="vi">Bốn cách đếm một CPU</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="counting-cpus"><span class="sec-num">1.1.3</span><span data-lang="en" class="lang-active">Four ways to count a CPU</span><span data-lang="ja">CPU を数える 4 つの方法</span><span data-lang="vi">Bốn cách đếm một CPU</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>The variable in Listing 1.1 is called <code>numPhysicalCores</code>, but <code>std::thread::hardware_concurrency()</code> reports how many threads the hardware can run at once, which on a CPU with simultaneous multithreading is the logical count. That is not the only place the engine asks the question, and the answers come from different functions:</p>
         <ul>
           <li>The <strong>thread backend</strong> uses <code>hardware_concurrency() − 2</code>, as above.</li>
@@ -313,7 +437,16 @@
           <li>The <strong>thread configuration</strong> (§1.1.4) uses <code>GetLogicalCPUCount()</code> to choose between sections such as <code>PC_8</code>.</li>
         </ul>
         <p>None of this is wrong on a normal desktop, but it is a pattern to avoid in your own engine: decide once, at start-up, how many hardware threads you are going to use, and give every subsystem that number.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>リスト 1.1 の変数は <code>numPhysicalCores</code> と呼ばれているが、<code>std::thread::hardware_concurrency()</code> が報告するのはハードウェアが同時に実行できるスレッド数であり、同時マルチスレッディングを持つ CPU ではそれは論理コア数である。エンジンがこの問いを発する場所はここだけではなく、答えは別々の関数から来る:</p>
+        <ul>
+          <li><strong>スレッドバックエンド</strong>は、先に見たとおり <code>hardware_concurrency() − 2</code> を使う。</li>
+          <li><strong>ジョブマネージャのコンストラクタ</strong>(<code>JobManager.cpp:333</code>)は <code>CCpuFeatures::GetLogicalCPUCount() − 1</code> を計算して <code>m_nRegularWorkerThreads</code> に格納し、その数のポインタ配列を確保して、ブロッキングバックエンドへ渡す。この配列を読むものは何もない。それを使うはずの関数 <code>AddBlockingFallbackJob</code> と <code>DoWorkProducerConsumerQueue</code> は <code>BlockingBackEnd.h</code> で宣言されているだけで、どこにも定義されていない。</li>
+          <li><strong>レンダースレッド</strong>が作られるのは <code>gEnv-&gt;pi.numCoresAvailableToProcess &gt; 1</code> のときだけで、この値は <code>CCpuFeatures::GetCPUCount()</code> から設定される(<code>SystemInit.cpp:2761</code>)。</li>
+          <li><strong>スレッド設定</strong>(§1.1.4)は、<code>PC_8</code> のようなセクションを選ぶのに <code>GetLogicalCPUCount()</code> を使う。</li>
+        </ul>
+        <p>通常のデスクトップでは、どれも誤りではない。だが自分のエンジンでは避けるべきパターンである。使うハードウェアスレッドの本数を起動時に一度だけ決め、その数をすべてのサブシステムに与えることである。</p>
+</div>
       <div data-lang="vi">
         <p>Biến trong Listing 1.1 tên là <code>numPhysicalCores</code>, nhưng <code>std::thread::hardware_concurrency()</code> báo số luồng mà phần cứng chạy được cùng lúc, mà trên CPU có đa luồng đồng thời (SMT) thì đó là số lõi logic. Đó không phải chỗ duy nhất engine đặt câu hỏi này, và các câu trả lời đến từ những hàm khác nhau:</p>
         <ul>
@@ -325,12 +458,16 @@
         <p>Trên một máy để bàn bình thường thì không có gì sai, nhưng đây là một kiểu mẫu nên tránh trong engine của bạn: quyết định một lần, lúc khởi động, bạn sẽ dùng bao nhiêu luồng phần cứng, rồi đưa con số đó cho mọi hệ thống con.</p>
       </div>
 
-      <h3 id="threads-have-names"><span class="sec-num">1.1.4</span><span data-lang="en" class="lang-active ja-fallback">Threads have names, and names have settings</span><span data-lang="vi">Luồng có tên, và tên có thiết lập</span></h3>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h3 id="threads-have-names"><span class="sec-num">1.1.4</span><span data-lang="en" class="lang-active">Threads have names, and names have settings</span><span data-lang="ja">スレッドには名前があり、名前には設定がある</span><span data-lang="vi">Luồng có tên, và tên có thiết lập</span></h3>
+      <div data-lang="en" class="lang-active">
         <p>Every engine thread is started the same way: an object that implements <code>IThread::ThreadEntry()</code> is handed to <code>gEnv-&gt;pThreadManager-&gt;SpawnThread(task, "name")</code>. The first thing the new thread does, before it runs any engine code, is look its own name up in <code>Engine/Config/engine_core.thread_config</code> and apply what it finds: affinity mask, priority, priority boost and, at creation, stack size (<code>CrySystem/SystemThreading.cpp:160</code>).</p>
         <p>On PC the file mostly leaves scheduling to Windows. The <code>PC_Common</code> section gives threads a default affinity of <code>-1</code> (“any core”) and normal priority, and changes mostly stack sizes: 512 KB for <code>RenderThread</code>, 256 KB for <code>JobSystem_Worker_*</code>, 64 KB by default. It adjusts a few priorities (above normal for the streaming IO threads and <code>RenderLoadingThread</code>, below normal for <code>LogThread</code> and <code>AudioMainThread</code>, highest for <code>GFxVideo_SoundUpdate</code>) and pins exactly one thread, <code>LevelLoadingThread</code>, to <code>Affinity="1"</code>. The Xbox One section (<code>Durango</code>) shows the other philosophy: the main thread is pinned to core 0, the render thread to core 4, the first three workers are restricted to cores 1 to 3, and the helpers may run on cores 0 to 4 at below-normal priority. On a fixed machine you can afford to plan; on a PC you cannot know what else is running.</p>
         <p>This is a small idea with a large payoff, and you can take it home directly: give every thread a stable, descriptive name, and keep its scheduling settings in data rather than in code. Profilers, crash dumps and the configuration file can then all refer to the same thread. §1.9 comes back to this file, because its wildcard rules hide a small surprise.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>エンジンのスレッドはすべて同じ方法で起動される。<code>IThread::ThreadEntry()</code> を実装するオブジェクトが <code>gEnv-&gt;pThreadManager-&gt;SpawnThread(task, "name")</code> に渡されるのである。新しいスレッドが、エンジンのコードを実行するより前に最初にするのは、自分の名前を <code>Engine/Config/engine_core.thread_config</code> で引き、見つかった内容を適用することである。アフィニティマスク、優先度、優先度ブースト、そして作成時にはスタックサイズである(<code>CrySystem/SystemThreading.cpp:160</code>)。</p>
+        <p>PC では、このファイルはスケジューリングの大半を Windows に任せる。<code>PC_Common</code> セクションはスレッドの既定アフィニティを <code>-1</code>(「任意のコア」)、優先度を通常とし、変更するのは主にスタックサイズである。<code>RenderThread</code> は 512 KB、<code>JobSystem_Worker_*</code> は 256 KB、既定は 64 KB となっている。優先度も少し調整される(ストリーミング IO スレッドと <code>RenderLoadingThread</code> は通常より上、<code>LogThread</code> と <code>AudioMainThread</code> は通常より下、<code>GFxVideo_SoundUpdate</code> は最高)。固定されるのは <code>LevelLoadingThread</code> ただ 1 本で、<code>Affinity="1"</code> である。Xbox One のセクション(<code>Durango</code>)は、もう一つの哲学を示す。メインスレッドはコア 0、レンダースレッドはコア 4 に固定され、最初の 3 本のワーカーはコア 1〜3 に制限され、ヘルパーは通常より低い優先度でコア 0〜4 の上を動ける。固定されたマシンなら計画を立てる余裕があるが、PC では他に何が動いているか分からない。</p>
+        <p>これは小さな考えだが見返りは大きく、そのまま持ち帰れる。すべてのスレッドに安定した分かりやすい名前を付け、そのスケジューリング設定を、コードではなくデータに持たせることである。そうすればプロファイラ、クラッシュダンプ、設定ファイルのすべてが同じスレッドを指せる。§1.9 ではこのファイルに戻る。そのワイルドカード規則には、小さな落とし穴が隠れているからである。</p>
+</div>
       <div data-lang="vi">
         <p>Mọi luồng của engine đều được khởi động theo cùng một cách: một đối tượng hiện thực <code>IThread::ThreadEntry()</code> được đưa cho <code>gEnv-&gt;pThreadManager-&gt;SpawnThread(task, "tên")</code>. Việc đầu tiên luồng mới làm, trước khi chạy bất kỳ mã engine nào, là tra tên của chính nó trong <code>Engine/Config/engine_core.thread_config</code> và áp dụng những gì tìm thấy: mặt nạ affinity (lõi được phép chạy), độ ưu tiên, priority boost và, lúc tạo, kích thước stack (<code>CrySystem/SystemThreading.cpp:160</code>).</p>
         <p>Trên PC, tệp này phần lớn để Windows tự lập lịch. Mục <code>PC_Common</code> cho các luồng affinity mặc định <code>-1</code> (“lõi nào cũng được”) và độ ưu tiên bình thường, và chủ yếu thay đổi kích thước stack: 512 KB cho <code>RenderThread</code>, 256 KB cho <code>JobSystem_Worker_*</code>, 64 KB mặc định. Nó chỉnh vài độ ưu tiên (trên mức bình thường cho các luồng IO streaming và <code>RenderLoadingThread</code>, dưới mức bình thường cho <code>LogThread</code> và <code>AudioMainThread</code>, cao nhất cho <code>GFxVideo_SoundUpdate</code>) và ghim đúng một luồng, <code>LevelLoadingThread</code>, với <code>Affinity="1"</code>. Mục Xbox One (<code>Durango</code>) cho thấy triết lý còn lại: luồng chính bị ghim vào lõi 0, luồng render vào lõi 4, ba worker đầu chỉ được chạy trên các lõi 1 tới 3, còn luồng phụ được chạy trên lõi 0 tới 4 với độ ưu tiên dưới mức bình thường. Trên một cỗ máy cố định bạn có thể lập kế hoạch; trên PC bạn không thể biết còn gì khác đang chạy.</p>

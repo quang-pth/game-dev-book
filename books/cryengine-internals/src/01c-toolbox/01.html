@@ -1,15 +1,19 @@
 
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>The chapter used a dozen low-level tools without stopping to explain them. This appendix stops. Each section takes one tool, shows the exact line where CRYENGINE uses it, and says what it guarantees and what it does not. The platform is Windows on x64 with MSVC, the configuration the chapter followed; where another platform behaves differently, I say so.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>本章は、立ち止まって説明することなく、十数個の低水準の道具を使った。この付録では立ち止まる。各節は 1 つの道具を取り上げ、CRYENGINE がそれを使っている正確な行を示し、それが何を保証し、何を保証しないかを述べる。プラットフォームは、本章が追ってきた構成である MSVC による x64 の Windows であり、他のプラットフォームの挙動が異なる箇所はそう明記する。</p>
+</div>
       <div data-lang="vi">
         <p>Chương chính đã dùng cả chục công cụ cấp thấp mà không dừng lại giải thích. Phụ lục này dừng lại. Mỗi mục lấy một công cụ, chỉ ra đúng dòng CRYENGINE dùng nó, và nói nó bảo đảm điều gì, không bảo đảm điều gì. Nền tảng là Windows trên x64 với MSVC, cấu hình mà chương chính đã đi theo; nơi nào nền tảng khác hành xử khác, tôi sẽ nói rõ.</p>
       </div>
 
-      <h2 id="c-interlocked"><span class="sec-num">1.C.1</span><span data-lang="en" class="lang-active ja-fallback">Interlocked operations and compare-and-swap</span><span data-lang="vi">Thao tác interlocked và compare-and-swap</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-interlocked"><span class="sec-num">1.C.1</span><span data-lang="en" class="lang-active">Interlocked operations and compare-and-swap</span><span data-lang="ja">インターロック操作と compare-and-swap</span><span data-lang="vi">Thao tác interlocked và compare-and-swap</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>The job system’s own code does not use <code>std::atomic</code>; the one exception is the third-party fallback queue of §1.5 (<code>concqueue</code>). Everything else wraps the MSVC intrinsics directly:</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>ジョブシステム自身のコードは <code>std::atomic</code> を使わない。例外は、§1.5 のサードパーティ製フォールバックキュー(<code>concqueue</code>)だけである。それ以外はすべて、MSVC のイントリンシックを直接ラップしている:</p>
+</div>
       <div data-lang="vi">
         <p>Mã riêng của job system không dùng <code>std::atomic</code>; ngoại lệ duy nhất là hàng đợi dự phòng bên thứ ba ở §1.5 (<code>concqueue</code>). Mọi thứ khác bọc trực tiếp các intrinsic của MSVC:</p>
       </div>
@@ -32,26 +36,36 @@ ILINE int64 CryInterlockedCompareExchange64(volatile int64* pDst,
     // ...
     return _InterlockedCompareExchange64(pDst, exchange, compare);
 }</code></pre>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.C.1: Thin wrappers over the intrinsics (<code>CryCommon/CryThreading/CryAtomics_win32.h:14</code>, <code>:133</code>, <code>:150</code>)</span><span data-lang="vi">Listing 1.C.1: Lớp bọc mỏng quanh các intrinsic (<code>CryCommon/CryThreading/CryAtomics_win32.h:14</code>, <code>:133</code>, <code>:150</code>)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.C.1: Thin wrappers over the intrinsics (<code>CryCommon/CryThreading/CryAtomics_win32.h:14</code>, <code>:133</code>, <code>:150</code>)</span><span data-lang="ja">リスト 1.C.1: イントリンシックの薄いラッパー(<code>CryCommon/CryThreading/CryAtomics_win32.h:14</code>、<code>:133</code>、<code>:150</code>)</span><span data-lang="vi">Listing 1.C.1: Lớp bọc mỏng quanh các intrinsic (<code>CryCommon/CryThreading/CryAtomics_win32.h:14</code>, <code>:133</code>, <code>:150</code>)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>On x64 these compile to a <code>lock</code>-prefixed instruction (<code>lock xadd</code>, <code>lock cmpxchg</code>), which is atomic and also a full memory barrier. Compare-and-swap writes <code>exchange</code> only if the memory still holds <code>comperand</code>, and always returns what it found. Every lock-free loop in the chapter has the same shape: read, compute a new value, CAS, and retry if the returned value is not the one you read (Listing 1.B.1).</p>
         <p>One trick appears twice: <code>CryInterlockedCompareExchange64(&amp;index, 0, 0)</code> “emulate[s] a 64bit atomic read” (<code>ThreadBackEnd.cpp:337</code>, <code>JobStructs.h:116</code>). It returns the current value atomically, but it is still a locked read-modify-write: whether the comparison succeeds or not, the core takes the cache line in exclusive state (on failure it writes the old value back). On x64 a plain aligned 64-bit load is already atomic, so every idle worker that “reads” the push and pull words this way pays a locked instruction and pulls the line away from the other cores. Note that the two copies of the <code>#if</code> disagree: the worker’s includes Android, the producer’s does not, so on Android the producer reads the push index with a plain <code>volatile</code> load.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>x64 では、これらは <code>lock</code> 接頭辞付きの命令(<code>lock xadd</code>、<code>lock cmpxchg</code>)にコンパイルされる。それはアトミックであり、同時にフルのメモリバリアでもある。compare-and-swap は、メモリがまだ <code>comperand</code> を保持しているときにだけ <code>exchange</code> を書き込み、常に見つかった値を返す。本章のロックフリーなループはすべて同じ形をしている。読み、新しい値を計算し、CAS し、返された値が読んだ値でなければやり直す(リスト 1.B.1)。</p>
+        <p>ある技法が 2 か所に現れる。<code>CryInterlockedCompareExchange64(&amp;index, 0, 0)</code> は「64 ビットのアトミックな読み出しをエミュレートする」(<code>ThreadBackEnd.cpp:337</code>、<code>JobStructs.h:116</code>)。これは現在の値をアトミックに返すが、それでもロック付きの read-modify-write である。比較が成功しても失敗しても、コアはキャッシュラインを排他状態で取得する(失敗したときは古い値を書き戻す)。x64 では、アラインされた通常の 64 ビットロードがすでにアトミックなので、push と pull のワードをこの方法で「読む」アイドルのワーカーは、すべてロック付き命令の代価を払い、他のコアからラインを奪い取る。2 つの <code>#if</code> が食い違っていることにも注意してほしい。ワーカー側は Android を含み、プロデューサ側は含まないので、Android ではプロデューサが push index を通常の <code>volatile</code> ロードで読む。</p>
+</div>
       <div data-lang="vi">
         <p>Trên x64, các hàm này biên dịch thành một lệnh có tiền tố <code>lock</code> (<code>lock xadd</code>, <code>lock cmpxchg</code>), vừa nguyên tử vừa là một hàng rào bộ nhớ đầy đủ. Compare-and-swap chỉ ghi <code>exchange</code> nếu ô nhớ vẫn đang chứa <code>comperand</code>, và luôn trả về giá trị nó tìm thấy. Mọi vòng lặp lock-free trong chương đều có cùng một hình dạng: đọc, tính giá trị mới, CAS, và thử lại nếu giá trị trả về không phải giá trị bạn đã đọc (Listing 1.B.1).</p>
         <p>Có một mẹo xuất hiện hai lần: <code>CryInterlockedCompareExchange64(&amp;index, 0, 0)</code> để “giả lập một lần đọc nguyên tử 64 bit” (<code>ThreadBackEnd.cpp:337</code>, <code>JobStructs.h:116</code>). Nó trả về giá trị hiện tại một cách nguyên tử, nhưng vẫn là một lệnh đọc-sửa-ghi có khóa: dù phép so sánh thành công hay không, lõi vẫn giành dòng cache ở trạng thái độc quyền (khi thất bại nó ghi lại giá trị cũ). Trên x64, một lần đọc 64 bit thường đã căn lề vốn đã nguyên tử, nên mỗi worker rảnh “đọc” word push và pull theo cách này đều trả một lệnh có khóa và kéo dòng cache khỏi các lõi khác. Để ý rằng hai bản sao của <code>#if</code> không khớp nhau: bản của worker có Android, bản của bên sản xuất thì không, nên trên Android bên sản xuất đọc chỉ số push bằng một lần đọc <code>volatile</code> thường.</p>
       </div>
 
-      <h2 id="c-volatile"><span class="sec-num">1.C.2</span><span data-lang="en" class="lang-active ja-fallback">volatile is not atomic</span><span data-lang="vi">volatile không phải là nguyên tử</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-volatile"><span class="sec-num">1.C.2</span><span data-lang="en" class="lang-active">volatile is not atomic</span><span data-lang="ja">volatile はアトミックではない</span><span data-lang="vi">volatile không phải là nguyên tử</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>The engine marks shared variables <code>volatile</code> everywhere: <code>m_counter</code> and <code>m_workIndicator</code> (Listing 1.15), the slot flag <code>volatile StateT m_state</code> (<code>JobStructs.h:52</code>), the physics members (Listing 1.16). In ISO C++, <code>volatile</code> means only that every access in the source becomes an access in the program: the compiler may not keep the value in a register or drop a “redundant” read. It gives no atomicity for read-modify-write and, in the standard, no ordering with respect to other variables.</p>
         <p>MSVC adds more. Under its <code>/volatile:ms</code> semantics, the default for x86 and x64 targets, a <code>volatile</code> read has acquire and a <code>volatile</code> write release semantics. The engine’s CMake files do not pass <code>/volatile:iso</code>, so on Windows the slot flag of Listing 1.11 would be ordered even without the explicit <code>MemoryBarrier</code>. On ARM, where MSVC defaults to ISO semantics, and on GCC and Clang, only the barrier does the job.</p>
         <div class="worked">
           <p class="worked-title">Worked example: why volatile does not save m_stepRequested</p>
           <p><code>m_stepRequested += dt</code> compiles to three steps even with <code>volatile</code>: load the float, add, store. Each step is a real memory access, as <code>volatile</code> requires, but nothing stops the physics thread’s store of 0 from landing between the load and the store. §1.8 traced both outcomes. <code>std::atomic&lt;float&gt;</code> with a CAS loop on the main side and <code>exchange(0)</code> on the physics side is the portable fix.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">
+        <p>エンジンは、共有変数のどこにでも <code>volatile</code> を付ける。<code>m_counter</code> と <code>m_workIndicator</code>(リスト 1.15)、スロットのフラグ <code>volatile StateT m_state</code>(<code>JobStructs.h:52</code>)、物理のメンバ(リスト 1.16)などである。ISO C++ では、<code>volatile</code> が意味するのは、ソース中のすべてのアクセスがプログラム中のアクセスになることだけである。コンパイラは値をレジスタに保持してはならず、「冗長な」読み出しを落としてもならない。read-modify-write のアトミック性は与えず、標準では、他の変数に対する順序付けも与えない。</p>
+        <p>MSVC はさらに加える。x86 と x64 のターゲットで既定の <code>/volatile:ms</code> セマンティクスの下では、<code>volatile</code> の読み出しは acquire、<code>volatile</code> の書き込みは release のセマンティクスを持つ。エンジンの CMake ファイルは <code>/volatile:iso</code> を渡さないので、Windows ではリスト 1.11 のスロットフラグは、明示的な <code>MemoryBarrier</code> がなくても順序付けられる。MSVC の既定が ISO セマンティクスである ARM や、GCC と Clang では、仕事をするのはバリアだけである。</p>
+        <div class="worked">
+          <p class="worked-title">実例: volatile が m_stepRequested を救えない理由</p>
+          <p><code>m_stepRequested += dt</code> は、<code>volatile</code> があっても 3 つのステップにコンパイルされる。float のロード、加算、ストアである。各ステップは <code>volatile</code> が要求するとおり本物のメモリアクセスだが、物理スレッドによる 0 のストアが、ロードとストアの間に入り込むのを止めるものは何もない。§1.8 が両方の結果をたどった。移植性のある修正は、メイン側の CAS ループと、物理側の <code>exchange(0)</code> を備えた <code>std::atomic&lt;float&gt;</code> である。</p>
+        </div>
+</div>
       <div data-lang="vi">
         <p>Engine đánh dấu <code>volatile</code> cho biến dùng chung ở khắp nơi: <code>m_counter</code> và <code>m_workIndicator</code> (Listing 1.15), cờ của ô <code>volatile StateT m_state</code> (<code>JobStructs.h:52</code>), các thành viên của vật lý (Listing 1.16). Trong ISO C++, <code>volatile</code> chỉ có nghĩa là mỗi lần truy cập trong mã nguồn trở thành một lần truy cập trong chương trình: trình biên dịch không được giữ giá trị trong thanh ghi hay bỏ một lần đọc “thừa”. Nó không cho tính nguyên tử cho thao tác đọc-sửa-ghi và, theo chuẩn, không cho thứ tự nào so với các biến khác.</p>
         <p>MSVC bổ sung thêm. Theo ngữ nghĩa <code>/volatile:ms</code>, mặc định cho đích x86 và x64, một lần đọc <code>volatile</code> có ngữ nghĩa acquire và một lần ghi <code>volatile</code> có ngữ nghĩa release. Các tệp CMake của engine không truyền <code>/volatile:iso</code>, nên trên Windows cờ của ô trong Listing 1.11 vẫn có thứ tự kể cả khi không có <code>MemoryBarrier</code> tường minh. Trên ARM, nơi MSVC mặc định dùng ngữ nghĩa ISO, và trên GCC, Clang, chỉ hàng rào mới làm được việc đó.</p>
@@ -61,15 +75,22 @@ ILINE int64 CryInterlockedCompareExchange64(volatile int64* pDst,
         </div>
       </div>
 
-      <h2 id="c-barriers"><span class="sec-num">1.C.3</span><span data-lang="en" class="lang-active ja-fallback">Compiler barriers and CPU fences</span><span data-lang="vi">Hàng rào trình biên dịch và hàng rào CPU</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-barriers"><span class="sec-num">1.C.3</span><span data-lang="en" class="lang-active">Compiler barriers and CPU fences</span><span data-lang="ja">コンパイラバリアと CPU フェンス</span><span data-lang="vi">Hàng rào trình biên dịch và hàng rào CPU</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Two different barriers appear in the chapter, and they are easy to confuse:</p>
         <ul>
           <li><code>MEMORY_RW_REORDERING_BARRIER</code> is <code>_ReadWriteBarrier()</code> on MSVC and <code>asm volatile("" ::: "memory")</code> on GCC and Clang (<code>MSVCspecific.h:62</code>, <code>GCCspecific.h:53</code>). It emits no instruction. It only forbids the <em>compiler</em> from moving memory accesses across it. <code>CGenericJob</code>’s constructor uses it after the placement new (Listing 1.9), so the functor is fully written before the delegator is told where it is. Since the job object is then handed on by the same thread, that is enough.</li>
           <li><code>MemoryBarrier()</code> is the Win32 macro for a full hardware fence (on Linux the engine defines it as <code>__sync_synchronize()</code>, <code>Linux_Win32Wrapper.h:130</code>). It also stops the <em>CPU</em> from making later stores visible before earlier ones. The producer uses it before <code>SetReady()</code> (Listing 1.11), and the worker before <code>SetNotReady()</code> and <code>Release</code> (Listing 1.12), because those stores are read by other cores.</li>
         </ul>
         <p>And one barrier that is not there at all: <code>ResetLine128</code> and <code>FlushLine128</code> are defined as <code>(void)(0)</code> in both branches of <code>CryMemory/MemoryAccess.h:23</code>. The seven calls in each backend’s <code>AddJob</code> (three <code>ResetLine128</code>, four <code>FlushLine128</code>), and their comments about clearing and flushing cache lines, describe nothing that happens.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>本章には 2 種類の異なるバリアが現れ、混同しやすい:</p>
+        <ul>
+          <li><code>MEMORY_RW_REORDERING_BARRIER</code> は、MSVC では <code>_ReadWriteBarrier()</code>、GCC と Clang では <code>asm volatile("" ::: "memory")</code> である(<code>MSVCspecific.h:62</code>、<code>GCCspecific.h:53</code>)。命令は何も出力しない。<em>コンパイラ</em>が、メモリアクセスをそれを越えて動かすことを禁じるだけである。<code>CGenericJob</code> のコンストラクタは、placement new の後でこれを使い(リスト 1.9)、デリゲータにその場所が伝えられる前に、ファンクタが完全に書き込まれているようにしている。その後ジョブオブジェクトは同じスレッドによって渡されていくので、これで十分である。</li>
+          <li><code>MemoryBarrier()</code> は、フルのハードウェアフェンスの Win32 マクロである(Linux では、エンジンがこれを <code>__sync_synchronize()</code> として定義している。<code>Linux_Win32Wrapper.h:130</code>)。これは、<em>CPU</em> が、後のストアを先のストアより早く可視にすることも止める。プロデューサは <code>SetReady()</code> の前に(リスト 1.11)、ワーカーは <code>SetNotReady()</code> と <code>Release</code> の前に(リスト 1.12)これを使う。それらのストアが他のコアに読まれるからである。</li>
+        </ul>
+        <p>そしてもう 1 つ、全然存在しないバリアがある。<code>ResetLine128</code> と <code>FlushLine128</code> は、<code>CryMemory/MemoryAccess.h:23</code> の両方の分岐で <code>(void)(0)</code> と定義されている。各バックエンドの <code>AddJob</code> にある 7 回の呼び出し(<code>ResetLine128</code> が 3 回、<code>FlushLine128</code> が 4 回)と、キャッシュラインのクリアやフラッシュについてのコメントは、実際には何も起きていないことを述べている。</p>
+</div>
       <div data-lang="vi">
         <p>Chương chính có hai loại hàng rào khác nhau, và rất dễ nhầm:</p>
         <ul>
@@ -79,18 +100,21 @@ ILINE int64 CryInterlockedCompareExchange64(volatile int64* pDst,
         <p>Và một hàng rào hoàn toàn không có mặt: <code>ResetLine128</code> và <code>FlushLine128</code> được định nghĩa là <code>(void)(0)</code> ở cả hai nhánh của <code>CryMemory/MemoryAccess.h:23</code>. Bảy lời gọi trong <code>AddJob</code> của mỗi backend (ba <code>ResetLine128</code>, bốn <code>FlushLine128</code>), và các chú thích của chúng về việc xóa và đẩy dòng cache, mô tả những thứ không hề xảy ra.</p>
       </div>
 
-      <h2 id="c-unions"><span class="sec-num">1.C.4</span><span data-lang="en" class="lang-active ja-fallback">One word, two fields: unions for CAS</span><span data-lang="vi">Một word, hai trường: union cho CAS</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-unions"><span class="sec-num">1.C.4</span><span data-lang="en" class="lang-active">One word, two fields: unions for CAS</span><span data-lang="ja">1 つのワード、2 つのフィールド: CAS のための共用体</span><span data-lang="vi">Một word, hai trường: union cho CAS</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Both <code>SJobSyncVariable::SyncVar</code> (Listing 1.13) and <code>SInfoBlockState</code> (Listing 1.A.3) put two 16-bit fields and one 32-bit integer in a union. The code edits the fields and passes the integer to the CAS. Strictly, ISO C++ says reading a union member other than the one last written is undefined behaviour; GCC documents that it supports it as an extension and Clang follows GCC; I found no such statement for MSVC, the compiler this engine uses on Windows. The portable way is to keep a <code>uint32</code> and pack and unpack with shifts, which costs nothing extra.</p>
         <p>The layout matters too: the first member of the inner struct is the low half on a little-endian CPU. So in <code>SyncVar</code> the counter is bits 0–15 and the handle bits 16–31 (Figure 1.6), while in <code>SInfoBlockState</code> the handle is first and the round is the high half.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p><code>SJobSyncVariable::SyncVar</code>(リスト 1.13)と <code>SInfoBlockState</code>(リスト 1.A.3)はどちらも、2 つの 16 ビットフィールドと 1 つの 32 ビット整数を共用体に入れている。コードはフィールドを編集し、整数を CAS に渡す。厳密には、ISO C++ は、最後に書いたもの以外の共用体メンバを読むのは未定義動作だと言う。GCC はこれを拡張としてサポートすると文書化しており、Clang も GCC に従う。このエンジンが Windows で使うコンパイラ MSVC については、そのような記述を見つけられなかった。移植性のある方法は、<code>uint32</code> を持ち、シフトで詰めたり取り出したりすることで、余計なコストはかからない。</p>
+        <p>配置も重要である。リトルエンディアンの CPU では、内側の構造体の最初のメンバが下位の半分になる。したがって <code>SyncVar</code> ではカウンタがビット 0〜15、ハンドルがビット 16〜31 であり(図 1.6)、<code>SInfoBlockState</code> ではハンドルが先で、周回が上位の半分である。</p>
+</div>
       <div data-lang="vi">
         <p>Cả <code>SJobSyncVariable::SyncVar</code> (Listing 1.13) lẫn <code>SInfoBlockState</code> (Listing 1.A.3) đặt hai trường 16 bit và một số nguyên 32 bit vào một union. Mã sửa các trường rồi đưa số nguyên cho lệnh CAS. Nói chặt chẽ, ISO C++ coi việc đọc một thành viên union khác với thành viên vừa được ghi là hành vi không xác định; GCC ghi rõ là nó hỗ trợ như một phần mở rộng và Clang làm theo GCC; tôi không tìm thấy tuyên bố tương tự nào cho MSVC, trình biên dịch mà engine này dùng trên Windows. Cách khả chuyển là giữ một <code>uint32</code> rồi gói và tách bằng phép dịch bit, không tốn thêm gì.</p>
         <p>Bố cục cũng quan trọng: thành viên đầu tiên của struct bên trong là nửa thấp trên CPU little-endian. Vậy trong <code>SyncVar</code> bộ đếm là bit 0–15 và handle là bit 16–31 (Hình 1.6), còn trong <code>SInfoBlockState</code> handle đứng trước và số vòng là nửa cao.</p>
       </div>
 
-      <h2 id="c-placement"><span class="sec-num">1.C.5</span><span data-lang="en" class="lang-active ja-fallback">Aligned storage, placement new, explicit destructor</span><span data-lang="vi">Aligned storage, placement new, hủy tường minh</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-placement"><span class="sec-num">1.C.5</span><span data-lang="en" class="lang-active">Aligned storage, placement new, explicit destructor</span><span data-lang="ja">aligned storage、placement new、明示的なデストラクタ</span><span data-lang="vi">Aligned storage, placement new, hủy tường minh</span></h2>
+      <div data-lang="en" class="lang-active">
         <p><code>CGenericJob</code> (Listing 1.9) is a textbook use of three tools together:</p>
         <ol>
           <li><code>std::aligned_storage&lt;sizeof(T), 128&gt;::type</code> gives raw bytes of the right size and alignment, with no constructor. (C++23 deprecates it in favour of <code>alignas(128) std::byte buf[sizeof(T)]</code>.)</li>
@@ -98,7 +122,15 @@ ILINE int64 CryInterlockedCompareExchange64(volatile int64* pDst,
           <li><code>pFunc-&gt;~TFuncType()</code> in <code>Invoke</code> runs the destructor by hand, because nothing else will: the bytes are destroyed by <code>memcpy</code>, not by a destructor.</li>
         </ol>
         <p>The catch is in step 3 combined with the copies of §1.A.5. The object that is destroyed is not the one that was constructed: it is a <code>memcpy</code> of a <code>memcpy</code> of it, in the worker’s local <code>infoBlock</code>. In effect the job system <em>relocates</em> the arguments bitwise: one construction, one destruction, at different addresses, and on the queued path the copy in the job object itself is never destroyed (only a job run inline, because it is filtered or the job system is off, is invoked and destroyed in place, <code>JobManager.cpp:521</code>). That is fine for pointers, integers and plain structs like <code>SCompressRowData</code>, and works by luck for many library types. It breaks for any type that stores its own address or registers itself somewhere by address. The <code>static_assert</code>s check size and alignment only, so the compiler will not warn you; keep job arguments trivially copyable.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p><code>CGenericJob</code>(リスト 1.9)は、3 つの道具を一緒に使う教科書的な例である:</p>
+        <ol>
+          <li><code>std::aligned_storage&lt;sizeof(T), 128&gt;::type</code> は、コンストラクタなしで、正しいサイズとアラインを持つ生のバイト列を与える。(C++23 はこれを非推奨とし、<code>alignas(128) std::byte buf[sizeof(T)]</code> を勧めている。)</li>
+          <li><code>new(&amp;m_Storage) TFuncType(...)</code> は、確保なしでそのバイト列の中に <code>T</code> を構築する。</li>
+          <li><code>Invoke</code> の中の <code>pFunc-&gt;~TFuncType()</code> は、デストラクタを手で実行する。他に誰もしてくれないからである。バイト列は、デストラクタではなく <code>memcpy</code> によって壊される。</li>
+        </ol>
+        <p>落とし穴は、ステップ 3 と §1.A.5 のコピーが組み合わさったところにある。破壊されるオブジェクトは、構築されたものではない。ワーカーのローカルな <code>infoBlock</code> の中の、そのコピーのコピー(<code>memcpy</code> の <code>memcpy</code>)である。実質的に、ジョブシステムは引数をビット単位で<em>再配置</em>している。構築が 1 回、破壊が 1 回、異なるアドレスで行われ、キューを通る経路では、ジョブオブジェクト自身の中のコピーは決して破壊されない(フィルタされた、あるいはジョブシステムが切られているために、インラインで走るジョブだけが、その場で呼び出され破壊される。<code>JobManager.cpp:521</code>)。ポインタ、整数、<code>SCompressRowData</code> のような素の構造体なら問題なく、多くのライブラリ型でも運よく動く。自分のアドレスを格納する型や、アドレスでどこかに自分を登録する型は、壊れる。<code>static_assert</code> が調べるのはサイズとアラインだけなので、コンパイラは警告しない。ジョブの引数は、自明にコピー可能(trivially copyable)に保つこと。</p>
+</div>
       <div data-lang="vi">
         <p><code>CGenericJob</code> (Listing 1.9) là ví dụ sách giáo khoa về ba công cụ đi cùng nhau:</p>
         <ol>
@@ -109,15 +141,22 @@ ILINE int64 CryInterlockedCompareExchange64(volatile int64* pDst,
         <p>Cái bẫy nằm ở bước 3 cộng với các lần sao chép ở §1.A.5. Đối tượng bị hủy không phải đối tượng đã được dựng: nó là một bản <code>memcpy</code> của một bản <code>memcpy</code>, trong <code>infoBlock</code> cục bộ của worker. Thực chất job system <em>di dời</em> các đối số theo từng bit: một lần dựng, một lần hủy, ở hai địa chỉ khác nhau, còn trên đường đi qua hàng đợi, bản nằm trong chính đối tượng job không bao giờ bị hủy (chỉ job chạy tại chỗ, vì bị lọc hoặc job system đang tắt, mới được gọi và hủy ngay trên chỗ đó, <code>JobManager.cpp:521</code>). Điều đó ổn với con trỏ, số nguyên và struct thuần như <code>SCompressRowData</code>, và chạy được nhờ may mắn với nhiều kiểu của thư viện. Nó hỏng với bất kỳ kiểu nào lưu địa chỉ của chính nó hoặc tự đăng ký ở đâu đó bằng địa chỉ. Các <code>static_assert</code> chỉ kiểm tra kích thước và căn lề, nên trình biên dịch sẽ không cảnh báo; hãy giữ đối số job ở dạng trivially copyable.</p>
       </div>
 
-      <h2 id="c-thread-local"><span class="sec-num">1.C.6</span><span data-lang="en" class="lang-active ja-fallback">thread_local</span><span data-lang="vi">thread_local</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-thread-local"><span class="sec-num">1.C.6</span><span data-lang="en" class="lang-active">thread_local</span><span data-lang="ja">thread_local</span><span data-lang="vi">thread_local</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Two pieces of per-thread state use C++11 <code>thread_local</code>:</p>
         <ul>
           <li><code>tls_workerThreadId</code> (<code>JobManager.cpp:1387</code>) is 0 on every thread until a worker calls <code>SetWorkerThreadId</code>, which stores its index with the top bit <code>0x80000000</code> set. <code>IsWorkerThread()</code> then makes a virtual call to the job manager’s <code>GetWorkerThreadId()</code>, which tests that bit and returns the unmarked index or <code>-1</code> (<code>JobManager.cpp:1409</code>), and compares the result with <code>-1</code> (<code>IJobManager.h:951</code>). So a non-worker thread, whose value is still 0, needs no registration. Blocking workers also set <code>s_blockingWorkerFlag</code> (<code>BlockingBackEnd.cpp:185</code>).</li>
           <li><code>tls_workerSpins</code> (<code>ThreadBackEnd.h:62</code>) counts a worker’s failed attempts for the <code>Sleep(0)</code>/<code>SwitchToThread</code> choice in Listing 1.15, without any sharing between workers.</li>
         </ul>
         <p>The cost on Windows is small: an access goes through the thread environment block and the module’s TLS index. The <code>DXTDecompress</code> guard (Listing 1.8) pays one virtual call and one such access per row.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>スレッドごとの状態が 2 つ、C++11 の <code>thread_local</code> を使っている:</p>
+        <ul>
+          <li><code>tls_workerThreadId</code>(<code>JobManager.cpp:1387</code>)は、ワーカーが <code>SetWorkerThreadId</code> を呼ぶまで、すべてのスレッドで 0 である。これは、そのインデックスを、最上位ビット <code>0x80000000</code> を立てて格納する。<code>IsWorkerThread()</code> は、その後ジョブマネージャの <code>GetWorkerThreadId()</code> を仮想呼び出しする。これはそのビットを調べ、印を外したインデックスか <code>-1</code> を返し(<code>JobManager.cpp:1409</code>)、結果を <code>-1</code> と比較する(<code>IJobManager.h:951</code>)。したがって、値がまだ 0 のままのワーカーでないスレッドは、登録を必要としない。ブロッキングワーカーは <code>s_blockingWorkerFlag</code> も設定する(<code>BlockingBackEnd.cpp:185</code>)。</li>
+          <li><code>tls_workerSpins</code>(<code>ThreadBackEnd.h:62</code>)は、リスト 1.15 の <code>Sleep(0)</code>/<code>SwitchToThread</code> の選択のために、ワーカーの失敗した試行を数える。ワーカー間での共有はない。</li>
+        </ul>
+        <p>Windows でのコストは小さい。アクセスはスレッド環境ブロックと、モジュールの TLS インデックスを通る。<code>DXTDecompress</code> のガード(リスト 1.8)は、1 行ごとに、仮想呼び出し 1 回とこのアクセス 1 回の代価を払う。</p>
+</div>
       <div data-lang="vi">
         <p>Hai mẩu trạng thái riêng cho từng luồng dùng <code>thread_local</code> của C++11:</p>
         <ul>
@@ -127,15 +166,17 @@ ILINE int64 CryInterlockedCompareExchange64(volatile int64* pDst,
         <p>Chi phí trên Windows nhỏ: một lần truy cập đi qua khối môi trường của luồng và chỉ số TLS của module. Phép kiểm tra trong <code>DXTDecompress</code> (Listing 1.8) trả một lời gọi ảo và một lần truy cập như vậy cho mỗi hàng.</p>
       </div>
 
-      <h2 id="c-locks"><span class="sec-num">1.C.7</span><span data-lang="en" class="lang-active ja-fallback">SRW locks, recursive and not</span><span data-lang="vi">Khóa SRW, đệ quy và không đệ quy</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-locks"><span class="sec-num">1.C.7</span><span data-lang="en" class="lang-active">SRW locks, recursive and not</span><span data-lang="ja">SRW ロック、再帰的なものとそうでないもの</span><span data-lang="vi">Khóa SRW, đệ quy và không đệ quy</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Every CRYENGINE lock type on Windows is built on a slim reader/writer lock (<code>SRWLOCK</code>, one pointer in size). <code>CryRWLock</code> takes it in shared or exclusive mode, the others always exclusive, and the recursive ones add an owner thread id and a counter on top (<code>CryThreadImpl_win32.h:87</code>). The names hide which ones are recursive (<code>CryThread_win32.h:196</code>, <code>CryThread.h:32</code>):</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>Windows 上の CRYENGINE のロック型はすべて、スリムリーダ/ライタロック(<code>SRWLOCK</code>、ポインタ 1 つ分のサイズ)の上に作られている。<code>CryRWLock</code> はこれを共有モードか排他モードで取り、他は常に排他で取り、再帰的なものは、その上に所有スレッド ID とカウンタを加える(<code>CryThreadImpl_win32.h:87</code>)。名前からは、どれが再帰的なのかが分からない(<code>CryThread_win32.h:196</code>、<code>CryThread.h:32</code>):</p>
+</div>
       <div data-lang="vi">
         <p>Mọi kiểu khóa của CRYENGINE trên Windows đều xây trên khóa SRW (slim reader/writer, <code>SRWLOCK</code>, lớn đúng một con trỏ). <code>CryRWLock</code> lấy nó ở chế độ chia sẻ hoặc độc quyền, các kiểu khác luôn độc quyền, còn các kiểu đệ quy thêm id luồng sở hữu và một bộ đếm bên trên (<code>CryThreadImpl_win32.h:87</code>). Tên gọi che mất cái nào là đệ quy (<code>CryThread_win32.h:196</code>, <code>CryThread.h:32</code>):</p>
       </div>
       <figure class="table-wrap">
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
           <table class="data-table">
             <thead><tr><th>Type</th><th>Recursive</th><th>Used in this chapter by</th></tr></thead>
             <tbody>
@@ -145,7 +186,17 @@ ILINE int64 CryInterlockedCompareExchange64(volatile int64* pDst,
               <tr><td><code>CryCriticalSectionNonRecursive</code></td><td>no</td><td><code>m_CommandsLoadingLock</code> (Listing 1.2)</td></tr>
             </tbody>
           </table>
-        </div>
+        </div><div data-lang="ja">
+          <table class="data-table">
+            <thead><tr><th>型</th><th>再帰的</th><th>本章での使用箇所</th></tr></thead>
+            <tbody>
+              <tr><td><code>CryMutexFast</code></td><td>いいえ</td><td>ワーカーのスリープ用ロック(リスト 1.15)、ヘルパーのフラグ</td></tr>
+              <tr><td><code>CryMutex</code></td><td>はい</td><td>プール済みの各ジョブ「セマフォ」(§1.B.4)</td></tr>
+              <tr><td><code>CryCriticalSection</code></td><td>はい</td><td><code>m_JobManagerLock</code>、<code>m_spawnedThreadsLock</code></td></tr>
+              <tr><td><code>CryCriticalSectionNonRecursive</code></td><td>いいえ</td><td><code>m_CommandsLoadingLock</code>(リスト 1.2)</td></tr>
+            </tbody>
+          </table>
+</div>
         <div data-lang="vi">
           <table class="data-table">
             <thead><tr><th>Kiểu</th><th>Đệ quy</th><th>Được dùng trong chương bởi</th></tr></thead>
@@ -157,34 +208,41 @@ ILINE int64 CryInterlockedCompareExchange64(volatile int64* pDst,
             </tbody>
           </table>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Table 1.C.1: Four lock names, two behaviours</span><span data-lang="vi">Bảng 1.C.1: Bốn tên khóa, hai cách hành xử</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Table 1.C.1: Four lock names, two behaviours</span><span data-lang="ja">表 1.C.1: 4 つのロック名、2 つの挙動</span><span data-lang="vi">Bảng 1.C.1: Bốn tên khóa, hai cách hành xử</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>A Windows <code>SRWLOCK</code> is not recursive: taking it twice on one thread deadlocks. The recursive variant adds an owner thread id and a counter around it (<code>CryThreadImpl_win32.h:87</code>): if the caller already owns the lock, it increments the counter; otherwise it takes the SRW lock and records itself as owner. Unlock reverses that. Recursion is convenient, which is probably why <code>m_JobManagerLock</code> uses it, but it also means a function can take a lock it already holds without anyone noticing, and that makes lock order harder to reason about. In the deadlock of §1.B.7, recursion does not help: the spinner and the blocked waiters are different threads.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>Windows の <code>SRWLOCK</code> は再帰的ではない。1 本のスレッドで 2 回取るとデッドロックする。再帰的な変種は、その周りに所有スレッド ID とカウンタを加える(<code>CryThreadImpl_win32.h:87</code>)。呼び出し側がすでにロックを所有していればカウンタを増やし、そうでなければ SRW ロックを取って、自分を所有者として記録する。アンロックはその逆である。再帰は便利で、おそらくそれが <code>m_JobManagerLock</code> がこれを使っている理由だが、関数が、すでに保持しているロックを誰にも気づかれずに取れてしまうことも意味し、ロック順序の推論を難しくする。§1.B.7 のデッドロックでは、再帰は助けにならない。スピンしているスレッドとブロックされた待機者は、別々のスレッドだからである。</p>
+</div>
       <div data-lang="vi">
         <p>Một <code>SRWLOCK</code> của Windows không đệ quy: lấy nó hai lần trên cùng một luồng là deadlock. Biến thể đệ quy bọc thêm một id luồng sở hữu và một bộ đếm (<code>CryThreadImpl_win32.h:87</code>): nếu bên gọi đã sở hữu khóa, nó tăng bộ đếm; ngược lại nó lấy khóa SRW và ghi mình là chủ. Mở khóa làm ngược lại. Đệ quy tiện lợi, có lẽ vì vậy mà <code>m_JobManagerLock</code> dùng nó, nhưng nó cũng có nghĩa một hàm có thể lấy một khóa mà nó đang giữ mà không ai để ý, khiến việc suy luận về thứ tự khóa khó hơn. Trong deadlock ở §1.B.7, đệ quy không giúp gì: kẻ quay vòng và những bên chờ bị chặn là các luồng khác nhau.</p>
       </div>
 
-      <h2 id="c-condvars"><span class="sec-num">1.C.8</span><span data-lang="en" class="lang-active ja-fallback">Condition variables: wake one, wake all, and predicates</span><span data-lang="vi">Condition variable: đánh thức một, đánh thức tất cả, và vị từ</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-condvars"><span class="sec-num">1.C.8</span><span data-lang="en" class="lang-active">Condition variables: wake one, wake all, and predicates</span><span data-lang="ja">条件変数: 1 つ起こす、全員起こす、そして述語</span><span data-lang="vi">Condition variable: đánh thức một, đánh thức tất cả, và vị từ</span></h2>
+      <div data-lang="en" class="lang-active">
         <p><code>CryConditionVariable::Notify()</code> calls <code>WakeAllConditionVariable</code>; <code>NotifySingle()</code> calls <code>WakeConditionVariable</code> (<code>CryThreadImpl_win32.h:295</code>). The name <code>Notify</code> sounds like “notify one”, but it is <em>notify all</em>. The worker sleep code relies on this deliberately (Listing 1.15 and its comment). Every waiter in the chapter re-checks its condition in a loop (<code>while (m_workIndicator &lt;= 0)</code>, <code>while (m_nFinished == 0)</code>) because a condition variable may wake a thread spuriously, and because with wake-all several threads wake for one event.</p>
         <p>The render thread uses <code>std::condition_variable</code> with the predicate overloads (Listings 1.5 and 1.6). <code>wait(lk, pred)</code> is exactly the loop above written for you. <code>wait_for(lk, 10ms, pred)</code> returns <code>true</code> if the predicate became true, and <code>false</code> on timeout, which is how the main thread gets its chance to pump window messages every 10 ms.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p><code>CryConditionVariable::Notify()</code> は <code>WakeAllConditionVariable</code> を呼び、<code>NotifySingle()</code> は <code>WakeConditionVariable</code> を呼ぶ(<code>CryThreadImpl_win32.h:295</code>)。<code>Notify</code> という名前は「1 つに通知」に聞こえるが、実際は<em>全員に通知</em>である。ワーカーのスリープのコードは、これに意図的に依存している(リスト 1.15 とそのコメント)。本章のすべての待機者は、ループの中で条件を再確認する(<code>while (m_workIndicator &lt;= 0)</code>、<code>while (m_nFinished == 0)</code>)。条件変数は、スレッドを見かけ上起こすことがあり、また「全員を起こす」場合には 1 つのイベントで複数のスレッドが起きるからである。</p>
+        <p>レンダースレッドは、述語を取るオーバーロードを備えた <code>std::condition_variable</code> を使う(リスト 1.5 と 1.6)。<code>wait(lk, pred)</code> は、上のループを代わりに書いてくれるものにほかならない。<code>wait_for(lk, 10ms, pred)</code> は、述語が真になれば <code>true</code> を、タイムアウトなら <code>false</code> を返す。メインスレッドが 10 ms ごとにウィンドウメッセージをポンプする機会を得られるのは、これによる。</p>
+</div>
       <div data-lang="vi">
         <p><code>CryConditionVariable::Notify()</code> gọi <code>WakeAllConditionVariable</code>; <code>NotifySingle()</code> gọi <code>WakeConditionVariable</code> (<code>CryThreadImpl_win32.h:295</code>). Cái tên <code>Notify</code> nghe như “báo một”, nhưng thực ra là <em>báo tất cả</em>. Mã ngủ của worker dựa vào điều này có chủ đích (Listing 1.15 và chú thích của nó). Mọi bên chờ trong chương đều kiểm tra lại điều kiện trong một vòng lặp (<code>while (m_workIndicator &lt;= 0)</code>, <code>while (m_nFinished == 0)</code>) vì condition variable có thể đánh thức một luồng một cách giả, và vì với đánh thức tất cả thì nhiều luồng thức dậy cho một sự kiện.</p>
         <p>Luồng render dùng <code>std::condition_variable</code> với các bản nạp chồng có vị từ (Listing 1.5 và 1.6). <code>wait(lk, pred)</code> chính là vòng lặp ở trên được viết sẵn cho bạn. <code>wait_for(lk, 10ms, pred)</code> trả về <code>true</code> nếu vị từ đã thành đúng, và <code>false</code> khi hết giờ, nhờ vậy luồng chính có cơ hội bơm thông điệp cửa sổ mỗi 10 ms.</p>
       </div>
 
-      <h2 id="c-fast-semaphore"><span class="sec-num">1.C.9</span><span data-lang="en" class="lang-active ja-fallback">A semaphore that avoids the kernel</span><span data-lang="vi">Một semaphore tránh được kernel</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-fast-semaphore"><span class="sec-num">1.C.9</span><span data-lang="en" class="lang-active">A semaphore that avoids the kernel</span><span data-lang="ja">カーネルを避けるセマフォ</span><span data-lang="vi">Một semaphore tránh được kernel</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>The blocking backend (§1.7) uses <code>CryFastSemaphore</code>, an interlocked counter in front of a kernel semaphore:</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>ブロッキングバックエンド(§1.7)は <code>CryFastSemaphore</code> を使う。これはカーネルセマフォの手前に置かれたインターロックのカウンタである:</p>
+</div>
       <div data-lang="vi">
         <p>Blocking backend (§1.7) dùng <code>CryFastSemaphore</code>, một bộ đếm interlocked đứng trước một semaphore của kernel:</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre class="decl"><code>// Declarations used below (CryThreadImpl_win32.h)
 class CryFastSemaphore
 {
@@ -209,7 +267,32 @@ void CryFastSemaphore::Release()
         m_Semaphore.Release();
     }
 }</code></pre>
-        </div>
+        </div><div data-lang="ja">
+<pre class="decl"><code>// Declarations used below (CryThreadImpl_win32.h)
+class CryFastSemaphore
+{
+    CrySemaphore   m_Semaphore;   // kernel semaphore
+    volatile int   m_nCounter;    // starts at nInitialCount
+};</code></pre>
+<pre><code>void CryFastSemaphore::Acquire()
+{
+    // if the count would have been 0 or below, go to kernel
+    // semaphore
+    if (CryInterlockedDecrement(&amp;m_nCounter) &lt; 0)
+    {
+        m_Semaphore.Acquire();
+    }
+}
+
+void CryFastSemaphore::Release()
+{
+    // wake up kernel semaphore if we have waiter
+    if (CryInterlockedIncrement(&amp;m_nCounter) &lt;= 0)
+    {
+        m_Semaphore.Release();
+    }
+}</code></pre>
+</div>
         <div data-lang="vi">
 <pre class="decl"><code>// Các khai báo dùng bên dưới (CryThreadImpl_win32.h)
 class CryFastSemaphore
@@ -236,9 +319,9 @@ void CryFastSemaphore::Release()
     }
 }</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 1.C.2: A negative count is the number of sleepers (<code>CryCommon/CryThreading/CryThreadImpl_win32.h:343</code>; declarations at <code>CryThread_win32.h:278</code>)</span><span data-lang="vi">Listing 1.C.2: Số đếm âm chính là số bên đang ngủ (<code>CryCommon/CryThreading/CryThreadImpl_win32.h:343</code>; khai báo ở <code>CryThread_win32.h:278</code>)</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 1.C.2: A negative count is the number of sleepers (<code>CryCommon/CryThreading/CryThreadImpl_win32.h:343</code>; declarations at <code>CryThread_win32.h:278</code>)</span><span data-lang="ja">リスト 1.C.2: 負のカウントは、眠っている者の数である(<code>CryCommon/CryThreading/CryThreadImpl_win32.h:343</code>。宣言は <code>CryThread_win32.h:278</code>)</span><span data-lang="vi">Listing 1.C.2: Số đếm âm chính là số bên đang ngủ (<code>CryCommon/CryThreading/CryThreadImpl_win32.h:343</code>; khai báo ở <code>CryThread_win32.h:278</code>)</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <div class="worked">
           <p class="worked-title">Worked example: the blocking worker and two jobs</p>
           <ul>
@@ -249,7 +332,18 @@ void CryFastSemaphore::Release()
           </ul>
           <p>Only a transition into or out of “someone is asleep” costs a system call. Compare the thread backend’s <code>CWorkStatusSyncVar</code>, which has the same goal but cannot count sleepers this simply, because many workers share it and they also find work without being told.</p>
         </div>
-      </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: ブロッキングワーカーと 2 つのジョブ</p>
+          <ul>
+            <li>開始時: カウンタ 0。ワーカーが <code>Acquire</code> を呼ぶ: 0 → −1、負なので、カーネルの中で眠る。</li>
+            <li>プロデューサがジョブを追加する: <code>Release</code>、−1 → 0、「≤ 0」は誰かが眠っていることを意味するので、カーネルセマフォを解放する。ワーカーは起きてジョブを実行する。</li>
+            <li>実行中にさらに 2 つのジョブが届く: 0 → 1 → 2。カーネル呼び出しなし。</li>
+            <li>ワーカーがループする: <code>Acquire</code> 2 → 1、1 → 0、どちらも非負なのでカーネル呼び出しはなく、2 つのジョブが実行される。</li>
+          </ul>
+          <p>システムコールの代価を払うのは、「誰かが眠っている」状態への遷移か、そこからの遷移だけである。スレッドバックエンドの <code>CWorkStatusSyncVar</code> と比べてみよう。目的は同じだが、眠っている者をこれほど単純には数えられない。多数のワーカーが共有しており、彼らは知らされなくても仕事を見つけることがあるからである。</p>
+        </div>
+</div>
       <div data-lang="vi">
         <div class="worked">
           <p class="worked-title">Ví dụ cụ thể: worker blocking và hai job</p>
@@ -263,15 +357,17 @@ void CryFastSemaphore::Release()
         </div>
       </div>
 
-      <h2 id="c-yield"><span class="sec-num">1.C.10</span><span data-lang="en" class="lang-active ja-fallback">Giving up the CPU: Sleep(0) and SwitchToThread</span><span data-lang="vi">Nhường CPU: Sleep(0) và SwitchToThread</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="c-yield"><span class="sec-num">1.C.10</span><span data-lang="en" class="lang-active">Giving up the CPU: Sleep(0) and SwitchToThread</span><span data-lang="ja">CPU を手放す: Sleep(0) と SwitchToThread</span><span data-lang="vi">Nhường CPU: Sleep(0) và SwitchToThread</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>When a thread has nothing to do for a moment, the engine uses one of three calls. <code>CrySleep(ms)</code> is <code>::Sleep(ms)</code> (<code>platform_impl.inl:289</code>) and <code>CryMT::CryYieldThread()</code> is <code>SwitchToThread()</code> (<code>CryThreadImpl_win32.h:426</code>). According to the Windows documentation they differ in who may run instead:</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>スレッドがしばらく何もすることがないとき、エンジンは 3 つの呼び出しのどれかを使う。<code>CrySleep(ms)</code> は <code>::Sleep(ms)</code>(<code>platform_impl.inl:289</code>)であり、<code>CryMT::CryYieldThread()</code> は <code>SwitchToThread()</code>(<code>CryThreadImpl_win32.h:426</code>)である。Windows のドキュメントによれば、これらは、代わりに誰が走れるかが異なる:</p>
+</div>
       <div data-lang="vi">
         <p>Khi một luồng tạm thời không có gì làm, engine dùng một trong ba lời gọi. <code>CrySleep(ms)</code> là <code>::Sleep(ms)</code> (<code>platform_impl.inl:289</code>) và <code>CryMT::CryYieldThread()</code> là <code>SwitchToThread()</code> (<code>CryThreadImpl_win32.h:426</code>). Theo tài liệu của Windows, chúng khác nhau ở chỗ ai được chạy thay:</p>
       </div>
       <figure class="table-wrap">
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
           <table class="data-table">
             <thead><tr><th>Call</th><th>Gives the rest of the time slice to</th><th>Used in this chapter by</th></tr></thead>
             <tbody>
@@ -280,7 +376,16 @@ void CryFastSemaphore::Release()
               <tr><td><code>Sleep(1)</code></td><td>sleeps for about one scheduler tick (it may return sooner when 1 ms is below the clock resolution)</td><td>the blocking worker waiting for <code>READY</code>, from the twelfth try on (<code>CrySleep(iter++ &gt; 10 ? 1 : 0)</code>, <code>BlockingBackEnd.cpp:259</code>)</td></tr>
             </tbody>
           </table>
-        </div>
+        </div><div data-lang="ja">
+          <table class="data-table">
+            <thead><tr><th>呼び出し</th><th>タイムスライスの残りを譲る相手</th><th>本章での使用箇所</th></tr></thead>
+            <tbody>
+              <tr><td><code>Sleep(0)</code></td><td>同じ(またはより高い)優先度の実行可能なスレッド。なければ即座に戻る。エンジン自身のメモは「same prio」と言う(<code>CryAtomics_impl_win32.h:91</code>)</td><td>アイドルのワーカーの最初の 10 回の試行(リスト 1.15)、<code>READY</code> を待つワーカー(リスト 1.12)、空の起床後の物理スレッド</td></tr>
+              <tr><td><code>SwitchToThread()</code></td><td><em>現在の</em>プロセッサ上の実行可能なスレッドのみ</td><td>10 回の試行後のアイドルのワーカー</td></tr>
+              <tr><td><code>Sleep(1)</code></td><td>スケジューラの約 1 ティックの間眠る(1 ms がクロック分解能を下回る場合は、より早く戻ることがある)</td><td><code>READY</code> を待つブロッキングワーカーの、12 回目の試行以降(<code>CrySleep(iter++ &gt; 10 ? 1 : 0)</code>、<code>BlockingBackEnd.cpp:259</code>)</td></tr>
+            </tbody>
+          </table>
+</div>
         <div data-lang="vi">
           <table class="data-table">
             <thead><tr><th>Lời gọi</th><th>Nhường phần còn lại của lát thời gian cho</th><th>Được dùng trong chương bởi</th></tr></thead>
@@ -291,11 +396,13 @@ void CryFastSemaphore::Release()
             </tbody>
           </table>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Table 1.C.2: Three ways to wait without a lock</span><span data-lang="vi">Bảng 1.C.2: Ba cách chờ mà không cần khóa</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Table 1.C.2: Three ways to wait without a lock</span><span data-lang="ja">表 1.C.2: ロックなしで待つ 3 つの方法</span><span data-lang="vi">Bảng 1.C.2: Ba cách chờ mà không cần khóa</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>None of them puts the thread to sleep until something happens; they all come back to check again. That is the right tool for a wait measured in microseconds, such as a producer that is a few hundred bytes away from <code>SetReady</code>. It is the wrong tool for a wait that never ends, which is exactly what the crack in §1.5 turns the idle loop into. The comment in Listing 1.15 calls <code>Sleep(0)</code> a “deep OS call (10k+ cycles on Win)”; that number is the authors’ and I have not measured it, but either way an idle worker that loops on it forever keeps its core awake.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>どれも、何かが起きるまでスレッドを眠らせるわけではない。いずれも戻ってきて、もう一度確認する。マイクロ秒単位で測れる待機、たとえば <code>SetReady</code> まであと数百バイトのところにいるプロデューサを待つ場合には、それが正しい道具である。終わらない待機には誤った道具であり、§1.5 の亀裂がアイドルループを変えてしまうのが、まさにそれである。リスト 1.15 のコメントは <code>Sleep(0)</code> を「深い OS 呼び出し(Windows では 1 万サイクル以上)」と呼ぶ。この数は著者らのもので、私は測定していないが、いずれにせよ、それを永久にループするアイドルのワーカーは、自分のコアを起こしたままにする。</p>
+</div>
       <div data-lang="vi">
         <p>Không lời gọi nào khiến luồng ngủ cho tới khi có chuyện xảy ra; tất cả đều quay lại để kiểm tra tiếp. Đó là công cụ đúng cho một lần chờ tính bằng micro giây, chẳng hạn một bên sản xuất chỉ còn cách <code>SetReady</code> vài trăm byte. Nó là công cụ sai cho một lần chờ không bao giờ kết thúc, đúng thứ mà vết nứt ở §1.5 biến vòng lặp rảnh thành. Chú thích ở Listing 1.15 gọi <code>Sleep(0)</code> là “lời gọi OS sâu (10k+ chu kỳ trên Win)”; con số đó là của tác giả và tôi chưa đo, nhưng dù thế nào, một worker rảnh lặp mãi trên nó cũng giữ lõi của mình luôn thức.</p>
       </div>

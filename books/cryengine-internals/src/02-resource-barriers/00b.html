@@ -1,12 +1,14 @@
-      <h2 id="minimal-tracker"><span class="sec-num">2.3</span><span data-lang="en" class="lang-active ja-fallback">A tracker in forty lines</span><span data-lang="vi">Một bộ theo dõi trong bốn mươi dòng</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="minimal-tracker"><span class="sec-num">2.3</span><span data-lang="en" class="lang-active">A tracker in forty lines</span><span data-lang="ja">40 行のトラッカー</span><span data-lang="vi">Một bộ theo dõi trong bốn mươi dòng</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>Before reading 1,000 lines of engine code it helps to write the smallest thing that works, so that you can see what the engine adds to it and why. Listing 2.1 is that smallest thing. It is a sketch I wrote for this chapter, not code from CRYENGINE. It keeps one state per resource, compares exactly, and collects barriers in a list that is flushed right before each draw.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>1,000 行のエンジンコードを読む前に、動く最小のものを書いてみると、エンジンがそこへ何を加え、それがなぜかが見えてくる。リスト 2.1 がその最小のものである。これは本章のために私が書いたスケッチであり、CRYENGINE のコードではない。リソースごとに状態を 1 つ持ち、厳密に比較し、バリアをリストに集めて、各描画の直前にフラッシュする。</p>
+</div>
       <div data-lang="vi">
         <p>Trước khi đọc 1.000 dòng mã engine, viết thử thứ nhỏ nhất chạy được sẽ có ích, để bạn thấy engine thêm gì vào và vì sao. Listing 2.1 là thứ nhỏ nhất đó. Đây là bản phác thảo tôi viết cho chương này, không phải mã của CRYENGINE. Nó giữ một trạng thái cho mỗi tài nguyên, so sánh chính xác, và gom barrier vào một danh sách được xả (flush) ngay trước mỗi lệnh vẽ.</p>
       </div>
       <figure>
-        <div data-lang="en" class="lang-active ja-fallback">
+        <div data-lang="en" class="lang-active">
 <pre><code>// A sketch, not engine code: the smallest tracker that works.
 struct Tracked
 {
@@ -50,7 +52,51 @@ public:
 private:
     std::vector&lt;D3D12_RESOURCE_BARRIER&gt; m_list;
 };</code></pre>
-        </div>
+        </div><div data-lang="ja">
+<pre><code>// A sketch, not engine code: the smallest tracker that works.
+struct Tracked
+{
+    ID3D12Resource*       res;
+    D3D12_RESOURCE_STATES state;  // what the GPU will see next
+};
+
+class BarrierBatch
+{
+public:
+    void Require(Tracked&amp; t, D3D12_RESOURCE_STATES want)
+    {
+        D3D12_RESOURCE_BARRIER b = {};
+        if (t.state == want)
+        {
+            if (want != D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+                return;                   // nothing to do
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            b.UAV.pResource = t.res;      // UAV after UAV
+        }
+        else
+        {
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition.pResource   = t.res;
+            b.Transition.Subresource =
+                D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            b.Transition.StateBefore = t.state;
+            b.Transition.StateAfter  = want;
+            t.state = want;               // record it now
+        }
+        m_list.push_back(b);
+    }
+
+    void Flush(ID3D12GraphicsCommandList* cl)  // before a draw
+    {
+        if (!m_list.empty())
+            cl-&gt;ResourceBarrier(UINT(m_list.size()), m_list.data());
+        m_list.clear();
+    }
+
+private:
+    std::vector&lt;D3D12_RESOURCE_BARRIER&gt; m_list;
+};</code></pre>
+</div>
         <div data-lang="vi">
 <pre><code>// Bản phác thảo, không phải mã engine: bộ theo dõi nhỏ nhất.
 struct Tracked
@@ -96,9 +142,9 @@ private:
     std::vector&lt;D3D12_RESOURCE_BARRIER&gt; m_list;
 };</code></pre>
         </div>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Listing 2.1: A minimal barrier tracker. This is my sketch for comparison, not engine code.</span><span data-lang="vi">Listing 2.1: Một bộ theo dõi barrier tối thiểu. Đây là bản phác thảo của tôi để so sánh, không phải mã engine.</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 2.1: A minimal barrier tracker. This is my sketch for comparison, not engine code.</span><span data-lang="ja">リスト 2.1: 最小限のバリアトラッカー。比較のための私のスケッチであり、エンジンのコードではない。</span><span data-lang="vi">Listing 2.1: Một bộ theo dõi barrier tối thiểu. Đây là bản phác thảo của tôi để so sánh, không phải mã engine.</span></figcaption>
       </figure>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <div data-lang="en" class="lang-active">
         <p>Three details deserve a word. First, <code>Require</code> updates <code>t.state</code> at once, while the barrier still sits in the list. That is correct because a command list runs in the order it was recorded: by the time the GPU reaches the next draw, the barrier will have run. Second, a resource that stays in <code>UNORDERED_ACCESS</code> still gets a barrier, a UAV barrier, because the next dispatch may read what the previous one wrote. Third, nothing here knows about queues, subresources or other threads. Keep those gaps in mind; each one becomes a section of Part B.</p>
         <div class="worked">
           <p class="worked-title">Worked example: three draws with the sketch</p>
@@ -111,7 +157,20 @@ private:
           <p>Total: 4 barriers in 3 calls. The last one is waste. <code>T</code> was already readable by the pixel shader; the barrier only removes a read permission that nobody will miss. A rule that accepts “the current state already contains every bit I want” would skip it. That is decision D2 below.</p>
           <p>Edge case: if one draw both renders into <code>T</code> and samples it, the sketch records PSR→RT and then RT→PSR in the same batch, and the draw sees <code>T</code> as a shader resource. Nothing in the sketch notices. CRYENGINE’s batching (§2.9) would chain the two barriers into PSR→PSR and delete it without a word; its only check there, a <code>CRY_ASSERT</code>, tests that the two barriers chain up, which they do (<code>DX12/API/DX12CommandList.cpp:309-314</code>, <code>:337-343</code>).</p>
         </div>
-      </div>
+      </div><div data-lang="ja">
+        <p>3 つの細部に一言しておく価値がある。第一に、<code>Require</code> は、バリアがまだリストにある間に、すぐ <code>t.state</code> を更新する。これが正しいのは、コマンドリストが記録された順に走るからである。GPU が次の描画に達するときには、バリアはすでに実行されている。第二に、<code>UNORDERED_ACCESS</code> に留まるリソースにも、UAV バリアというバリアが付く。次のディスパッチが、前のディスパッチの書いたものを読むかもしれないからである。第三に、ここには、キューもサブリソースも他のスレッドも知るものがない。それらの欠落を頭に置いておいてほしい。それぞれが Part B の 1 つの節になる。</p>
+        <div class="worked">
+          <p class="worked-title">実例: スケッチによる 3 回の描画</p>
+          <p>テクスチャ <code>T</code> は <code>PIXEL_SHADER_RESOURCE</code>(PSR)から、デプスバッファ <code>D</code> は <code>DEPTH_WRITE</code> から始まる。</p>
+          <ul>
+            <li><strong>描画 1</strong> は、<code>D</code> でデプステストを行いながら <code>T</code> へ描き込む。<code>Require(T, RT)</code> は PSR→RT を記録する。<code>Require(D, DEPTH_WRITE)</code> は状態が等しいと見て戻る。<code>Flush</code> は、バリア 1 個で <code>ResourceBarrier</code> を 1 回呼ぶ。</li>
+            <li><strong>描画 2</strong> は、頂点シェーダとピクセルシェーダの両方で <code>T</code> をサンプリングし、<code>D</code> には書かずにテストする。<code>Require(T, NPSR | PSR)</code> は RT→<code>0xC0</code> を記録し、<code>Require(D, DEPTH_READ)</code> は DEPTH_WRITE→DEPTH_READ を記録する。呼び出し 1 回、バリア 2 個。</li>
+            <li><strong>描画 3</strong> は、ピクセルシェーダだけで <code>T</code> をサンプリングする。<code>Require(T, PSR)</code> は <code>0xC0 == 0x80</code> を比較し、これは偽なので、<code>0xC0</code>→PSR を記録する。呼び出し 1 回、バリア 1 個。<code>D</code> は DEPTH_READ のままである。</li>
+          </ul>
+          <p>合計: 3 回の呼び出しでバリア 4 個。最後の 1 個は無駄である。<code>T</code> はすでにピクセルシェーダから読めた。このバリアは、誰も惜しまない読み取り権限を取り除くだけである。「現在の状態が、私の欲しいビットをすべて含んでいる」を受け入れる規則なら、これを省く。それが後述の判断 D2 である。</p>
+          <p>端の場合: 1 回の描画が <code>T</code> に描き込みながら、同時にそれをサンプリングするなら、スケッチは同じバッチの中で PSR→RT と RT→PSR を記録し、描画は <code>T</code> をシェーダリソースとして見る。スケッチには、それに気づくものがない。CRYENGINE のバッチ処理(§2.9)は、2 つのバリアを連結して PSR→PSR とし、何も言わずに削除する。そこでの唯一の検査である <code>CRY_ASSERT</code> が確かめるのは、2 つのバリアが連結することだけで、そのとおりになる(<code>DX12/API/DX12CommandList.cpp:309-314</code>、<code>:337-343</code>)。</p>
+        </div>
+</div>
       <div data-lang="vi">
         <p>Có ba chi tiết đáng nói. Thứ nhất, <code>Require</code> cập nhật <code>t.state</code> ngay, trong khi barrier vẫn còn nằm trong danh sách. Điều đó đúng vì command list chạy theo đúng thứ tự được ghi: khi GPU tới lệnh vẽ tiếp theo, barrier đã chạy xong. Thứ hai, một tài nguyên vẫn ở nguyên <code>UNORDERED_ACCESS</code> vẫn nhận một barrier, loại UAV, vì lần dispatch sau có thể đọc thứ lần trước đã ghi. Thứ ba, không có gì ở đây biết về hàng đợi, subresource hay các luồng khác. Hãy nhớ những chỗ hổng đó; mỗi chỗ trở thành một mục của Phần B.</p>
         <div class="worked">
@@ -153,7 +212,7 @@ private:
           <text class="t-b" x="115" y="164" text-anchor="middle">1</text>
           <text class="t-b" x="300" y="164" text-anchor="middle">2</text>
           <text class="t-b" x="490" y="164" text-anchor="middle">1*</text>
-          <g data-lang="en" class="lang-active ja-fallback">
+          <g data-lang="en" class="lang-active">
             <text class="t-s" x="205" y="40" text-anchor="middle">draw 1: render T</text>
             <text class="t-s" x="395" y="40" text-anchor="middle">draw 2: VS+PS sample T</text>
             <text class="t-s" x="585" y="40" text-anchor="middle">draw 3: PS samples T</text>
@@ -161,7 +220,15 @@ private:
             <text class="t-s" x="10" y="164">barriers</text>
             <text class="t-muted" x="10" y="200">Each column of red labels is one Flush, i.e. one ResourceBarrier call.</text>
             <text class="t-muted" x="10" y="222">* recorded only by the exact-match rule; a superset rule (decision D2) skips it.</text>
-          </g>
+          </g><g data-lang="ja">
+            <text class="t-s" x="205" y="40" text-anchor="middle">描画 1: T に描く</text>
+            <text class="t-s" x="395" y="40" text-anchor="middle">描画 2: VS+PS が T を取る</text>
+            <text class="t-s" x="585" y="40" text-anchor="middle">描画 3: PS が T を取る</text>
+            <text class="t-s t-muted" x="45" y="40" text-anchor="middle">開始</text>
+            <text class="t-s" x="10" y="164">バリア</text>
+            <text class="t-muted" x="10" y="200">赤いラベルの各列が 1 回の Flush、すなわち 1 回の ResourceBarrier 呼び出し。</text>
+            <text class="t-muted" x="10" y="222">* 厳密一致の規則でのみ記録される。上位集合の規則(判断 D2)なら省く。</text>
+</g>
           <g data-lang="vi">
             <text class="t-s" x="205" y="40" text-anchor="middle">vẽ 1: vẽ vào T</text>
             <text class="t-s" x="395" y="40" text-anchor="middle">vẽ 2: VS+PS lấy mẫu T</text>
@@ -172,11 +239,11 @@ private:
             <text class="t-muted" x="10" y="222">* chỉ quy tắc so khớp chính xác mới ghi; quy tắc tập cha (quyết định D2) bỏ qua.</text>
           </g>
         </svg>
-        <figcaption class="figure-caption"><span data-lang="en" class="lang-active ja-fallback">Figure 2.3: The worked example as a timeline. The purple boxes are the starting states; each later box is the state a draw needs.</span><span data-lang="vi">Hình 2.3: Ví dụ cụ thể dưới dạng dòng thời gian. Hộp tím là trạng thái ban đầu; mỗi hộp sau là trạng thái một lệnh vẽ cần.</span></figcaption>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 2.3: The worked example as a timeline. The purple boxes are the starting states; each later box is the state a draw needs.</span><span data-lang="ja">図 2.3: 実例を時系列で表したもの。紫の箱が開始状態で、以降の各箱は、描画が必要とする状態である。</span><span data-lang="vi">Hình 2.3: Ví dụ cụ thể dưới dạng dòng thời gian. Hộp tím là trạng thái ban đầu; mỗi hộp sau là trạng thái một lệnh vẽ cần.</span></figcaption>
       </figure>
 
-      <h2 id="decisions"><span class="sec-num">2.4</span><span data-lang="en" class="lang-active ja-fallback">Eight decisions every tracker makes</span><span data-lang="vi">Tám quyết định bộ theo dõi nào cũng phải đưa ra</span></h2>
-      <div data-lang="en" class="lang-active ja-fallback">
+      <h2 id="decisions"><span class="sec-num">2.4</span><span data-lang="en" class="lang-active">Eight decisions every tracker makes</span><span data-lang="ja">どのトラッカーも下す 8 つの判断</span><span data-lang="vi">Tám quyết định bộ theo dõi nào cũng phải đưa ra</span></h2>
+      <div data-lang="en" class="lang-active">
         <p>The sketch quietly made a choice at every turn. A real engine makes the same choices, on purpose or by accident. Here they are as questions, with the options and what each one costs. Part B answers them one by one for CRYENGINE; the section that answers each is given at the end of its item.</p>
         <ol>
           <li><strong>D1. Where does the state live?</strong> In the resource object, as one record shared by everybody, or in each command list, as a local record that is reconciled when the lists are submitted. A shared record is simple, but it is only right if lists are executed in the order their barriers were decided. A per-list record lets several threads record at once, at the price of a fix-up step at submission. <em>→ §2.6</em></li>
@@ -189,7 +256,20 @@ private:
           <li><strong>D8. What state does a resource die in?</strong> If memory is reused, the next owner inherits whatever state the last barrier left. Either every resource is returned in a known state, or the new owner must not assume one. <em>→ §2.12</em></li>
         </ol>
         <p>That ends Part A. If you have been reading with a tracker of your own in mind, write down your answer to each of the eight before you read CRYENGINE’s.</p>
-      </div>
+      </div><div data-lang="ja">
+        <p>スケッチは、曲がり角ごとに静かに選択を行っていた。実際のエンジンも、意図してか偶然にか、同じ選択をする。ここでは、それらを、選択肢とそれぞれの代償とともに、問いとして並べる。Part B は、CRYENGINE について、それらに 1 つずつ答える。それぞれに答える節は、項目の末尾に示した。</p>
+        <ol>
+          <li><strong>D1. 状態はどこにあるか。</strong>リソースオブジェクトの中に、全員で共有される 1 つのレコードとして置くか、各コマンドリストの中に、リストが提出されるときに突き合わされるローカルなレコードとして置くか。共有のレコードは単純だが、リストがバリアを決めたのと同じ順序で実行される場合にだけ正しい。リストごとのレコードは、複数のスレッドが同時に記録できるが、その代償として、提出時の修正ステップが要る。<em>→ §2.6</em></li>
+          <li><strong>D2. 現在の状態が十分なのはいつか。</strong>要求した状態とまったく同じときだけか、要求した読み取りビットをすべて、すでに含んでいるときもか。2 番目の規則は、図 2.3 の最後のようなバリアを節約するが、そうするとレコードは組み合わされた状態を覚えねばならず、書き込みは依然としてバリアを通らねばならない。<em>→ §2.6.2</em></li>
+          <li><strong>D3. バリアはいつ発行するか。</strong>遅く、使用の直前に発行すれば、すべての遷移が、次の使い方が本当に必要とするものになる。早く、最後の書き込みの直後に発行すれば、GPU に時間を与えるが、次の使い方を読み違えると二重に遷移することがある。あるいは分割して、最後の使用の後に <code>BEGIN_ONLY</code>、次の使用の前に <code>END_ONLY</code> を置く。<em>→ §2.7 と §2.8</em></li>
+          <li><strong>D4. バリアをどうバッチ処理するか。</strong>バリア 1 個につき <code>ResourceBarrier</code> を 1 回呼ぶか、それを必要とする仕事の直前にフラッシュされるリストを使うか。バッチ処理するなら、リストを掃除することもできる。同じリソースへの 2 つ目の UAV バリアを落とす、A→B と B→C を A→C にまとめる、などである。<em>→ §2.9</em></li>
+          <li><strong>D5. リソース全体か、サブリソースごとか。</strong>リソースごとに 1 つの状態なら安価で、ほとんどの用途をカバーする。しかしミップチェーンの生成は、ミップ <em>n</em> に書きながらミップ <em>n−1</em> を読むので、少なくともしばらくの間は、サブリソースごとの状態が要る。<em>→ §2.10</em></li>
+          <li><strong>D6. どのキューが遷移を記録するか。</strong>コピーキューはシェーダの状態に触れてはならない(図 2.2)ので、別の誰かが、リソースをコピーキューが理解する状態へ動かさねばならず、フェンスがその引き渡しを順序付けねばならない。<em>→ §2.11 と付録 2.B</em></li>
+          <li><strong>D7. レコードが誤っていたらどうなるか。</strong>信頼するか、デバッグビルドでのみ検査するか、実行時に検査して修復するか。バリアの欠落は未定義動作であり、特定の GPU では、何か月も問題なく見えるかもしれない。<em>→ §2.7.3 と付録 2.A</em></li>
+          <li><strong>D8. リソースはどの状態で死ぬか。</strong>メモリが再利用されるとき、次の所有者は、最後のバリアが残した状態を引き継ぐ。すべてのリソースを既知の状態で返すか、新しい所有者が状態を仮定してはならないかのどちらかである。<em>→ §2.12</em></li>
+        </ol>
+        <p>これで Part A は終わりである。自分のトラッカーを思い浮かべながら読んできたなら、CRYENGINE の答えを読む前に、8 つそれぞれへの自分の答えを書き留めておこう。</p>
+</div>
       <div data-lang="vi">
         <p>Bản phác thảo âm thầm đưa ra một lựa chọn ở mỗi bước. Engine thật cũng đưa ra đúng những lựa chọn đó, có chủ ý hoặc vô tình. Dưới đây là chúng, dưới dạng câu hỏi, kèm các phương án và cái giá của mỗi phương án. Phần B trả lời lần lượt từng câu cho CRYENGINE; mục trả lời được ghi ở cuối mỗi ý.</p>
         <ol>

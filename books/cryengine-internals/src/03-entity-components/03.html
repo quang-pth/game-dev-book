@@ -1,0 +1,1064 @@
+
+      <h2 id="storage"><span class="sec-num">3.10</span><span data-lang="en" class="lang-active">Storage inside an entity</span><span data-lang="ja">エンティティ内部の格納</span><span data-lang="vi">Chỗ lưu bên trong một entity</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>This section answers Q2 and Q3: where do components live, and how do you find one? Each entity keeps its components in one small vector of records, <code>m_components</code>. Next to the declaration is the reasoning: <em>“linear search in a small array is almost always faster then a more complicated set or map containers”</em> (<code>Entity.h:768</code>). The objects themselves are elsewhere (in their type’s pool, or in the level buffer); the record holds the owning pointer and a copy of what the entity needs to know without calling a virtual function.</p>
+      </div><div data-lang="ja">
+        <p>この節は Q2 と Q3 に答える。コンポーネントはどこにあり、1 つを見つけるにはどうするのか。各エンティティは、コンポーネントを、レコードの 1 つの小さな vector <code>m_components</code> に保持する。宣言の隣には理由が書かれている。<em>「小さな配列での線形探索は、より複雑な set や map のコンテナよりも、ほとんど常に速い」</em>(<code>Entity.h:768</code>)。オブジェクト自体は別の場所(その型のプール、またはレベルのバッファ)にあり、レコードは、所有するポインタと、エンティティが仮想関数を呼ばずに知る必要があることのコピーを保持する。</p>
+</div>
+      <div data-lang="vi">
+        <p>Mục này trả lời Q2 và Q3: component sống ở đâu, và tìm một component bằng cách nào? Mỗi entity giữ các component của mình trong một vector bản ghi nhỏ, <code>m_components</code>. Ngay cạnh khai báo là lý lẽ: <em>“tìm tuyến tính trong một mảng nhỏ hầu như luôn nhanh hơn các bộ chứa set hay map phức tạp hơn”</em> (<code>Entity.h:768</code>). Bản thân các đối tượng nằm ở chỗ khác (trong bể của kiểu, hoặc trong buffer level); bản ghi giữ con trỏ sở hữu và một bản sao những gì entity cần biết mà không phải gọi hàm ảo.</p>
+      </div>
+
+      <h3 id="record-layout"><span class="sec-num">3.10.1</span><span data-lang="en" class="lang-active">The record</span><span data-lang="ja">レコード</span><span data-lang="vi">Bản ghi</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>You met <code>SEntityComponentRecord</code> in the declarations of Listing 3.8. The vector holding the records is a template, <code>CEntityComponentsVector&lt;TRecord&gt;</code>, used twice: with the full record inside each entity, and with <code>SMinimalEntityComponentRecord</code>, a bare <code>IEntityComponent*</code>, for the global update lists (§3.11.3). The minimal record does not own the component and caches nothing: it asks the component for its priority through a virtual call every time (<code>EntityComponentsVector.h:59-88</code>).</p>
+      </div><div data-lang="ja">
+        <p><code>SEntityComponentRecord</code> には、リスト 3.8 の宣言で出会った。レコードを保持する vector はテンプレート <code>CEntityComponentsVector&lt;TRecord&gt;</code> であり、2 通りに使われる。各エンティティの内部の完全なレコードとして、そしてグローバルな更新リスト(§3.11.3)のための、素の <code>IEntityComponent*</code> である <code>SMinimalEntityComponentRecord</code> として。最小のレコードはコンポーネントを所有せず、何もキャッシュしない。優先度は、そのつど仮想呼び出しでコンポーネントに尋ねる(<code>EntityComponentsVector.h:59-88</code>)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Bạn đã gặp <code>SEntityComponentRecord</code> trong phần khai báo của Listing 3.8. Vector chứa các bản ghi là một template, <code>CEntityComponentsVector&lt;TRecord&gt;</code>, được dùng hai lần: với bản ghi đầy đủ trong mỗi entity, và với <code>SMinimalEntityComponentRecord</code>, chỉ là một <code>IEntityComponent*</code>, cho các danh sách cập nhật toàn cục (§3.11.3). Bản ghi tối giản không sở hữu component và không lưu gì: mỗi lần cần, nó hỏi component độ ưu tiên qua một lời gọi ảo (<code>EntityComponentsVector.h:59-88</code>).</p>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 270" role="img" aria-label="Byte layout of SEntityComponentRecord and where the components live">
+          <defs>
+            <marker id="ah-3-7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-data" x="20" y="40" width="40" height="44"/>
+          <rect class="c-data" x="60" y="40" width="40" height="44"/>
+          <rect class="c-data" x="100" y="40" width="20" height="44"/>
+          <rect class="c-off" x="120" y="40" width="60" height="44"/>
+          <rect class="c-data" x="180" y="40" width="80" height="44"/>
+          <rect class="c-data" x="260" y="40" width="160" height="44"/>
+          <rect class="c-data" x="420" y="40" width="160" height="44"/>
+          <text class="t-mono t-s" x="20" y="32">0</text>
+          <text class="t-mono t-s" x="60" y="32">4</text>
+          <text class="t-mono t-s" x="100" y="32">8</text>
+          <text class="t-mono t-s" x="120" y="32">10</text>
+          <text class="t-mono t-s" x="180" y="32">16</text>
+          <text class="t-mono t-s" x="260" y="32">24</text>
+          <text class="t-mono t-s" x="420" y="32">40</text>
+          <text class="t-mono t-s" x="574" y="32">56</text>
+          <text class="t-mono t-s" x="40" y="66" text-anchor="middle">proxy</text>
+          <text class="t-mono t-s" x="80" y="66" text-anchor="middle">prio</text>
+          <text class="t-mono t-s" x="110" y="66" text-anchor="middle">ord</text>
+          <text class="t-mono t-s" x="220" y="66" text-anchor="middle">mask</text>
+          <text class="t-mono t-s" x="340" y="66" text-anchor="middle">typeId (GUID)</text>
+          <text class="t-mono t-s" x="500" y="66" text-anchor="middle">shared_ptr</text>
+          <rect class="c-data" x="20" y="140" width="110" height="36"/>
+          <rect class="c-data" x="130" y="140" width="110" height="36"/>
+          <rect class="c-data" x="240" y="140" width="110" height="36"/>
+          <rect class="c-wrk" x="430" y="132" width="110" height="34" rx="5"/>
+          <rect class="c-wrk" x="430" y="174" width="110" height="34" rx="5"/>
+          <rect class="c-wrk" x="550" y="152" width="110" height="34" rx="5"/>
+          <text class="t-mono t-s" x="75" y="162" text-anchor="middle">rec 0</text>
+          <text class="t-mono t-s" x="185" y="162" text-anchor="middle">rec 1</text>
+          <text class="t-mono t-s" x="295" y="162" text-anchor="middle">rec 2</text>
+          <path class="ln" d="M110,176 C140,235 380,235 427,195" marker-end="url(#ah-3-7)"/>
+          <path class="ln" d="M220,176 C260,215 380,200 427,150" marker-end="url(#ah-3-7)"/>
+          <path class="ln" d="M330,176 C420,250 600,245 605,189" marker-end="url(#ah-3-7)"/>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="150" y="102" text-anchor="middle">padding</text>
+            <text class="t-s" x="20" y="130">m_components (one std::vector, 56 B per record)</text>
+            <text class="t-s" x="485" y="153" text-anchor="middle">thruster</text>
+            <text class="t-s" x="485" y="195" text-anchor="middle">rigid body</text>
+            <text class="t-s" x="605" y="173" text-anchor="middle">script</text>
+            <text class="t-muted t-s" x="430" y="124">objects: pools / level buffer</text>
+          </g><g data-lang="ja">
+            <text class="t-s" x="150" y="102" text-anchor="middle">パディング</text>
+            <text class="t-s" x="20" y="130">m_components(1 つの std::vector、レコードあたり 56 B)</text>
+            <text class="t-s" x="485" y="153" text-anchor="middle">スラスター</text>
+            <text class="t-s" x="485" y="195" text-anchor="middle">剛体</text>
+            <text class="t-s" x="605" y="173" text-anchor="middle">スクリプト</text>
+            <text class="t-muted t-s" x="430" y="124">オブジェクト: プール / レベルバッファ</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="150" y="102" text-anchor="middle">phần đệm</text>
+            <text class="t-s" x="20" y="130">m_components (một std::vector, 56 B mỗi bản ghi)</text>
+            <text class="t-s" x="485" y="153" text-anchor="middle">thruster</text>
+            <text class="t-s" x="485" y="195" text-anchor="middle">rigid body</text>
+            <text class="t-s" x="605" y="173" text-anchor="middle">script</text>
+            <text class="t-muted t-s" x="430" y="124">đối tượng: bể / buffer level</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.7: One record on x64 (my computation, not a measurement), and the records pointing at objects that live elsewhere</span><span data-lang="ja">図 3.7: x64 での 1 つのレコード(測定ではなく私の計算)と、別の場所にあるオブジェクトを指すレコード</span><span data-lang="vi">Hình 3.7: Một bản ghi trên x64 (tôi tính, không đo), và các bản ghi trỏ tới đối tượng nằm ở chỗ khác</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: 56 bytes per record</p>
+          <ul>
+            <li><code>int proxyType</code> at 0 and <code>int eventPriority</code> at 4: 8 bytes.</li>
+            <li><code>uint16 creationOrder</code> at 8: 2 bytes, ends at 10.</li>
+            <li><code>EventFlags registeredEventsMask</code> is a <code>CEnumFlags&lt;EEvent&gt;</code> whose only member is one value of the 64-bit enum (<code>EnumFlags.h:187</code>), so it needs 8-byte alignment: 6 bytes of padding, then 16 to 24.</li>
+            <li><code>CryInterfaceID typeId</code> is a <code>CryGUID</code>, two <code>uint64</code> (<code>CryExtension/CryGUID.h:13-14</code>): 24 to 40.</li>
+            <li><code>std::shared_ptr</code> is two pointers: 40 to 56.</li>
+          </ul>
+          <p>Total 56, already a multiple of 8. An entity with four components keeps 4 × 56 = 224 bytes of records, four or five cache lines of 64 bytes depending on where the vector’s storage starts, and walks them without touching the components. Moving <code>creationOrder</code> after <code>typeId</code> would not save anything, because the struct would still round up to a multiple of 8; swapping it with the mask would not either. The fields hold 50 bytes of data, and 50 rounds up to 56 in any order: the 6 bytes come from the total, not from where the 16-bit field sits.</p>
+          <p>The minimal record of the update lists is 8 bytes: eight per cache line, but every comparison while sorting costs a virtual call through the pointer.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: レコードあたり 56 バイト</p>
+          <ul>
+            <li>0 の <code>int proxyType</code> と 4 の <code>int eventPriority</code>: 8 バイト。</li>
+            <li>8 の <code>uint16 creationOrder</code>: 2 バイト、10 で終わる。</li>
+            <li><code>EventFlags registeredEventsMask</code> は <code>CEnumFlags&lt;EEvent&gt;</code> で、その唯一のメンバは 64 ビット列挙型の値 1 つ(<code>EnumFlags.h:187</code>)なので、8 バイトのアラインが要る。パディングが 6 バイトで、16 から 24。</li>
+            <li><code>CryInterfaceID typeId</code> は <code>CryGUID</code> で、<code>uint64</code> が 2 つ(<code>CryExtension/CryGUID.h:13-14</code>): 24 から 40。</li>
+            <li><code>std::shared_ptr</code> はポインタ 2 つ: 40 から 56。</li>
+          </ul>
+          <p>合計 56 で、すでに 8 の倍数である。コンポーネントが 4 つのエンティティは、4 × 56 = 224 バイトのレコードを持ち、vector の格納領域がどこから始まるかによって、64 バイトのキャッシュラインが 4〜5 本で、コンポーネントに触れずにそれらを歩く。<code>creationOrder</code> を <code>typeId</code> の後ろへ動かしても何も節約できない。構造体は 8 の倍数に切り上がるからである。マスクと入れ替えても同じである。フィールドは 50 バイトのデータを持ち、50 はどの順序でも 56 に切り上がる。6 バイトは合計から来ており、16 ビットのフィールドがどこにあるかには依らない。</p>
+          <p>更新リストの最小のレコードは 8 バイトである。キャッシュライン 1 本に 8 個入るが、ソートの間のすべての比較が、ポインタを通した仮想呼び出しを要する。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: 56 byte mỗi bản ghi</p>
+          <ul>
+            <li><code>int proxyType</code> ở 0 và <code>int eventPriority</code> ở 4: 8 byte.</li>
+            <li><code>uint16 creationOrder</code> ở 8: 2 byte, kết thúc ở 10.</li>
+            <li><code>EventFlags registeredEventsMask</code> là một <code>CEnumFlags&lt;EEvent&gt;</code> có thành viên duy nhất là một giá trị của enum 64 bit (<code>EnumFlags.h:187</code>), nên cần căn lề 8 byte: 6 byte đệm, rồi từ 16 tới 24.</li>
+            <li><code>CryInterfaceID typeId</code> là một <code>CryGUID</code>, hai <code>uint64</code> (<code>CryExtension/CryGUID.h:13-14</code>): từ 24 tới 40.</li>
+            <li><code>std::shared_ptr</code> là hai con trỏ: từ 40 tới 56.</li>
+          </ul>
+          <p>Tổng 56, vốn đã là bội của 8. Một entity có bốn component giữ 4 × 56 = 224 byte bản ghi, bốn hoặc năm cache line 64 byte tùy chỗ bắt đầu vùng nhớ của vector, và duyệt chúng mà không đụng tới component. Dời <code>creationOrder</code> ra sau <code>typeId</code> cũng không tiết kiệm được gì, vì struct vẫn làm tròn lên bội của 8; đổi chỗ nó với mặt nạ cũng vậy. Các trường chứa 50 byte dữ liệu, và 50 làm tròn lên 56 với mọi thứ tự: 6 byte đến từ tổng kích thước, không phải từ chỗ đứng của trường 16 bit.</p>
+          <p>Bản ghi tối giản của danh sách cập nhật chỉ 8 byte: tám bản ghi mỗi cache line, nhưng mỗi phép so sánh khi sắp xếp tốn một lời gọi ảo qua con trỏ.</p>
+        </div>
+      </div>
+
+      <h3 id="vector-scopes"><span class="sec-num">3.10.2</span><span data-lang="en" class="lang-active">Changing the vector while someone walks it</span><span data-lang="ja">誰かが歩いている間に vector を変更する</span><span data-lang="vi">Thay đổi vector trong lúc có người đang duyệt nó</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The hard problem of any component container is the one from §3.2.6: a component, called during a walk over the container, adds or removes components. <code>CEntityComponentsVector</code> solves it with an <em>iteration scope</em> counter. While at least one walk is in progress, insertion appends at the end and marks the order as invalid, and removal leaves an empty record in place and marks the vector as needing cleanup. When the last walk ends, it drops the empty records and sorts again.</p>
+      </div><div data-lang="ja">
+        <p>あらゆるコンポーネントコンテナの難問は、§3.2.6 のものである。コンテナの走査中に呼ばれたコンポーネントが、コンポーネントを追加したり削除したりする。<code>CEntityComponentsVector</code> は、それを<em>反復スコープ(iteration scope)</em>のカウンタで解決する。少なくとも 1 つの走査が進行中の間、挿入は末尾に追加して順序を無効と印し、削除は空のレコードをその場に残して、vector に掃除が必要と印す。最後の走査が終わると、空のレコードを落とし、再びソートする。</p>
+</div>
+      <div data-lang="vi">
+        <p>Bài toán khó của mọi bộ chứa component là bài ở §3.2.6: một component, được gọi trong lúc duyệt bộ chứa, lại thêm hoặc gỡ component. <code>CEntityComponentsVector</code> giải nó bằng một bộ đếm <em>phạm vi duyệt</em> (iteration scope). Khi còn ít nhất một lượt duyệt đang chạy, việc chèn sẽ nối vào cuối và đánh dấu thứ tự là không còn đúng, còn việc gỡ để lại một bản ghi rỗng tại chỗ và đánh dấu vector cần dọn. Khi lượt duyệt cuối cùng kết thúc, nó bỏ các bản ghi rỗng và sắp xếp lại.</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">const TRecord&amp; CEntityComponentsVector&lt;TRecord&gt;::SortedEmplace(TRecord&amp;&amp; componentRecord)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>Thread:</b> main; the vector “can only be changed on the main thread” (<code>EntityComponentsVector.h:107-108</code>), and <code>m_lock</code> protects readers on other threads<br><b>Called by:</b> <code>AddComponentInternal</code> (Listing 3.8); <code>EnableComponentUpdates</code> and <code>EnableComponentPrePhysicsUpdates</code> for the global lists (§3.11.3).</p>
+          <dl>
+            <dt>componentRecord</dt><dd>The record to insert, moved in.</dd>
+            <dt>returns</dt><dd>A reference to the stored record. It is valid only until the next insertion, which may reallocate the vector (appendix <a href="03b-dispatch-cases.html#growing-vectors">3.B</a>).</dd>
+          </dl>
+        </div>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntityComponentsVector&lt;TRecord&gt;::Remove(IEntityComponent* pComponent)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>Thread:</b> main, as above; it takes <code>m_lock</code> and holds it while the component shuts down<br><b>Called by:</b> <code>CEntity::RemoveComponent</code> (<code>Entity.cpp:1846-1849</code>); <code>EnableComponentUpdates(…, false)</code> for the global lists.</p>
+          <dl>
+            <dt>pComponent</dt><dd>The component to remove, found by a linear search on the pointer. Not found: nothing happens.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <div class="fn-card">
+          <p class="fn-sig">const TRecord&amp; CEntityComponentsVector&lt;TRecord&gt;::SortedEmplace(TRecord&amp;&amp; componentRecord)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>スレッド:</b> メイン。vector は「メインスレッドでしか変更できない」(<code>EntityComponentsVector.h:107-108</code>)。<code>m_lock</code> が、他のスレッドの読み手を保護する<br><b>呼び出し元:</b> <code>AddComponentInternal</code>(リスト 3.8)。グローバルなリストのための <code>EnableComponentUpdates</code> と <code>EnableComponentPrePhysicsUpdates</code>(§3.11.3)。</p>
+          <dl>
+            <dt>componentRecord</dt><dd>挿入するレコード。ムーブされて入る。</dd>
+            <dt>returns</dt><dd>格納されたレコードへの参照。次の挿入までしか有効でない。それは vector を再確保しうる(付録 <a href="03b-dispatch-cases.html#growing-vectors">3.B</a>)。</dd>
+          </dl>
+        </div>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntityComponentsVector&lt;TRecord&gt;::Remove(IEntityComponent* pComponent)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>スレッド:</b> 上と同じくメイン。<code>m_lock</code> を取り、コンポーネントがシャットダウンする間それを保持する<br><b>呼び出し元:</b> <code>CEntity::RemoveComponent</code>(<code>Entity.cpp:1846-1849</code>)。グローバルなリストのための <code>EnableComponentUpdates(…, false)</code>。</p>
+          <dl>
+            <dt>pComponent</dt><dd>削除するコンポーネント。ポインタに対する線形探索で見つかる。見つからなければ、何も起こらない。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">const TRecord&amp; CEntityComponentsVector&lt;TRecord&gt;::SortedEmplace(TRecord&amp;&amp; componentRecord)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>Luồng:</b> luồng chính; vector “chỉ được thay đổi trên luồng chính” (<code>EntityComponentsVector.h:107-108</code>), còn <code>m_lock</code> bảo vệ các bên đọc trên luồng khác<br><b>Được gọi bởi:</b> <code>AddComponentInternal</code> (Listing 3.8); <code>EnableComponentUpdates</code> và <code>EnableComponentPrePhysicsUpdates</code> cho các danh sách toàn cục (§3.11.3).</p>
+          <dl>
+            <dt>componentRecord</dt><dd>Bản ghi cần chèn, được move vào.</dd>
+            <dt>trả về</dt><dd>Tham chiếu tới bản ghi đã cất. Nó chỉ hợp lệ tới lần chèn kế tiếp, lần chèn có thể cấp phát lại vector (phụ lục <a href="03b-dispatch-cases.html#growing-vectors">3.B</a>).</dd>
+          </dl>
+        </div>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntityComponentsVector&lt;TRecord&gt;::Remove(IEntityComponent* pComponent)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>Luồng:</b> luồng chính, như trên; hàm lấy <code>m_lock</code> và giữ nó trong lúc component tắt<br><b>Được gọi bởi:</b> <code>CEntity::RemoveComponent</code> (<code>Entity.cpp:1846-1849</code>); <code>EnableComponentUpdates(…, false)</code> cho các danh sách toàn cục.</p>
+          <dl>
+            <dt>pComponent</dt><dd>Component cần gỡ, tìm bằng cách dò tuyến tính theo con trỏ. Không thấy: không có gì xảy ra.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (EntityComponentsVector.h:105-113)
+// "This vector can only be changed on the main thread!
+//  Access from any other thread requires use of the lock"
+std::vector&lt;TRecord&gt; m_vector;
+uint16 m_activeScopes    : 14;  // walks in progress
+uint16 m_cleanupRequired : 1;   // empty records left behind
+uint16 m_sortingValid    : 1;   // order by priority still holds
+mutable CryCriticalSection m_lock; // recursive (CryThread.h:32)</code></pre>
+<pre><code>const TRecord&amp; SortedEmplace(TRecord&amp;&amp; componentRecord)
+{
+    // ...
+    CryAutoCriticalSection lock(m_lock);
+    if (m_activeScopes == 0)
+    {
+        const_iterator upperBoundIt = std::upper_bound(
+            m_vector.begin(), m_vector.end(), componentRecord,
+            [](const TRecord&amp; lhs, const TRecord&amp; rhs) -&gt; bool
+            {
+                return lhs.GetEventPriority() &lt; rhs.GetEventPriority();
+            });
+
+        return *m_vector.emplace(upperBoundIt,
+                                 std::move(componentRecord));
+    }
+    else
+    {
+        m_vector.emplace_back(std::move(componentRecord));
+
+        m_sortingValid = false;
+        return m_vector.back();
+    }
+}
+
+void Remove(IEntityComponent* pComponent)
+{
+    CryAutoCriticalSection lock(m_lock);
+
+    iterator endIter = m_vector.end();
+    iterator it = std::find_if(m_vector.begin(), endIter,
+        [pComponent](const TRecord&amp; record) -&gt; bool
+        {
+            return record.GetComponent() == pComponent;
+        });
+
+    if (it != endIter)
+    {
+        TRecord tempComponentRecord = std::move(*it);
+
+        // If no iteration in progress
+        if (m_activeScopes == 0)
+        {
+            m_vector.erase(it);
+            // ...
+        }
+        else  // Iteration(s) in progress, cannot re-order vector
+        {
+            m_cleanupRequired = true;
+            // ...
+        }
+    }   // tempComponentRecord is destroyed here
+}</code></pre>
+        </div><div data-lang="ja">
+<pre class="decl"><code>// Declarations used below (EntityComponentsVector.h:105-113)
+// "This vector can only be changed on the main thread!
+//  Access from any other thread requires use of the lock"
+std::vector&lt;TRecord&gt; m_vector;
+uint16 m_activeScopes    : 14;  // walks in progress
+uint16 m_cleanupRequired : 1;   // empty records left behind
+uint16 m_sortingValid    : 1;   // order by priority still holds
+mutable CryCriticalSection m_lock; // recursive (CryThread.h:32)</code></pre>
+<pre><code>const TRecord&amp; SortedEmplace(TRecord&amp;&amp; componentRecord)
+{
+    // ...
+    CryAutoCriticalSection lock(m_lock);
+    if (m_activeScopes == 0)
+    {
+        const_iterator upperBoundIt = std::upper_bound(
+            m_vector.begin(), m_vector.end(), componentRecord,
+            [](const TRecord&amp; lhs, const TRecord&amp; rhs) -&gt; bool
+            {
+                return lhs.GetEventPriority() &lt; rhs.GetEventPriority();
+            });
+
+        return *m_vector.emplace(upperBoundIt,
+                                 std::move(componentRecord));
+    }
+    else
+    {
+        m_vector.emplace_back(std::move(componentRecord));
+
+        m_sortingValid = false;
+        return m_vector.back();
+    }
+}
+
+void Remove(IEntityComponent* pComponent)
+{
+    CryAutoCriticalSection lock(m_lock);
+
+    iterator endIter = m_vector.end();
+    iterator it = std::find_if(m_vector.begin(), endIter,
+        [pComponent](const TRecord&amp; record) -&gt; bool
+        {
+            return record.GetComponent() == pComponent;
+        });
+
+    if (it != endIter)
+    {
+        TRecord tempComponentRecord = std::move(*it);
+
+        // If no iteration in progress
+        if (m_activeScopes == 0)
+        {
+            m_vector.erase(it);
+            // ...
+        }
+        else  // Iteration(s) in progress, cannot re-order vector
+        {
+            m_cleanupRequired = true;
+            // ...
+        }
+    }   // tempComponentRecord is destroyed here
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (EntityComponentsVector.h:105-113)
+// "Vector này chỉ được thay đổi trên luồng chính!
+//  Truy cập từ luồng khác bắt buộc phải dùng khóa"
+std::vector&lt;TRecord&gt; m_vector;
+uint16 m_activeScopes    : 14;  // số lượt duyệt đang chạy
+uint16 m_cleanupRequired : 1;   // còn bản ghi rỗng bỏ lại
+uint16 m_sortingValid    : 1;   // thứ tự theo ưu tiên còn đúng
+mutable CryCriticalSection m_lock; // đệ quy (CryThread.h:32)</code></pre>
+<pre><code>const TRecord&amp; SortedEmplace(TRecord&amp;&amp; componentRecord)
+{
+    // ...
+    CryAutoCriticalSection lock(m_lock);
+    if (m_activeScopes == 0)
+    {
+        const_iterator upperBoundIt = std::upper_bound(
+            m_vector.begin(), m_vector.end(), componentRecord,
+            [](const TRecord&amp; lhs, const TRecord&amp; rhs) -&gt; bool
+            {
+                return lhs.GetEventPriority() &lt; rhs.GetEventPriority();
+            });
+
+        return *m_vector.emplace(upperBoundIt,
+                                 std::move(componentRecord));
+    }
+    else
+    {
+        m_vector.emplace_back(std::move(componentRecord));
+
+        m_sortingValid = false;
+        return m_vector.back();
+    }
+}
+
+void Remove(IEntityComponent* pComponent)
+{
+    CryAutoCriticalSection lock(m_lock);
+
+    iterator endIter = m_vector.end();
+    iterator it = std::find_if(m_vector.begin(), endIter,
+        [pComponent](const TRecord&amp; record) -&gt; bool
+        {
+            return record.GetComponent() == pComponent;
+        });
+
+    if (it != endIter)
+    {
+        TRecord tempComponentRecord = std::move(*it);
+
+        // Nếu không có lượt duyệt nào đang chạy
+        if (m_activeScopes == 0)
+        {
+            m_vector.erase(it);
+            // ...
+        }
+        else  // Đang có lượt duyệt, không được sắp lại vector
+        {
+            m_cleanupRequired = true;
+            // ...
+        }
+    }   // tempComponentRecord bị hủy tại đây
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.10: Insert in order or append; erase or leave a hole. The last comment is mine (EntityComponentsVector.h:126-147, :177-206)</span><span data-lang="ja">リスト 3.10: 順序を保って挿入するか、末尾に追加する。消去するか、穴を残す。最後のコメントは私のものである(EntityComponentsVector.h:126-147、:177-206)</span><span data-lang="vi">Listing 3.10: Chèn đúng thứ tự hoặc nối vào cuối; xóa hẳn hoặc để lại một lỗ. Chú thích cuối là của tôi (EntityComponentsVector.h:126-147, :177-206)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Read the last line of <code>Remove</code> twice. The record is moved into a local variable, and the move constructor clears the source’s pointer (<code>EntityComponentsVector.h:29-38</code>), so the slot left in the vector is empty. At the closing brace the local record is destroyed. Its destructor calls <code>Shutdown</code>, which calls <code>CEntity::ShutDownComponent</code> (<code>EntityComponentsVector.cpp:7-18</code>): unsubscribe from every event in the mask, <code>OnShutDown</code>, free the render slot (<code>Entity.cpp:3275-3295</code>). Then the <code>shared_ptr</code> member goes, and if the entity was the only owner, the component is destroyed. Only the hole waits for the walk to end; the component itself dies immediately, even in the middle of a walk, and all of this runs with <code>m_lock</code> held.</p>
+      </div><div data-lang="ja">
+        <p><code>Remove</code> の最後の行を 2 度読んでほしい。レコードはローカル変数へムーブされ、ムーブコンストラクタは元のポインタをクリアする(<code>EntityComponentsVector.h:29-38</code>)ので、vector に残るスロットは空である。閉じ波括弧で、ローカルのレコードが破棄される。そのデストラクタは <code>Shutdown</code> を呼び、これが <code>CEntity::ShutDownComponent</code> を呼ぶ(<code>EntityComponentsVector.cpp:7-18</code>)。マスクにあるすべてのイベントの購読解除、<code>OnShutDown</code>、描画スロットの解放(<code>Entity.cpp:3275-3295</code>)である。続いて <code>shared_ptr</code> メンバが去り、エンティティが唯一の所有者であれば、コンポーネントは破棄される。走査の終わりを待つのは穴だけである。コンポーネント自体は、走査の最中であっても即座に死に、これらすべては <code>m_lock</code> を保持したまま実行される。</p>
+</div>
+      <div data-lang="vi">
+        <p>Hãy đọc dòng cuối của <code>Remove</code> hai lần. Bản ghi được move vào một biến cục bộ, và constructor move xóa con trỏ của bản nguồn (<code>EntityComponentsVector.h:29-38</code>), nên ô còn lại trong vector là rỗng. Tại dấu ngoặc đóng, bản ghi cục bộ bị hủy. Destructor của nó gọi <code>Shutdown</code>, hàm này gọi <code>CEntity::ShutDownComponent</code> (<code>EntityComponentsVector.cpp:7-18</code>): hủy đăng ký mọi sự kiện trong mặt nạ, <code>OnShutDown</code>, trả slot render (<code>Entity.cpp:3275-3295</code>). Rồi tới thành viên <code>shared_ptr</code>, và nếu entity là chủ sở hữu duy nhất, component bị hủy. Chỉ cái lỗ phải chờ lượt duyệt kết thúc; bản thân component chết ngay lập tức, kể cả giữa một lượt duyệt, và tất cả những việc này chạy khi đang giữ <code>m_lock</code>.</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;typename LambdaFunction&gt; void CEntityComponentsVector&lt;TRecord&gt;::ForEach(const LambdaFunction&amp; func)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>Thread:</b> any; the header says it “is safe to use from other threads” (<code>:270</code>), but the cleanup at the end asserts the main thread when there is something to clean (<code>:308</code>)<br><b>Called by:</b> many: the level loader’s initialize loop (Listing 3.9), <code>PrePhysicsUpdate</code> and <code>UpdateEntityComponents</code> on the global lists, mask updates, saving.</p>
+          <dl>
+            <dt>func</dt><dd>Called with each non-empty record; returns <code>Continue</code> or <code>Break</code>. It may add and remove components, including on the same vector; that is what the scopes are for.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;typename LambdaFunction&gt; void CEntityComponentsVector&lt;TRecord&gt;::ForEach(const LambdaFunction&amp; func)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>スレッド:</b> 任意。ヘッダは「他のスレッドから使っても安全」と言う(<code>:270</code>)が、終わりの掃除は、掃除すべきものがあればメインスレッドを assert する(<code>:308</code>)<br><b>呼び出し元:</b> 多数。レベルローダの初期化ループ(リスト 3.9)、グローバルなリストへの <code>PrePhysicsUpdate</code> と <code>UpdateEntityComponents</code>、マスクの更新、セーブ。</p>
+          <dl>
+            <dt>func</dt><dd>空でない各レコードを渡されて呼ばれ、<code>Continue</code> か <code>Break</code> を返す。同じ vector に対するものも含め、コンポーネントを追加し削除してよい。スコープはそのためにある。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;typename LambdaFunction&gt; void CEntityComponentsVector&lt;TRecord&gt;::ForEach(const LambdaFunction&amp; func)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>Luồng:</b> bất kỳ; phần đầu hàm nói nó “an toàn khi dùng từ luồng khác” (<code>:270</code>), nhưng phần dọn dẹp ở cuối assert là luồng chính khi có thứ cần dọn (<code>:308</code>)<br><b>Được gọi bởi:</b> rất nhiều nơi: vòng khởi tạo của bộ nạp level (Listing 3.9), <code>PrePhysicsUpdate</code> và <code>UpdateEntityComponents</code> trên các danh sách toàn cục, cập nhật mặt nạ, lưu.</p>
+          <dl>
+            <dt>func</dt><dd>Được gọi với từng bản ghi không rỗng; trả về <code>Continue</code> hoặc <code>Break</code>. Nó được phép thêm và gỡ component, kể cả trên chính vector này; phạm vi duyệt sinh ra là để cho việc đó.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>template&lt;typename LambdaFunction&gt;
+void ForEach(const LambdaFunction&amp; func)
+{
+    // ...
+    CryAutoCriticalSection lock(m_lock);
+    ++m_activeScopes;
+
+    // Iterate only until current count, ignore new elements added
+    // during the loop
+    for (size_t index = 0; index &lt; m_vector.size(); ++index)
+    {
+        TRecord&amp; rec = m_vector[index];
+        if (rec.GetComponent())
+        {
+            // Unlock while the predicate is executing, many executions
+            // can be quite slow, leaving other threads potentially
+            // stalled
+            m_lock.Unlock();
+            if (func(rec) == EComponentIterationResult::Break)
+            {
+                m_lock.Lock();
+                break;
+            }
+            else
+            {
+                m_lock.Lock();
+            }
+        }
+    }
+    // ...
+    --m_activeScopes;
+
+    if (m_activeScopes == 0)
+    {
+        // ...
+        if (m_cleanupRequired)
+        {
+            auto newEndIter = std::remove_if(m_vector.begin(),
+                m_vector.end(), [](const TRecord&amp; rec)
+                { return rec.GetComponent() == nullptr; });
+            m_vector.erase(newEndIter, m_vector.end());
+            m_cleanupRequired = false;
+        }
+
+        if (!m_sortingValid)
+        {
+            std::stable_sort(m_vector.begin(), m_vector.end(),
+                [](const TRecord&amp; p1, const TRecord&amp; p2) -&gt; bool
+                { return p1.GetEventPriority()
+                       &lt; p2.GetEventPriority(); });
+            m_sortingValid = true;
+        }
+    }
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>template&lt;typename LambdaFunction&gt;
+void ForEach(const LambdaFunction&amp; func)
+{
+    // ...
+    CryAutoCriticalSection lock(m_lock);
+    ++m_activeScopes;
+
+    // Iterate only until current count, ignore new elements added
+    // during the loop
+    for (size_t index = 0; index &lt; m_vector.size(); ++index)
+    {
+        TRecord&amp; rec = m_vector[index];
+        if (rec.GetComponent())
+        {
+            // Unlock while the predicate is executing, many executions
+            // can be quite slow, leaving other threads potentially
+            // stalled
+            m_lock.Unlock();
+            if (func(rec) == EComponentIterationResult::Break)
+            {
+                m_lock.Lock();
+                break;
+            }
+            else
+            {
+                m_lock.Lock();
+            }
+        }
+    }
+    // ...
+    --m_activeScopes;
+
+    if (m_activeScopes == 0)
+    {
+        // ...
+        if (m_cleanupRequired)
+        {
+            auto newEndIter = std::remove_if(m_vector.begin(),
+                m_vector.end(), [](const TRecord&amp; rec)
+                { return rec.GetComponent() == nullptr; });
+            m_vector.erase(newEndIter, m_vector.end());
+            m_cleanupRequired = false;
+        }
+
+        if (!m_sortingValid)
+        {
+            std::stable_sort(m_vector.begin(), m_vector.end(),
+                [](const TRecord&amp; p1, const TRecord&amp; p2) -&gt; bool
+                { return p1.GetEventPriority()
+                       &lt; p2.GetEventPriority(); });
+            m_sortingValid = true;
+        }
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>template&lt;typename LambdaFunction&gt;
+void ForEach(const LambdaFunction&amp; func)
+{
+    // ...
+    CryAutoCriticalSection lock(m_lock);
+    ++m_activeScopes;
+
+    // Chỉ duyệt tới số lượng hiện tại, bỏ qua phần tử mới thêm
+    // trong lúc lặp
+    for (size_t index = 0; index &lt; m_vector.size(); ++index)
+    {
+        TRecord&amp; rec = m_vector[index];
+        if (rec.GetComponent())
+        {
+            // Mở khóa trong lúc predicate chạy, nhiều lần chạy có thể
+            // khá chậm, khiến các luồng khác có thể bị treo chờ
+            m_lock.Unlock();
+            if (func(rec) == EComponentIterationResult::Break)
+            {
+                m_lock.Lock();
+                break;
+            }
+            else
+            {
+                m_lock.Lock();
+            }
+        }
+    }
+    // ...
+    --m_activeScopes;
+
+    if (m_activeScopes == 0)
+    {
+        // ...
+        if (m_cleanupRequired)
+        {
+            auto newEndIter = std::remove_if(m_vector.begin(),
+                m_vector.end(), [](const TRecord&amp; rec)
+                { return rec.GetComponent() == nullptr; });
+            m_vector.erase(newEndIter, m_vector.end());
+            m_cleanupRequired = false;
+        }
+
+        if (!m_sortingValid)
+        {
+            std::stable_sort(m_vector.begin(), m_vector.end(),
+                [](const TRecord&amp; p1, const TRecord&amp; p2) -&gt; bool
+                { return p1.GetEventPriority()
+                       &lt; p2.GetEventPriority(); });
+            m_sortingValid = true;
+        }
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.11: A walk that tolerates changes: index-based, skips holes, unlocks around the callback, cleans up when the outermost walk ends (EntityComponentsVector.h:271-333)</span><span data-lang="ja">リスト 3.11: 変更を許容する走査。インデックスで歩き、穴を飛ばし、コールバックの前後でアンロックし、最も外側の走査が終わるときに掃除する(EntityComponentsVector.h:271-333)</span><span data-lang="vi">Listing 3.11: Một lượt duyệt chịu được thay đổi: theo chỉ số, bỏ qua lỗ, mở khóa quanh callback, dọn dẹp khi lượt duyệt ngoài cùng kết thúc (EntityComponentsVector.h:271-333)</span></figcaption>
+      </figure>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 250" role="img" aria-label="The vector before, during and after a walk with changes">
+          <rect class="c-wrk" x="170" y="20" width="90" height="40" rx="4"/>
+          <rect class="c-wrk" x="264" y="20" width="90" height="40" rx="4"/>
+          <rect class="c-wrk" x="358" y="20" width="90" height="40" rx="4"/>
+          <rect class="c-wrk" x="170" y="100" width="90" height="40" rx="4"/>
+          <rect class="c-warn" x="264" y="100" width="90" height="40" rx="4"/>
+          <rect class="c-wrk" x="358" y="100" width="90" height="40" rx="4"/>
+          <rect class="c-wrk" x="452" y="100" width="90" height="40" rx="4"/>
+          <rect class="c-wrk" x="170" y="180" width="90" height="40" rx="4"/>
+          <rect class="c-wrk" x="264" y="180" width="90" height="40" rx="4"/>
+          <rect class="c-wrk" x="358" y="180" width="90" height="40" rx="4"/>
+          <text class="t-mono t-s" x="215" y="45" text-anchor="middle">A 14</text>
+          <text class="t-mono t-s" x="309" y="45" text-anchor="middle">B 14</text>
+          <text class="t-mono t-s" x="403" y="45" text-anchor="middle">C 20</text>
+          <text class="t-mono t-s" x="215" y="125" text-anchor="middle">A 14</text>
+          <text class="t-mono t-s" x="309" y="125" text-anchor="middle">null</text>
+          <text class="t-mono t-s" x="403" y="125" text-anchor="middle">C 20</text>
+          <text class="t-mono t-s" x="497" y="125" text-anchor="middle">D 14</text>
+          <text class="t-mono t-s" x="215" y="205" text-anchor="middle">A 14</text>
+          <text class="t-mono t-s" x="309" y="205" text-anchor="middle">D 14</text>
+          <text class="t-mono t-s" x="403" y="205" text-anchor="middle">C 20</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="20" y="45">before</text>
+            <text class="t-b t-s" x="20" y="118">during A’s</text>
+            <text class="t-b t-s" x="20" y="134">callback</text>
+            <text class="t-b t-s" x="20" y="205">after</text>
+            <text class="t-s" x="552" y="118">appended,</text>
+            <text class="t-s" x="552" y="134">still visited</text>
+            <text class="t-s" x="309" y="160" text-anchor="middle">B already destroyed</text>
+            <text class="t-s" x="470" y="205">holes dropped, stable sort</text>
+            <text class="t-muted t-s" x="170" y="85">scopes = 1, cleanup = 1, sorted = 0</text>
+          </g><g data-lang="ja">
+            <text class="t-b t-s" x="20" y="45">前</text>
+            <text class="t-b t-s" x="20" y="118">A のコール</text>
+            <text class="t-b t-s" x="20" y="134">バック中</text>
+            <text class="t-b t-s" x="20" y="205">後</text>
+            <text class="t-s" x="552" y="118">末尾に追加、</text>
+            <text class="t-s" x="552" y="134">それでも訪問される</text>
+            <text class="t-s" x="309" y="160" text-anchor="middle">B はすでに破棄</text>
+            <text class="t-s" x="470" y="205">穴を落とす、安定ソート</text>
+            <text class="t-muted t-s" x="170" y="85">scopes = 1, cleanup = 1, sorted = 0</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="45">trước</text>
+            <text class="t-b t-s" x="20" y="118">trong callback</text>
+            <text class="t-b t-s" x="20" y="134">của A</text>
+            <text class="t-b t-s" x="20" y="205">sau</text>
+            <text class="t-s" x="552" y="118">nối vào cuối,</text>
+            <text class="t-s" x="552" y="134">vẫn được duyệt</text>
+            <text class="t-s" x="309" y="160" text-anchor="middle">B đã bị hủy</text>
+            <text class="t-s" x="470" y="205">bỏ lỗ, stable sort</text>
+            <text class="t-muted t-s" x="170" y="85">scopes = 1, cleanup = 1, sorted = 0</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.8: A’s callback removes B and adds D during a walk. The red hole stays until the walk ends; D, appended, is visited by the same walk.</span><span data-lang="ja">図 3.8: A のコールバックが、走査中に B を削除して D を追加する。赤い穴は走査が終わるまで残る。末尾に追加された D は、同じ走査で訪問される。</span><span data-lang="vi">Hình 3.8: Callback của A gỡ B và thêm D trong lúc duyệt. Lỗ màu đỏ ở lại tới khi lượt duyệt kết thúc; D, được nối vào cuối, được chính lượt duyệt đó ghé qua.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: one walk, one removal, one addition</p>
+          <p>The vector holds <code>[A 14, B 14, C 20]</code> (priority after the name). Someone calls <code>ForEach</code>; <code>m_activeScopes</code> becomes 1.</p>
+          <ol>
+            <li><code>index 0</code>, size 3: A’s callback runs. It removes B: <code>Remove</code> finds B at index 1, moves the record out, sees a scope is active, sets <code>m_cleanupRequired</code>, and at its closing brace destroys B. Then it creates D (priority 14): <code>SortedEmplace</code> sees the scope and appends, size 4, <code>m_sortingValid = false</code>.</li>
+            <li><code>index 1</code>, size 4: the record is empty, skipped.</li>
+            <li><code>index 2</code>: C.</li>
+            <li><code>index 3</code>: D. The loop re-reads <code>m_vector.size()</code> on every pass, so the record appended in step 1 is visited, although the comment above the loop says the opposite. That gap shows up in §3.13.4.</li>
+            <li>End: scopes 0. <code>remove_if</code> drops the hole, giving <code>[A, C, D]</code>; <code>stable_sort</code> by priority gives <code>[A 14, D 14, C 20]</code>.</li>
+          </ol>
+          <p>Edge cases. A nested walk (C’s callback calls <code>ForEach</code> on the same vector, for instance through a mask update) makes scopes 2; the inner walk ends at 1 and leaves the cleanup to the outer one. Because <code>m_lock</code> is recursive and released around each callback, the same thread can re-enter without deadlock. If A removes <em>itself</em>, its own object is destroyed inside <code>Remove</code> while A’s callback is still on the stack; any member A touches after that is freed memory. Fourteen bits of scope count allow 16,383 nested walks.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 1 回の走査、1 回の削除、1 回の追加</p>
+          <p>vector は <code>[A 14, B 14, C 20]</code>(名前の後ろは優先度)を保持する。誰かが <code>ForEach</code> を呼ぶ。<code>m_activeScopes</code> は 1 になる。</p>
+          <ol>
+            <li><code>index 0</code>、サイズ 3: A のコールバックが走る。それが B を削除する。<code>Remove</code> は B をインデックス 1 に見つけ、レコードを取り出し、スコープが有効なのを見て <code>m_cleanupRequired</code> を設定し、閉じ波括弧で B を破棄する。次に D(優先度 14)を作る。<code>SortedEmplace</code> はスコープを見て末尾に追加し、サイズは 4、<code>m_sortingValid = false</code>。</li>
+            <li><code>index 1</code>、サイズ 4: レコードは空で、飛ばされる。</li>
+            <li><code>index 2</code>: C。</li>
+            <li><code>index 3</code>: D。ループは毎回 <code>m_vector.size()</code> を読み直すので、ステップ 1 で追加されたレコードは訪問される。ループの上のコメントは、その逆を言っているが。この食い違いは §3.13.4 で現れる。</li>
+            <li>終わり: スコープは 0。<code>remove_if</code> が穴を落として <code>[A, C, D]</code> となり、優先度による <code>stable_sort</code> が <code>[A 14, D 14, C 20]</code> を与える。</li>
+          </ol>
+          <p>端の場合。ネストした走査(C のコールバックが、たとえばマスクの更新を通して、同じ vector に <code>ForEach</code> を呼ぶ)は、スコープを 2 にする。内側の走査は 1 で終わり、掃除は外側に任せる。<code>m_lock</code> は再帰的で、各コールバックの前後で解放されるので、同じスレッドがデッドロックなしに再入できる。A が<em>自分自身</em>を削除すると、A のコールバックがまだスタックにある間に、その自身のオブジェクトが <code>Remove</code> の中で破棄される。その後に A が触れるメンバは、すべて解放済みのメモリである。スコープカウントの 14 ビットは、16,383 重のネストした走査を許す。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một lượt duyệt, một lần gỡ, một lần thêm</p>
+          <p>Vector chứa <code>[A 14, B 14, C 20]</code> (độ ưu tiên ghi sau tên). Có người gọi <code>ForEach</code>; <code>m_activeScopes</code> thành 1.</p>
+          <ol>
+            <li><code>index 0</code>, size 3: callback của A chạy. Nó gỡ B: <code>Remove</code> tìm thấy B ở chỉ số 1, move bản ghi ra, thấy đang có phạm vi duyệt, đặt <code>m_cleanupRequired</code>, và tại dấu ngoặc đóng thì hủy B. Rồi nó tạo D (độ ưu tiên 14): <code>SortedEmplace</code> thấy phạm vi duyệt và nối vào cuối, size 4, <code>m_sortingValid = false</code>.</li>
+            <li><code>index 1</code>, size 4: bản ghi rỗng, bỏ qua.</li>
+            <li><code>index 2</code>: C.</li>
+            <li><code>index 3</code>: D. Vòng lặp đọc lại <code>m_vector.size()</code> ở mỗi lượt, nên bản ghi được nối vào ở bước 1 vẫn được duyệt, dù chú thích phía trên vòng lặp nói điều ngược lại. Khoảng hở đó xuất hiện ở §3.13.4.</li>
+            <li>Kết thúc: scopes 0. <code>remove_if</code> bỏ cái lỗ, được <code>[A, C, D]</code>; <code>stable_sort</code> theo độ ưu tiên cho <code>[A 14, D 14, C 20]</code>.</li>
+          </ol>
+          <p>Trường hợp biên. Một lượt duyệt lồng nhau (callback của C gọi <code>ForEach</code> trên chính vector này, chẳng hạn qua một lần cập nhật mặt nạ) làm scopes thành 2; lượt duyệt trong kết thúc ở 1 và để việc dọn cho lượt ngoài. Vì <code>m_lock</code> là khóa đệ quy và được nhả quanh mỗi callback, cùng một luồng có thể vào lại mà không deadlock. Nếu A gỡ <em>chính nó</em>, đối tượng của A bị hủy ngay trong <code>Remove</code> khi callback của A vẫn còn trên stack; bất kỳ thành viên nào A đụng tới sau đó là bộ nhớ đã giải phóng. Mười bốn bit đếm phạm vi cho phép 16.383 lượt duyệt lồng nhau.</p>
+        </div>
+      </div>
+
+      <h3 id="clear-order"><span class="sec-num">3.10.3</span><span data-lang="en" class="lang-active">Tearing all components down</span><span data-lang="ja">すべてのコンポーネントを解体する</span><span data-lang="vi">Gỡ bỏ toàn bộ component</span></h3>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">void CEntityComponentsVector&lt;TRecord&gt;::Clear()</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>Thread:</b> main, during entity shutdown; it asserts that no walk is active<br><b>Called by:</b> <code>CEntity::ShutDown</code> (<code>Entity.cpp:398-455</code>) when the entity is deleted, and <code>CEntity::RemoveAllComponents</code> (<code>:1851-1857</code>).</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="fn-card">
+          <p class="fn-sig">void CEntityComponentsVector&lt;TRecord&gt;::Clear()</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>スレッド:</b> エンティティのシャットダウン中のメイン。走査が有効でないことを assert する<br><b>呼び出し元:</b> エンティティが削除されるときの <code>CEntity::ShutDown</code>(<code>Entity.cpp:398-455</code>)と、<code>CEntity::RemoveAllComponents</code>(<code>:1851-1857</code>)。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">void CEntityComponentsVector&lt;TRecord&gt;::Clear()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/EntityComponentsVector.h</code><br><b>Luồng:</b> luồng chính, trong lúc tắt entity; hàm assert rằng không có lượt duyệt nào đang chạy<br><b>Được gọi bởi:</b> <code>CEntity::ShutDown</code> (<code>Entity.cpp:398-455</code>) khi entity bị xóa, và <code>CEntity::RemoveAllComponents</code> (<code>:1851-1857</code>).</p>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void Clear()
+{
+    CryAutoCriticalSection lock(m_lock);
+    // ...
+    // Delete the game object before all other components, resulting
+    // in it and its extensions being removed from the vector
+    auto legacyGameObjectComponentIt = std::find_if(m_vector.begin(),
+        m_vector.end(), [](const TRecord&amp; record) -&gt; bool
+        { return record.GetProxyType() == ENTITY_PROXY_USER; });
+
+    if (legacyGameObjectComponentIt != m_vector.end())
+    {
+        legacyGameObjectComponentIt-&gt;Invalidate();
+    }
+
+    // Remove all entity components in a temporary vector, in case any
+    // components try to modify components in their destructor.
+    TRecordStorage tempComponents = std::move(m_vector);
+    m_sortingValid = true;
+
+    // Sort components by creation order, to ensure that we destroy in
+    // reverse order of creation
+    std::stable_sort(tempComponents.begin(), tempComponents.end(),
+        [](const TRecord&amp; p1, const TRecord&amp; p2) -&gt; bool
+        { return p1.GetCreationOrder() &lt; p2.GetCreationOrder(); });
+
+    // Now destroy in reverse order of creation
+    for (auto it = tempComponents.rbegin(), end = tempComponents.rend();
+         it != end; ++it)
+    {
+        it-&gt;Invalidate();
+    }
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>void Clear()
+{
+    CryAutoCriticalSection lock(m_lock);
+    // ...
+    // Delete the game object before all other components, resulting
+    // in it and its extensions being removed from the vector
+    auto legacyGameObjectComponentIt = std::find_if(m_vector.begin(),
+        m_vector.end(), [](const TRecord&amp; record) -&gt; bool
+        { return record.GetProxyType() == ENTITY_PROXY_USER; });
+
+    if (legacyGameObjectComponentIt != m_vector.end())
+    {
+        legacyGameObjectComponentIt-&gt;Invalidate();
+    }
+
+    // Remove all entity components in a temporary vector, in case any
+    // components try to modify components in their destructor.
+    TRecordStorage tempComponents = std::move(m_vector);
+    m_sortingValid = true;
+
+    // Sort components by creation order, to ensure that we destroy in
+    // reverse order of creation
+    std::stable_sort(tempComponents.begin(), tempComponents.end(),
+        [](const TRecord&amp; p1, const TRecord&amp; p2) -&gt; bool
+        { return p1.GetCreationOrder() &lt; p2.GetCreationOrder(); });
+
+    // Now destroy in reverse order of creation
+    for (auto it = tempComponents.rbegin(), end = tempComponents.rend();
+         it != end; ++it)
+    {
+        it-&gt;Invalidate();
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void Clear()
+{
+    CryAutoCriticalSection lock(m_lock);
+    // ...
+    // Xóa game object trước mọi component khác, khiến nó cùng các
+    // phần mở rộng của nó bị gỡ khỏi vector
+    auto legacyGameObjectComponentIt = std::find_if(m_vector.begin(),
+        m_vector.end(), [](const TRecord&amp; record) -&gt; bool
+        { return record.GetProxyType() == ENTITY_PROXY_USER; });
+
+    if (legacyGameObjectComponentIt != m_vector.end())
+    {
+        legacyGameObjectComponentIt-&gt;Invalidate();
+    }
+
+    // Chuyển mọi component sang một vector tạm, phòng khi có component
+    // cố sửa các component khác trong destructor của nó.
+    TRecordStorage tempComponents = std::move(m_vector);
+    m_sortingValid = true;
+
+    // Sắp component theo thứ tự tạo, để bảo đảm hủy theo
+    // thứ tự ngược với lúc tạo
+    std::stable_sort(tempComponents.begin(), tempComponents.end(),
+        [](const TRecord&amp; p1, const TRecord&amp; p2) -&gt; bool
+        { return p1.GetCreationOrder() &lt; p2.GetCreationOrder(); });
+
+    // Giờ hủy theo thứ tự ngược với lúc tạo
+    for (auto it = tempComponents.rbegin(), end = tempComponents.rend();
+         it != end; ++it)
+    {
+        it-&gt;Invalidate();
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.12: The game object goes first, then everything else in reverse order of creation (EntityComponentsVector.h:209-242)</span><span data-lang="ja">リスト 3.12: ゲームオブジェクトが最初で、次に他のすべてが作成の逆順で(EntityComponentsVector.h:209-242)</span><span data-lang="vi">Listing 3.12: Game object đi trước, rồi mọi thứ còn lại theo thứ tự ngược với lúc tạo (EntityComponentsVector.h:209-242)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Event order is by priority, but destruction order is by creation, like the members of a C++ class: the component that came last, and that may depend on the earlier ones, goes first. <code>Invalidate</code> is <code>Shutdown</code> followed by releasing the pointer (<code>EntityComponentsVector.h:51-55</code>). The vector is moved into a local first, so a destructor that looks for a sibling finds an empty <code>m_components</code> instead of a half-destroyed one. For the thruster entity of §3.8 the order is: no game object; then thruster (2), rigid body (1), script (0).</p>
+        <p>One edge: <code>creationOrder</code> is a 16-bit copy of <code>m_componentChangeState</code>, which grows on every addition and every removal (<code>Entity.cpp:1837</code>, <code>:3294</code>). An entity that sees more than 65,535 changes wraps the counter, and a later component can get a smaller number than an earlier one, so it is destroyed after it. The header itself calls the field “not necessarily sequential” (<code>EntityComponentsVector.h:21</code>).</p>
+      </div><div data-lang="ja">
+        <p>イベントの順序は優先度順だが、破棄の順序は、C++ クラスのメンバのように、作成順である。最後に来た、そしておそらく先のものに依存するコンポーネントが、最初に去る。<code>Invalidate</code> は <code>Shutdown</code> の後にポインタを解放するものである(<code>EntityComponentsVector.h:51-55</code>)。vector はまずローカルへムーブされるので、兄弟を探すデストラクタは、半分壊れた <code>m_components</code> ではなく、空のそれを見つける。§3.8 のスラスターのエンティティでは、順序は次のとおり。ゲームオブジェクトなし。続いてスラスター(2)、剛体(1)、スクリプト(0)。</p>
+        <p>端が 1 つある。<code>creationOrder</code> は <code>m_componentChangeState</code> の 16 ビットのコピーで、これはすべての追加とすべての削除で増える(<code>Entity.cpp:1837</code>、<code>:3294</code>)。65,535 回を超える変更を見たエンティティではカウンタが折り返し、後のコンポーネントが、先のものより小さい番号を得て、したがってその後で破棄されうる。ヘッダ自身が、そのフィールドを「必ずしも連続ではない」と呼んでいる(<code>EntityComponentsVector.h:21</code>)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Thứ tự sự kiện theo độ ưu tiên, nhưng thứ tự hủy theo lúc tạo, giống các thành viên của một lớp C++: component đến sau cùng, và có thể phụ thuộc vào những cái trước, đi trước tiên. <code>Invalidate</code> là <code>Shutdown</code> rồi nhả con trỏ (<code>EntityComponentsVector.h:51-55</code>). Vector được move sang một biến cục bộ trước, nên destructor nào đi tìm component anh em sẽ thấy một <code>m_components</code> rỗng thay vì một vector đã bị hủy một nửa. Với entity có thruster ở §3.8, thứ tự là: không có game object; rồi thruster (2), rigid body (1), script (0).</p>
+        <p>Một trường hợp biên: <code>creationOrder</code> là bản sao 16 bit của <code>m_componentChangeState</code>, giá trị tăng sau mỗi lần thêm và mỗi lần gỡ (<code>Entity.cpp:1837</code>, <code>:3294</code>). Entity nào trải qua hơn 65.535 lần thay đổi sẽ làm bộ đếm quay vòng, và một component đến sau có thể nhận số nhỏ hơn một component đến trước, nên bị hủy sau nó. Chính phần đầu tệp gọi trường này là “không nhất thiết liên tiếp” (<code>EntityComponentsVector.h:21</code>).</p>
+      </div>
+
+      <h3 id="lookups"><span class="sec-num">3.10.4</span><span data-lang="en" class="lang-active">Finding a component</span><span data-lang="ja">コンポーネントを見つける</span><span data-lang="vi">Tìm một component</span></h3>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;typename ComponentType&gt; ComponentType* IEntity::GetComponent(bool bCheckHierarchy = true) const</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryCommon/CryEntitySystem/IEntity.h:885-897</code><br><b>Thread:</b> any; off the main thread the search takes <code>m_lock</code>, on the main thread it does not (<code>EntityComponentsVector.h:368</code>)<br><b>Called by:</b> game code and components, very often in <code>Initialize</code> to find siblings.</p>
+          <dl>
+            <dt>bCheckHierarchy</dt><dd><code>true</code> (the default): accept a component whose class is <code>ComponentType</code> or lists it as a base, through <code>QueryComponentByInterfaceID</code>. <code>false</code>: accept only an exact type match, through <code>GetComponentByTypeId</code>. The header calls the second “(much faster)”.</dd>
+            <dt>returns</dt><dd>The first match in priority order, or <code>nullptr</code>.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;typename ComponentType&gt; ComponentType* IEntity::GetComponent(bool bCheckHierarchy = true) const</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryCommon/CryEntitySystem/IEntity.h:885-897</code><br><b>スレッド:</b> 任意。メインスレッド以外では、探索は <code>m_lock</code> を取り、メインスレッドでは取らない(<code>EntityComponentsVector.h:368</code>)<br><b>呼び出し元:</b> ゲームコードとコンポーネント。兄弟を見つけるために <code>Initialize</code> の中で、非常によく。</p>
+          <dl>
+            <dt>bCheckHierarchy</dt><dd><code>true</code>(既定): クラスが <code>ComponentType</code> であるか、それを基底に挙げているコンポーネントを、<code>QueryComponentByInterfaceID</code> を通して受け入れる。<code>false</code>: 型が厳密に一致するものだけを、<code>GetComponentByTypeId</code> を通して受け入れる。ヘッダは後者を「(はるかに速い)」と呼ぶ。</dd>
+            <dt>returns</dt><dd>優先度順で最初に一致したもの、なければ <code>nullptr</code>。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">template&lt;typename ComponentType&gt; ComponentType* IEntity::GetComponent(bool bCheckHierarchy = true) const</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryCommon/CryEntitySystem/IEntity.h:885-897</code><br><b>Luồng:</b> bất kỳ; ngoài luồng chính, việc tìm lấy <code>m_lock</code>, trên luồng chính thì không (<code>EntityComponentsVector.h:368</code>)<br><b>Được gọi bởi:</b> mã game và các component, rất hay gặp trong <code>Initialize</code> để tìm component anh em.</p>
+          <dl>
+            <dt>bCheckHierarchy</dt><dd><code>true</code> (mặc định): nhận component có lớp là <code>ComponentType</code> hoặc liệt kê nó là lớp cơ sở, qua <code>QueryComponentByInterfaceID</code>. <code>false</code>: chỉ nhận đúng kiểu, qua <code>GetComponentByTypeId</code>. Phần đầu tệp gọi cách thứ hai là “(nhanh hơn nhiều)”.</dd>
+            <dt>trả về</dt><dd>Kết quả khớp đầu tiên theo thứ tự ưu tiên, hoặc <code>nullptr</code>.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// CryEntitySystem/Entity.cpp:1897-1903  (bCheckHierarchy = false)
+IEntityComponent* CEntity::GetComponentByTypeId(
+    const CryInterfaceID&amp; typeId) const
+{
+    return m_components.FindComponent(
+        [typeId](const SEntityComponentRecord&amp; record) -&gt; bool
+        {
+            return record.typeId == typeId;
+        }).get();
+}
+
+// CryEntitySystem/Entity.cpp:1945-1969  (bCheckHierarchy = true)
+IEntityComponent* CEntity::QueryComponentByInterfaceID(
+    const CryInterfaceID&amp; interfaceID) const
+{
+    // ...
+    return m_components.FindComponent(
+        [interfaceID](const SEntityComponentRecord&amp; record) -&gt; bool
+    {
+        const bool isModernSchematycEntity =
+            record.pComponent-&gt;GetClassDesc().GetGUID() == interfaceID
+            || record.pComponent-&gt;GetClassDesc()
+                   .FindBaseByTypeID(interfaceID) != nullptr;
+        if (isModernSchematycEntity)
+        {
+            return true;
+        }
+
+        if (ICryFactory* pFactory = record.pComponent-&gt;GetFactory())
+        {
+            return pFactory-&gt;GetClassID() == interfaceID
+                || pFactory-&gt;ClassSupports(interfaceID);
+        }
+
+        return false;
+    }).get();
+}
+
+// CryEntitySystem/EntityComponentsVector.h:366-382
+std::shared_ptr&lt;IEntityComponent&gt; FindComponent(
+    const std::function&lt;bool(const TRecord&amp; record)&gt; func) const
+{
+    CryOptionalAutoLock&lt;CryCriticalSection&gt; lock(m_lock,
+        gEnv-&gt;mMainThreadId != CryGetCurrentThreadId());
+
+    for (const TRecord&amp; record : m_vector)
+    {
+        if (record.GetComponent())
+        {
+            if (func(record))
+            {
+                return record.pComponent;
+            }
+        }
+    }
+
+    return nullptr;
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>// CryEntitySystem/Entity.cpp:1897-1903  (bCheckHierarchy = false)
+IEntityComponent* CEntity::GetComponentByTypeId(
+    const CryInterfaceID&amp; typeId) const
+{
+    return m_components.FindComponent(
+        [typeId](const SEntityComponentRecord&amp; record) -&gt; bool
+        {
+            return record.typeId == typeId;
+        }).get();
+}
+
+// CryEntitySystem/Entity.cpp:1945-1969  (bCheckHierarchy = true)
+IEntityComponent* CEntity::QueryComponentByInterfaceID(
+    const CryInterfaceID&amp; interfaceID) const
+{
+    // ...
+    return m_components.FindComponent(
+        [interfaceID](const SEntityComponentRecord&amp; record) -&gt; bool
+    {
+        const bool isModernSchematycEntity =
+            record.pComponent-&gt;GetClassDesc().GetGUID() == interfaceID
+            || record.pComponent-&gt;GetClassDesc()
+                   .FindBaseByTypeID(interfaceID) != nullptr;
+        if (isModernSchematycEntity)
+        {
+            return true;
+        }
+
+        if (ICryFactory* pFactory = record.pComponent-&gt;GetFactory())
+        {
+            return pFactory-&gt;GetClassID() == interfaceID
+                || pFactory-&gt;ClassSupports(interfaceID);
+        }
+
+        return false;
+    }).get();
+}
+
+// CryEntitySystem/EntityComponentsVector.h:366-382
+std::shared_ptr&lt;IEntityComponent&gt; FindComponent(
+    const std::function&lt;bool(const TRecord&amp; record)&gt; func) const
+{
+    CryOptionalAutoLock&lt;CryCriticalSection&gt; lock(m_lock,
+        gEnv-&gt;mMainThreadId != CryGetCurrentThreadId());
+
+    for (const TRecord&amp; record : m_vector)
+    {
+        if (record.GetComponent())
+        {
+            if (func(record))
+            {
+                return record.pComponent;
+            }
+        }
+    }
+
+    return nullptr;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// CryEntitySystem/Entity.cpp:1897-1903  (bCheckHierarchy = false)
+IEntityComponent* CEntity::GetComponentByTypeId(
+    const CryInterfaceID&amp; typeId) const
+{
+    return m_components.FindComponent(
+        [typeId](const SEntityComponentRecord&amp; record) -&gt; bool
+        {
+            return record.typeId == typeId;
+        }).get();
+}
+
+// CryEntitySystem/Entity.cpp:1945-1969  (bCheckHierarchy = true)
+IEntityComponent* CEntity::QueryComponentByInterfaceID(
+    const CryInterfaceID&amp; interfaceID) const
+{
+    // ...
+    return m_components.FindComponent(
+        [interfaceID](const SEntityComponentRecord&amp; record) -&gt; bool
+    {
+        const bool isModernSchematycEntity =
+            record.pComponent-&gt;GetClassDesc().GetGUID() == interfaceID
+            || record.pComponent-&gt;GetClassDesc()
+                   .FindBaseByTypeID(interfaceID) != nullptr;
+        if (isModernSchematycEntity)
+        {
+            return true;
+        }
+
+        if (ICryFactory* pFactory = record.pComponent-&gt;GetFactory())
+        {
+            return pFactory-&gt;GetClassID() == interfaceID
+                || pFactory-&gt;ClassSupports(interfaceID);
+        }
+
+        return false;
+    }).get();
+}
+
+// CryEntitySystem/EntityComponentsVector.h:366-382
+std::shared_ptr&lt;IEntityComponent&gt; FindComponent(
+    const std::function&lt;bool(const TRecord&amp; record)&gt; func) const
+{
+    CryOptionalAutoLock&lt;CryCriticalSection&gt; lock(m_lock,
+        gEnv-&gt;mMainThreadId != CryGetCurrentThreadId());
+
+    for (const TRecord&amp; record : m_vector)
+    {
+        if (record.GetComponent())
+        {
+            if (func(record))
+            {
+                return record.pComponent;
+            }
+        }
+    }
+
+    return nullptr;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.13: Both lookups are a linear scan; they differ in what each step compares (Entity.cpp:1897-1903, :1945-1969, EntityComponentsVector.h:366-382)</span><span data-lang="ja">リスト 3.13: どちらの検索も線形走査である。違いは、各ステップが何を比較するかである(Entity.cpp:1897-1903、:1945-1969、EntityComponentsVector.h:366-382)</span><span data-lang="vi">Listing 3.13: Cả hai cách tra đều là quét tuyến tính; khác nhau ở thứ mỗi bước so sánh (Entity.cpp:1897-1903, :1945-1969, EntityComponentsVector.h:366-382)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: what one GetComponent costs</p>
+          <p>An entity has six components and you ask for the fifth.</p>
+          <ul>
+            <li><strong><code>GetComponent&lt;T&gt;(false)</code></strong> reads <code>typeId</code> from five records: five 16-byte compares on data 56 bytes apart, 5 × 56 = 280 bytes, so five cache lines at most, without touching any component.</li>
+            <li><strong><code>GetComponent&lt;T&gt;()</code></strong>, the default, follows <code>pComponent</code> into each of the five component objects to reach its class description (<code>IEntityComponent::GetClassDesc</code>, <code>IEntityComponent.h:347</code>), compares GUIDs, and walks the class’s registered bases (<code>CClassDesc::FindBaseByTypeID</code>, <code>TypeDesc.inl:360-370</code>). For a legacy component it also asks the factory. That is one more pointer to follow per component, into pool memory away from the records.</li>
+            <li><strong>Both</strong> call the predicate through a <code>std::function</code>, and both return the match as a <code>shared_ptr</code> copy that is destroyed at the end of the statement: one atomic increment and one atomic decrement of the reference count for a lookup whose caller only wanted a raw pointer.</li>
+          </ul>
+          <p>With six components none of this is expensive. It adds up when a component looks up its siblings every frame instead of once in <code>Initialize</code>; the habit to keep is to cache the pointer, and to pass <code>false</code> when you want an exact type.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 1 回の GetComponent のコスト</p>
+          <p>エンティティにコンポーネントが 6 つあり、5 番目を尋ねる。</p>
+          <ul>
+            <li><strong><code>GetComponent&lt;T&gt;(false)</code></strong> は、5 つのレコードから <code>typeId</code> を読む。56 バイト離れたデータでの 16 バイトの比較が 5 回で、5 × 56 = 280 バイト、したがって、コンポーネントに触れることなく、最大 5 本のキャッシュラインである。</li>
+            <li><strong><code>GetComponent&lt;T&gt;()</code></strong>(既定)は、<code>pComponent</code> を 5 つのコンポーネントオブジェクトのそれぞれへたどってクラス記述に達し(<code>IEntityComponent::GetClassDesc</code>、<code>IEntityComponent.h:347</code>)、GUID を比較し、クラスの登録された基底を歩く(<code>CClassDesc::FindBaseByTypeID</code>、<code>TypeDesc.inl:360-370</code>)。旧来のコンポーネントでは、ファクトリにも尋ねる。これは、コンポーネントごとにたどるポインタがもう 1 つ増えるということで、レコードから離れたプールのメモリの中へ入る。</li>
+            <li><strong>どちらも</strong>述語を <code>std::function</code> 経由で呼び、どちらも、一致したものを <code>shared_ptr</code> のコピーとして返し、それは文の終わりで破棄される。呼び出し側が生のポインタしか欲しくなかった検索に対し、参照カウントのアトミックなインクリメントとデクリメントが 1 回ずつである。</li>
+          </ul>
+          <p>コンポーネントが 6 つなら、どれも高価ではない。コンポーネントが <code>Initialize</code> で 1 回ではなく毎フレーム兄弟を検索するようになると、積み上がる。持つべき習慣は、ポインタをキャッシュすることと、厳密な型が欲しいときに <code>false</code> を渡すことである。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một lần GetComponent tốn bao nhiêu</p>
+          <p>Một entity có sáu component và bạn hỏi cái thứ năm.</p>
+          <ul>
+            <li><strong><code>GetComponent&lt;T&gt;(false)</code></strong> đọc <code>typeId</code> của năm bản ghi: năm phép so sánh 16 byte trên dữ liệu cách nhau 56 byte, 5 × 56 = 280 byte, nên nhiều nhất năm cache line, không đụng tới component nào.</li>
+            <li><strong><code>GetComponent&lt;T&gt;()</code></strong>, mặc định, đi theo <code>pComponent</code> vào từng đối tượng trong năm component để lấy mô tả lớp (<code>IEntityComponent::GetClassDesc</code>, <code>IEntityComponent.h:347</code>), so GUID, và duyệt các lớp cơ sở đã đăng ký của lớp đó (<code>CClassDesc::FindBaseByTypeID</code>, <code>TypeDesc.inl:360-370</code>). Với component kiểu cũ nó còn hỏi factory. Như vậy mỗi component tốn thêm một con trỏ phải lần theo, vào vùng nhớ bể nằm cách xa các bản ghi.</li>
+            <li><strong>Cả hai</strong> gọi predicate qua một <code>std::function</code>, và cả hai trả kết quả dưới dạng bản sao <code>shared_ptr</code> bị hủy ở cuối câu lệnh: một lần tăng và một lần giảm nguyên tử bộ đếm tham chiếu cho một lần tra mà bên gọi chỉ cần con trỏ thô.</li>
+          </ul>
+          <p>Với sáu component thì không cái nào trong số này đắt. Nó cộng dồn khi một component tra các component anh em mỗi khung hình thay vì một lần trong <code>Initialize</code>; thói quen nên giữ là lưu lại con trỏ, và truyền <code>false</code> khi bạn cần đúng một kiểu.</p>
+        </div>
+      </div>

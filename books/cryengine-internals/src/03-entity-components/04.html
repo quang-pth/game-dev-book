@@ -1,0 +1,1153 @@
+
+      <h2 id="events"><span class="sec-num">3.11</span><span data-lang="en" class="lang-active">Events: three roads</span><span data-lang="ja">イベント: 3 つの道</span><span data-lang="vi">Sự kiện: ba con đường</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>This section answers Q4 and Q5: how does a component get told things, and how does it get called every frame? In CRYENGINE both are the same call, <code>IEntityComponent::ProcessEvent(const SEntityEvent&amp;)</code> (<code>IEntityComponent.h:394</code>), and both are selected by the same 64-bit mask from <code>GetEventMask</code>. Each event is one bit of the enum <code>EEvent</code> (<code>IEntityBasicTypes.h:94-349</code>). But behind the single call there are three different roads, chosen by the bit number (Figure 3.9):</p>
+        <ul>
+          <li><strong>Bits 0 to 53</strong> are <em>entity events</em>: the entity keeps a sorted listener set per event and calls the listeners when someone sends the event to that entity. A comment marks bit 53 as the last of them, because <em>“others are grouped in the entity system due to being sent by batch every frame”</em> (<code>IEntityBasicTypes.h:327-332</code>).</li>
+          <li><strong>Bits 54 and 55</strong>, <code>PrePhysicsUpdate</code> and <code>Update</code>, put the component on one of two global lists that the entity system walks every frame.</li>
+          <li><strong>Bit 56</strong>, <code>TimerExpired</code>, belongs to timers; but as you will see, the timer queue does not look at it when it delivers.</li>
+        </ul>
+      </div><div data-lang="ja">
+        <p>この節は Q4 と Q5 に答える。コンポーネントはどうやって何かを知らされ、どうやって毎フレーム呼ばれるのか。CRYENGINE では、どちらも同じ呼び出し <code>IEntityComponent::ProcessEvent(const SEntityEvent&amp;)</code>(<code>IEntityComponent.h:394</code>)であり、どちらも <code>GetEventMask</code> が返す同じ 64 ビットのマスクで選ばれる。各イベントは、列挙型 <code>EEvent</code> の 1 つのビットである(<code>IEntityBasicTypes.h:94-349</code>)。しかし 1 つの呼び出しの裏には、ビット番号で選ばれる 3 つの異なる道がある(図 3.9):</p>
+        <ul>
+          <li><strong>ビット 0〜53</strong>は<em>エンティティイベント</em>である。エンティティはイベントごとにソートされたリスナー集合を保持し、誰かがそのエンティティへイベントを送ると、リスナーを呼ぶ。コメントはビット 53 をその最後と印している。<em>「他は、毎フレームバッチで送られるため、エンティティシステムにまとめられている」</em>(<code>IEntityBasicTypes.h:327-332</code>)からである。</li>
+          <li><strong>ビット 54 と 55</strong>、<code>PrePhysicsUpdate</code> と <code>Update</code> は、エンティティシステムが毎フレーム歩く 2 本のグローバルなリストの一方に、コンポーネントを置く。</li>
+          <li><strong>ビット 56</strong>、<code>TimerExpired</code> は、タイマーに属する。だがこれから見るように、タイマーキューは、配送するときにそれを見ない。</li>
+        </ul>
+</div>
+      <div data-lang="vi">
+        <p>Mục này trả lời Q4 và Q5: component được báo tin bằng cách nào, và được gọi mỗi khung hình bằng cách nào? Trong CRYENGINE cả hai là cùng một lời gọi, <code>IEntityComponent::ProcessEvent(const SEntityEvent&amp;)</code> (<code>IEntityComponent.h:394</code>), và cả hai được chọn bằng cùng một mặt nạ 64 bit lấy từ <code>GetEventMask</code>. Mỗi sự kiện là một bit của enum <code>EEvent</code> (<code>IEntityBasicTypes.h:94-349</code>). Nhưng sau lời gọi duy nhất đó có ba con đường khác nhau, chọn theo số thứ tự bit (Hình 3.9):</p>
+        <ul>
+          <li><strong>Bit 0 tới 53</strong> là <em>sự kiện entity</em>: entity giữ một tập listener có thứ tự cho mỗi sự kiện và gọi các listener khi có ai gửi sự kiện đó tới entity này. Một chú thích đánh dấu bit 53 là bit cuối của nhóm này, vì <em>“những sự kiện khác được gom vào hệ thống entity do được gửi theo lô mỗi khung hình”</em> (<code>IEntityBasicTypes.h:327-332</code>).</li>
+          <li><strong>Bit 54 và 55</strong>, <code>PrePhysicsUpdate</code> và <code>Update</code>, đưa component vào một trong hai danh sách toàn cục mà hệ thống entity duyệt mỗi khung hình.</li>
+          <li><strong>Bit 56</strong>, <code>TimerExpired</code>, thuộc về timer; nhưng như bạn sẽ thấy, hàng đợi timer không nhìn tới nó khi giao sự kiện.</li>
+        </ul>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 330" role="img" aria-label="Three roads from the event mask to ProcessEvent">
+          <defs>
+            <marker id="ah-3-9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+            <marker id="ahr-3-9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+          </defs>
+          <rect class="c-data" x="20" y="20" width="640" height="40" rx="5"/>
+          <text class="t-mono t-s" x="40" y="45">GetEventMask()</text>
+          <text class="t-mono t-s" x="250" y="45" text-anchor="middle">bits 0…53</text>
+          <text class="t-mono t-s" x="470" y="45" text-anchor="middle">54, 55</text>
+          <text class="t-mono t-s" x="600" y="45" text-anchor="middle">56</text>
+          <rect class="c-main" x="40" y="100" width="190" height="70" rx="6"/>
+          <rect class="c-main" x="250" y="100" width="190" height="70" rx="6"/>
+          <rect class="c-main" x="460" y="100" width="190" height="70" rx="6"/>
+          <text class="t-mono t-s" x="135" y="124" text-anchor="middle">m_simpleEventListeners</text>
+          <text class="t-mono t-s" x="345" y="124" text-anchor="middle">m_updatedEntityComponents</text>
+          <text class="t-mono t-s" x="555" y="124" text-anchor="middle">m_timersMap</text>
+          <rect class="c-wrk" x="240" y="250" width="200" height="44" rx="6"/>
+          <text class="t-mono t-s" x="340" y="277" text-anchor="middle">ProcessEvent(event)</text>
+          <path class="ln" d="M250,60 V80 H135 V97" marker-end="url(#ah-3-9)"/>
+          <path class="ln" d="M470,60 V80 H345 V97" marker-end="url(#ah-3-9)"/>
+          <path class="ln-warn dash" d="M600,60 V80 H555 V97" marker-end="url(#ahr-3-9)"/>
+          <path class="ln" d="M135,170 V220 H300 V247" marker-end="url(#ah-3-9)"/>
+          <path class="ln" d="M345,170 V247" marker-end="url(#ah-3-9)"/>
+          <path class="ln" d="M555,170 V220 H390 V247" marker-end="url(#ah-3-9)"/>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="135" y="142" text-anchor="middle">per entity, per event,</text>
+            <text class="t-s" x="135" y="158" text-anchor="middle">sorted by priority</text>
+            <text class="t-s" x="345" y="142" text-anchor="middle">one global list each,</text>
+            <text class="t-s" x="345" y="158" text-anchor="middle">walked every frame</text>
+            <text class="t-s" x="555" y="142" text-anchor="middle">one global queue</text>
+            <text class="t-s" x="555" y="158" text-anchor="middle">keyed by due time</text>
+            <text class="t-s" x="142" y="206">SendEvent(e) to one entity</text>
+            <text class="t-s" x="352" y="212">each frame</text>
+            <text class="t-s" x="560" y="212">when due</text>
+            <text class="t-s" x="608" y="76">mask not</text>
+            <text class="t-s" x="608" y="90">checked</text>
+            <text class="t-muted t-s" x="20" y="320">PrePhysicsUpdate (54) has its own list, m_prePhysicsUpdatedEntityComponents, of the same shape.</text>
+          </g><g data-lang="ja">
+            <text class="t-s" x="135" y="142" text-anchor="middle">エンティティごと、イベントごと、</text>
+            <text class="t-s" x="135" y="158" text-anchor="middle">優先度順</text>
+            <text class="t-s" x="345" y="142" text-anchor="middle">それぞれ 1 本のグローバルリスト、</text>
+            <text class="t-s" x="345" y="158" text-anchor="middle">毎フレーム歩く</text>
+            <text class="t-s" x="555" y="142" text-anchor="middle">1 本のグローバルキュー</text>
+            <text class="t-s" x="555" y="158" text-anchor="middle">期限をキーに</text>
+            <text class="t-s" x="142" y="206">1 つのエンティティへ SendEvent(e)</text>
+            <text class="t-s" x="352" y="212">毎フレーム</text>
+            <text class="t-s" x="560" y="212">期限が来たとき</text>
+            <text class="t-s" x="608" y="76">マスクは</text>
+            <text class="t-s" x="608" y="90">未検査</text>
+            <text class="t-muted t-s" x="20" y="320">PrePhysicsUpdate (54) も、同じ形の専用リスト m_prePhysicsUpdatedEntityComponents を持つ。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="135" y="142" text-anchor="middle">theo entity, theo sự kiện,</text>
+            <text class="t-s" x="135" y="158" text-anchor="middle">sắp theo ưu tiên</text>
+            <text class="t-s" x="345" y="142" text-anchor="middle">mỗi loại một danh sách,</text>
+            <text class="t-s" x="345" y="158" text-anchor="middle">duyệt mỗi khung hình</text>
+            <text class="t-s" x="555" y="142" text-anchor="middle">một hàng đợi toàn cục</text>
+            <text class="t-s" x="555" y="158" text-anchor="middle">theo thời điểm đến hạn</text>
+            <text class="t-s" x="142" y="206">SendEvent(e) tới một entity</text>
+            <text class="t-s" x="352" y="212">mỗi khung hình</text>
+            <text class="t-s" x="560" y="212">khi đến hạn</text>
+            <text class="t-s" x="608" y="76">không xét</text>
+            <text class="t-s" x="608" y="90">mặt nạ</text>
+            <text class="t-muted t-s" x="20" y="320">PrePhysicsUpdate (54) có danh sách riêng, m_prePhysicsUpdatedEntityComponents, cùng dạng.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.9: One mask, three stores, one call. The red dashed arrow: setting a timer does not depend on bit 56.</span><span data-lang="ja">図 3.9: 1 つのマスク、3 つの格納先、1 つの呼び出し。赤い破線の矢印: タイマーの設定は、ビット 56 に依存しない。</span><span data-lang="vi">Hình 3.9: Một mặt nạ, ba chỗ lưu, một lời gọi. Mũi tên đỏ đứt: việc đặt timer không phụ thuộc vào bit 56.</span></figcaption>
+      </figure>
+
+      <h3 id="entity-events"><span class="sec-num">3.11.1</span><span data-lang="en" class="lang-active">Entity events</span><span data-lang="ja">エンティティイベント</span><span data-lang="vi">Sự kiện entity</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>An entity event is sent to one entity: <code>pEntity-&gt;SendEvent(SEntityEvent(ENTITY_EVENT_…))</code>. The event struct is 64 bytes by my count: the 8-byte event value, four <code>intptr_t</code> parameters, three floats and a <code>Vec3</code> (<code>IEntityBasicTypes.h:427-469</code>).</p>
+      </div><div data-lang="ja">
+        <p>エンティティイベントは、1 つのエンティティへ送られる。<code>pEntity-&gt;SendEvent(SEntityEvent(ENTITY_EVENT_…))</code> である。私が数えたところ、イベント構造体は 64 バイトである。8 バイトのイベント値、4 つの <code>intptr_t</code> のパラメータ、3 つの float、1 つの <code>Vec3</code> である(<code>IEntityBasicTypes.h:427-469</code>)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một sự kiện entity được gửi tới một entity: <code>pEntity-&gt;SendEvent(SEntityEvent(ENTITY_EVENT_…))</code>. Struct sự kiện dài 64 byte theo cách tôi đếm: giá trị sự kiện 8 byte, bốn tham số <code>intptr_t</code>, ba số thực và một <code>Vec3</code> (<code>IEntityBasicTypes.h:427-469</code>).</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">bool CEntity::SendEventInternal(const SEntityEvent&amp; event)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/Entity.cpp</code><br><b>Thread:</b> whichever thread sends; it takes no lock (§3.13.2 shows why that matters)<br><b>Called by:</b> <code>CEntity::SendEvent</code>, which drops events to entities already marked as garbage (<code>:116-124</code>); directly by <code>RemoveEntity</code> for <code>ENTITY_EVENT_DONE</code> (<code>EntitySystem.cpp:800-803</code>).</p>
+          <dl>
+            <dt>event</dt><dd>Should be one of bits 0 to 53. Events 54 and above never get a bit in <code>m_eventListenerMask</code>, so for them the function returns <code>false</code> without reaching the assert at <code>:143</code>.</dd>
+            <dt>returns</dt><dd><code>true</code> if the entity had at least one listener for the event.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <div class="fn-card">
+          <p class="fn-sig">bool CEntity::SendEventInternal(const SEntityEvent&amp; event)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/Entity.cpp</code><br><b>スレッド:</b> 送るスレッド。ロックは取らない(それがなぜ重要かは §3.13.2 が示す)<br><b>呼び出し元:</b> <code>CEntity::SendEvent</code>。これは、すでにガベージと印されたエンティティへのイベントを落とす(<code>:116-124</code>)。また <code>ENTITY_EVENT_DONE</code> について、<code>RemoveEntity</code> が直接(<code>EntitySystem.cpp:800-803</code>)。</p>
+          <dl>
+            <dt>event</dt><dd>ビット 0〜53 のどれかであるべきである。イベント 54 以上は <code>m_eventListenerMask</code> にビットを持たないので、それらについては、<code>:143</code> の assert に達せず、関数は <code>false</code> を返す。</dd>
+            <dt>returns</dt><dd>エンティティがそのイベントのリスナーを少なくとも 1 つ持っていたなら <code>true</code>。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">bool CEntity::SendEventInternal(const SEntityEvent&amp; event)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/Entity.cpp</code><br><b>Luồng:</b> luồng nào gửi thì chạy trên luồng đó; hàm không lấy khóa (§3.13.2 cho thấy vì sao điều đó quan trọng)<br><b>Được gọi bởi:</b> <code>CEntity::SendEvent</code>, hàm bỏ qua sự kiện gửi tới entity đã bị đánh dấu là rác (<code>:116-124</code>); được <code>RemoveEntity</code> gọi trực tiếp cho <code>ENTITY_EVENT_DONE</code> (<code>EntitySystem.cpp:800-803</code>).</p>
+          <dl>
+            <dt>event</dt><dd>Nên là một trong các bit 0 tới 53. Sự kiện từ 54 trở lên không bao giờ có bit trong <code>m_eventListenerMask</code>, nên với chúng hàm trả về <code>false</code> mà không tới assert ở <code>:143</code>.</dd>
+            <dt>trả về</dt><dd><code>true</code> nếu entity có ít nhất một listener cho sự kiện đó.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (CryEntitySystem/Entity.h)
+uint8 m_sendEventRecursionCount = 0;               // :501
+// "Mask of entity events that are present in
+//  m_simpleEventListeners, avoiding find operation every time"
+Cry::Entity::EventFlags m_eventListenerMask;       // :558
+struct SEventListener {                            // :560-564
+    ISimpleEntityEventListener* pListener;  // the component
+    ComponentEventPriority eventPriority;   // record's priority
+};
+// one set per event that has listeners, sorted by event
+DynArray&lt;std::unique_ptr&lt;SEventListenerSet&gt;&gt;
+    m_simpleEventListeners;                        // :729
+struct SEventListenerSet {                         // :568-727
+    EEntityEvent event;
+    DynArray&lt;SEventListener&gt; listeners;     // sorted by priority
+    int16 firstUnsortedListenerIndex : 15;  // -1 when sorted
+    int16 hasValidElements : 1;             // any non-null left
+    void SendEvent(const SEntityEvent&amp;);
+    // ...
+};</code></pre>
+<pre><code>bool CEntity::SendEventInternal(const SEntityEvent&amp; event)
+{
+    // ... profiling
+    if (m_eventListenerMask.Check(event.event))
+    {
+        // ... assert: event &lt;= LastNonPerformanceCritical
+        auto it = std::lower_bound(m_simpleEventListeners.begin(),
+            m_simpleEventListeners.end(), event.event,
+            [](const std::unique_ptr&lt;SEventListenerSet&gt;&amp; a,
+               const EEntityEvent event) -&gt; bool
+            { return a-&gt;event &lt; event; });
+        // ...
+        SEventListenerSet&amp; listenerSet = *it-&gt;get();
+
+        m_sendEventRecursionCount++;
+
+        listenerSet.SendEvent(event);
+
+        // Sort vector and remove invalidated elements when we are
+        // done recursing
+        if (--m_sendEventRecursionCount == 0
+            &amp;&amp; !listenerSet.IsSorted())
+        {
+            listenerSet.SortUnsortedElements();
+            if (!listenerSet.HasValidElements())
+            {
+                m_simpleEventListeners.erase(it);
+            }
+        }
+        // ... profiling
+        return true;
+    }
+
+    return false;
+}
+
+// SEventListenerSet::SendEvent (Entity.h:618-629)
+void SendEvent(const SEntityEvent&amp; event)
+{
+    // Numbered iteration as listeners may be invalidated (set to
+    // null) during iteration
+    // Sorting is not affected while iterating, so this is safe
+    for (int i = 0; i &lt; listeners.size(); ++i)
+    {
+        if (listeners[i].pListener != nullptr)
+        {
+            listeners[i].pListener-&gt;ProcessEvent(event);
+        }
+    }
+}</code></pre>
+        </div><div data-lang="ja">
+<pre class="decl"><code>// Declarations used below (CryEntitySystem/Entity.h)
+uint8 m_sendEventRecursionCount = 0;               // :501
+// "Mask of entity events that are present in
+//  m_simpleEventListeners, avoiding find operation every time"
+Cry::Entity::EventFlags m_eventListenerMask;       // :558
+struct SEventListener {                            // :560-564
+    ISimpleEntityEventListener* pListener;  // the component
+    ComponentEventPriority eventPriority;   // record's priority
+};
+// one set per event that has listeners, sorted by event
+DynArray&lt;std::unique_ptr&lt;SEventListenerSet&gt;&gt;
+    m_simpleEventListeners;                        // :729
+struct SEventListenerSet {                         // :568-727
+    EEntityEvent event;
+    DynArray&lt;SEventListener&gt; listeners;     // sorted by priority
+    int16 firstUnsortedListenerIndex : 15;  // -1 when sorted
+    int16 hasValidElements : 1;             // any non-null left
+    void SendEvent(const SEntityEvent&amp;);
+    // ...
+};</code></pre>
+<pre><code>bool CEntity::SendEventInternal(const SEntityEvent&amp; event)
+{
+    // ... profiling
+    if (m_eventListenerMask.Check(event.event))
+    {
+        // ... assert: event &lt;= LastNonPerformanceCritical
+        auto it = std::lower_bound(m_simpleEventListeners.begin(),
+            m_simpleEventListeners.end(), event.event,
+            [](const std::unique_ptr&lt;SEventListenerSet&gt;&amp; a,
+               const EEntityEvent event) -&gt; bool
+            { return a-&gt;event &lt; event; });
+        // ...
+        SEventListenerSet&amp; listenerSet = *it-&gt;get();
+
+        m_sendEventRecursionCount++;
+
+        listenerSet.SendEvent(event);
+
+        // Sort vector and remove invalidated elements when we are
+        // done recursing
+        if (--m_sendEventRecursionCount == 0
+            &amp;&amp; !listenerSet.IsSorted())
+        {
+            listenerSet.SortUnsortedElements();
+            if (!listenerSet.HasValidElements())
+            {
+                m_simpleEventListeners.erase(it);
+            }
+        }
+        // ... profiling
+        return true;
+    }
+
+    return false;
+}
+
+// SEventListenerSet::SendEvent (Entity.h:618-629)
+void SendEvent(const SEntityEvent&amp; event)
+{
+    // Numbered iteration as listeners may be invalidated (set to
+    // null) during iteration
+    // Sorting is not affected while iterating, so this is safe
+    for (int i = 0; i &lt; listeners.size(); ++i)
+    {
+        if (listeners[i].pListener != nullptr)
+        {
+            listeners[i].pListener-&gt;ProcessEvent(event);
+        }
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (CryEntitySystem/Entity.h)
+uint8 m_sendEventRecursionCount = 0;               // :501
+// "Mặt nạ các sự kiện entity có trong m_simpleEventListeners,
+//  để khỏi phải tìm mỗi lần"
+Cry::Entity::EventFlags m_eventListenerMask;       // :558
+struct SEventListener {                            // :560-564
+    ISimpleEntityEventListener* pListener;  // component
+    ComponentEventPriority eventPriority;   // ưu tiên của bản ghi
+};
+// mỗi sự kiện có listener một tập, sắp theo sự kiện
+DynArray&lt;std::unique_ptr&lt;SEventListenerSet&gt;&gt;
+    m_simpleEventListeners;                        // :729
+struct SEventListenerSet {                         // :568-727
+    EEntityEvent event;
+    DynArray&lt;SEventListener&gt; listeners;     // sắp theo ưu tiên
+    int16 firstUnsortedListenerIndex : 15;  // -1 khi đã sắp
+    int16 hasValidElements : 1;             // còn phần tử khác null
+    void SendEvent(const SEntityEvent&amp;);
+    // ...
+};</code></pre>
+<pre><code>bool CEntity::SendEventInternal(const SEntityEvent&amp; event)
+{
+    // ... profiling
+    if (m_eventListenerMask.Check(event.event))
+    {
+        // ... assert: event &lt;= LastNonPerformanceCritical
+        auto it = std::lower_bound(m_simpleEventListeners.begin(),
+            m_simpleEventListeners.end(), event.event,
+            [](const std::unique_ptr&lt;SEventListenerSet&gt;&amp; a,
+               const EEntityEvent event) -&gt; bool
+            { return a-&gt;event &lt; event; });
+        // ...
+        SEventListenerSet&amp; listenerSet = *it-&gt;get();
+
+        m_sendEventRecursionCount++;
+
+        listenerSet.SendEvent(event);
+
+        // Sắp lại vector và bỏ các phần tử bị vô hiệu khi đã
+        // thoát hết đệ quy
+        if (--m_sendEventRecursionCount == 0
+            &amp;&amp; !listenerSet.IsSorted())
+        {
+            listenerSet.SortUnsortedElements();
+            if (!listenerSet.HasValidElements())
+            {
+                m_simpleEventListeners.erase(it);
+            }
+        }
+        // ... profiling
+        return true;
+    }
+
+    return false;
+}
+
+// SEventListenerSet::SendEvent (Entity.h:618-629)
+void SendEvent(const SEntityEvent&amp; event)
+{
+    // Duyệt theo chỉ số vì listener có thể bị vô hiệu (đặt
+    // null) trong lúc duyệt
+    // Thứ tự không bị ảnh hưởng khi đang duyệt, nên an toàn
+    for (int i = 0; i &lt; listeners.size(); ++i)
+    {
+        if (listeners[i].pListener != nullptr)
+        {
+            listeners[i].pListener-&gt;ProcessEvent(event);
+        }
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.14: One mask test, one binary search over the entity’s sets, then the set’s listeners in priority order (Entity.cpp:127-182, Entity.h:618-629)</span><span data-lang="ja">リスト 3.14: 1 回のマスク判定、エンティティの集合に対する 1 回の二分探索、そして集合のリスナーを優先度順に(Entity.cpp:127-182、Entity.h:618-629)</span><span data-lang="vi">Listing 3.14: Một phép thử mặt nạ, một lần tìm nhị phân qua các tập của entity, rồi các listener của tập theo thứ tự ưu tiên (Entity.cpp:127-182, Entity.h:618-629)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>This is the same idea as the component vector of §3.10.2, but with a recursion counter on the entity instead of a scope counter on the container. While the counter is above zero, adding a listener to a set appends it and marks the set unsorted (<code>UnsortedInsert</code>, <code>Entity.h:646-657</code>), and removing one writes <code>nullptr</code> into its slot (<code>InvalidateElement</code>, <code>:678-691</code>); <code>AddSimpleEventListener</code> and <code>RemoveSimpleEventListener</code> pick the safe variant by looking at the counter (<code>Entity.cpp:218-305</code>). The cleanup is meant to happen when the outermost send returns, for the set of the event being sent, if that set ended unsorted. A removal during a send from a set that was sorted leaves it marked sorted, so in the common case the hole is never swept. Appendix <a href="03b-dispatch-cases.html#listener-sets">3.B</a> goes through the cases one by one.</p>
+      </div><div data-lang="ja">
+        <p>これは §3.10.2 のコンポーネント vector と同じ考えだが、コンテナ上のスコープカウンタの代わりに、エンティティ上の再帰カウンタを使う。カウンタが 0 より大きい間、集合にリスナーを追加すると末尾に追加して集合を未ソートと印し(<code>UnsortedInsert</code>、<code>Entity.h:646-657</code>)、削除すると、そのスロットに <code>nullptr</code> を書き込む(<code>InvalidateElement</code>、<code>:678-691</code>)。<code>AddSimpleEventListener</code> と <code>RemoveSimpleEventListener</code> は、カウンタを見て安全な変種を選ぶ(<code>Entity.cpp:218-305</code>)。掃除は、最も外側の送信が戻るときに、送られているイベントの集合について、それが未ソートで終わっていれば行われることになっている。ソート済みだった集合から、送信中に削除を行うと、それはソート済みと印されたままなので、一般的なケースでは、穴は決して掃除されない。付録 <a href="03b-dispatch-cases.html#listener-sets">3.B</a> が、ケースを 1 つずつたどる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Đây cùng ý tưởng với vector component ở §3.10.2, nhưng dùng một bộ đếm đệ quy trên entity thay vì bộ đếm phạm vi trên bộ chứa. Khi bộ đếm còn lớn hơn 0, thêm listener vào một tập sẽ nối nó vào cuối và đánh dấu tập là chưa sắp (<code>UnsortedInsert</code>, <code>Entity.h:646-657</code>), còn gỡ một listener thì ghi <code>nullptr</code> vào ô của nó (<code>InvalidateElement</code>, <code>:678-691</code>); <code>AddSimpleEventListener</code> và <code>RemoveSimpleEventListener</code> chọn biến thể an toàn bằng cách nhìn bộ đếm (<code>Entity.cpp:218-305</code>). Việc dọn dẹp lẽ ra diễn ra khi lần gửi ngoài cùng trả về, cho tập của sự kiện đang được gửi, nếu tập đó kết thúc trong trạng thái chưa sắp. Một lần gỡ trong lúc gửi khỏi một tập đang đúng thứ tự để tập vẫn bị đánh dấu là đã sắp, nên trong trường hợp thường gặp, lỗ không bao giờ được quét. Phụ lục <a href="03b-dispatch-cases.html#listener-sets">3.B</a> đi qua từng trường hợp.</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: PHYSICAL_TYPE_CHANGED reaches the thruster entity</p>
+          <p>The entity from §3.8 is physicalized, and the physics code sends <code>ENTITY_EVENT_PHYSICAL_TYPE_CHANGED</code> (bit 52). For the example, suppose the rigid body also listens for it; the real <code>CRigidBodyComponent</code> asks for other events (<code>DefaultComponents/Physics/RigidBodyComponent.cpp:208-217</code>).</p>
+          <ol>
+            <li><code>m_eventListenerMask</code> has bit 52 set, so the entity has a set for it; no search happens for events nobody wants.</li>
+            <li><code>lower_bound</code> over <code>m_simpleEventListeners</code>, which is sorted by event number. The Lua script alone asks for 25 entity events (<code>ScriptProxy.cpp:536-540</code>), so with the thruster’s bits 24, 42 and 52 the entity has 28 sets or a few more, and the search takes about five comparisons.</li>
+            <li>The counter goes from 0 to 1. The set’s listeners, sorted by the priority stored in each record, are <code>[rigid body 14, thruster 14]</code>; equal priorities keep insertion order. The thruster’s <code>ProcessEvent</code> calls <code>RequestPoststep</code>.</li>
+            <li>The counter goes back to 0; the set is still sorted, so nothing else happens.</li>
+          </ol>
+          <p>Cost: one bit test, a binary search over at most 54 sets, and one virtual call per listener. Edge case: if the rigid body’s handler had sent another event to the same entity, the counter would reach 2 and the inner send would leave any cleanup to the outer one. The counter is a <code>uint8</code>: at the 256th nested send on one entity it wraps to 0, and a listener added or removed at that depth would be inserted or erased in place while 255 outer loops are still walking; I found no code that nests anywhere near that deep.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: PHYSICAL_TYPE_CHANGED がスラスターのエンティティに届く</p>
+          <p>§3.8 のエンティティが物理化されており、物理のコードが <code>ENTITY_EVENT_PHYSICAL_TYPE_CHANGED</code>(ビット 52)を送る。この実例では、剛体もそれを聞くと仮定する。本物の <code>CRigidBodyComponent</code> は、別のイベントを求める(<code>DefaultComponents/Physics/RigidBodyComponent.cpp:208-217</code>)。</p>
+          <ol>
+            <li><code>m_eventListenerMask</code> はビット 52 を持つので、エンティティにはそのための集合がある。誰も欲しがらないイベントでは、探索は行われない。</li>
+            <li>イベント番号順にソートされた <code>m_simpleEventListeners</code> に対する <code>lower_bound</code>。Lua スクリプトだけで 25 個のエンティティイベントを求める(<code>ScriptProxy.cpp:536-540</code>)ので、スラスターのビット 24、42、52 と合わせて、エンティティは 28 個かそれ以上の集合を持ち、探索は約 5 回の比較で済む。</li>
+            <li>カウンタは 0 から 1 になる。集合のリスナーは、各レコードに格納された優先度でソートされて <code>[剛体 14、スラスター 14]</code> であり、等しい優先度は挿入順を保つ。スラスターの <code>ProcessEvent</code> が <code>RequestPoststep</code> を呼ぶ。</li>
+            <li>カウンタは 0 に戻る。集合はまだソート済みなので、他には何も起きない。</li>
+          </ol>
+          <p>コスト: ビット判定 1 回、最大 54 個の集合に対する二分探索、リスナーごとに仮想呼び出し 1 回。端の場合: 剛体のハンドラが同じエンティティへ別のイベントを送ったなら、カウンタは 2 に達し、内側の送信は、掃除を外側に任せる。カウンタは <code>uint8</code> であり、1 つのエンティティでの 256 回目のネストした送信で 0 に折り返し、その深さで追加または削除されたリスナーは、255 個の外側のループがまだ歩いている間に、その場で挿入または消去されることになる。それほど深くネストするコードは、どこにも見つけられなかった。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: PHYSICAL_TYPE_CHANGED tới entity có thruster</p>
+          <p>Entity ở §3.8 được gắn vật lý, và mã vật lý gửi <code>ENTITY_EVENT_PHYSICAL_TYPE_CHANGED</code> (bit 52). Để làm ví dụ, giả sử rigid body cũng nghe sự kiện này; <code>CRigidBodyComponent</code> thật xin những sự kiện khác (<code>DefaultComponents/Physics/RigidBodyComponent.cpp:208-217</code>).</p>
+          <ol>
+            <li><code>m_eventListenerMask</code> có bit 52, nên entity có một tập cho nó; với sự kiện không ai muốn thì không có lần tìm nào.</li>
+            <li><code>lower_bound</code> qua <code>m_simpleEventListeners</code>, vốn được sắp theo số sự kiện. Riêng script Lua đã xin 25 sự kiện entity (<code>ScriptProxy.cpp:536-540</code>), nên cộng các bit 24, 42 và 52 của thruster, entity có 28 tập hoặc hơn một chút, và lần tìm tốn khoảng năm phép so sánh.</li>
+            <li>Bộ đếm đi từ 0 lên 1. Listener của tập, sắp theo độ ưu tiên lưu trong mỗi bản ghi, là <code>[rigid body 14, thruster 14]</code>; các độ ưu tiên bằng nhau giữ thứ tự chèn. <code>ProcessEvent</code> của thruster gọi <code>RequestPoststep</code>.</li>
+            <li>Bộ đếm về lại 0; tập vẫn đúng thứ tự, nên không có gì khác xảy ra.</li>
+          </ol>
+          <p>Chi phí: một phép thử bit, một lần tìm nhị phân qua nhiều nhất 54 tập, và một lời gọi ảo cho mỗi listener. Trường hợp biên: nếu handler của rigid body gửi thêm một sự kiện khác tới chính entity này, bộ đếm lên 2 và lần gửi bên trong để mọi việc dọn dẹp cho lần gửi ngoài. Bộ đếm là <code>uint8</code>: ở lần gửi lồng thứ 256 trên một entity nó quay về 0, và một listener được thêm hay gỡ ở độ sâu đó sẽ bị chèn hoặc xóa tại chỗ trong khi 255 vòng lặp bên ngoài vẫn đang duyệt; tôi không tìm thấy đoạn mã nào lồng sâu tới mức đó.</p>
+        </div>
+      </div>
+
+      <h3 id="mask-changes"><span class="sec-num">3.11.2</span><span data-lang="en" class="lang-active">Subscribing and unsubscribing</span><span data-lang="ja">購読と購読解除</span><span data-lang="vi">Đăng ký và hủy đăng ký</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>All three roads are fed from one function. Whenever a component’s mask changes (when it is added, when it calls <code>UpdateComponentEventMask</code>, when it is shut down), the entity computes the difference between the old and the new mask and routes each changed bit to its road.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntity::UpdateComponentEventListeners(const SEntityComponentRecord&amp; componentRecord, Cry::Entity::EventFlags prevMask)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/Entity.cpp</code><br><b>Thread:</b> the caller’s; nothing here locks the listener sets<br><b>Called by:</b> <code>OnComponentMaskChanged</code> (<code>:1027-1036</code>), from <code>AddComponentInternal</code>, <code>UpdateComponentEventMask</code> and <code>ReplaceComponent</code>, and also from <code>ClearComponentEventListeners</code> and <code>OnEditorGameModeChanged</code> (<code>:201-215</code>, <code>:3129</code>); and directly by <code>ShutDownComponent</code> with an empty new mask (<code>:3277-3282</code>).</p>
+          <dl>
+            <dt>componentRecord</dt><dd>The record; its <code>registeredEventsMask</code> already holds the new mask.</dd>
+            <dt>prevMask</dt><dd>The mask before the change; empty for a new component.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <p>3 つの道はすべて、1 つの関数から供給される。コンポーネントのマスクが変わるたびに(追加されたとき、<code>UpdateComponentEventMask</code> を呼んだとき、シャットダウンされたとき)、エンティティは古いマスクと新しいマスクの差分を計算し、変化した各ビットを、その道へ振り分ける。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntity::UpdateComponentEventListeners(const SEntityComponentRecord&amp; componentRecord, Cry::Entity::EventFlags prevMask)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/Entity.cpp</code><br><b>スレッド:</b> 呼び出し側のスレッド。ここにはリスナー集合をロックするものはない<br><b>呼び出し元:</b> <code>OnComponentMaskChanged</code>(<code>:1027-1036</code>)。これは <code>AddComponentInternal</code>、<code>UpdateComponentEventMask</code>、<code>ReplaceComponent</code> から呼ばれ、<code>ClearComponentEventListeners</code> と <code>OnEditorGameModeChanged</code>(<code>:201-215</code>、<code>:3129</code>)からも呼ばれる。そして空の新しいマスクで <code>ShutDownComponent</code> が直接(<code>:3277-3282</code>)。</p>
+          <dl>
+            <dt>componentRecord</dt><dd>レコード。その <code>registeredEventsMask</code> は、すでに新しいマスクを保持している。</dd>
+            <dt>prevMask</dt><dd>変更前のマスク。新しいコンポーネントでは空。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Cả ba con đường đều được nạp từ một hàm. Mỗi khi mặt nạ của một component đổi (khi nó được thêm vào, khi nó gọi <code>UpdateComponentEventMask</code>, khi nó bị tắt), entity tính phần khác nhau giữa mặt nạ cũ và mới và đưa từng bit thay đổi về đúng đường của nó.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntity::UpdateComponentEventListeners(const SEntityComponentRecord&amp; componentRecord, Cry::Entity::EventFlags prevMask)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/Entity.cpp</code><br><b>Luồng:</b> luồng của bên gọi; ở đây không có gì khóa các tập listener<br><b>Được gọi bởi:</b> <code>OnComponentMaskChanged</code> (<code>:1027-1036</code>), từ <code>AddComponentInternal</code>, <code>UpdateComponentEventMask</code> và <code>ReplaceComponent</code>, cùng với <code>ClearComponentEventListeners</code> và <code>OnEditorGameModeChanged</code> (<code>:201-215</code>, <code>:3129</code>); và được <code>ShutDownComponent</code> gọi trực tiếp với mặt nạ mới rỗng (<code>:3277-3282</code>).</p>
+          <dl>
+            <dt>componentRecord</dt><dd>Bản ghi; <code>registeredEventsMask</code> của nó đã giữ mặt nạ mới.</dd>
+            <dt>prevMask</dt><dd>Mặt nạ trước khi đổi; rỗng với component mới.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void CEntity::UpdateComponentEventListeners(
+    const SEntityComponentRecord&amp; componentRecord,
+    Cry::Entity::EventFlags prevMask)
+{
+    const Cry::Entity::EventFlags maskDifference =
+        componentRecord.registeredEventsMask ^ prevMask;
+
+    // visits each set bit of the difference up to bit 53
+    FOR_ENABLED_ENTITY_EVENTS_IN_MASK(maskDifference.UnderlyingValue())
+    {
+        const bool hasEvent = componentRecord.registeredEventsMask
+            .Check(EEntityEvent(1ull &lt;&lt; i));
+        const bool hadEvent = prevMask.Check(EEntityEvent(1ull &lt;&lt; i));
+
+        if (hasEvent &amp;&amp; !hadEvent)
+            AddSimpleEventListener(EEntityEvent(1ull &lt;&lt; i),
+                componentRecord.pComponent.get(),
+                componentRecord.eventPriority);
+        else if (hadEvent &amp;&amp; !hasEvent)
+            RemoveSimpleEventListener(EEntityEvent(1ull &lt;&lt; i),
+                componentRecord.pComponent.get());
+    }
+
+    if (maskDifference.Check(ENTITY_EVENT_UPDATE))
+    {
+        // ... EnableComponentUpdates(pComponent, wants)
+    }
+    if (maskDifference.Check(ENTITY_EVENT_PREPHYSICSUPDATE))
+    {
+        // ... EnableComponentPrePhysicsUpdates(pComponent, wants)
+    }
+    if (maskDifference.Check(ENTITY_EVENT_TIMER))
+    {
+        const bool wantsTimerEvents = componentRecord
+            .registeredEventsMask.Check(ENTITY_EVENT_TIMER);
+        const bool hadTimerEvents = prevMask.Check(ENTITY_EVENT_TIMER);
+
+        if (hadTimerEvents &amp;&amp; !wantsTimerEvents)
+        {
+            g_pIEntitySystem-&gt;RemoveAllTimerEvents(
+                componentRecord.pComponent.get());
+        }
+    }
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>void CEntity::UpdateComponentEventListeners(
+    const SEntityComponentRecord&amp; componentRecord,
+    Cry::Entity::EventFlags prevMask)
+{
+    const Cry::Entity::EventFlags maskDifference =
+        componentRecord.registeredEventsMask ^ prevMask;
+
+    // visits each set bit of the difference up to bit 53
+    FOR_ENABLED_ENTITY_EVENTS_IN_MASK(maskDifference.UnderlyingValue())
+    {
+        const bool hasEvent = componentRecord.registeredEventsMask
+            .Check(EEntityEvent(1ull &lt;&lt; i));
+        const bool hadEvent = prevMask.Check(EEntityEvent(1ull &lt;&lt; i));
+
+        if (hasEvent &amp;&amp; !hadEvent)
+            AddSimpleEventListener(EEntityEvent(1ull &lt;&lt; i),
+                componentRecord.pComponent.get(),
+                componentRecord.eventPriority);
+        else if (hadEvent &amp;&amp; !hasEvent)
+            RemoveSimpleEventListener(EEntityEvent(1ull &lt;&lt; i),
+                componentRecord.pComponent.get());
+    }
+
+    if (maskDifference.Check(ENTITY_EVENT_UPDATE))
+    {
+        // ... EnableComponentUpdates(pComponent, wants)
+    }
+    if (maskDifference.Check(ENTITY_EVENT_PREPHYSICSUPDATE))
+    {
+        // ... EnableComponentPrePhysicsUpdates(pComponent, wants)
+    }
+    if (maskDifference.Check(ENTITY_EVENT_TIMER))
+    {
+        const bool wantsTimerEvents = componentRecord
+            .registeredEventsMask.Check(ENTITY_EVENT_TIMER);
+        const bool hadTimerEvents = prevMask.Check(ENTITY_EVENT_TIMER);
+
+        if (hadTimerEvents &amp;&amp; !wantsTimerEvents)
+        {
+            g_pIEntitySystem-&gt;RemoveAllTimerEvents(
+                componentRecord.pComponent.get());
+        }
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void CEntity::UpdateComponentEventListeners(
+    const SEntityComponentRecord&amp; componentRecord,
+    Cry::Entity::EventFlags prevMask)
+{
+    const Cry::Entity::EventFlags maskDifference =
+        componentRecord.registeredEventsMask ^ prevMask;
+
+    // ghé từng bit được bật của phần khác nhau, tới bit 53
+    FOR_ENABLED_ENTITY_EVENTS_IN_MASK(maskDifference.UnderlyingValue())
+    {
+        const bool hasEvent = componentRecord.registeredEventsMask
+            .Check(EEntityEvent(1ull &lt;&lt; i));
+        const bool hadEvent = prevMask.Check(EEntityEvent(1ull &lt;&lt; i));
+
+        if (hasEvent &amp;&amp; !hadEvent)
+            AddSimpleEventListener(EEntityEvent(1ull &lt;&lt; i),
+                componentRecord.pComponent.get(),
+                componentRecord.eventPriority);
+        else if (hadEvent &amp;&amp; !hasEvent)
+            RemoveSimpleEventListener(EEntityEvent(1ull &lt;&lt; i),
+                componentRecord.pComponent.get());
+    }
+
+    if (maskDifference.Check(ENTITY_EVENT_UPDATE))
+    {
+        // ... EnableComponentUpdates(pComponent, wants)
+    }
+    if (maskDifference.Check(ENTITY_EVENT_PREPHYSICSUPDATE))
+    {
+        // ... EnableComponentPrePhysicsUpdates(pComponent, wants)
+    }
+    if (maskDifference.Check(ENTITY_EVENT_TIMER))
+    {
+        const bool wantsTimerEvents = componentRecord
+            .registeredEventsMask.Check(ENTITY_EVENT_TIMER);
+        const bool hadTimerEvents = prevMask.Check(ENTITY_EVENT_TIMER);
+
+        if (hadTimerEvents &amp;&amp; !wantsTimerEvents)
+        {
+            g_pIEntitySystem-&gt;RemoveAllTimerEvents(
+                componentRecord.pComponent.get());
+        }
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.15: XOR the masks, then route each changed bit: listener sets for 0 to 53, the global lists for 54 and 55, and for 56 only the removal side (Entity.cpp:1038-1097; the first comment is mine)</span><span data-lang="ja">リスト 3.15: マスクを XOR し、変化した各ビットを振り分ける。0〜53 はリスナー集合へ、54 と 55 はグローバルなリストへ、56 は削除側だけ(Entity.cpp:1038-1097。最初のコメントは私のものである)</span><span data-lang="vi">Listing 3.15: XOR hai mặt nạ, rồi đưa từng bit thay đổi về đường của nó: tập listener cho 0 tới 53, danh sách toàn cục cho 54 và 55, còn với 56 chỉ có phía gỡ bỏ (Entity.cpp:1038-1097; chú thích đầu là của tôi)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: the thruster turns its constant thrust off</p>
+          <p>The thruster’s mask has bits 24 (<code>PhysicsThreadPostStep</code>, <code>IEntityBasicTypes.h:213</code>), 42 (<code>EditorPropertyChanged</code>, <code>:288</code>) and 52 (<code>PhysicalTypeChanged</code>, <code>:325</code>): <code>2<sup>24</sup> + 2<sup>42</sup> + 2<sup>52</sup> = 0x0010040001000000</code>. Game code calls <code>EnableConstantThrust(false)</code> (<code>ThrusterComponent.cpp:102-107</code>):</p>
+          <ol>
+            <li>The flag becomes false, then <code>UpdateComponentEventMask(this)</code> walks <code>m_components</code> with <code>ForEach</code> to find the thruster’s record (<code>Entity.cpp:1005-1024</code>), reads <code>GetEventMask()</code> again, now <code>0x0010040000000000</code>, stores it in the record, and calls <code>OnComponentMaskChanged</code> with the old mask.</li>
+            <li>The difference is <code>0x0010040001000000 ^ 0x0010040000000000 = 0x0000000001000000</code>: bit 24 only. The macro visits <code>i = 24</code> once (appendix <a href="03b-dispatch-cases.html#mask-macro">3.B</a> works through the macro itself).</li>
+            <li><code>hadEvent</code> and not <code>hasEvent</code>: <code>RemoveSimpleEventListener(bit 24, thruster)</code>. The set for bit 24 contains only the thruster. With no send in progress, <code>RemoveElement</code> erases it, the set has no valid elements left, so the set is erased from <code>m_simpleEventListeners</code> and bit 24 is cleared from <code>m_eventListenerMask</code> (<code>Entity.cpp:296-304</code>).</li>
+            <li>Bits 54, 55, 56 are not in the difference: nothing else happens.</li>
+          </ol>
+          <p>From now on a post-step event from physics finds bit 24 clear and returns at the first test. Hold on to step 3: it frees a heap object (the set, owned by a <code>unique_ptr</code>) on whatever thread called <code>EnableConstantThrust</code>.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: スラスターが一定推力を切る</p>
+          <p>スラスターのマスクには、ビット 24(<code>PhysicsThreadPostStep</code>、<code>IEntityBasicTypes.h:213</code>)、42(<code>EditorPropertyChanged</code>、<code>:288</code>)、52(<code>PhysicalTypeChanged</code>、<code>:325</code>)がある。<code>2<sup>24</sup> + 2<sup>42</sup> + 2<sup>52</sup> = 0x0010040001000000</code> である。ゲームコードが <code>EnableConstantThrust(false)</code> を呼ぶ(<code>ThrusterComponent.cpp:102-107</code>):</p>
+          <ol>
+            <li>フラグが false になり、続いて <code>UpdateComponentEventMask(this)</code> が、スラスターのレコードを見つけるために <code>ForEach</code> で <code>m_components</code> を歩き(<code>Entity.cpp:1005-1024</code>)、<code>GetEventMask()</code> をもう一度読む。それはいま <code>0x0010040000000000</code> で、レコードに格納され、古いマスクとともに <code>OnComponentMaskChanged</code> が呼ばれる。</li>
+            <li>差分は <code>0x0010040001000000 ^ 0x0010040000000000 = 0x0000000001000000</code>、すなわちビット 24 だけである。マクロは <code>i = 24</code> を 1 回訪れる(マクロ自体は付録 <a href="03b-dispatch-cases.html#mask-macro">3.B</a> が扱う)。</li>
+            <li><code>hadEvent</code> があり <code>hasEvent</code> がない: <code>RemoveSimpleEventListener(bit 24, thruster)</code>。ビット 24 の集合には、スラスターしか含まれない。送信が進行中でなければ、<code>RemoveElement</code> がそれを消去し、集合には有効な要素が残らないので、集合は <code>m_simpleEventListeners</code> から消去され、ビット 24 は <code>m_eventListenerMask</code> からクリアされる(<code>Entity.cpp:296-304</code>)。</li>
+            <li>ビット 54、55、56 は差分に含まれないので、他には何も起きない。</li>
+          </ol>
+          <p>これ以後、物理からの post-step イベントは、ビット 24 がクリアされているのを見て、最初の判定で戻る。ステップ 3 を覚えておいてほしい。これは、<code>EnableConstantThrust</code> を呼んだスレッドが何であれ、そのスレッド上でヒープのオブジェクト(<code>unique_ptr</code> が所有する集合)を解放する。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: thruster tắt lực đẩy liên tục</p>
+          <p>Mặt nạ của thruster có bit 24 (<code>PhysicsThreadPostStep</code>, <code>IEntityBasicTypes.h:213</code>), 42 (<code>EditorPropertyChanged</code>, <code>:288</code>) và 52 (<code>PhysicalTypeChanged</code>, <code>:325</code>): <code>2<sup>24</sup> + 2<sup>42</sup> + 2<sup>52</sup> = 0x0010040001000000</code>. Mã game gọi <code>EnableConstantThrust(false)</code> (<code>ThrusterComponent.cpp:102-107</code>):</p>
+          <ol>
+            <li>Cờ thành false, rồi <code>UpdateComponentEventMask(this)</code> duyệt <code>m_components</code> bằng <code>ForEach</code> để tìm bản ghi của thruster (<code>Entity.cpp:1005-1024</code>), đọc lại <code>GetEventMask()</code>, giờ là <code>0x0010040000000000</code>, cất vào bản ghi, và gọi <code>OnComponentMaskChanged</code> với mặt nạ cũ.</li>
+            <li>Phần khác nhau là <code>0x0010040001000000 ^ 0x0010040000000000 = 0x0000000001000000</code>: chỉ bit 24. Macro ghé <code>i = 24</code> một lần (phụ lục <a href="03b-dispatch-cases.html#mask-macro">3.B</a> tính chi tiết chính cái macro).</li>
+            <li>Có <code>hadEvent</code> mà không có <code>hasEvent</code>: <code>RemoveSimpleEventListener(bit 24, thruster)</code>. Tập cho bit 24 chỉ chứa thruster. Không có lần gửi nào đang chạy, nên <code>RemoveElement</code> xóa nó, tập không còn phần tử hợp lệ, nên tập bị xóa khỏi <code>m_simpleEventListeners</code> và bit 24 bị xóa khỏi <code>m_eventListenerMask</code> (<code>Entity.cpp:296-304</code>).</li>
+            <li>Bit 54, 55, 56 không có trong phần khác nhau: không có gì khác xảy ra.</li>
+          </ol>
+          <p>Từ giờ, một sự kiện post-step từ vật lý thấy bit 24 đã tắt và trả về ngay ở phép thử đầu tiên. Hãy nhớ bước 3: nó giải phóng một đối tượng trên heap (tập listener, do một <code>unique_ptr</code> sở hữu) trên bất kỳ luồng nào đã gọi <code>EnableConstantThrust</code>.</p>
+        </div>
+      </div>
+
+      <h3 id="update-lists"><span class="sec-num">3.11.3</span><span data-lang="en" class="lang-active">The update lists</span><span data-lang="ja">更新リスト</span><span data-lang="vi">Các danh sách cập nhật</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>A component that wants a call every frame sets the <code>Update</code> bit. The entity system then keeps it in <code>m_updatedEntityComponents</code>, a <code>CEntityComponentsVector&lt;SMinimalEntityComponentRecord&gt;</code>: one global vector of bare component pointers for all entities, sorted by each component’s <code>GetEventPriority()</code>. <code>PrePhysicsUpdate</code> has the same arrangement in <code>m_prePhysicsUpdatedEntityComponents</code> (<code>EntitySystem.h:377-378</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::EnableComponentUpdates(IEntityComponent* pComponent, bool bEnable)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Thread:</b> the caller’s; the list locks itself<br><b>Called by:</b> <code>UpdateComponentEventListeners</code> when the <code>Update</code> bit changes (Listing 3.15).</p>
+          <dl>
+            <dt>bEnable</dt><dd><code>true</code>: insert in priority order; if it is the entity’s first updated component, flag the entity active and send it <code>ENTITY_EVENT_ACTIVATED</code>. <code>false</code>: remove; if no other component of the entity has <code>Update</code>, clear the flag and send <code>ENTITY_EVENT_DEACTIVATED</code>.</dd>
+          </dl>
+        </div>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::UpdateEntityComponents(float fFrameTime)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Thread:</b> main, inside <code>CEntitySystem::Update</code> (<code>:1020-1050</code>)<br><b>Called by:</b> <code>CEntitySystem::Update</code>, after timers and attachments, once per frame with a frame time above <code>FLT_EPSILON</code>.</p>
+          <dl>
+            <dt>fFrameTime</dt><dd>The frame’s delta time; it goes into the event as <code>fParam[0]</code>, and a pointer to an <code>SEntityUpdateContext</code> holding it, the current time and the frame id goes into <code>nParam[0]</code>.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <p>毎フレームの呼び出しを欲しがるコンポーネントは、<code>Update</code> ビットを立てる。するとエンティティシステムは、それを <code>m_updatedEntityComponents</code> に保持する。これは <code>CEntityComponentsVector&lt;SMinimalEntityComponentRecord&gt;</code> であり、全エンティティに対する、素のコンポーネントポインタの 1 つのグローバルな vector で、各コンポーネントの <code>GetEventPriority()</code> でソートされる。<code>PrePhysicsUpdate</code> は、<code>m_prePhysicsUpdatedEntityComponents</code> で同じ構成をとる(<code>EntitySystem.h:377-378</code>)。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::EnableComponentUpdates(IEntityComponent* pComponent, bool bEnable)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>スレッド:</b> 呼び出し側のスレッド。リストは自分でロックする<br><b>呼び出し元:</b> <code>Update</code> ビットが変化したときの <code>UpdateComponentEventListeners</code>(リスト 3.15)。</p>
+          <dl>
+            <dt>bEnable</dt><dd><code>true</code>: 優先度順に挿入する。それがエンティティの最初の更新対象のコンポーネントなら、エンティティをアクティブとして印し、<code>ENTITY_EVENT_ACTIVATED</code> を送る。<code>false</code>: 削除する。エンティティの他のコンポーネントに <code>Update</code> がなければ、フラグをクリアし、<code>ENTITY_EVENT_DEACTIVATED</code> を送る。</dd>
+          </dl>
+        </div>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::UpdateEntityComponents(float fFrameTime)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>スレッド:</b> <code>CEntitySystem::Update</code>(<code>:1020-1050</code>)の中のメイン<br><b>呼び出し元:</b> <code>CEntitySystem::Update</code>。タイマーとアタッチメントの後、フレーム時間が <code>FLT_EPSILON</code> を超えるときに、フレームごとに 1 回。</p>
+          <dl>
+            <dt>fFrameTime</dt><dd>フレームのデルタ時間。<code>fParam[0]</code> としてイベントに入り、それを持つ <code>SEntityUpdateContext</code> へのポインタ(現在の時刻とフレーム id も持つ)が <code>nParam[0]</code> に入る。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Component muốn được gọi mỗi khung hình thì bật bit <code>Update</code>. Khi đó hệ thống entity giữ nó trong <code>m_updatedEntityComponents</code>, một <code>CEntityComponentsVector&lt;SMinimalEntityComponentRecord&gt;</code>: một vector toàn cục gồm các con trỏ component trần cho mọi entity, sắp theo <code>GetEventPriority()</code> của từng component. <code>PrePhysicsUpdate</code> có cách bố trí y hệt trong <code>m_prePhysicsUpdatedEntityComponents</code> (<code>EntitySystem.h:377-378</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::EnableComponentUpdates(IEntityComponent* pComponent, bool bEnable)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Luồng:</b> luồng của bên gọi; danh sách tự khóa<br><b>Được gọi bởi:</b> <code>UpdateComponentEventListeners</code> khi bit <code>Update</code> đổi (Listing 3.15).</p>
+          <dl>
+            <dt>bEnable</dt><dd><code>true</code>: chèn theo thứ tự ưu tiên; nếu đây là component được cập nhật đầu tiên của entity, đánh dấu entity là đang hoạt động và gửi cho nó <code>ENTITY_EVENT_ACTIVATED</code>. <code>false</code>: gỡ ra; nếu không còn component nào khác của entity có <code>Update</code>, xóa cờ và gửi <code>ENTITY_EVENT_DEACTIVATED</code>.</dd>
+          </dl>
+        </div>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::UpdateEntityComponents(float fFrameTime)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Luồng:</b> luồng chính, bên trong <code>CEntitySystem::Update</code> (<code>:1020-1050</code>)<br><b>Được gọi bởi:</b> <code>CEntitySystem::Update</code>, sau timer và attachment, mỗi khung hình một lần khi thời gian khung hình lớn hơn <code>FLT_EPSILON</code>.</p>
+          <dl>
+            <dt>fFrameTime</dt><dd>Thời gian của khung hình; nó vào sự kiện dưới dạng <code>fParam[0]</code>, và một con trỏ tới <code>SEntityUpdateContext</code> chứa nó, thời gian hiện tại và số khung hình vào <code>nParam[0]</code>.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// CryEntitySystem/EntitySystem.cpp:3811-3828
+void CEntitySystem::EnableComponentUpdates(
+    IEntityComponent* pComponent, bool bEnable)
+{
+    CEntity* pEntity = static_cast&lt;CEntity*&gt;(pComponent-&gt;GetEntity());
+
+    if (bEnable)
+    {
+        SMinimalEntityComponentRecord record;
+        record.pComponent = pComponent;
+
+        m_updatedEntityComponents.SortedEmplace(std::move(record));
+
+        if (!pEntity-&gt;HasInternalFlag(
+                CEntity::EInternalFlag::InActiveList))
+        {
+            pEntity-&gt;SetInternalFlag(
+                CEntity::EInternalFlag::InActiveList, true);
+            SEntityEvent event(ENTITY_EVENT_ACTIVATED);
+            pEntity-&gt;SendEvent(event);
+        }
+    }
+    // ... else: Remove, scan the entity's other records for Update,
+    //     DEACTIVATED if none is left
+}
+
+// CryEntitySystem/EntitySystem.cpp:1176-1219
+void CEntitySystem::UpdateEntityComponents(float fFrameTime)
+{
+    // ...
+    SEntityUpdateContext ctx = { fFrameTime,
+        gEnv-&gt;pTimer-&gt;GetCurrTime(), gEnv-&gt;nMainFrameID };
+
+    SEntityEvent event;
+    event.event = ENTITY_EVENT_UPDATE;
+    event.nParam[0] = (INT_PTR)&amp;ctx;
+    event.fParam[0] = ctx.fFrameTime;
+    // ... non-Release builds: es_UpdateEntities 0 returns here;
+    //     es_profileComponentUpdates picks a profiling variant
+    m_updatedEntityComponents.ForEach(
+        [&amp;](const SMinimalEntityComponentRecord&amp; rec)
+        -&gt; EComponentIterationResult
+    {
+        rec.pComponent-&gt;ProcessEvent(event);
+        return EComponentIterationResult::Continue;
+    });
+    // ...
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>// CryEntitySystem/EntitySystem.cpp:3811-3828
+void CEntitySystem::EnableComponentUpdates(
+    IEntityComponent* pComponent, bool bEnable)
+{
+    CEntity* pEntity = static_cast&lt;CEntity*&gt;(pComponent-&gt;GetEntity());
+
+    if (bEnable)
+    {
+        SMinimalEntityComponentRecord record;
+        record.pComponent = pComponent;
+
+        m_updatedEntityComponents.SortedEmplace(std::move(record));
+
+        if (!pEntity-&gt;HasInternalFlag(
+                CEntity::EInternalFlag::InActiveList))
+        {
+            pEntity-&gt;SetInternalFlag(
+                CEntity::EInternalFlag::InActiveList, true);
+            SEntityEvent event(ENTITY_EVENT_ACTIVATED);
+            pEntity-&gt;SendEvent(event);
+        }
+    }
+    // ... else: Remove, scan the entity's other records for Update,
+    //     DEACTIVATED if none is left
+}
+
+// CryEntitySystem/EntitySystem.cpp:1176-1219
+void CEntitySystem::UpdateEntityComponents(float fFrameTime)
+{
+    // ...
+    SEntityUpdateContext ctx = { fFrameTime,
+        gEnv-&gt;pTimer-&gt;GetCurrTime(), gEnv-&gt;nMainFrameID };
+
+    SEntityEvent event;
+    event.event = ENTITY_EVENT_UPDATE;
+    event.nParam[0] = (INT_PTR)&amp;ctx;
+    event.fParam[0] = ctx.fFrameTime;
+    // ... non-Release builds: es_UpdateEntities 0 returns here;
+    //     es_profileComponentUpdates picks a profiling variant
+    m_updatedEntityComponents.ForEach(
+        [&amp;](const SMinimalEntityComponentRecord&amp; rec)
+        -&gt; EComponentIterationResult
+    {
+        rec.pComponent-&gt;ProcessEvent(event);
+        return EComponentIterationResult::Continue;
+    });
+    // ...
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// CryEntitySystem/EntitySystem.cpp:3811-3828
+void CEntitySystem::EnableComponentUpdates(
+    IEntityComponent* pComponent, bool bEnable)
+{
+    CEntity* pEntity = static_cast&lt;CEntity*&gt;(pComponent-&gt;GetEntity());
+
+    if (bEnable)
+    {
+        SMinimalEntityComponentRecord record;
+        record.pComponent = pComponent;
+
+        m_updatedEntityComponents.SortedEmplace(std::move(record));
+
+        if (!pEntity-&gt;HasInternalFlag(
+                CEntity::EInternalFlag::InActiveList))
+        {
+            pEntity-&gt;SetInternalFlag(
+                CEntity::EInternalFlag::InActiveList, true);
+            SEntityEvent event(ENTITY_EVENT_ACTIVATED);
+            pEntity-&gt;SendEvent(event);
+        }
+    }
+    // ... else: Remove, quét các bản ghi khác của entity tìm Update,
+    //     DEACTIVATED nếu không còn cái nào
+}
+
+// CryEntitySystem/EntitySystem.cpp:1176-1219
+void CEntitySystem::UpdateEntityComponents(float fFrameTime)
+{
+    // ...
+    SEntityUpdateContext ctx = { fFrameTime,
+        gEnv-&gt;pTimer-&gt;GetCurrTime(), gEnv-&gt;nMainFrameID };
+
+    SEntityEvent event;
+    event.event = ENTITY_EVENT_UPDATE;
+    event.nParam[0] = (INT_PTR)&amp;ctx;
+    event.fParam[0] = ctx.fFrameTime;
+    // ... bản không phải Release: es_UpdateEntities 0 thì trả về;
+    //     es_profileComponentUpdates chọn một biến thể profiling
+    m_updatedEntityComponents.ForEach(
+        [&amp;](const SMinimalEntityComponentRecord&amp; rec)
+        -&gt; EComponentIterationResult
+    {
+        rec.pComponent-&gt;ProcessEvent(event);
+        return EComponentIterationResult::Continue;
+    });
+    // ...
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.16: Joining the update list, and the per-frame walk over it (EntitySystem.cpp:3811-3828, :1176-1219)</span><span data-lang="ja">リスト 3.16: 更新リストへの参加と、それを毎フレーム歩く走査(EntitySystem.cpp:3811-3828、:1176-1219)</span><span data-lang="vi">Listing 3.16: Gia nhập danh sách cập nhật, và lượt duyệt mỗi khung hình qua nó (EntitySystem.cpp:3811-3828, :1176-1219)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>This is the closest CRYENGINE gets to the “system walks an array” shape of §3.1: one contiguous array of 8-byte entries, walked in order every frame. But each entry is a pointer to an object in some pool, and each step is a virtual call; the array holds components of every type mixed together in priority order, so consecutive calls jump between different classes’ code. A unit test pins the ordering down: twenty components picked at random from three classes with priorities 1, 13 and 59 must see <code>Update</code> in non-decreasing priority order (<code>EntityUnitTests.cpp:699-762</code>, <code>:786-798</code>).</p>
+      </div><div data-lang="ja">
+        <p>これは、CRYENGINE が §3.1 の「システムが配列を歩く」形に最も近づいたところである。8 バイトの項目が連続した 1 本の配列で、毎フレーム順に歩かれる。しかし各項目は、どこかのプールにあるオブジェクトへのポインタであり、各ステップは仮想呼び出しである。配列は、あらゆる型のコンポーネントを優先度順に混ぜて保持するので、連続する呼び出しは、異なるクラスのコードの間を飛び回る。ユニットテストが順序を固定している。優先度 1、13、59 の 3 つのクラスから無作為に選んだ 20 個のコンポーネントは、優先度が非減少の順に <code>Update</code> を見なければならない(<code>EntityUnitTests.cpp:699-762</code>、<code>:786-798</code>)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Đây là chỗ CRYENGINE tiến gần nhất tới dáng “hệ thống duyệt một mảng” ở §3.1: một mảng liền gồm các mục 8 byte, duyệt theo thứ tự mỗi khung hình. Nhưng mỗi mục là con trỏ tới một đối tượng nằm trong một bể nào đó, và mỗi bước là một lời gọi ảo; mảng chứa component đủ mọi kiểu trộn lẫn theo thứ tự ưu tiên, nên các lời gọi liên tiếp nhảy giữa mã của các lớp khác nhau. Một unit test chốt thứ tự này: hai mươi component chọn ngẫu nhiên từ ba lớp có độ ưu tiên 1, 13 và 59 phải nhận <code>Update</code> theo thứ tự ưu tiên không giảm (<code>EntityUnitTests.cpp:699-762</code>, <code>:786-798</code>).</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: 5,000 updated components</p>
+          <ul>
+            <li>The list holds 5,000 × 8 = 40,000 bytes of pointers: 625 cache lines, read in order.</li>
+            <li>Each step of <code>ForEach</code> (Listing 3.11) unlocks <code>m_lock</code> before the callback and locks it again after: 5,000 unlock/lock pairs on an uncontended critical section per frame, plus the same for the pre-physics list if it is that long.</li>
+            <li>Each callback is a virtual <code>ProcessEvent</code> on a different object: up to 5,000 jumps into pool memory, each to an object away from the list, and a <code>switch</code> on the event inside each component.</li>
+            <li>Joining or leaving the list while no walk is running costs a binary search with two virtual <code>GetEventPriority</code> calls per comparison, one on each side (about 13 comparisons for 5,000 entries) and a vector insert or erase that moves up to 40,000 bytes.</li>
+          </ul>
+          <p>Edge case: a component that leaves the list during the walk leaves a null entry, skipped by the same walk; one that joins is appended and, as §3.10.2 showed, called in the same frame.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 更新される 5,000 個のコンポーネント</p>
+          <ul>
+            <li>リストは 5,000 × 8 = 40,000 バイトのポインタを保持する。625 本のキャッシュラインで、順に読まれる。</li>
+            <li><code>ForEach</code>(リスト 3.11)の各ステップは、コールバックの前に <code>m_lock</code> をアンロックし、後で再びロックする。競合しないクリティカルセクションに対するアンロック/ロックの対が、フレームあたり 5,000 回、物理前リストがそれほど長ければ、さらに同じだけある。</li>
+            <li>各コールバックは、異なるオブジェクトに対する仮想 <code>ProcessEvent</code> である。プールのメモリへの最大 5,000 回の跳躍で、それぞれがリストから離れたオブジェクトへ向かい、各コンポーネントの中にはイベントに対する <code>switch</code> がある。</li>
+            <li>走査が走っていないときにリストへ参加または離脱するコストは、比較ごとに両側で 1 回ずつ、仮想の <code>GetEventPriority</code> 呼び出し 2 回を伴う二分探索(5,000 項目で約 13 回の比較)と、最大 40,000 バイトを動かす vector の挿入または消去である。</li>
+          </ul>
+          <p>端の場合: 走査中にリストを離れるコンポーネントは null の項目を残し、同じ走査がそれを飛ばす。参加するものは末尾に追加され、§3.10.2 が示したとおり、同じフレームで呼ばれる。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: 5.000 component được cập nhật</p>
+          <ul>
+            <li>Danh sách giữ 5.000 × 8 = 40.000 byte con trỏ: 625 cache line, đọc theo thứ tự.</li>
+            <li>Mỗi bước của <code>ForEach</code> (Listing 3.11) mở khóa <code>m_lock</code> trước callback và khóa lại sau đó: 5.000 cặp mở/khóa trên một critical section không tranh chấp mỗi khung hình, cộng thêm chừng ấy cho danh sách trước vật lý nếu nó dài như vậy.</li>
+            <li>Mỗi callback là một lời gọi ảo <code>ProcessEvent</code> trên một đối tượng khác: tới 5.000 cú nhảy vào vùng nhớ bể, mỗi cú tới một đối tượng nằm cách xa danh sách, và một câu <code>switch</code> theo sự kiện bên trong mỗi component.</li>
+            <li>Gia nhập hay rời danh sách khi không có lượt duyệt nào tốn một lần tìm nhị phân với hai lời gọi ảo <code>GetEventPriority</code> cho mỗi phép so sánh, mỗi vế một lời (khoảng 13 phép so sánh với 5.000 mục) và một lần chèn hoặc xóa trong vector dời tới 40.000 byte.</li>
+          </ul>
+          <p>Trường hợp biên: component rời danh sách trong lúc duyệt để lại một mục null, được chính lượt duyệt đó bỏ qua; component gia nhập thì được nối vào cuối và, như §3.10.2 đã cho thấy, được gọi ngay trong khung hình đó.</p>
+        </div>
+      </div>
+
+      <h3 id="priorities"><span class="sec-num">3.11.4</span><span data-lang="en" class="lang-active">Who goes first</span><span data-lang="ja">誰が先に行くか</span><span data-lang="vi">Ai đi trước</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Priority is an <code>int</code>, lower first. The default is the proxy type (<code>IEntityComponent.h:405</code>), and the default proxy type is <code>ENTITY_PROXY_LAST</code> = 14 (<code>:568</code>), so a modern component sits at 14. CryAction and the game place their classes on a small ladder starting at <code>ENTITY_PROXY_USER</code> = 13 (<code>CryCommon/CryGame/IGameFramework.h:466-474</code>). Figure 3.10 collects the values I found.</p>
+      </div><div data-lang="ja">
+        <p>優先度は <code>int</code> で、小さいほうが先である。既定はプロキシの種類(<code>IEntityComponent.h:405</code>)で、既定のプロキシの種類は <code>ENTITY_PROXY_LAST</code> = 14(<code>:568</code>)なので、現代的なコンポーネントは 14 にある。CryAction とゲームは、自分のクラスを、<code>ENTITY_PROXY_USER</code> = 13 から始まる小さな梯子に置く(<code>CryCommon/CryGame/IGameFramework.h:466-474</code>)。図 3.10 は、私が見つけた値を集めている。</p>
+</div>
+      <div data-lang="vi">
+        <p>Độ ưu tiên là một <code>int</code>, nhỏ hơn đi trước. Mặc định là loại proxy (<code>IEntityComponent.h:405</code>), và loại proxy mặc định là <code>ENTITY_PROXY_LAST</code> = 14 (<code>:568</code>), nên component hiện đại đứng ở 14. CryAction và game đặt các lớp của mình trên một cái thang nhỏ bắt đầu từ <code>ENTITY_PROXY_USER</code> = 13 (<code>CryCommon/CryGame/IGameFramework.h:466-474</code>). Hình 3.10 gom các giá trị tôi tìm được.</p>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 300" role="img" aria-label="Priority ladder of components">
+          <path class="ln" d="M60,250 H640"/>
+          <text class="t-mono t-s" x="60" y="270" text-anchor="middle">0</text>
+          <text class="t-mono t-s" x="170" y="270" text-anchor="middle">11</text>
+          <text class="t-mono t-s" x="230" y="270" text-anchor="middle">12</text>
+          <text class="t-mono t-s" x="290" y="270" text-anchor="middle">13</text>
+          <text class="t-mono t-s" x="350" y="270" text-anchor="middle">14</text>
+          <text class="t-mono t-s" x="410" y="270" text-anchor="middle">15</text>
+          <text class="t-mono t-s" x="470" y="270" text-anchor="middle">16</text>
+          <text class="t-mono t-s" x="530" y="270" text-anchor="middle">17</text>
+          <text class="t-mono t-s" x="590" y="270" text-anchor="middle">18</text>
+          <text class="t-mono t-s" x="640" y="292" text-anchor="end">10000</text>
+          <rect class="c-off" x="50" y="200" width="130" height="40" rx="4"/>
+          <rect class="c-main" x="205" y="200" width="50" height="40" rx="4"/>
+          <rect class="c-dev" x="265" y="200" width="50" height="40" rx="4"/>
+          <rect class="c-wrk" x="325" y="200" width="50" height="40" rx="4"/>
+          <rect class="c-dev" x="325" y="150" width="50" height="40" rx="4"/>
+          <rect class="c-dev" x="385" y="200" width="50" height="40" rx="4"/>
+          <rect class="c-dev" x="445" y="200" width="50" height="40" rx="4"/>
+          <rect class="c-dev" x="505" y="200" width="50" height="40" rx="4"/>
+          <rect class="c-dev" x="565" y="200" width="50" height="40" rx="4"/>
+          <rect class="c-warn" x="590" y="60" width="70" height="40" rx="4"/>
+          <path class="ln-warn dash" d="M230,198 C230,120 520,70 587,80"/>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="115" y="224" text-anchor="middle">legacy proxies</text>
+            <text class="t-s" x="230" y="224" text-anchor="middle">Lua</text>
+            <text class="t-s" x="290" y="216" text-anchor="middle">game</text>
+            <text class="t-s" x="290" y="232" text-anchor="middle">object</text>
+            <text class="t-s" x="350" y="224" text-anchor="middle">modern</text>
+            <text class="t-s" x="350" y="166" text-anchor="middle">anim</text>
+            <text class="t-s" x="350" y="182" text-anchor="middle">prepare</text>
+            <text class="t-s" x="410" y="224" text-anchor="middle">actor</text>
+            <text class="t-s" x="470" y="224" text-anchor="middle">vehicle</text>
+            <text class="t-s" x="530" y="216" text-anchor="middle">anim</text>
+            <text class="t-s" x="530" y="232" text-anchor="middle">char</text>
+            <text class="t-s" x="590" y="216" text-anchor="middle">anim</text>
+            <text class="t-s" x="590" y="232" text-anchor="middle">start</text>
+            <text class="t-s" x="625" y="78" text-anchor="middle">Lua, in</text>
+            <text class="t-s" x="625" y="94" text-anchor="middle">entity</text>
+            <text class="t-s" x="330" y="62">same component, entity events only</text>
+            <text class="t-muted t-s" x="20" y="30">Lower runs first. Values from IEntityBasicTypes.h:495-515, IGameFramework.h:466-474, Entity.cpp:1816.</text>
+          </g><g data-lang="ja">
+            <text class="t-s" x="115" y="224" text-anchor="middle">旧来のプロキシ</text>
+            <text class="t-s" x="230" y="224" text-anchor="middle">Lua</text>
+            <text class="t-s" x="290" y="216" text-anchor="middle">ゲーム</text>
+            <text class="t-s" x="290" y="232" text-anchor="middle">オブジェクト</text>
+            <text class="t-s" x="350" y="224" text-anchor="middle">現代的</text>
+            <text class="t-s" x="350" y="166" text-anchor="middle">anim</text>
+            <text class="t-s" x="350" y="182" text-anchor="middle">prepare</text>
+            <text class="t-s" x="410" y="224" text-anchor="middle">アクター</text>
+            <text class="t-s" x="470" y="224" text-anchor="middle">ビークル</text>
+            <text class="t-s" x="530" y="216" text-anchor="middle">anim</text>
+            <text class="t-s" x="530" y="232" text-anchor="middle">char</text>
+            <text class="t-s" x="590" y="216" text-anchor="middle">anim</text>
+            <text class="t-s" x="590" y="232" text-anchor="middle">start</text>
+            <text class="t-s" x="625" y="78" text-anchor="middle">Lua、</text>
+            <text class="t-s" x="625" y="94" text-anchor="middle">エンティティ内</text>
+            <text class="t-s" x="330" y="62">同じコンポーネント、エンティティイベントのみ</text>
+            <text class="t-muted t-s" x="20" y="30">小さいほうが先に走る。値は IEntityBasicTypes.h:495-515、IGameFramework.h:466-474、Entity.cpp:1816 による。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="115" y="224" text-anchor="middle">proxy kiểu cũ</text>
+            <text class="t-s" x="230" y="224" text-anchor="middle">Lua</text>
+            <text class="t-s" x="290" y="216" text-anchor="middle">game</text>
+            <text class="t-s" x="290" y="232" text-anchor="middle">object</text>
+            <text class="t-s" x="350" y="224" text-anchor="middle">hiện đại</text>
+            <text class="t-s" x="350" y="166" text-anchor="middle">anim</text>
+            <text class="t-s" x="350" y="182" text-anchor="middle">prepare</text>
+            <text class="t-s" x="410" y="224" text-anchor="middle">actor</text>
+            <text class="t-s" x="470" y="224" text-anchor="middle">xe</text>
+            <text class="t-s" x="530" y="216" text-anchor="middle">anim</text>
+            <text class="t-s" x="530" y="232" text-anchor="middle">char</text>
+            <text class="t-s" x="590" y="216" text-anchor="middle">anim</text>
+            <text class="t-s" x="590" y="232" text-anchor="middle">start</text>
+            <text class="t-s" x="625" y="78" text-anchor="middle">Lua, trong</text>
+            <text class="t-s" x="625" y="94" text-anchor="middle">entity</text>
+            <text class="t-s" x="330" y="62">cùng component, chỉ với sự kiện entity</text>
+            <text class="t-muted t-s" x="20" y="30">Nhỏ hơn chạy trước. Giá trị từ IEntityBasicTypes.h:495-515, IGameFramework.h:466-474, Entity.cpp:1816.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.10: The priority ladder. Orange: CryAction and game classes (GameObject.cpp:746-749, Actor.cpp:6001-6004, Vehicle.cpp:5861-5864, AnimatedCharacterEventProxies.cpp:61-92). Red: the Lua script’s record priority, used only inside its entity.</span><span data-lang="ja">図 3.10: 優先度の梯子。オレンジ: CryAction とゲームのクラス(GameObject.cpp:746-749、Actor.cpp:6001-6004、Vehicle.cpp:5861-5864、AnimatedCharacterEventProxies.cpp:61-92)。赤: Lua スクリプトのレコードの優先度。それ自身のエンティティの内側でだけ使われる。</span><span data-lang="vi">Hình 3.10: Thang độ ưu tiên. Màu cam: các lớp của CryAction và game (GameObject.cpp:746-749, Actor.cpp:6001-6004, Vehicle.cpp:5861-5864, AnimatedCharacterEventProxies.cpp:61-92). Màu đỏ: độ ưu tiên trong bản ghi của script Lua, chỉ dùng bên trong entity của nó.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>There are two places priority is read, and they do not read the same thing. The entity’s listener sets use <code>record.eventPriority</code>, cached when the component was added (Listing 3.8) and passed to <code>AddSimpleEventListener</code> (Listing 3.15). The global update lists use <code>SMinimalEntityComponentRecord::GetEventPriority()</code>, which calls the component’s virtual function every time (<code>EntityComponentsVector.h:81</code>). For almost every component the two agree. For the Lua script component they do not: <code>AddComponentInternal</code> overrides its record priority with 10,000, while its class reports <code>ENTITY_PROXY_SCRIPT</code> = 12 (<code>ScriptProxy.h:34</code>) and has no <code>GetEventPriority</code> of its own. §3.13.3 follows what that does.</p>
+      </div><div data-lang="ja">
+        <p>優先度が読まれる場所は 2 つあり、同じものを読むわけではない。エンティティのリスナー集合は、コンポーネントが追加されたときにキャッシュされ(リスト 3.8)、<code>AddSimpleEventListener</code> に渡された(リスト 3.15)<code>record.eventPriority</code> を使う。グローバルな更新リストは、<code>SMinimalEntityComponentRecord::GetEventPriority()</code> を使い、これはそのつどコンポーネントの仮想関数を呼ぶ(<code>EntityComponentsVector.h:81</code>)。ほとんどすべてのコンポーネントで、両者は一致する。Lua スクリプトコンポーネントでは一致しない。<code>AddComponentInternal</code> はそのレコードの優先度を 10,000 で上書きするが、そのクラスは <code>ENTITY_PROXY_SCRIPT</code> = 12(<code>ScriptProxy.h:34</code>)を報告し、自前の <code>GetEventPriority</code> を持たない。それが何をもたらすかは、§3.13.3 が追う。</p>
+</div>
+      <div data-lang="vi">
+        <p>Có hai chỗ đọc độ ưu tiên, và chúng không đọc cùng một thứ. Các tập listener của entity dùng <code>record.eventPriority</code>, được lưu lại lúc component được thêm vào (Listing 3.8) và truyền cho <code>AddSimpleEventListener</code> (Listing 3.15). Các danh sách cập nhật toàn cục dùng <code>SMinimalEntityComponentRecord::GetEventPriority()</code>, hàm gọi hàm ảo của component mỗi lần (<code>EntityComponentsVector.h:81</code>). Với hầu hết component hai giá trị trùng nhau. Với component script Lua thì không: <code>AddComponentInternal</code> ghi đè độ ưu tiên trong bản ghi của nó thành 10.000, còn lớp của nó báo <code>ENTITY_PROXY_SCRIPT</code> = 12 (<code>ScriptProxy.h:34</code>) và không có <code>GetEventPriority</code> riêng. §3.13.3 theo dõi hệ quả của việc đó.</p>
+      </div>
+
+      <h3 id="timers"><span class="sec-num">3.11.5</span><span data-lang="en" class="lang-active">Timers</span><span data-lang="ja">タイマー</span><span data-lang="vi">Timer</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>A component calls <code>SetTimer(id, ms)</code>. That forwards to the entity with the component as the listener (<code>IEntity.h:1477-1480</code>); the entity kills any timer with the same id for that listener and asks the system to add a <code>SEntityTimerEvent {pListener, entityId, componentInstanceGUID, nTimerId, nMilliSeconds}</code> (<code>Entity.cpp:1100-1110</code>, <code>EntitySystem.h:51-58</code>). The system stores it in <code>m_timersMap</code>, a <code>std::multimap</code> keyed by due time, frame start plus the delay (<code>EntitySystem.cpp:1587-1593</code>, <code>EntitySystem.h:360</code>, <code>:381</code>). Nowhere on this path is the component’s mask consulted.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::UpdateTimers()</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Thread:</b> main<br><b>Called by:</b> <code>CEntitySystem::Update</code>, first thing each frame (<code>:1020-1050</code>).</p>
+        </div>
+      </div><div data-lang="ja">
+        <p>コンポーネントが <code>SetTimer(id, ms)</code> を呼ぶ。これは、コンポーネントをリスナーとして、エンティティへ転送される(<code>IEntity.h:1477-1480</code>)。エンティティは、そのリスナーの同じ id のタイマーを消し、システムに <code>SEntityTimerEvent {pListener, entityId, componentInstanceGUID, nTimerId, nMilliSeconds}</code> を追加するよう求める(<code>Entity.cpp:1100-1110</code>、<code>EntitySystem.h:51-58</code>)。システムはそれを、期限、すなわちフレーム開始時刻に遅延を加えたものをキーとする <code>std::multimap</code> である <code>m_timersMap</code> に格納する(<code>EntitySystem.cpp:1587-1593</code>、<code>EntitySystem.h:360</code>、<code>:381</code>)。この経路のどこでも、コンポーネントのマスクは参照されない。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::UpdateTimers()</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>スレッド:</b> メイン<br><b>呼び出し元:</b> <code>CEntitySystem::Update</code>。毎フレームの最初に(<code>:1020-1050</code>)。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Component gọi <code>SetTimer(id, ms)</code>. Lời gọi đó chuyển tới entity với component làm listener (<code>IEntity.h:1477-1480</code>); entity hủy mọi timer cùng ID của listener đó và nhờ hệ thống thêm một <code>SEntityTimerEvent {pListener, entityId, componentInstanceGUID, nTimerId, nMilliSeconds}</code> (<code>Entity.cpp:1100-1110</code>, <code>EntitySystem.h:51-58</code>). Hệ thống cất nó vào <code>m_timersMap</code>, một <code>std::multimap</code> có khóa là thời điểm đến hạn, bằng lúc bắt đầu khung hình cộng độ trễ (<code>EntitySystem.cpp:1587-1593</code>, <code>EntitySystem.h:360</code>, <code>:381</code>). Không chỗ nào trên đường đi này tham khảo mặt nạ của component.</p>
+        <div class="fn-card">
+          <p class="fn-sig">void CEntitySystem::UpdateTimers()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Luồng:</b> luồng chính<br><b>Được gọi bởi:</b> <code>CEntitySystem::Update</code>, việc đầu tiên mỗi khung hình (<code>:1020-1050</code>).</p>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>void CEntitySystem::UpdateTimers()
+{
+    if (m_timersMap.empty())
+        return;
+    // ...
+    const CTimeValue currentTime = gEnv-&gt;pTimer-&gt;GetFrameStartTime();
+
+    // Iterate through all matching timers.
+    const EntityTimersMap::const_iterator first = m_timersMap.begin();
+    const EntityTimersMap::const_iterator last =
+        m_timersMap.upper_bound(currentTime);
+    if (last != first)
+    {
+        {
+            // Make a separate list, because OnTrigger call can modify
+            // original timers map.
+            m_currentTimers.clear();
+            m_currentTimers.reserve(std::distance(first, last));
+
+            for (EntityTimersMap::const_iterator it = first; it != last;
+                 ++it)
+            {
+                m_currentTimers.emplace_back(it-&gt;second);
+            }
+
+            // Delete these items from map.
+            m_timersMap.erase(first, last);
+        }
+        {
+            SEntityEvent entityEvent;
+            entityEvent.event = ENTITY_EVENT_TIMER;
+            // ... profiling variant
+            for (const SEntityTimerEvent&amp; event : m_currentTimers)
+            {
+                // Send Timer event to the entity.
+                entityEvent.nParam[0] = event.nTimerId;
+                entityEvent.nParam[1] = event.nMilliSeconds;
+
+                event.pListener-&gt;ProcessEvent(entityEvent);
+            }
+        }
+    }
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>void CEntitySystem::UpdateTimers()
+{
+    if (m_timersMap.empty())
+        return;
+    // ...
+    const CTimeValue currentTime = gEnv-&gt;pTimer-&gt;GetFrameStartTime();
+
+    // Iterate through all matching timers.
+    const EntityTimersMap::const_iterator first = m_timersMap.begin();
+    const EntityTimersMap::const_iterator last =
+        m_timersMap.upper_bound(currentTime);
+    if (last != first)
+    {
+        {
+            // Make a separate list, because OnTrigger call can modify
+            // original timers map.
+            m_currentTimers.clear();
+            m_currentTimers.reserve(std::distance(first, last));
+
+            for (EntityTimersMap::const_iterator it = first; it != last;
+                 ++it)
+            {
+                m_currentTimers.emplace_back(it-&gt;second);
+            }
+
+            // Delete these items from map.
+            m_timersMap.erase(first, last);
+        }
+        {
+            SEntityEvent entityEvent;
+            entityEvent.event = ENTITY_EVENT_TIMER;
+            // ... profiling variant
+            for (const SEntityTimerEvent&amp; event : m_currentTimers)
+            {
+                // Send Timer event to the entity.
+                entityEvent.nParam[0] = event.nTimerId;
+                entityEvent.nParam[1] = event.nMilliSeconds;
+
+                event.pListener-&gt;ProcessEvent(entityEvent);
+            }
+        }
+    }
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>void CEntitySystem::UpdateTimers()
+{
+    if (m_timersMap.empty())
+        return;
+    // ...
+    const CTimeValue currentTime = gEnv-&gt;pTimer-&gt;GetFrameStartTime();
+
+    // Duyệt mọi timer khớp.
+    const EntityTimersMap::const_iterator first = m_timersMap.begin();
+    const EntityTimersMap::const_iterator last =
+        m_timersMap.upper_bound(currentTime);
+    if (last != first)
+    {
+        {
+            // Tạo danh sách riêng, vì lời gọi OnTrigger có thể sửa
+            // map timer gốc.
+            m_currentTimers.clear();
+            m_currentTimers.reserve(std::distance(first, last));
+
+            for (EntityTimersMap::const_iterator it = first; it != last;
+                 ++it)
+            {
+                m_currentTimers.emplace_back(it-&gt;second);
+            }
+
+            // Xóa các mục này khỏi map.
+            m_timersMap.erase(first, last);
+        }
+        {
+            SEntityEvent entityEvent;
+            entityEvent.event = ENTITY_EVENT_TIMER;
+            // ... biến thể profiling
+            for (const SEntityTimerEvent&amp; event : m_currentTimers)
+            {
+                // Gửi sự kiện Timer tới entity.
+                entityEvent.nParam[0] = event.nTimerId;
+                entityEvent.nParam[1] = event.nMilliSeconds;
+
+                event.pListener-&gt;ProcessEvent(entityEvent);
+            }
+        }
+    }
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.17: Due timers are copied out, erased from the queue, then delivered straight to the stored listener pointer (EntitySystem.cpp:1687-1771)</span><span data-lang="ja">リスト 3.17: 期限の来たタイマーはコピーされ、キューから消去され、それから、格納されたリスナーポインタへ直接配送される(EntitySystem.cpp:1687-1771)</span><span data-lang="vi">Listing 3.17: Các timer đến hạn được chép ra, xóa khỏi hàng đợi, rồi giao thẳng tới con trỏ listener đã lưu (EntitySystem.cpp:1687-1771)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: two timers in one frame</p>
+          <p>At frame start time 10.000 s the queue holds three entries: thruster timer 1 due at 9.990 s, a door’s timer 7 due at 10.000 s, and a light’s timer 2 due at 10.250 s.</p>
+          <ol>
+            <li><code>upper_bound(10.000)</code> points at the first key greater than 10.000, the light’s. So <code>[first, last)</code> holds two entries; a timer due exactly at frame start fires this frame.</li>
+            <li>Both are copied into <code>m_currentTimers</code> and erased from the map. If the door’s handler now sets a new timer, it goes into the map and cannot fire in this loop.</li>
+            <li>The loop calls <code>pListener-&gt;ProcessEvent</code> on the thruster, then on the door, with <code>nParam[0]</code> = timer id and <code>nParam[1]</code> = the original delay.</li>
+          </ol>
+          <p>What the loop does not do: look up the entity by <code>entityId</code>, check the component’s mask for bit 56, or check that the listener still exists. The entity id stored in the entry is used by the profiling variant and by removal by entity; the id and the component GUID together let a saved game re-resolve the listener with <code>GetComponentByGUID</code> (<code>EntitySystem.cpp:1596-1620</code>, <code>:2817-2861</code>). The snapshot protects the map, not the listeners in it; §3.13.1 shows the consequence.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 1 フレームで 2 つのタイマー</p>
+          <p>フレーム開始時刻 10.000 秒に、キューは 3 つの項目を保持している。9.990 秒が期限のスラスターのタイマー 1、10.000 秒が期限のドアのタイマー 7、10.250 秒が期限のライトのタイマー 2 である。</p>
+          <ol>
+            <li><code>upper_bound(10.000)</code> は、10.000 より大きい最初のキー、つまりライトのものを指す。したがって <code>[first, last)</code> は 2 つの項目を保持する。期限がちょうどフレーム開始時刻のタイマーは、このフレームで発火する。</li>
+            <li>両方が <code>m_currentTimers</code> へコピーされ、マップから消去される。ドアのハンドラがいま新しいタイマーを設定すれば、それはマップに入り、このループでは発火しえない。</li>
+            <li>ループは、スラスターに、続いてドアに、<code>nParam[0]</code> = タイマー id、<code>nParam[1]</code> = 元の遅延で <code>pListener-&gt;ProcessEvent</code> を呼ぶ。</li>
+          </ol>
+          <p>ループがしないこと: <code>entityId</code> でエンティティを引く、ビット 56 のためにコンポーネントのマスクを調べる、リスナーがまだ存在するかを確かめる。項目に格納されたエンティティ id は、プロファイリング版と、エンティティによる削除で使われる。id とコンポーネントの GUID が合わさって、セーブされたゲームが <code>GetComponentByGUID</code> でリスナーを解決し直せる(<code>EntitySystem.cpp:1596-1620</code>、<code>:2817-2861</code>)。スナップショットが守るのはマップであって、その中のリスナーではない。その帰結を §3.13.1 が示す。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: hai timer trong một khung hình</p>
+          <p>Lúc khung hình bắt đầu ở 10,000 s, hàng đợi có ba mục: timer 1 của thruster đến hạn ở 9,990 s, timer 7 của một cánh cửa đến hạn ở 10,000 s, và timer 2 của một ngọn đèn đến hạn ở 10,250 s.</p>
+          <ol>
+            <li><code>upper_bound(10.000)</code> trỏ tới khóa đầu tiên lớn hơn 10,000, tức khóa của ngọn đèn. Vậy <code>[first, last)</code> chứa hai mục; timer đến hạn đúng lúc bắt đầu khung hình sẽ nổ trong khung hình này.</li>
+            <li>Cả hai được chép vào <code>m_currentTimers</code> và xóa khỏi map. Nếu handler của cánh cửa đặt một timer mới lúc này, nó vào map và không thể nổ trong vòng lặp này.</li>
+            <li>Vòng lặp gọi <code>pListener-&gt;ProcessEvent</code> trên thruster, rồi trên cánh cửa, với <code>nParam[0]</code> = ID timer và <code>nParam[1]</code> = độ trễ ban đầu.</li>
+          </ol>
+          <p>Những gì vòng lặp không làm: tra entity theo <code>entityId</code>, kiểm tra bit 56 trong mặt nạ của component, hay kiểm tra listener còn tồn tại không. ID entity cất trong mục được biến thể profiling và việc gỡ theo entity dùng tới; ID cùng GUID của component cho phép bản lưu game tìm lại listener bằng <code>GetComponentByGUID</code> (<code>EntitySystem.cpp:1596-1620</code>, <code>:2817-2861</code>). Bản chụp bảo vệ cái map, không bảo vệ các listener trong nó; §3.13.1 cho thấy hệ quả.</p>
+        </div>
+      </div>

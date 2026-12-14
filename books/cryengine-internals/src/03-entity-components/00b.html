@@ -1,0 +1,369 @@
+
+      <h2 id="small-system"><span class="sec-num">3.3</span><span data-lang="en" class="lang-active">A small entity component system you could write</span><span data-lang="ja">書ける小さなエンティティコンポーネントシステム</span><span data-lang="vi">Một entity component system nhỏ bạn có thể tự viết</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The fastest way to see the seven parts is to write the smallest object-model system that has all of them. Listing 3.1 is about seventy lines of C++17 (the <code>#include</code> lines for <code>&lt;vector&gt;</code>, <code>&lt;memory&gt;</code>, <code>&lt;algorithm&gt;</code> and <code>&lt;cstdint&gt;</code> are left out). It is mine, not CRYENGINE’s; I compiled it with MSVC at warning level 4 and ran the worked example below against it. Read it as a sketch whose every line answers one of the questions in §3.2.</p>
+      </div><div data-lang="ja">
+        <p>7 つの部品を見る最も早い方法は、そのすべてを備えた最小のオブジェクトモデルのシステムを書くことである。リスト 3.1 は約 70 行の C++17 である(<code>&lt;vector&gt;</code>、<code>&lt;memory&gt;</code>、<code>&lt;algorithm&gt;</code>、<code>&lt;cstdint&gt;</code> の <code>#include</code> 行は省いた)。これは CRYENGINE のものではなく私のもので、MSVC の警告レベル 4 でコンパイルし、下の実例をそれに対して実行した。スケッチとして読んでほしい。その各行が、§3.2 の問いの 1 つに答えている。</p>
+</div>
+      <div data-lang="vi">
+        <p>Cách nhanh nhất để thấy bảy bộ phận là viết hệ thống mô hình đối tượng nhỏ nhất có đủ cả bảy. Listing 3.1 dài khoảng bảy mươi dòng C++17 (các dòng <code>#include</code> cho <code>&lt;vector&gt;</code>, <code>&lt;memory&gt;</code>, <code>&lt;algorithm&gt;</code> và <code>&lt;cstdint&gt;</code> được lược đi). Nó là của tôi, không phải của CRYENGINE; tôi đã biên dịch nó bằng MSVC ở mức cảnh báo 4 và chạy ví dụ cụ thể bên dưới trên nó. Hãy đọc nó như một bản phác thảo mà mỗi dòng trả lời một câu hỏi ở §3.2.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// A small entity-component system (my code, not CRYENGINE's)
+using Id = uint32_t;          // 16-bit generation | 16-bit index
+enum : uint64_t { EvUpdate = 1, EvHidden = 2, EvRemoved = 4 };
+struct Event { uint64_t type; float dt; };
+
+struct Entity;
+struct Component {
+    virtual ~Component() = default;
+    virtual uint64_t Wants() const { return 0; }  // event mask
+    virtual void OnEvent(const Event&amp;) {}
+    Entity* owner = nullptr;
+};
+
+struct Entity {
+    Id id = 0;
+    bool dead = false;          // removed, waiting for deletion
+    std::vector&lt;std::unique_ptr&lt;Component&gt;&gt; parts;
+};
+
+struct World {
+    struct Slot { Entity* e = nullptr; uint16_t gen = 0; };
+    std::vector&lt;Slot&gt; slots{1};      // slot 0: never used, id 0
+    std::vector&lt;uint16_t&gt; free;      // indices of empty slots
+    std::vector&lt;Component*&gt; updated; // the subscription list
+    std::vector&lt;Entity*&gt; doomed;     // removed, not yet deleted
+
+    Id Spawn() {
+        uint16_t i;
+        if (free.empty()) {
+            i = uint16_t(slots.size());
+            slots.push_back({});
+        } else {
+            i = free.back();
+            free.pop_back();
+        }
+        slots[i].e = new Entity;
+        return slots[i].e-&gt;id = Id(slots[i].gen) &lt;&lt; 16 | i;
+    }
+    Entity* Get(Id id) const {
+        uint16_t i = id &amp; 0xFFFF;
+        if (i == 0 || i &gt;= slots.size()) return nullptr;
+        return slots[i].gen == (id &gt;&gt; 16) ? slots[i].e : nullptr;
+    }
+    void Add(Entity* e, std::unique_ptr&lt;Component&gt; c) {
+        c-&gt;owner = e;
+        if (c-&gt;Wants() &amp; EvUpdate) updated.push_back(c.get());
+        e-&gt;parts.push_back(std::move(c));
+    }
+    void Send(Entity* e, const Event&amp; ev) {
+        for (auto&amp; c : e-&gt;parts)
+            if (c-&gt;Wants() &amp; ev.type) c-&gt;OnEvent(ev);
+    }
+    void Remove(Entity* e) {
+        if (!e-&gt;dead) { e-&gt;dead = true; doomed.push_back(e); }
+    }
+    void Update(float dt) {
+        // index loop: OnEvent may append to 'updated'
+        for (size_t k = 0; k &lt; updated.size(); ++k)
+            if (!updated[k]-&gt;owner-&gt;dead)
+                updated[k]-&gt;OnEvent({EvUpdate, dt});
+        // the safe point; index loop: EvRemoved may Remove() others
+        for (size_t k = 0; k &lt; doomed.size(); ++k) {
+            Entity* e = doomed[k];
+            Send(e, {EvRemoved, 0});
+            updated.erase(std::remove_if(updated.begin(),
+                updated.end(), [e](Component* c) {
+                    return c-&gt;owner == e; }), updated.end());
+            uint16_t i = e-&gt;id &amp; 0xFFFF;
+            slots[i] = {nullptr, uint16_t(slots[i].gen + 1)};
+            free.push_back(i);
+            delete e;
+        }
+        doomed.clear();
+    }
+};</code></pre>
+        </div><div data-lang="ja">
+<pre><code>// A small entity-component system (my code, not CRYENGINE's)
+using Id = uint32_t;          // 16-bit generation | 16-bit index
+enum : uint64_t { EvUpdate = 1, EvHidden = 2, EvRemoved = 4 };
+struct Event { uint64_t type; float dt; };
+
+struct Entity;
+struct Component {
+    virtual ~Component() = default;
+    virtual uint64_t Wants() const { return 0; }  // event mask
+    virtual void OnEvent(const Event&amp;) {}
+    Entity* owner = nullptr;
+};
+
+struct Entity {
+    Id id = 0;
+    bool dead = false;          // removed, waiting for deletion
+    std::vector&lt;std::unique_ptr&lt;Component&gt;&gt; parts;
+};
+
+struct World {
+    struct Slot { Entity* e = nullptr; uint16_t gen = 0; };
+    std::vector&lt;Slot&gt; slots{1};      // slot 0: never used, id 0
+    std::vector&lt;uint16_t&gt; free;      // indices of empty slots
+    std::vector&lt;Component*&gt; updated; // the subscription list
+    std::vector&lt;Entity*&gt; doomed;     // removed, not yet deleted
+
+    Id Spawn() {
+        uint16_t i;
+        if (free.empty()) {
+            i = uint16_t(slots.size());
+            slots.push_back({});
+        } else {
+            i = free.back();
+            free.pop_back();
+        }
+        slots[i].e = new Entity;
+        return slots[i].e-&gt;id = Id(slots[i].gen) &lt;&lt; 16 | i;
+    }
+    Entity* Get(Id id) const {
+        uint16_t i = id &amp; 0xFFFF;
+        if (i == 0 || i &gt;= slots.size()) return nullptr;
+        return slots[i].gen == (id &gt;&gt; 16) ? slots[i].e : nullptr;
+    }
+    void Add(Entity* e, std::unique_ptr&lt;Component&gt; c) {
+        c-&gt;owner = e;
+        if (c-&gt;Wants() &amp; EvUpdate) updated.push_back(c.get());
+        e-&gt;parts.push_back(std::move(c));
+    }
+    void Send(Entity* e, const Event&amp; ev) {
+        for (auto&amp; c : e-&gt;parts)
+            if (c-&gt;Wants() &amp; ev.type) c-&gt;OnEvent(ev);
+    }
+    void Remove(Entity* e) {
+        if (!e-&gt;dead) { e-&gt;dead = true; doomed.push_back(e); }
+    }
+    void Update(float dt) {
+        // index loop: OnEvent may append to 'updated'
+        for (size_t k = 0; k &lt; updated.size(); ++k)
+            if (!updated[k]-&gt;owner-&gt;dead)
+                updated[k]-&gt;OnEvent({EvUpdate, dt});
+        // the safe point; index loop: EvRemoved may Remove() others
+        for (size_t k = 0; k &lt; doomed.size(); ++k) {
+            Entity* e = doomed[k];
+            Send(e, {EvRemoved, 0});
+            updated.erase(std::remove_if(updated.begin(),
+                updated.end(), [e](Component* c) {
+                    return c-&gt;owner == e; }), updated.end());
+            uint16_t i = e-&gt;id &amp; 0xFFFF;
+            slots[i] = {nullptr, uint16_t(slots[i].gen + 1)};
+            free.push_back(i);
+            delete e;
+        }
+        doomed.clear();
+    }
+};</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// Một entity-component system nhỏ (mã của tôi, không phải CRYENGINE)
+using Id = uint32_t;          // 16 bit thế hệ | 16 bit chỉ số
+enum : uint64_t { EvUpdate = 1, EvHidden = 2, EvRemoved = 4 };
+struct Event { uint64_t type; float dt; };
+
+struct Entity;
+struct Component {
+    virtual ~Component() = default;
+    virtual uint64_t Wants() const { return 0; }  // mặt nạ sự kiện
+    virtual void OnEvent(const Event&amp;) {}
+    Entity* owner = nullptr;
+};
+
+struct Entity {
+    Id id = 0;
+    bool dead = false;          // đã gỡ, đang chờ xóa
+    std::vector&lt;std::unique_ptr&lt;Component&gt;&gt; parts;
+};
+
+struct World {
+    struct Slot { Entity* e = nullptr; uint16_t gen = 0; };
+    std::vector&lt;Slot&gt; slots{1};      // ô 0: không dùng, ID 0
+    std::vector&lt;uint16_t&gt; free;      // chỉ số các ô trống
+    std::vector&lt;Component*&gt; updated; // danh sách đăng ký
+    std::vector&lt;Entity*&gt; doomed;     // đã gỡ, chưa xóa
+
+    Id Spawn() {
+        uint16_t i;
+        if (free.empty()) {
+            i = uint16_t(slots.size());
+            slots.push_back({});
+        } else {
+            i = free.back();
+            free.pop_back();
+        }
+        slots[i].e = new Entity;
+        return slots[i].e-&gt;id = Id(slots[i].gen) &lt;&lt; 16 | i;
+    }
+    Entity* Get(Id id) const {
+        uint16_t i = id &amp; 0xFFFF;
+        if (i == 0 || i &gt;= slots.size()) return nullptr;
+        return slots[i].gen == (id &gt;&gt; 16) ? slots[i].e : nullptr;
+    }
+    void Add(Entity* e, std::unique_ptr&lt;Component&gt; c) {
+        c-&gt;owner = e;
+        if (c-&gt;Wants() &amp; EvUpdate) updated.push_back(c.get());
+        e-&gt;parts.push_back(std::move(c));
+    }
+    void Send(Entity* e, const Event&amp; ev) {
+        for (auto&amp; c : e-&gt;parts)
+            if (c-&gt;Wants() &amp; ev.type) c-&gt;OnEvent(ev);
+    }
+    void Remove(Entity* e) {
+        if (!e-&gt;dead) { e-&gt;dead = true; doomed.push_back(e); }
+    }
+    void Update(float dt) {
+        // vòng lặp theo chỉ số: OnEvent có thể nối thêm vào 'updated'
+        for (size_t k = 0; k &lt; updated.size(); ++k)
+            if (!updated[k]-&gt;owner-&gt;dead)
+                updated[k]-&gt;OnEvent({EvUpdate, dt});
+        // điểm an toàn; vòng chỉ số: EvRemoved có thể Remove() cái khác
+        for (size_t k = 0; k &lt; doomed.size(); ++k) {
+            Entity* e = doomed[k];
+            Send(e, {EvRemoved, 0});
+            updated.erase(std::remove_if(updated.begin(),
+                updated.end(), [e](Component* c) {
+                    return c-&gt;owner == e; }), updated.end());
+            uint16_t i = e-&gt;id &amp; 0xFFFF;
+            slots[i] = {nullptr, uint16_t(slots[i].gen + 1)};
+            free.push_back(i);
+            delete e;
+        }
+        doomed.clear();
+    }
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.1: A complete, if tiny, object-model entity system: handles with a generation, a component list per entity, an event mask, a subscription list for updates and deferred deletion.</span><span data-lang="ja">リスト 3.1: 小さいが完全なオブジェクトモデルのエンティティシステム。世代付きのハンドル、エンティティごとのコンポーネントリスト、イベントマスク、更新のための購読リスト、そして遅延削除。</span><span data-lang="vi">Listing 3.1: Một hệ thống entity theo mô hình đối tượng, tuy nhỏ nhưng đủ: handle có thế hệ, mỗi entity một danh sách component, mặt nạ sự kiện, danh sách đăng ký cho cập nhật và xóa hoãn lại.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>Each part of §3.2 is one or two members:</p>
+        <ul>
+          <li><strong>Identity</strong> is <code>slots</code>, <code>free</code> and the generation in the top half of <code>Id</code>.</li>
+          <li><strong>Storage</strong> is <code>Entity::parts</code>; the components themselves come from the general heap.</li>
+          <li><strong>Lookup</strong> is missing on purpose. You would add a type id to <code>Component</code> and scan <code>parts</code>.</li>
+          <li><strong>Messages</strong> are <code>Send</code> with the mask test <code>Wants() &amp; ev.type</code>.</li>
+          <li><strong>Update</strong> is the <code>updated</code> list, in the order components were added.</li>
+          <li><strong>Lifetime</strong> is <code>Remove</code>, which only marks, and the second loop of <code>Update</code>, which is the safe point.</li>
+          <li><strong>Types</strong> are missing too; a level loader would need a registry from a type name to a factory.</li>
+        </ul>
+        <div class="worked">
+          <p class="worked-title">Worked example: an id that outlives its entity</p>
+          <ul>
+            <li><strong>Spawn three entities.</strong> <code>free</code> is empty, so they get slots 1, 2 and 3 with generation 0: ids <code>0x00000001</code>, <code>0x00000002</code>, <code>0x00000003</code>. Slot 0 is never handed out, so id 0 can mean “nobody”.</li>
+            <li><strong>Remove entity 2</strong> from inside some component’s update. It is only marked: <code>dead = true</code>, pushed on <code>doomed</code>. If another component of entity 2 is still ahead in the <code>updated</code> list, the <code>dead</code> test skips it.</li>
+            <li><strong>End of <code>Update</code>.</strong> Entity 2 receives <code>EvRemoved</code>, its components leave <code>updated</code>, slot 2 becomes <code>{nullptr, gen 1}</code>, and 2 goes on <code>free</code>.</li>
+            <li><strong>Spawn again.</strong> <code>free.back()</code> is 2, so the new entity gets slot 2 and id <code>1 &lt;&lt; 16 | 2 = 0x00010002</code> (65,538).</li>
+            <li><strong>Somebody still holds the old id <code>0x00000002</code></strong> and calls <code>Get</code>. Index 2 is in range, but the slot’s generation is 1 and the id’s is 0, so the answer is <code>nullptr</code>, not the new entity. That is the letter returned to sender.</li>
+          </ul>
+          <p>Edge cases: <code>Get(0)</code> returns <code>nullptr</code> through the <code>i == 0</code> test; an index past the end of <code>slots</code> returns <code>nullptr</code> through the size test; and after 65,536 reuses of one slot the 16-bit generation wraps to its old value and an ancient id becomes valid again. Keep that last one in mind for §3.6.</p>
+        </div>
+        <p>The sketch is honest about what it does not solve. There is no way to remove a single component, and the obvious way to add one (erase it from <code>parts</code>) would leave a dangling pointer in <code>updated</code>, and erasing it from <code>updated</code> as well, inside the update loop, would shift the elements under the loop’s index; there is no order beyond insertion; nothing protects the lists from a second thread; and there is no timer queue, no reflection, no level loading. These are exactly the places where a real engine spends its code, and where Part B finds both its best ideas and its cracks.</p>
+      </div><div data-lang="ja">
+        <p>§3.2 の各部品は、1 つか 2 つのメンバである:</p>
+        <ul>
+          <li><strong>同一性</strong>は <code>slots</code>、<code>free</code>、そして <code>Id</code> の上位半分にある世代である。</li>
+          <li><strong>格納</strong>は <code>Entity::parts</code> である。コンポーネント自体は汎用のヒープから来る。</li>
+          <li><strong>検索</strong>は、意図的に欠けている。<code>Component</code> に型 id を加え、<code>parts</code> を走査することになるだろう。</li>
+          <li><strong>メッセージ</strong>は、マスクの判定 <code>Wants() &amp; ev.type</code> を伴う <code>Send</code> である。</li>
+          <li><strong>更新</strong>は <code>updated</code> リストで、コンポーネントが追加された順である。</li>
+          <li><strong>寿命</strong>は、印を付けるだけの <code>Remove</code> と、安全な時点である <code>Update</code> の 2 つ目のループである。</li>
+          <li><strong>型</strong>も欠けている。レベルローダには、型名からファクトリへのレジストリが要るだろう。</li>
+        </ul>
+        <div class="worked">
+          <p class="worked-title">実例: エンティティより長生きする id</p>
+          <ul>
+            <li><strong>エンティティを 3 つ生成する。</strong><code>free</code> は空なので、それらはスロット 1、2、3、世代 0 を得る。id は <code>0x00000001</code>、<code>0x00000002</code>、<code>0x00000003</code>。スロット 0 は決して配られないので、id 0 は「誰でもない」を意味できる。</li>
+            <li><strong>エンティティ 2 を削除する</strong>。あるコンポーネントの更新の中からである。印が付くだけで、<code>dead = true</code> となり、<code>doomed</code> へ push される。エンティティ 2 の別のコンポーネントが、まだ <code>updated</code> リストの先にいても、<code>dead</code> の判定がそれを飛ばす。</li>
+            <li><strong><code>Update</code> の終わり。</strong>エンティティ 2 は <code>EvRemoved</code> を受け取り、そのコンポーネントは <code>updated</code> から出て行き、スロット 2 は <code>{nullptr, gen 1}</code> になり、2 は <code>free</code> に入る。</li>
+            <li><strong>再び生成する。</strong><code>free.back()</code> は 2 なので、新しいエンティティはスロット 2 と、id <code>1 &lt;&lt; 16 | 2 = 0x00010002</code>(65,538)を得る。</li>
+            <li><strong>誰かがまだ古い id <code>0x00000002</code> を持っていて</strong>、<code>Get</code> を呼ぶ。インデックス 2 は範囲内だが、スロットの世代は 1 で、id のそれは 0 なので、答えは新しいエンティティではなく <code>nullptr</code> である。それが、差出人へ返送される手紙である。</li>
+          </ul>
+          <p>端の場合: <code>Get(0)</code> は <code>i == 0</code> の判定によって <code>nullptr</code> を返す。<code>slots</code> の末尾を越えるインデックスは、サイズの判定によって <code>nullptr</code> を返す。そして 1 つのスロットが 65,536 回再利用されると、16 ビットの世代は元の値に折り返し、大昔の id が再び有効になる。この最後の点を §3.6 のために覚えておいてほしい。</p>
+        </div>
+        <p>スケッチは、解決していないことについて正直である。個別にコンポーネントを 1 つ取り除く方法はなく、それを加える明白な方法(<code>parts</code> から消去する)は <code>updated</code> に宙ぶらりんのポインタを残し、更新ループの中で <code>updated</code> からも消去すれば、ループのインデックスの下で要素がずれる。挿入順以外の順序はなく、2 本目のスレッドからリストを守るものはなく、タイマーキューも、リフレクションも、レベルのロードもない。これらはまさに、実際のエンジンがコードを費やす場所であり、Part B が、その最良の考えと亀裂の両方を見つける場所である。</p>
+</div>
+      <div data-lang="vi">
+        <p>Mỗi bộ phận của §3.2 là một hay hai thành viên:</p>
+        <ul>
+          <li><strong>Danh tính</strong> là <code>slots</code>, <code>free</code> và thế hệ ở nửa trên của <code>Id</code>.</li>
+          <li><strong>Lưu trữ</strong> là <code>Entity::parts</code>; bản thân các component lấy từ heap đa dụng.</li>
+          <li><strong>Tra cứu</strong> cố ý bị bỏ trống. Bạn sẽ thêm một ID kiểu vào <code>Component</code> và quét <code>parts</code>.</li>
+          <li><strong>Thông điệp</strong> là <code>Send</code> cùng phép thử mặt nạ <code>Wants() &amp; ev.type</code>.</li>
+          <li><strong>Cập nhật</strong> là danh sách <code>updated</code>, theo thứ tự các component được thêm vào.</li>
+          <li><strong>Vòng đời</strong> là <code>Remove</code>, hàm chỉ đánh dấu, và vòng lặp thứ hai của <code>Update</code>, chính là điểm an toàn.</li>
+          <li><strong>Kiểu</strong> cũng bị bỏ trống; một bộ nạp level sẽ cần một sổ đăng ký từ tên kiểu tới hàm tạo.</li>
+        </ul>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một ID sống lâu hơn entity của nó</p>
+          <ul>
+            <li><strong>Tạo ba entity.</strong> <code>free</code> rỗng, nên chúng nhận các ô 1, 2 và 3 với thế hệ 0: ID <code>0x00000001</code>, <code>0x00000002</code>, <code>0x00000003</code>. Ô 0 không bao giờ được phát, nên ID 0 có thể mang nghĩa “không ai cả”.</li>
+            <li><strong>Gỡ entity 2</strong> từ bên trong lần cập nhật của một component nào đó. Nó chỉ bị đánh dấu: <code>dead = true</code>, được đẩy vào <code>doomed</code>. Nếu một component khác của entity 2 còn nằm phía trước trong danh sách <code>updated</code>, phép thử <code>dead</code> bỏ qua nó.</li>
+            <li><strong>Cuối <code>Update</code>.</strong> Entity 2 nhận <code>EvRemoved</code>, các component của nó rời <code>updated</code>, ô 2 thành <code>{nullptr, gen 1}</code>, và 2 vào <code>free</code>.</li>
+            <li><strong>Tạo thêm một entity.</strong> <code>free.back()</code> là 2, nên entity mới nhận ô 2 và ID <code>1 &lt;&lt; 16 | 2 = 0x00010002</code> (65.538).</li>
+            <li><strong>Có ai đó vẫn giữ ID cũ <code>0x00000002</code></strong> và gọi <code>Get</code>. Chỉ số 2 nằm trong phạm vi, nhưng thế hệ của ô là 1 còn của ID là 0, nên câu trả lời là <code>nullptr</code>, không phải entity mới. Đó chính là lá thư bị gửi trả lại.</li>
+          </ul>
+          <p>Trường hợp biên: <code>Get(0)</code> trả <code>nullptr</code> nhờ phép thử <code>i == 0</code>; một chỉ số vượt quá cuối <code>slots</code> trả <code>nullptr</code> nhờ phép thử kích thước; và sau 65.536 lần dùng lại một ô, thế hệ 16 bit quay vòng về giá trị cũ và một ID rất xưa lại trở nên hợp lệ. Hãy nhớ điều cuối này cho §3.6.</p>
+        </div>
+        <p>Bản phác thảo thành thật về những gì nó không giải quyết. Không có cách nào gỡ một component riêng lẻ, và cách hiển nhiên để thêm nó (xóa nó khỏi <code>parts</code>) sẽ để lại một con trỏ treo trong <code>updated</code>, còn xóa luôn khỏi <code>updated</code> bên trong vòng cập nhật thì sẽ dời các phần tử ngay dưới chỉ số của vòng lặp; không có thứ tự nào ngoài thứ tự thêm vào; không có gì bảo vệ các danh sách khỏi một luồng thứ hai; và không có hàng đợi timer, không có reflection, không có nạp level. Đó đúng là những chỗ một engine thật tiêu tốn mã của nó, và là nơi Phần B tìm thấy cả những ý tưởng hay nhất lẫn những vết nứt.</p>
+      </div>
+
+      <h2 id="seven-decisions"><span class="sec-num">3.4</span><span data-lang="en" class="lang-active">Seven decisions every implementation makes</span><span data-lang="ja">どの実装も下す 7 つの判断</span><span data-lang="vi">Bảy quyết định bản cài đặt nào cũng phải đưa ra</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Turning the parts into questions gives the checklist for Part B. The right-hand column is a preview of CRYENGINE’s answers, each with the section that shows the code.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Decision</th><th>Common answers</th><th>CRYENGINE 5.7.1</th></tr></thead>
+            <tbody>
+              <tr><td>Q1 Identity</td><td>pointer; index; index + generation</td><td>32-bit id = 16-bit salt + 16-bit index into a fixed table (<a href="#identity">§3.6</a>)</td></tr>
+              <tr><td>Q2 Storage</td><td>list per entity; array per type; archetype chunks</td><td>a vector of records per entity; objects from a pool per type, or from one buffer per level (<a href="#creating-a-component">§3.8</a>–<a href="#storage">§3.10</a>)</td></tr>
+              <tr><td>Q3 Lookup</td><td>linear scan; map; signature bits</td><td>linear scan by type GUID, optionally walking base types (<a href="#lookups">§3.10.4</a>)</td></tr>
+              <tr><td>Q4 Messages</td><td>broadcast; mask filter; queues</td><td>64-bit event mask, per-entity listener lists sorted by priority (<a href="#entity-events">§3.11.1</a>)</td></tr>
+              <tr><td>Q5 Update</td><td>walk all; subscription list; systems</td><td>two global subscription lists sorted by priority, plus a timer queue (<a href="#update-lists">§3.11.3</a>)</td></tr>
+              <tr><td>Q6 Lifetime</td><td>delete now; mark and sweep at a safe point</td><td>entities: marked, deleted at the end of the update; components: destroyed at once, containers tolerate it (<a href="#removing">§3.12</a>)</td></tr>
+              <tr><td>Q7 Types</td><td>hand-written factories; reflection</td><td>reflected type descriptions registered by GUID with Schematyc (<a href="#registering">§3.7</a>)</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Two questions cut across all seven and I keep them open through Part B: <em>which thread may touch this?</em> and <em>does this walk memory in order, or chase pointers?</em></p>
+      </div><div data-lang="ja">
+        <p>部品を問いに変えると、Part B のためのチェックリストになる。右の列は、CRYENGINE の答えの予告であり、それぞれにコードを示す節が添えられている。</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>判断</th><th>一般的な答え</th><th>CRYENGINE 5.7.1</th></tr></thead>
+            <tbody>
+              <tr><td>Q1 同一性</td><td>ポインタ、インデックス、インデックス + 世代</td><td>32 ビットの id = 16 ビットのソルト + 固定テーブルへの 16 ビットのインデックス(<a href="#identity">§3.6</a>)</td></tr>
+              <tr><td>Q2 格納</td><td>エンティティごとのリスト、型ごとの配列、アーキタイプのチャンク</td><td>エンティティごとのレコードの vector。オブジェクトは型ごとのプール、またはレベルごとの 1 つのバッファから(<a href="#creating-a-component">§3.8</a>〜<a href="#storage">§3.10</a>)</td></tr>
+              <tr><td>Q3 検索</td><td>線形走査、マップ、シグネチャビット</td><td>型 GUID による線形走査。任意で基底型もたどる(<a href="#lookups">§3.10.4</a>)</td></tr>
+              <tr><td>Q4 メッセージ</td><td>ブロードキャスト、マスクによるフィルタ、キュー</td><td>64 ビットのイベントマスク、優先度順に並んだエンティティごとのリスナーリスト(<a href="#entity-events">§3.11.1</a>)</td></tr>
+              <tr><td>Q5 更新</td><td>全員を歩く、購読リスト、システム</td><td>優先度順に並んだ 2 本のグローバルな購読リストと、タイマーキュー(<a href="#update-lists">§3.11.3</a>)</td></tr>
+              <tr><td>Q6 寿命</td><td>すぐ削除、印を付けて安全な時点で掃除</td><td>エンティティ: 印を付け、更新の終わりに削除。コンポーネント: 即座に破棄し、コンテナはそれを許容する(<a href="#removing">§3.12</a>)</td></tr>
+              <tr><td>Q7 型</td><td>手書きのファクトリ、リフレクション</td><td>Schematyc に GUID で登録される、リフレクションされた型記述(<a href="#registering">§3.7</a>)</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>7 つすべてに横断する問いが 2 つあり、Part B を通してそれを開いたままにしておく。<em>このデータには、どのスレッドが触れてよいか。</em>そして、<em>これはメモリを順に歩くのか、それともポインタを追いかけるのか。</em></p>
+</div>
+      <div data-lang="vi">
+        <p>Biến các bộ phận thành câu hỏi, ta được danh sách kiểm tra cho Phần B. Cột bên phải là phần xem trước các câu trả lời của CRYENGINE, mỗi câu kèm mục cho thấy mã.</p>
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Quyết định</th><th>Câu trả lời thường gặp</th><th>CRYENGINE 5.7.1</th></tr></thead>
+            <tbody>
+              <tr><td>Q1 Danh tính</td><td>con trỏ; chỉ số; chỉ số + thế hệ</td><td>ID 32 bit = 16 bit salt + 16 bit chỉ số vào một bảng cố định (<a href="#identity">§3.6</a>)</td></tr>
+              <tr><td>Q2 Lưu trữ</td><td>danh sách theo entity; mảng theo kiểu; khối archetype</td><td>mỗi entity một vector bản ghi; đối tượng lấy từ bể theo kiểu, hoặc từ một bộ đệm cho cả level (<a href="#creating-a-component">§3.8</a>–<a href="#storage">§3.10</a>)</td></tr>
+              <tr><td>Q3 Tra cứu</td><td>quét tuyến tính; map; bit chữ ký</td><td>quét tuyến tính theo GUID kiểu, có thể đi ngược các kiểu cơ sở (<a href="#lookups">§3.10.4</a>)</td></tr>
+              <tr><td>Q4 Thông điệp</td><td>phát cho tất cả; lọc bằng mặt nạ; hàng đợi</td><td>mặt nạ sự kiện 64 bit, danh sách listener theo từng entity sắp theo độ ưu tiên (<a href="#entity-events">§3.11.1</a>)</td></tr>
+              <tr><td>Q5 Cập nhật</td><td>duyệt tất cả; danh sách đăng ký; system</td><td>hai danh sách đăng ký toàn cục sắp theo độ ưu tiên, cộng một hàng đợi timer (<a href="#update-lists">§3.11.3</a>)</td></tr>
+              <tr><td>Q6 Vòng đời</td><td>xóa ngay; đánh dấu rồi quét ở điểm an toàn</td><td>entity: đánh dấu, xóa ở cuối lượt cập nhật; component: hủy ngay, các bộ chứa chịu được việc đó (<a href="#removing">§3.12</a>)</td></tr>
+              <tr><td>Q7 Kiểu</td><td>hàm tạo viết tay; reflection</td><td>mô tả kiểu có reflection, đăng ký theo GUID với Schematyc (<a href="#registering">§3.7</a>)</td></tr>
+            </tbody>
+          </table>
+        </figure>
+        <p>Có hai câu hỏi cắt ngang cả bảy, và tôi giữ chúng mở suốt Phần B: <em>luồng nào được phép chạm vào thứ này?</em> và <em>thứ này đi dọc bộ nhớ theo thứ tự, hay đuổi theo con trỏ?</em></p>
+      </div>

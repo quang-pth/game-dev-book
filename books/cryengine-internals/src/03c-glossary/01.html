@@ -1,0 +1,496 @@
+
+      <div data-lang="en" class="lang-active">
+        <p>Two parts. First every term the chapter uses, in two groups: the general words of entity component systems from Part A, and the names CRYENGINE gives to its own pieces. The last column says where to read more. Then a toolbox: the C++ techniques the entity system relies on, each tied to the line where it appears.</p>
+      </div><div data-lang="ja">
+        <p>2 部構成である。まず、本章が使うすべての用語を 2 つのグループに分けて示す。Part A のエンティティコンポーネントシステムの一般的な語と、CRYENGINE が自身の部品に付けた名前である。最後の列は、詳しく読める場所を示す。次に道具箱として、エンティティシステムが依拠する C++ の技法を、それぞれが現れる行と結び付けて示す。</p>
+</div>
+      <div data-lang="vi">
+        <p>Hai phần. Trước hết là mọi thuật ngữ chương dùng, chia hai nhóm: từ chung của entity component system trong Phần A, và tên mà CRYENGINE đặt cho các bộ phận của mình. Cột cuối cho biết đọc thêm ở đâu. Sau đó là hộp đồ nghề: các kỹ thuật C++ mà hệ thống entity dựa vào, mỗi kỹ thuật gắn với dòng mã nơi nó xuất hiện.</p>
+      </div>
+
+      <h2 id="c-general"><span class="sec-num">3.C.1</span><span data-lang="en" class="lang-active">General words</span><span data-lang="ja">一般的な言葉</span><span data-lang="vi">Từ chung</span></h2>
+      <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Term</th><th>Meaning</th><th>See</th></tr></thead>
+            <tbody>
+              <tr><td>entity</td><td>A thing in the game world that other code can name: a door, a bullet, a light. By itself it has no behaviour; its components give it some.</td><td>§3.1</td></tr>
+              <tr><td>component</td><td>One piece of data, and often behaviour, attached to an entity: a rigid body, a mesh, a thruster.</td><td>§3.1, §3.2.2</td></tr>
+              <tr><td>system</td><td>In the strict data-oriented sense, a function that runs over every entity holding a certain set of components. CRYENGINE has no such systems; its components update themselves.</td><td>§3.1, §3.14</td></tr>
+              <tr><td>entity component system (three meanings)</td><td>The object model (entities own component objects with virtual hooks); the data-oriented ECS (entities are numbers, components plain data stored by type, systems walk them); and hybrids that keep component objects but borrow data-oriented tricks. CRYENGINE 5.7 is a hybrid.</td><td>§3.1, §3.14</td></tr>
+              <tr><td>archetype, chunk</td><td>In the data-oriented ECS, entities with exactly the same component set are stored together in fixed-size blocks, one array per component type. Not used by CRYENGINE.</td><td>§3.1, §3.4</td></tr>
+              <tr><td>handle, generational id</td><td>A number that names an entity and can be checked for staleness: an index into a table plus a counter that changes when the slot is reused.</td><td>§3.2.1</td></tr>
+              <tr><td>salt</td><td>The counter part of a generational id. A stale id has an old salt, so the lookup fails instead of returning the slot’s new occupant.</td><td>§3.2.1, §3.6.1</td></tr>
+              <tr><td>free list</td><td>The unused slots of a table, chained through the slots themselves, so finding a free slot costs one read.</td><td>§3.6.2, 3.A.1</td></tr>
+              <tr><td>type registry, reflection</td><td>A table of the component types that exist, with a name, an id and a factory for each, so an editor or a level file can create components by name.</td><td>§3.2.7, §3.7</td></tr>
+              <tr><td>event, listener</td><td>A message that something happened (moved, hidden, collided); a listener is code that asked to receive it.</td><td>§3.2.4</td></tr>
+              <tr><td>event mask</td><td>A bit set, one bit per event type, saying which events a component wants. Changing it is how a component subscribes and unsubscribes.</td><td>§3.2.4, §3.11</td></tr>
+              <tr><td>update list</td><td>The list of components that run every frame, kept separately so that idle components cost nothing.</td><td>§3.2.5, §3.11.3</td></tr>
+              <tr><td>priority</td><td>A number that orders components within an entity, or in the update list, so that the result of one is ready for the next.</td><td>§3.2.5, §3.11.4</td></tr>
+              <tr><td>deferred deletion</td><td>Marking an entity as dead now and freeing it later, at a point where no loop is walking over it.</td><td>§3.2.6, §3.12</td></tr>
+              <tr><td>keep-alive counter</td><td>A count of outside users that still need an object; deletion waits until it reaches zero.</td><td>§3.12</td></tr>
+              <tr><td>iteration scope, hole</td><td>A counter of loops currently walking a container. While it is above zero, removal leaves a null hole and insertion appends; cleanup happens when the last loop ends.</td><td>§3.2.6, §3.10.2</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div><div data-lang="ja">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>用語</th><th>意味</th><th>参照</th></tr></thead>
+            <tbody>
+              <tr><td>エンティティ(entity)</td><td>ゲーム世界にある、他のコードが名指しできるもの。扉、弾丸、ライト。それ自体は振る舞いを持たず、コンポーネントが振る舞いを与える。</td><td>§3.1</td></tr>
+              <tr><td>コンポーネント(component)</td><td>エンティティに取り付けられた、1 つのデータ、しばしば振る舞い。剛体、メッシュ、スラスター。</td><td>§3.1、§3.2.2</td></tr>
+              <tr><td>システム(system)</td><td>厳密なデータ指向の意味では、特定のコンポーネントの組を持つすべてのエンティティに対して走る関数。CRYENGINE にそのようなシステムはなく、そのコンポーネントが自分自身を更新する。</td><td>§3.1、§3.14</td></tr>
+              <tr><td>エンティティコンポーネントシステム(3 つの意味)</td><td>オブジェクトモデル(エンティティが仮想フックを持つコンポーネントオブジェクトを所有する)。データ指向の ECS(エンティティは数、コンポーネントは型ごとに格納された素のデータ、システムがそれらを歩く)。そして、コンポーネントオブジェクトを保持しつつデータ指向の技法を借りるハイブリッド。CRYENGINE 5.7 はハイブリッドである。</td><td>§3.1、§3.14</td></tr>
+              <tr><td>アーキタイプ、チャンク(archetype, chunk)</td><td>データ指向の ECS で、まったく同じコンポーネントの組を持つエンティティを、コンポーネント型ごとに 1 つの配列として、固定サイズのブロックにまとめて格納するもの。CRYENGINE は使わない。</td><td>§3.1、§3.4</td></tr>
+              <tr><td>ハンドル、世代付き id(handle, generational id)</td><td>エンティティを名指しし、古さを検査できる数。テーブルへのインデックスと、スロットが再利用されると変わるカウンタ。</td><td>§3.2.1</td></tr>
+              <tr><td>ソルト(salt)</td><td>世代付き id のカウンタ部分。古い id は古いソルトを持つので、検索は、スロットの新しい占有者を返さず、失敗する。</td><td>§3.2.1、§3.6.1</td></tr>
+              <tr><td>空きリスト(free list)</td><td>テーブルの未使用のスロットを、スロット自身を通して連ねたもの。空きスロットを見つけるのに 1 回の読み出しで済む。</td><td>§3.6.2、3.A.1</td></tr>
+              <tr><td>型レジストリ、リフレクション(type registry, reflection)</td><td>存在するコンポーネント型のテーブル。それぞれ名前、id、ファクトリを持ち、エディタやレベルファイルが、名前でコンポーネントを作れるようにする。</td><td>§3.2.7、§3.7</td></tr>
+              <tr><td>イベント、リスナー(event, listener)</td><td>何かが起きた(動いた、隠された、衝突した)ことを知らせるメッセージ。リスナーは、それを受け取りたいと求めたコード。</td><td>§3.2.4</td></tr>
+              <tr><td>イベントマスク(event mask)</td><td>イベント型ごとに 1 ビットのビット集合で、コンポーネントがどのイベントを欲しいかを示す。これを変更することが、コンポーネントが購読し、購読解除する方法である。</td><td>§3.2.4、§3.11</td></tr>
+              <tr><td>更新リスト(update list)</td><td>毎フレーム走るコンポーネントのリスト。アイドルのコンポーネントがコストをかけないよう、別に保持される。</td><td>§3.2.5、§3.11.3</td></tr>
+              <tr><td>優先度(priority)</td><td>エンティティ内、または更新リスト内でコンポーネントを順序付ける数。1 つの結果が、次のものにとって用意されているようにする。</td><td>§3.2.5、§3.11.4</td></tr>
+              <tr><td>遅延削除(deferred deletion)</td><td>エンティティをいま死んだと印し、それを歩いているループがない時点で、後で解放すること。</td><td>§3.2.6、§3.12</td></tr>
+              <tr><td>キープアライブカウンタ(keep-alive counter)</td><td>まだオブジェクトを必要とする外部の利用者の数。削除は、それが 0 になるまで待つ。</td><td>§3.12</td></tr>
+              <tr><td>反復スコープ、穴(iteration scope, hole)</td><td>コンテナをいま歩いているループの数を数えるカウンタ。それが 0 より大きい間、削除は null の穴を残し、挿入は末尾に追加する。掃除は最後のループが終わるときに行われる。</td><td>§3.2.6、§3.10.2</td></tr>
+            </tbody>
+          </table>
+        </figure>
+</div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Thuật ngữ</th><th>Nghĩa</th><th>Xem</th></tr></thead>
+            <tbody>
+              <tr><td>entity</td><td>Một vật trong thế giới game mà mã khác có thể gọi tên: một cánh cửa, một viên đạn, một ngọn đèn. Tự nó không có hành vi; các component của nó cho nó hành vi.</td><td>§3.1</td></tr>
+              <tr><td>component</td><td>Một mẩu dữ liệu, và thường cả hành vi, gắn vào một entity: một rigid body, một mesh, một thruster.</td><td>§3.1, §3.2.2</td></tr>
+              <tr><td>system</td><td>Theo nghĩa hướng dữ liệu chặt chẽ, một hàm chạy qua mọi entity có một tập component nhất định. CRYENGINE không có system kiểu này; component tự cập nhật.</td><td>§3.1, §3.14</td></tr>
+              <tr><td>entity component system (ba nghĩa)</td><td>Mô hình đối tượng (entity sở hữu các đối tượng component có hook ảo); ECS hướng dữ liệu (entity là con số, component là dữ liệu thuần cất theo kiểu, system duyệt qua chúng); và các dạng lai giữ đối tượng component nhưng mượn mẹo hướng dữ liệu. CRYENGINE 5.7 là một dạng lai.</td><td>§3.1, §3.14</td></tr>
+              <tr><td>archetype, chunk</td><td>Trong ECS hướng dữ liệu, các entity có đúng cùng tập component được cất chung trong các khối kích thước cố định, mỗi kiểu component một mảng. CRYENGINE không dùng.</td><td>§3.1, §3.4</td></tr>
+              <tr><td>handle, id có thế hệ</td><td>Một con số gọi tên entity và kiểm tra được là đã cũ hay chưa: một chỉ số vào bảng cộng một bộ đếm đổi khi ô được dùng lại.</td><td>§3.2.1</td></tr>
+              <tr><td>salt</td><td>Phần bộ đếm của id có thế hệ. Id cũ mang salt cũ, nên tra cứu thất bại thay vì trả về kẻ mới chiếm ô.</td><td>§3.2.1, §3.6.1</td></tr>
+              <tr><td>danh sách rỗi (free list)</td><td>Các ô chưa dùng của một bảng, xâu với nhau qua chính các ô, nên tìm một ô rỗi chỉ tốn một lần đọc.</td><td>§3.6.2, 3.A.1</td></tr>
+              <tr><td>sổ đăng ký kiểu, reflection</td><td>Bảng các kiểu component đang có, mỗi kiểu kèm tên, id và factory, để editor hay tệp level tạo được component theo tên.</td><td>§3.2.7, §3.7</td></tr>
+              <tr><td>sự kiện, listener</td><td>Thông điệp báo rằng có việc xảy ra (di chuyển, bị ẩn, va chạm); listener là mã đã xin nhận nó.</td><td>§3.2.4</td></tr>
+              <tr><td>mặt nạ sự kiện (event mask)</td><td>Một tập bit, mỗi kiểu sự kiện một bit, cho biết component muốn nhận sự kiện nào. Đổi mặt nạ là cách component đăng ký và hủy đăng ký.</td><td>§3.2.4, §3.11</td></tr>
+              <tr><td>danh sách cập nhật</td><td>Danh sách component chạy mỗi khung hình, giữ riêng để component nhàn rỗi không tốn gì.</td><td>§3.2.5, §3.11.3</td></tr>
+              <tr><td>ưu tiên</td><td>Một con số xếp thứ tự component trong một entity, hay trong danh sách cập nhật, để kết quả của cái này sẵn sàng cho cái sau.</td><td>§3.2.5, §3.11.4</td></tr>
+              <tr><td>xóa trì hoãn</td><td>Đánh dấu entity đã chết ngay bây giờ và giải phóng sau, ở một điểm không có vòng lặp nào đang duyệt qua nó.</td><td>§3.2.6, §3.12</td></tr>
+              <tr><td>bộ đếm giữ sống (keep-alive counter)</td><td>Số người dùng bên ngoài vẫn cần một đối tượng; việc xóa đợi tới khi nó về không.</td><td>§3.12</td></tr>
+              <tr><td>phạm vi duyệt, lỗ</td><td>Bộ đếm số vòng lặp đang duyệt một bộ chứa. Khi nó lớn hơn không, việc gỡ để lại một lỗ null và việc chèn nối vào cuối; dọn dẹp xảy ra khi vòng lặp cuối cùng kết thúc.</td><td>§3.2.6, §3.10.2</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div>
+
+      <h2 id="c-cry"><span class="sec-num">3.C.2</span><span data-lang="en" class="lang-active">CRYENGINE’s words</span><span data-lang="ja">CRYENGINE の言葉</span><span data-lang="vi">Từ của CRYENGINE</span></h2>
+      <div data-lang="en" class="lang-active">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Name</th><th>Meaning</th><th>See</th></tr></thead>
+            <tbody>
+              <tr><td><code>EntityId</code></td><td>A 32-bit id: salt in the high 16 bits, slot index in the low 16. 0 is <code>INVALID_ENTITYID</code>.</td><td>§3.6.1</td></tr>
+              <tr><td><code>SSaltBufferArray</code></td><td>The id table: one salt and one free-list link per slot, 65,534 slots, LIFO reuse.</td><td>§3.6.2, 3.A</td></tr>
+              <tr><td>static id, known id</td><td>An id chosen in advance (from a level file, or reserved like the local player’s id 2) and claimed with <code>InsertKnownHandle</code>.</td><td>3.A.2, 3.A.3</td></tr>
+              <tr><td><code>CEntity</code></td><td>The engine’s entity. It owns the render and physics members, the component vector and the event listener sets.</td><td>§3.5</td></tr>
+              <tr><td><code>IEntityComponent</code></td><td>Base class of every component. Its virtual <code>ProcessEvent</code>, <code>GetEventMask</code> and <code>GetEventPriority</code> are what the entity calls.</td><td>§3.5.1, §3.11</td></tr>
+              <tr><td>legacy proxy</td><td>An older component kind identified by an <code>EEntityProxy</code> number; <code>ENTITY_PROXY_SCRIPT</code> (12) is the Lua script proxy.</td><td>§3.5.1, §3.13.3</td></tr>
+              <tr><td>Schematyc environment, <code>CEnvComponent&lt;T&gt;</code></td><td>The type registry. Each registered component type gets a descriptor that knows its GUID, its size and how to create it.</td><td>§3.7</td></tr>
+              <tr><td><code>SEntityComponentRecord</code></td><td>The entity’s entry for one component: owning pointer, cached mask, priority, creation order, proxy type. 56 bytes.</td><td>§3.10.1</td></tr>
+              <tr><td><code>SMinimalEntityComponentRecord</code></td><td>The update list’s entry: just the component pointer, 8 bytes.</td><td>§3.11.3</td></tr>
+              <tr><td><code>CEntityComponentsVector</code></td><td>A sorted vector of records with an iteration-scope counter, used for the entity’s components and for the global update lists.</td><td>§3.10.2, 3.B.3</td></tr>
+              <tr><td><code>EntityEventMask</code>, <code>EEvent</code></td><td>The 64-bit event set (<code>CEnumFlags&lt;EEvent&gt;</code>) and the event enum. Bits 0 to 53 go to listener sets, 54 is pre-physics update, 55 update, 56 timer (<code>IEntityBasicTypes.h:333-344</code>).</td><td>§3.11, 3.B.2</td></tr>
+              <tr><td>listener set</td><td>Per entity and per event, the list of components that want it, sorted by priority; kept in <code>m_simpleEventListeners</code>.</td><td>§3.11.1, 3.B.1</td></tr>
+              <tr><td><code>m_sendEventRecursionCount</code></td><td>How many sends are in progress on this entity. Above zero, the listener sets switch to append and invalidate.</td><td>§3.11.1, 3.B.1</td></tr>
+              <tr><td><code>m_updatedEntityComponents</code></td><td>The global update list, sorted by priority, walked once per frame.</td><td>§3.11.3</td></tr>
+              <tr><td>timer</td><td>A request for <code>ENTITY_EVENT_TIMER</code> after a delay, stored in a global multimap keyed by due time.</td><td>§3.11.5, §3.13.1</td></tr>
+              <tr><td><code>m_deletedEntities</code></td><td>Removed entities waiting to be freed; the delete-pending step of <code>CEntitySystem::Update</code> frees them.</td><td>§3.12</td></tr>
+              <tr><td><code>m_keepAliveCounter</code></td><td>The entity’s keep-alive counter (<code>uint16</code>, <code>Entity.h:765</code>). Deferred collision events raise it (<code>Cry3DEngine/DeferredCollisionEvent.cpp:66-72</code>); a removed entity that is still kept alive is hidden and parked in <code>m_deferredUsedEntities</code> (<code>EntitySystem.cpp:818-839</code>) until <code>PurgeDeferredCollisionEvents</code> sees zero (<code>:3780-3792</code>).</td><td>§3.12</td></tr>
+              <tr><td><code>ENTITY_FLAG_UNREMOVABLE</code></td><td>An entity that <code>RemoveEntity</code> does not delete: it is still marked for deletion, sent <code>DONE</code> and stripped of its subscriptions, then hidden (<code>EntitySystem.cpp:795-833</code>).</td><td>§3.12</td></tr>
+              <tr><td>game object</td><td>CryAction’s per-entity object for gameplay extensions, created for entities that need it; outside this chapter.</td><td>§3.5.1</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div><div data-lang="ja">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>名前</th><th>意味</th><th>参照</th></tr></thead>
+            <tbody>
+              <tr><td><code>EntityId</code></td><td>32 ビットの id。上位 16 ビットがソルト、下位 16 ビットがスロットのインデックス。0 は <code>INVALID_ENTITYID</code>。</td><td>§3.6.1</td></tr>
+              <tr><td><code>SSaltBufferArray</code></td><td>id テーブル。スロットごとに 1 つのソルトと 1 つの空きリストのリンク、65,534 スロット、LIFO で再利用。</td><td>§3.6.2、3.A</td></tr>
+              <tr><td>静的 id、既知の id(static id, known id)</td><td>あらかじめ選ばれた id(レベルファイルから、あるいはローカルプレイヤーの id 2 のように予約される)で、<code>InsertKnownHandle</code> で確保される。</td><td>3.A.2、3.A.3</td></tr>
+              <tr><td><code>CEntity</code></td><td>エンジンのエンティティ。描画と物理のメンバ、コンポーネントの vector、イベントのリスナー集合を所有する。</td><td>§3.5</td></tr>
+              <tr><td><code>IEntityComponent</code></td><td>すべてのコンポーネントの基底クラス。その仮想関数 <code>ProcessEvent</code>、<code>GetEventMask</code>、<code>GetEventPriority</code> が、エンティティが呼ぶものである。</td><td>§3.5.1、§3.11</td></tr>
+              <tr><td>旧来のプロキシ(legacy proxy)</td><td><code>EEntityProxy</code> の番号で識別される、より古い種類のコンポーネント。<code>ENTITY_PROXY_SCRIPT</code>(12)は Lua スクリプトのプロキシである。</td><td>§3.5.1、§3.13.3</td></tr>
+              <tr><td>Schematyc 環境、<code>CEnvComponent&lt;T&gt;</code></td><td>型レジストリ。登録された各コンポーネント型は、その GUID、サイズ、作り方を知る記述子を得る。</td><td>§3.7</td></tr>
+              <tr><td><code>SEntityComponentRecord</code></td><td>エンティティが持つ、1 つのコンポーネントのための項目。所有するポインタ、キャッシュされたマスク、優先度、作成順、プロキシの種類。56 バイト。</td><td>§3.10.1</td></tr>
+              <tr><td><code>SMinimalEntityComponentRecord</code></td><td>更新リストの項目。コンポーネントのポインタだけの 8 バイト。</td><td>§3.11.3</td></tr>
+              <tr><td><code>CEntityComponentsVector</code></td><td>反復スコープのカウンタを持つ、レコードのソート済み vector。エンティティのコンポーネントと、グローバルな更新リストに使われる。</td><td>§3.10.2、3.B.3</td></tr>
+              <tr><td><code>EntityEventMask</code>、<code>EEvent</code></td><td>64 ビットのイベント集合(<code>CEnumFlags&lt;EEvent&gt;</code>)とイベントの列挙型。ビット 0〜53 はリスナー集合へ、54 は物理前の更新、55 は更新、56 はタイマー(<code>IEntityBasicTypes.h:333-344</code>)。</td><td>§3.11、3.B.2</td></tr>
+              <tr><td>リスナー集合(listener set)</td><td>エンティティごと、イベントごとに、それを欲しがるコンポーネントのリストを優先度順に並べたもの。<code>m_simpleEventListeners</code> に保持される。</td><td>§3.11.1、3.B.1</td></tr>
+              <tr><td><code>m_sendEventRecursionCount</code></td><td>このエンティティで進行中の送信の数。0 より大きいと、リスナー集合は、追加と無効化に切り替わる。</td><td>§3.11.1、3.B.1</td></tr>
+              <tr><td><code>m_updatedEntityComponents</code></td><td>グローバルな更新リスト。優先度順にソートされ、フレームごとに 1 回歩かれる。</td><td>§3.11.3</td></tr>
+              <tr><td>タイマー(timer)</td><td>遅延後の <code>ENTITY_EVENT_TIMER</code> の要求。期限をキーとするグローバルな multimap に格納される。</td><td>§3.11.5、§3.13.1</td></tr>
+              <tr><td><code>m_deletedEntities</code></td><td>解放を待つ、削除済みのエンティティ。<code>CEntitySystem::Update</code> の削除保留のステップがそれらを解放する。</td><td>§3.12</td></tr>
+              <tr><td><code>m_keepAliveCounter</code></td><td>エンティティのキープアライブカウンタ(<code>uint16</code>、<code>Entity.h:765</code>)。遅延された衝突イベントがそれを上げる(<code>Cry3DEngine/DeferredCollisionEvent.cpp:66-72</code>)。まだ生かされている削除済みのエンティティは、隠されて <code>m_deferredUsedEntities</code>(<code>EntitySystem.cpp:818-839</code>)に預けられ、<code>PurgeDeferredCollisionEvents</code> が 0 を見るまで残る(<code>:3780-3792</code>)。</td><td>§3.12</td></tr>
+              <tr><td><code>ENTITY_FLAG_UNREMOVABLE</code></td><td><code>RemoveEntity</code> が削除しないエンティティ。それでも削除の印が付き、<code>DONE</code> を送られ、購読を剥がされ、それから隠される(<code>EntitySystem.cpp:795-833</code>)。</td><td>§3.12</td></tr>
+              <tr><td>ゲームオブジェクト(game object)</td><td>CryAction の、ゲームプレイの拡張のためのエンティティごとのオブジェクト。それを必要とするエンティティのために作られる。本章の範囲外。</td><td>§3.5.1</td></tr>
+            </tbody>
+          </table>
+        </figure>
+</div>
+      <div data-lang="vi">
+        <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Tên</th><th>Nghĩa</th><th>Xem</th></tr></thead>
+            <tbody>
+              <tr><td><code>EntityId</code></td><td>Một id 32 bit: salt ở 16 bit cao, chỉ số ô ở 16 bit thấp. 0 là <code>INVALID_ENTITYID</code>.</td><td>§3.6.1</td></tr>
+              <tr><td><code>SSaltBufferArray</code></td><td>Bảng id: mỗi ô một salt và một liên kết danh sách rỗi, 65.534 ô, dùng lại theo LIFO.</td><td>§3.6.2, 3.A</td></tr>
+              <tr><td>id tĩnh, id biết trước</td><td>Một id được chọn sẵn (từ tệp level, hoặc dành riêng như id 2 của người chơi cục bộ) và được chiếm bằng <code>InsertKnownHandle</code>.</td><td>3.A.2, 3.A.3</td></tr>
+              <tr><td><code>CEntity</code></td><td>Entity của engine. Nó sở hữu các thành viên render và vật lý, vector component và các tập listener sự kiện.</td><td>§3.5</td></tr>
+              <tr><td><code>IEntityComponent</code></td><td>Lớp cơ sở của mọi component. Các hàm ảo <code>ProcessEvent</code>, <code>GetEventMask</code> và <code>GetEventPriority</code> của nó là thứ entity gọi.</td><td>§3.5.1, §3.11</td></tr>
+              <tr><td>proxy kiểu cũ</td><td>Một loại component cũ hơn, nhận diện bằng một số <code>EEntityProxy</code>; <code>ENTITY_PROXY_SCRIPT</code> (12) là proxy script Lua.</td><td>§3.5.1, §3.13.3</td></tr>
+              <tr><td>môi trường Schematyc, <code>CEnvComponent&lt;T&gt;</code></td><td>Sổ đăng ký kiểu. Mỗi kiểu component được đăng ký có một bộ mô tả biết GUID, kích thước và cách tạo nó.</td><td>§3.7</td></tr>
+              <tr><td><code>SEntityComponentRecord</code></td><td>Mục của entity cho một component: con trỏ sở hữu, mặt nạ đã lưu, ưu tiên, thứ tự tạo, kiểu proxy. 56 byte.</td><td>§3.10.1</td></tr>
+              <tr><td><code>SMinimalEntityComponentRecord</code></td><td>Mục của danh sách cập nhật: chỉ con trỏ component, 8 byte.</td><td>§3.11.3</td></tr>
+              <tr><td><code>CEntityComponentsVector</code></td><td>Một vector bản ghi có thứ tự kèm bộ đếm phạm vi duyệt, dùng cho component của entity và cho các danh sách cập nhật toàn cục.</td><td>§3.10.2, 3.B.3</td></tr>
+              <tr><td><code>EntityEventMask</code>, <code>EEvent</code></td><td>Tập sự kiện 64 bit (<code>CEnumFlags&lt;EEvent&gt;</code>) và enum sự kiện. Bit 0 tới 53 đi tới các tập listener, 54 là cập nhật trước vật lý, 55 là update, 56 timer (<code>IEntityBasicTypes.h:333-344</code>).</td><td>§3.11, 3.B.2</td></tr>
+              <tr><td>tập listener</td><td>Theo entity và theo sự kiện, danh sách component muốn nhận nó, xếp theo ưu tiên; giữ trong <code>m_simpleEventListeners</code>.</td><td>§3.11.1, 3.B.1</td></tr>
+              <tr><td><code>m_sendEventRecursionCount</code></td><td>Số lần gửi đang diễn ra trên entity này. Khi lớn hơn không, các tập listener chuyển sang nối vào cuối và vô hiệu hóa.</td><td>§3.11.1, 3.B.1</td></tr>
+              <tr><td><code>m_updatedEntityComponents</code></td><td>Danh sách cập nhật toàn cục, xếp theo ưu tiên, được duyệt một lần mỗi khung hình.</td><td>§3.11.3</td></tr>
+              <tr><td>timer</td><td>Một yêu cầu nhận <code>ENTITY_EVENT_TIMER</code> sau một khoảng trễ, cất trong một multimap toàn cục theo thời điểm đến hạn.</td><td>§3.11.5, §3.13.1</td></tr>
+              <tr><td><code>m_deletedEntities</code></td><td>Các entity đã gỡ đang chờ giải phóng; bước xóa chờ của <code>CEntitySystem::Update</code> giải phóng chúng.</td><td>§3.12</td></tr>
+              <tr><td><code>m_keepAliveCounter</code></td><td>Bộ đếm giữ sống của entity (<code>uint16</code>, <code>Entity.h:765</code>). Các sự kiện va chạm trì hoãn tăng nó (<code>Cry3DEngine/DeferredCollisionEvent.cpp:66-72</code>); một entity đã bị gỡ nhưng còn được giữ sống thì bị ẩn và gửi vào <code>m_deferredUsedEntities</code> (<code>EntitySystem.cpp:818-839</code>) cho tới khi <code>PurgeDeferredCollisionEvents</code> thấy bằng không (<code>:3780-3792</code>).</td><td>§3.12</td></tr>
+              <tr><td><code>ENTITY_FLAG_UNREMOVABLE</code></td><td>Entity mà <code>RemoveEntity</code> không xóa: nó vẫn bị đánh dấu xóa, nhận <code>DONE</code> và bị gỡ mọi đăng ký, rồi bị ẩn đi (<code>EntitySystem.cpp:795-833</code>).</td><td>§3.12</td></tr>
+              <tr><td>game object</td><td>Đối tượng theo entity của CryAction dành cho các phần mở rộng gameplay, được tạo cho entity cần nó; nằm ngoài chương này.</td><td>§3.5.1</td></tr>
+            </tbody>
+          </table>
+        </figure>
+      </div>
+
+      <h2 id="c-toolbox"><span class="sec-num">3.C.3</span><span data-lang="en" class="lang-active">Toolbox</span><span data-lang="ja">道具箱</span><span data-lang="vi">Hộp đồ nghề</span></h2>
+
+      <h3 id="c-shared"><span class="sec-num">3.C.3.1</span><span data-lang="en" class="lang-active">shared_ptr from a pool, and from someone else’s memory</span><span data-lang="ja">プールからの shared_ptr と、他人のメモリからの shared_ptr</span><span data-lang="vi">shared_ptr từ một bể, và từ bộ nhớ của người khác</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Every component is owned by a <code>std::shared_ptr</code>. A <code>shared_ptr</code> needs two things in memory: the object, and a <em>control block</em> that holds the reference counts and the deleter. <code>CEnvComponent&lt;T&gt;</code> builds it in two different ways (Listing 3.C.1):</p>
+        <ul>
+          <li><code>std::allocate_shared&lt;T&gt;(alloc)</code> asks the allocator for one block big enough for both control block and object, and constructs both there. The allocator is a per-type <code>STLPoolAllocator</code> with <code>PSyncMultiThread</code>, so creation from any thread takes the pool’s lock, and the block is returned to that pool, not to the heap, when the last owner goes away. This is the path of components created at run time by GUID (§3.8.1).</li>
+          <li><code>std::shared_ptr&lt;T&gt;(new(pBuffer) T(), CustomDeleter())</code> constructs the object in memory the caller already owns (<em>placement new</em>) and gives the pointer a deleter that only runs the destructor. The memory belongs to the level loader’s single buffer and is freed with it (§3.9). The control block in this form is allocated separately by the standard library; only the objects share the buffer.</li>
+        </ul>
+        <p>Copying a <code>shared_ptr</code> increments the count atomically. Every lookup that returns one pays this, for example <code>FindComponent</code>, which returns <code>record.pComponent</code> by value (<code>EntityComponentsVector.h:366</code>, <code>:376</code>).</p>
+      </div><div data-lang="ja">
+        <p>すべてのコンポーネントは、<code>std::shared_ptr</code> に所有される。<code>shared_ptr</code> はメモリ上に 2 つのものを必要とする。オブジェクトと、参照カウントとデリータを持つ<em>制御ブロック</em>である。<code>CEnvComponent&lt;T&gt;</code> は、それを 2 通りの方法で作る(リスト 3.C.1):</p>
+        <ul>
+          <li><code>std::allocate_shared&lt;T&gt;(alloc)</code> は、アロケータに、制御ブロックとオブジェクトの両方に十分な大きさの 1 ブロックを求め、両方をそこに構築する。アロケータは、<code>PSyncMultiThread</code> を持つ型ごとの <code>STLPoolAllocator</code> なので、どのスレッドからの作成もプールのロックを取り、最後の所有者が去るとき、ブロックはヒープではなくそのプールへ返される。これは、実行時に GUID で作られるコンポーネントの経路である(§3.8.1)。</li>
+          <li><code>std::shared_ptr&lt;T&gt;(new(pBuffer) T(), CustomDeleter())</code> は、呼び出し側がすでに所有するメモリの中にオブジェクトを構築し(<em>placement new</em>)、デストラクタだけを実行するデリータをポインタに与える。そのメモリはレベルローダの単一のバッファに属し、それとともに解放される(§3.9)。この形での制御ブロックは、標準ライブラリによって別に確保される。バッファを共有するのはオブジェクトだけである。</li>
+        </ul>
+        <p><code>shared_ptr</code> をコピーすると、カウントがアトミックにインクリメントされる。それを返すすべての検索がこれを払う。たとえば <code>FindComponent</code> は、<code>record.pComponent</code> を値で返す(<code>EntityComponentsVector.h:366</code>、<code>:376</code>)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Mọi component được sở hữu bởi một <code>std::shared_ptr</code>. Một <code>shared_ptr</code> cần hai thứ trong bộ nhớ: đối tượng, và một <em>khối điều khiển</em> giữ các bộ đếm tham chiếu và deleter. <code>CEnvComponent&lt;T&gt;</code> dựng nó theo hai cách khác nhau (Listing 3.C.1):</p>
+        <ul>
+          <li><code>std::allocate_shared&lt;T&gt;(alloc)</code> xin bộ cấp phát một khối đủ lớn cho cả khối điều khiển lẫn đối tượng, và dựng cả hai ở đó. Bộ cấp phát là một <code>STLPoolAllocator</code> riêng cho từng kiểu với <code>PSyncMultiThread</code>, nên việc tạo từ luồng nào cũng lấy khóa của bể, và khối được trả về đúng bể đó, không phải về heap, khi chủ sở hữu cuối cùng biến mất. Đây là đường của component được tạo lúc chạy theo GUID (§3.8.1).</li>
+          <li><code>std::shared_ptr&lt;T&gt;(new(pBuffer) T(), CustomDeleter())</code> dựng đối tượng trong bộ nhớ mà bên gọi đã sở hữu (<em>placement new</em>) và gắn cho con trỏ một deleter chỉ chạy hàm hủy. Bộ nhớ thuộc về bộ đệm duy nhất của trình nạp level và được giải phóng cùng nó (§3.9). Khối điều khiển ở dạng này được thư viện chuẩn cấp phát riêng; chỉ các đối tượng là dùng chung bộ đệm.</li>
+        </ul>
+        <p>Sao chép một <code>shared_ptr</code> tăng bộ đếm một cách nguyên tử. Mọi lần tra cứu trả về một <code>shared_ptr</code> đều trả giá này, ví dụ <code>FindComponent</code>, vốn trả <code>record.pComponent</code> theo giá trị (<code>EntityComponentsVector.h:366</code>, <code>:376</code>).</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>virtual std::shared_ptr&lt;IEntityComponent&gt;
+    CreateFromPool() const override
+{
+    return std::allocate_shared&lt;COMPONENT&gt;(m_allocator);
+}
+
+virtual std::shared_ptr&lt;IEntityComponent&gt;
+    CreateFromBuffer(void* pBuffer) const override
+{
+    struct CustomDeleter
+    {
+        void operator()(COMPONENT* pComponent)
+        {
+            // Explicit call to the destructor
+            pComponent-&gt;~COMPONENT();
+        }
+    };
+
+    return std::shared_ptr&lt;COMPONENT&gt;(new(pBuffer) COMPONENT(),
+                                      CustomDeleter());
+}
+// ...
+// Align for possible SIMD types
+stl::STLPoolAllocator&lt;COMPONENT, stl::PSyncMultiThread,
+                      alignof(COMPONENT)&gt; m_allocator;</code></pre>
+        </div><div data-lang="ja">
+<pre><code>virtual std::shared_ptr&lt;IEntityComponent&gt;
+    CreateFromPool() const override
+{
+    return std::allocate_shared&lt;COMPONENT&gt;(m_allocator);
+}
+
+virtual std::shared_ptr&lt;IEntityComponent&gt;
+    CreateFromBuffer(void* pBuffer) const override
+{
+    struct CustomDeleter
+    {
+        void operator()(COMPONENT* pComponent)
+        {
+            // Explicit call to the destructor
+            pComponent-&gt;~COMPONENT();
+        }
+    };
+
+    return std::shared_ptr&lt;COMPONENT&gt;(new(pBuffer) COMPONENT(),
+                                      CustomDeleter());
+}
+// ...
+// Align for possible SIMD types
+stl::STLPoolAllocator&lt;COMPONENT, stl::PSyncMultiThread,
+                      alignof(COMPONENT)&gt; m_allocator;</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>virtual std::shared_ptr&lt;IEntityComponent&gt;
+    CreateFromPool() const override
+{
+    return std::allocate_shared&lt;COMPONENT&gt;(m_allocator);
+}
+
+virtual std::shared_ptr&lt;IEntityComponent&gt;
+    CreateFromBuffer(void* pBuffer) const override
+{
+    struct CustomDeleter
+    {
+        void operator()(COMPONENT* pComponent)
+        {
+            // Gọi tường minh hàm hủy
+            pComponent-&gt;~COMPONENT();
+        }
+    };
+
+    return std::shared_ptr&lt;COMPONENT&gt;(new(pBuffer) COMPONENT(),
+                                      CustomDeleter());
+}
+// ...
+// Căn lề cho các kiểu SIMD có thể có
+stl::STLPoolAllocator&lt;COMPONENT, stl::PSyncMultiThread,
+                      alignof(COMPONENT)&gt; m_allocator;</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.C.1: Two ways to make the owning pointer (<code>CrySchematyc/Env/Elements/EnvComponent.h:57-85</code>)</span><span data-lang="ja">リスト 3.C.1: 所有するポインタを作る 2 つの方法(<code>CrySchematyc/Env/Elements/EnvComponent.h:57-85</code>)</span><span data-lang="vi">Listing 3.C.1: Hai cách tạo con trỏ sở hữu (<code>CrySchematyc/Env/Elements/EnvComponent.h:57-85</code>)</span></figcaption>
+      </figure>
+
+      <h3 id="c-bitfields"><span class="sec-num">3.C.3.2</span><span data-lang="en" class="lang-active">Bit-fields, and what fits in them</span><span data-lang="ja">ビットフィールドと、そこに収まるもの</span><span data-lang="vi">Bit-field, và những gì vừa trong đó</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>A bit-field member <code>T name : n;</code> occupies <code>n</code> bits, and neighbouring bit-fields share one <code>T</code>. The entity system packs its small counters and flags this way, two bytes per group (Listing 3.C.2). The width sets the range: an unsigned field of <code>n</code> bits holds 0 to 2<sup>n</sup> − 1 and wraps after that; a signed one holds −2<sup>n−1</sup> to 2<sup>n−1</sup> − 1.</p>
+      </div><div data-lang="ja">
+        <p>ビットフィールドのメンバ <code>T name : n;</code> は <code>n</code> ビットを占め、隣り合うビットフィールドは 1 つの <code>T</code> を共有する。エンティティシステムは、小さなカウンタとフラグを、この方法でグループごとに 2 バイトに詰める(リスト 3.C.2)。幅が範囲を決める。<code>n</code> ビットの符号なしフィールドは 0 から 2<sup>n</sup> − 1 を保持し、その後は折り返す。符号付きのものは −2<sup>n−1</sup> から 2<sup>n−1</sup> − 1 を保持する。</p>
+</div>
+      <div data-lang="vi">
+        <p>Một thành viên bit-field <code>T name : n;</code> chiếm <code>n</code> bit, và các bit-field kề nhau dùng chung một <code>T</code>. Hệ thống entity nén các bộ đếm và cờ nhỏ theo cách này, hai byte mỗi nhóm (Listing 3.C.2). Độ rộng quyết định khoảng giá trị: trường không dấu <code>n</code> bit chứa 0 tới 2<sup>n</sup> − 1 và quay vòng sau đó; trường có dấu chứa −2<sup>n−1</sup> tới 2<sup>n−1</sup> − 1.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// CEntityComponentsVector (EntityComponentsVector.h:110-112)
+uint16 m_activeScopes    : 14; // current iteration scopes
+uint16 m_cleanupRequired : 1;  // NULL elements in listener
+uint16 m_sortingValid    : 1;  // sorting order may not be valid
+
+// SEventListenerSet (Entity.h:593-596)
+// Negative if we are sorted
+int16 firstUnsortedListenerIndex : 15;
+// Whether or not we have valid (non-null) entries in the vector
+int16 hasValidElements : 1;</code></pre>
+        </div><div data-lang="ja">
+<pre><code>// CEntityComponentsVector (EntityComponentsVector.h:110-112)
+uint16 m_activeScopes    : 14; // current iteration scopes
+uint16 m_cleanupRequired : 1;  // NULL elements in listener
+uint16 m_sortingValid    : 1;  // sorting order may not be valid
+
+// SEventListenerSet (Entity.h:593-596)
+// Negative if we are sorted
+int16 firstUnsortedListenerIndex : 15;
+// Whether or not we have valid (non-null) entries in the vector
+int16 hasValidElements : 1;</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// CEntityComponentsVector (EntityComponentsVector.h:110-112)
+uint16 m_activeScopes    : 14; // số phạm vi duyệt hiện tại
+uint16 m_cleanupRequired : 1;  // có phần tử NULL
+uint16 m_sortingValid    : 1;  // thứ tự có thể không còn đúng
+
+// SEventListenerSet (Entity.h:593-596)
+// Âm nếu đã sắp
+int16 firstUnsortedListenerIndex : 15;
+// Vector còn mục hợp lệ (khác null) hay không
+int16 hasValidElements : 1;</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.C.2: Two groups of bit-fields, comments shortened</span><span data-lang="ja">リスト 3.C.2: 2 つのビットフィールドのグループ。コメントは短縮してある</span><span data-lang="vi">Listing 3.C.2: Hai nhóm bit-field, chú thích được rút gọn</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: the ranges</p>
+          <ul>
+            <li><code>m_activeScopes : 14</code> holds 0 to 16,383 nested walks. The 16,384th would wrap to 0 and allow a cleanup in the middle of a walk; recursion that deep would exhaust the stack first.</li>
+            <li><code>firstUnsortedListenerIndex : 15</code> holds −16,384 to 16,383. An index of 16,384 would store −16,384 and read as “sorted”. That needs 16,385 listeners for one event on one entity.</li>
+            <li><code>hasValidElements : 1</code> is signed, so it holds only 0 and −1. <code>hasValidElements = 1</code> (<code>Entity.h:642</code>, <code>:656</code>) stores −1. The code only tests it for non-zero (<code>:600</code>, <code>:695</code>), so this is harmless; a test <code>== 1</code> would always fail.</li>
+          </ul>
+          <p>A copy of both structs compiled with MSVC printed <code>sizeof</code> 2 for each, <code>hasValidElements</code> = −1 after the constructor’s <code>(1)</code>, 16,384 → −16,384 for the 15-bit field and 16,383 + 1 → 0 for the 14-bit one.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 範囲</p>
+          <ul>
+            <li><code>m_activeScopes : 14</code> は、0 から 16,383 重のネストした走査を保持する。16,384 個目は 0 に折り返し、走査の途中での掃除を許してしまう。それほど深い再帰は、先にスタックを使い果たす。</li>
+            <li><code>firstUnsortedListenerIndex : 15</code> は −16,384 から 16,383 を保持する。インデックス 16,384 は −16,384 を格納し、「ソート済み」と読まれる。それには、1 つのエンティティの 1 つのイベントに 16,385 個のリスナーが要る。</li>
+            <li><code>hasValidElements : 1</code> は符号付きなので、0 と −1 しか保持できない。<code>hasValidElements = 1</code>(<code>Entity.h:642</code>、<code>:656</code>)は −1 を格納する。コードはそれが非ゼロかどうかだけを判定する(<code>:600</code>、<code>:695</code>)ので、これは無害である。<code>== 1</code> という判定は、常に失敗するだろう。</li>
+          </ul>
+          <p>両方の構造体のコピーを MSVC でコンパイルすると、それぞれ <code>sizeof</code> が 2 と出力され、コンストラクタの <code>(1)</code> の後で <code>hasValidElements</code> = −1、15 ビットのフィールドで 16,384 → −16,384、14 ビットのフィールドで 16,383 + 1 → 0 となった。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: các khoảng giá trị</p>
+          <ul>
+            <li><code>m_activeScopes : 14</code> chứa 0 tới 16.383 lượt duyệt lồng nhau. Lượt thứ 16.384 sẽ quay về 0 và cho phép dọn dẹp ngay giữa một lượt duyệt; đệ quy sâu tới vậy sẽ cạn stack trước.</li>
+            <li><code>firstUnsortedListenerIndex : 15</code> chứa −16.384 tới 16.383. Chỉ số 16.384 sẽ được lưu thành −16.384 và bị đọc là “đã sắp”. Điều đó cần 16.385 listener cho một sự kiện trên một entity.</li>
+            <li><code>hasValidElements : 1</code> có dấu, nên chỉ chứa 0 và −1. <code>hasValidElements = 1</code> (<code>Entity.h:642</code>, <code>:656</code>) lưu −1. Mã chỉ thử nó khác không (<code>:600</code>, <code>:695</code>), nên vô hại; một phép thử <code>== 1</code> sẽ luôn sai.</li>
+          </ul>
+          <p>Một bản sao của cả hai struct biên dịch bằng MSVC in ra <code>sizeof</code> 2 cho mỗi cái, <code>hasValidElements</code> = −1 sau <code>(1)</code> của hàm dựng, 16.384 → −16.384 cho trường 15 bit và 16.383 + 1 → 0 cho trường 14 bit.</p>
+        </div>
+      </div>
+
+      <h3 id="c-upper-bound"><span class="sec-num">3.C.3.3</span><span data-lang="en" class="lang-active">upper_bound keeps insertion stable</span><span data-lang="ja">upper_bound は挿入を安定に保つ</span><span data-lang="vi">upper_bound giữ cho phép chèn ổn định</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p><code>std::upper_bound(first, last, value, less)</code> returns the first element that is <em>greater</em> than <code>value</code>; <code>std::lower_bound</code> returns the first that is not less. With equal priorities the difference decides the order. <code>SortedEmplace</code> uses <code>upper_bound</code> (Listing 3.10, <code>EntityComponentsVector.h:133-138</code>), so a new component goes after every component of the same priority, and components of equal priority stay in the order they were added. With priorities <code>[10, 14, 14, 10000]</code>, a new 14 is inserted at index 3; <code>lower_bound</code> would put it at index 1, ahead of the two older ones. When records are appended during a walk, the re-sort at the end of the outermost walk is <code>std::stable_sort</code> by priority (<code>:325-328</code>), which keeps the same rule: an appended record lands after the older ones of equal priority (§3.10.2).</p>
+      </div><div data-lang="ja">
+        <p><code>std::upper_bound(first, last, value, less)</code> は、<code>value</code> より<em>大きい</em>最初の要素を返し、<code>std::lower_bound</code> は、小さくない最初の要素を返す。優先度が等しい場合、その違いが順序を決める。<code>SortedEmplace</code> は <code>upper_bound</code> を使う(リスト 3.10、<code>EntityComponentsVector.h:133-138</code>)ので、新しいコンポーネントは、同じ優先度のすべてのコンポーネントの後ろへ行き、等しい優先度のコンポーネントは、追加された順を保つ。優先度が <code>[10, 14, 14, 10000]</code> のとき、新しい 14 はインデックス 3 に挿入される。<code>lower_bound</code> なら、古い 2 つの前のインデックス 1 に置くだろう。走査中にレコードが追加された場合、最も外側の走査の終わりでの再ソートは、優先度による <code>std::stable_sort</code>(<code>:325-328</code>)であり、同じ規則を保つ。追加されたレコードは、等しい優先度の古いものの後ろに着く(§3.10.2)。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>std::upper_bound(first, last, value, less)</code> trả về phần tử đầu tiên <em>lớn hơn</em> <code>value</code>; <code>std::lower_bound</code> trả về phần tử đầu tiên không nhỏ hơn. Khi các ưu tiên bằng nhau, sự khác biệt này quyết định thứ tự. <code>SortedEmplace</code> dùng <code>upper_bound</code> (Listing 3.10, <code>EntityComponentsVector.h:133-138</code>), nên component mới đứng sau mọi component cùng ưu tiên, và các component ưu tiên bằng nhau giữ đúng thứ tự được thêm vào. Với ưu tiên <code>[10, 14, 14, 10000]</code>, một 14 mới được chèn ở chỉ số 3; <code>lower_bound</code> sẽ đặt nó ở chỉ số 1, trước hai cái cũ. Khi bản ghi được nối thêm trong lúc duyệt, lần sắp lại ở cuối lượt duyệt ngoài cùng là <code>std::stable_sort</code> theo ưu tiên (<code>:325-328</code>), vẫn giữ cùng quy tắc: bản ghi nối thêm đứng sau các bản ghi cũ cùng ưu tiên (§3.10.2).</p>
+      </div>
+
+      <h3 id="c-recursive-lock"><span class="sec-num">3.C.3.4</span><span data-lang="en" class="lang-active">A recursive lock, released around callbacks</span><span data-lang="ja">再帰的なロックと、コールバックの前後での解放</span><span data-lang="vi">Một khóa đệ quy, được nhả ra quanh callback</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p><code>CryCriticalSection</code> is <code>CryLockT&lt;CRYLOCK_RECURSIVE&gt;</code> (<code>CryThreading/CryThread.h:32</code>): the thread that holds it may lock it again, and must unlock it as many times. <code>ForEach</code> takes it, increments the scope counter, and then unlocks before each callback and locks again after it (<code>EntityComponentsVector.h:276-294</code>, Listing 3.11). The comment gives the reason: callbacks can be slow, and holding the lock would stall other threads. Because of that release, a callback that calls back into the vector does not need the recursion. It matters where the vector keeps the lock while a component is destroyed: <code>Remove</code> and <code>Clear</code> destroy records with the lock held (<code>EntityComponentsVector.h:179-205</code>, <code>:211-241</code>), so shutdown code in the component that touches the vector again, through <code>SortedEmplace</code> for example, locks it a second time on the same thread. A non-recursive lock (<code>CryCriticalSectionNonRecursive</code>, <code>CryThread.h:33</code>) would deadlock there. The price is that the lock does not keep another thread out during the callback; the scope counter, not the lock, is what keeps the indices valid.</p>
+      </div><div data-lang="ja">
+        <p><code>CryCriticalSection</code> は <code>CryLockT&lt;CRYLOCK_RECURSIVE&gt;</code>(<code>CryThreading/CryThread.h:32</code>)である。それを保持するスレッドは、もう一度ロックしてよく、同じ回数だけアンロックしなければならない。<code>ForEach</code> はそれを取り、スコープカウンタをインクリメントし、各コールバックの前にアンロックして、後で再びロックする(<code>EntityComponentsVector.h:276-294</code>、リスト 3.11)。その理由はコメントが述べている。コールバックは遅いことがあり、ロックを保持すれば他のスレッドを止めてしまう。この解放のおかげで、vector を呼び返すコールバックに、再帰は要らない。それが重要になるのは、vector がコンポーネントの破棄中にロックを保持する場所である。<code>Remove</code> と <code>Clear</code> は、ロックを保持したままレコードを破棄する(<code>EntityComponentsVector.h:179-205</code>、<code>:211-241</code>)ので、たとえば <code>SortedEmplace</code> を通して vector に再び触れるコンポーネントのシャットダウンコードは、同じスレッドで 2 度目のロックを取る。再帰的でないロック(<code>CryCriticalSectionNonRecursive</code>、<code>CryThread.h:33</code>)なら、そこでデッドロックするだろう。代償は、コールバックの間、ロックが他のスレッドを締め出さないことである。インデックスを有効に保つのは、ロックではなくスコープカウンタである。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>CryCriticalSection</code> là <code>CryLockT&lt;CRYLOCK_RECURSIVE&gt;</code> (<code>CryThreading/CryThread.h:32</code>): luồng đang giữ nó có thể khóa lại lần nữa, và phải mở đúng ngần ấy lần. <code>ForEach</code> lấy khóa, tăng bộ đếm phạm vi, rồi mở khóa trước mỗi callback và khóa lại sau đó (<code>EntityComponentsVector.h:276-294</code>, Listing 3.11). Chú thích nêu lý do: callback có thể chậm, và giữ khóa sẽ làm các luồng khác bị kẹt. Vì khóa đã được nhả, một callback gọi ngược vào vector không cần tới tính đệ quy. Nó có ý nghĩa ở chỗ vector giữ khóa trong lúc một component bị hủy: <code>Remove</code> và <code>Clear</code> hủy bản ghi khi đang giữ khóa (<code>EntityComponentsVector.h:179-205</code>, <code>:211-241</code>), nên mã tắt của component mà đụng lại vào vector, chẳng hạn qua <code>SortedEmplace</code>, sẽ khóa nó lần thứ hai trên cùng luồng. Một khóa không đệ quy (<code>CryCriticalSectionNonRecursive</code>, <code>CryThread.h:33</code>) sẽ khóa chết ở đó. Cái giá là khóa không ngăn luồng khác trong lúc callback chạy; chính bộ đếm phạm vi, không phải khóa, giữ cho các chỉ số còn hợp lệ.</p>
+      </div>
+
+      <h3 id="c-enum-flags"><span class="sec-num">3.C.3.5</span><span data-lang="en" class="lang-active">Enum flags, and numeric_limits for a class</span><span data-lang="ja">列挙型フラグと、クラスのための numeric_limits</span><span data-lang="vi">Cờ enum, và numeric_limits cho một lớp</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p><code>Cry::Entity::EventFlags</code> is <code>CEnumFlags&lt;EEvent&gt;</code> (<code>IEntityBasicTypes.h:351</code>), a class template that stores a value of the enum type, treats it as a bit set and offers <code>Check</code>, <code>Add</code>, <code>Remove</code> and <code>UnderlyingValue</code> (<code>CrySchematyc/Utils/EnumFlags.h:12</code>). It gives type safety: you cannot pass an unrelated integer where an event set is expected.</p>
+        <p>The cost is that it is a class, not an integer. Generic code that assumes an integer type compiles but answers differently. <code>std::numeric_limits&lt;T&gt;</code> is specialized for arithmetic types; for any other type the primary template is used, and its <code>digits</code> is 0. That is why the mask macro in 3.B.2 computes 245 where it means 52: <code>std::numeric_limits&lt;EntityEventMask&gt;::digits</code> is 0, not 64. Replacing it with 64, through <code>std::numeric_limits&lt;uint64&gt;::digits</code> or <code>sizeof(mask) * 8</code>, would still be one too high, 53; what was meant is <code>63 − countLeadingZeros64(mask)</code> = 52 (3.B.2).</p>
+      </div><div data-lang="ja">
+        <p><code>Cry::Entity::EventFlags</code> は <code>CEnumFlags&lt;EEvent&gt;</code>(<code>IEntityBasicTypes.h:351</code>)で、列挙型の値を格納し、それをビット集合として扱い、<code>Check</code>、<code>Add</code>、<code>Remove</code>、<code>UnderlyingValue</code> を提供するクラステンプレートである(<code>CrySchematyc/Utils/EnumFlags.h:12</code>)。これは型安全性を与える。イベント集合が期待される場所へ、無関係な整数を渡すことはできない。</p>
+        <p>代償は、それが整数ではなくクラスであることである。整数型を仮定するジェネリックなコードは、コンパイルは通るが、違う答えを返す。<code>std::numeric_limits&lt;T&gt;</code> は算術型に特殊化されており、他の型には主テンプレートが使われ、その <code>digits</code> は 0 である。3.B.2 のマスクのマクロが、52 を意味する場所で 245 を計算するのは、そのためである。<code>std::numeric_limits&lt;EntityEventMask&gt;::digits</code> は 64 ではなく 0 である。それを、<code>std::numeric_limits&lt;uint64&gt;::digits</code> や <code>sizeof(mask) * 8</code> を通して 64 に置き換えても、まだ 1 つ高い 53 になる。意図されていたのは <code>63 − countLeadingZeros64(mask)</code> = 52 である(3.B.2)。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>Cry::Entity::EventFlags</code> là <code>CEnumFlags&lt;EEvent&gt;</code> (<code>IEntityBasicTypes.h:351</code>), một class template lưu một giá trị kiểu enum, coi nó như một tập bit và cung cấp <code>Check</code>, <code>Add</code>, <code>Remove</code> và <code>UnderlyingValue</code> (<code>CrySchematyc/Utils/EnumFlags.h:12</code>). Nó cho an toàn kiểu: bạn không thể truyền một số nguyên không liên quan vào chỗ cần một tập sự kiện.</p>
+        <p>Cái giá là nó là một lớp, không phải số nguyên. Mã tổng quát giả định kiểu số nguyên vẫn biên dịch nhưng trả lời khác. <code>std::numeric_limits&lt;T&gt;</code> được chuyên biệt hóa cho các kiểu số học; với mọi kiểu khác, template gốc được dùng, và <code>digits</code> của nó bằng 0. Đó là lý do macro mặt nạ ở 3.B.2 tính ra 245 trong khi ý định là 52: <code>std::numeric_limits&lt;EntityEventMask&gt;::digits</code> là 0, không phải 64. Thay nó bằng 64, qua <code>std::numeric_limits&lt;uint64&gt;::digits</code> hay <code>sizeof(mask) * 8</code>, vẫn lố một đơn vị, ra 53; điều muốn nói là <code>63 − countLeadingZeros64(mask)</code> = 52 (3.B.2).</p>
+      </div>
+
+      <h3 id="c-ctz"><span class="sec-num">3.C.3.6</span><span data-lang="en" class="lang-active">Counting zeros</span><span data-lang="ja">ゼロを数える</span><span data-lang="vi">Đếm bit 0</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p><code>countTrailingZeros64(x)</code> is the number of zero bits below the lowest set bit, which is the index of that bit; <code>countLeadingZeros64(x)</code> counts from the top, so the highest set bit is <code>63 − clz</code>. With GCC, Clang or BMI1 each is one instruction; the plain Windows path is <code>_BitScanForward64</code> plus a test. The engine defines the result for 0 as 64 in all three implementations: the GCC/Clang builtin is guarded, <code>_tzcnt_u64</code> returns 64 by definition, and the Windows <code>_BitScanForward64</code> path falls back to 64 (<code>CryCore/BitFiddling.h:54-81</code>). The mask macro depends on this to end its loop (3.B.2).</p>
+      </div><div data-lang="ja">
+        <p><code>countTrailingZeros64(x)</code> は、最下位の立っているビットより下にあるゼロビットの数であり、それはそのビットのインデックスである。<code>countLeadingZeros64(x)</code> は上から数えるので、最上位の立っているビットは <code>63 − clz</code> である。GCC、Clang、あるいは BMI1 では、それぞれ 1 命令であり、素の Windows の経路は <code>_BitScanForward64</code> と判定である。エンジンは、0 に対する結果を、3 つの実装すべてで 64 と定義している。GCC/Clang の組み込み関数は保護され、<code>_tzcnt_u64</code> は定義上 64 を返し、Windows の <code>_BitScanForward64</code> の経路は 64 へ後退する(<code>CryCore/BitFiddling.h:54-81</code>)。マスクのマクロは、ループを終えるのに、これに依存している(3.B.2)。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>countTrailingZeros64(x)</code> là số bit 0 nằm dưới bit bật thấp nhất, cũng chính là chỉ số của bit đó; <code>countLeadingZeros64(x)</code> đếm từ trên xuống, nên bit bật cao nhất là <code>63 − clz</code>. Với GCC, Clang hay BMI1, mỗi hàm là một lệnh máy; đường Windows thông thường là <code>_BitScanForward64</code> cộng một phép thử. Engine định nghĩa kết quả cho 0 là 64 ở cả ba bản hiện thực: builtin của GCC/Clang có canh trường hợp 0, <code>_tzcnt_u64</code> theo định nghĩa trả 64, và đường <code>_BitScanForward64</code> trên Windows lùi về 64 (<code>CryCore/BitFiddling.h:54-81</code>). Macro mặt nạ dựa vào điều này để kết thúc vòng lặp (3.B.2).</p>
+      </div>
+
+      <h3 id="c-branchless"><span class="sec-num">3.C.3.7</span><span data-lang="en" class="lang-active">A bounds check without a branch</span><span data-lang="ja">分岐のない境界検査</span><span data-lang="vi">Kiểm tra biên không rẽ nhánh</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p><code>GetEntityFromID</code> must not read past the used part of the table, but it is called very often, so it replaces the <code>if</code> with arithmetic (Listing 3.C.3). The comparison gives 0 or 1. For a signed value <code>c</code> that is 0 or 1, <code>c | -c</code> is 0 or −1, and −1 is all ones. AND-ing the index with it keeps the index or turns it into 0, and slot 0 is never used (§3.6.3), so the lookup that follows finds nothing.</p>
+      </div><div data-lang="ja">
+        <p><code>GetEntityFromID</code> は、テーブルの使用部分の先を読んではならないが、非常に頻繁に呼ばれるので、<code>if</code> を算術で置き換える(リスト 3.C.3)。比較は 0 か 1 を与える。0 か 1 である符号付きの値 <code>c</code> について、<code>c | -c</code> は 0 か −1 で、−1 はすべてのビットが 1 である。インデックスとそれを AND すると、インデックスが保たれるか 0 になる。スロット 0 は決して使われない(§3.6.3)ので、続く検索は何も見つけない。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>GetEntityFromID</code> không được đọc quá phần đã dùng của bảng, nhưng nó được gọi rất thường xuyên, nên nó thay câu <code>if</code> bằng phép tính (Listing 3.C.3). Phép so sánh cho 0 hoặc 1. Với một giá trị có dấu <code>c</code> bằng 0 hoặc 1, <code>c | -c</code> là 0 hoặc −1, và −1 là toàn bit 1. AND chỉ số với nó sẽ giữ nguyên chỉ số hoặc biến nó thành 0, và ô 0 không bao giờ được dùng (§3.6.3), nên phép tra cứu theo sau không tìm thấy gì.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>const EntityId maxUsedEntityIndex =
+    m_entityArray.GetMaxUsedEntityIndex();
+EntityId index = static_cast&lt;EntityId&gt;(IdToIndex(id));
+
+EntityId hd1cond = index &lt;= maxUsedEntityIndex;
+using SignedIndexType = std::make_signed&lt;EntityId&gt;::type;
+hd1cond = static_cast&lt;EntityId&gt;(
+    static_cast&lt;SignedIndexType&gt;(hd1cond)
+    | -static_cast&lt;SignedIndexType&gt;(hd1cond));
+// 0 for hdl&gt;dwMaxUsed, 0xFFFFFFFF for hdl&lt;=dwMaxUsed
+index = hd1cond &amp; index;</code></pre>
+        </div><div data-lang="ja">
+<pre><code>const EntityId maxUsedEntityIndex =
+    m_entityArray.GetMaxUsedEntityIndex();
+EntityId index = static_cast&lt;EntityId&gt;(IdToIndex(id));
+
+EntityId hd1cond = index &lt;= maxUsedEntityIndex;
+using SignedIndexType = std::make_signed&lt;EntityId&gt;::type;
+hd1cond = static_cast&lt;EntityId&gt;(
+    static_cast&lt;SignedIndexType&gt;(hd1cond)
+    | -static_cast&lt;SignedIndexType&gt;(hd1cond));
+// 0 for hdl&gt;dwMaxUsed, 0xFFFFFFFF for hdl&lt;=dwMaxUsed
+index = hd1cond &amp; index;</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>const EntityId maxUsedEntityIndex =
+    m_entityArray.GetMaxUsedEntityIndex();
+EntityId index = static_cast&lt;EntityId&gt;(IdToIndex(id));
+
+EntityId hd1cond = index &lt;= maxUsedEntityIndex;
+using SignedIndexType = std::make_signed&lt;EntityId&gt;::type;
+hd1cond = static_cast&lt;EntityId&gt;(
+    static_cast&lt;SignedIndexType&gt;(hd1cond)
+    | -static_cast&lt;SignedIndexType&gt;(hd1cond));
+// 0 khi hdl&gt;dwMaxUsed, 0xFFFFFFFF khi hdl&lt;=dwMaxUsed
+index = hd1cond &amp; index;</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.C.3: The clamp, long lines wrapped (<code>EntitySystem.cpp:863-869</code>)</span><span data-lang="ja">リスト 3.C.3: クランプ。長い行は折り返してある(<code>EntitySystem.cpp:863-869</code>)</span><span data-lang="vi">Listing 3.C.3: Phép kẹp, các dòng dài được ngắt (<code>EntitySystem.cpp:863-869</code>)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: maximum used index 6</p>
+          <ul>
+            <li>Index 5: <code>5 &lt;= 6</code> is 1; <code>1 | -1</code> = −1 = <code>0xFFFFFFFF</code>; <code>0xFFFFFFFF &amp; 5</code> = 5. The lookup reads slot 5.</li>
+            <li>Index 6, the edge: still 1, still 6.</li>
+            <li>Index 9: <code>9 &lt;= 6</code> is 0; <code>0 | -0</code> = 0; <code>0 &amp; 9</code> = 0. The lookup reads slot 0, which is empty, and returns null.</li>
+          </ul>
+          <p>The same function compiled with MSVC printed 5, 6 and 0 for these three. Whether this beats a predictable branch depends on the compiler and the CPU; the source gives no measurement.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 使用中の最大インデックスが 6</p>
+          <ul>
+            <li>インデックス 5: <code>5 &lt;= 6</code> は 1。<code>1 | -1</code> = −1 = <code>0xFFFFFFFF</code>。<code>0xFFFFFFFF &amp; 5</code> = 5。検索はスロット 5 を読む。</li>
+            <li>インデックス 6、境界: やはり 1、やはり 6。</li>
+            <li>インデックス 9: <code>9 &lt;= 6</code> は 0。<code>0 | -0</code> = 0。<code>0 &amp; 9</code> = 0。検索は、空のスロット 0 を読み、null を返す。</li>
+          </ul>
+          <p>同じ関数を MSVC でコンパイルすると、この 3 つに対して 5、6、0 を出力した。これが、予測可能な分岐に勝つかどうかは、コンパイラと CPU による。ソースは測定値を与えていない。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: chỉ số dùng lớn nhất là 6</p>
+          <ul>
+            <li>Chỉ số 5: <code>5 &lt;= 6</code> là 1; <code>1 | -1</code> = −1 = <code>0xFFFFFFFF</code>; <code>0xFFFFFFFF &amp; 5</code> = 5. Tra cứu đọc ô 5.</li>
+            <li>Chỉ số 6, ở biên: vẫn là 1, vẫn là 6.</li>
+            <li>Chỉ số 9: <code>9 &lt;= 6</code> là 0; <code>0 | -0</code> = 0; <code>0 &amp; 9</code> = 0. Tra cứu đọc ô 0, vốn trống, và trả về null.</li>
+          </ul>
+          <p>Cùng hàm đó biên dịch bằng MSVC in ra 5, 6 và 0 cho ba trường hợp này. Cách này có nhanh hơn một nhánh dễ đoán hay không tùy trình biên dịch và CPU; mã nguồn không đưa ra số đo nào.</p>
+        </div>
+      </div>
+
+      <h3 id="c-function"><span class="sec-num">3.C.3.8</span><span data-lang="en" class="lang-active">std::function as a predicate</span><span data-lang="ja">述語としての std::function</span><span data-lang="vi">std::function làm predicate</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p><code>FindComponent</code> takes its predicate as <code>const std::function&lt;bool(const TRecord&amp;)&gt;</code> by value (<code>EntityComponentsVector.h:366</code>). The six callers in <code>Entity.cpp</code> all pass a lambda that captures one id, a GUID or a proxy number (<code>Entity.cpp:1287</code>, <code>:1453</code>, <code>:1650</code>, <code>:1899</code>, <code>:1917</code>, <code>:1954</code>), so each lookup builds a <code>std::function</code> from that lambda and calls it through an indirect call for every record. Whether building one allocates depends on the library’s small-buffer size; captures this small usually fit. <code>ForEach</code> and <code>NonRecursiveForEach</code>, by contrast, have overloads that are templates on the lambda type (<code>:271-272</code>, <code>:346-347</code>), so the call can be inlined; only their <code>const</code> overloads take a <code>const std::function&amp;</code> (<code>:263</code>, <code>:338</code>). For a lookup that runs on every <code>GetComponent</code>, a template parameter would have been the cheaper choice.</p>
+      </div><div data-lang="ja">
+        <p><code>FindComponent</code> は、述語を値渡しの <code>const std::function&lt;bool(const TRecord&amp;)&gt;</code> として取る(<code>EntityComponentsVector.h:366</code>)。<code>Entity.cpp</code> の 6 つの呼び出し側はすべて、id、GUID、プロキシの番号を 1 つキャプチャするラムダを渡す(<code>Entity.cpp:1287</code>、<code>:1453</code>、<code>:1650</code>、<code>:1899</code>、<code>:1917</code>、<code>:1954</code>)ので、各検索は、そのラムダから <code>std::function</code> を作り、レコードごとに間接呼び出しでそれを呼ぶ。作ることが確保を伴うかどうかは、ライブラリの小バッファのサイズによる。これほど小さなキャプチャなら、たいてい収まる。対照的に、<code>ForEach</code> と <code>NonRecursiveForEach</code> は、ラムダの型についてのテンプレートであるオーバーロードを持つ(<code>:271-272</code>、<code>:346-347</code>)ので、呼び出しをインライン化できる。それらの <code>const</code> のオーバーロードだけが <code>const std::function&amp;</code> を取る(<code>:263</code>、<code>:338</code>)。<code>GetComponent</code> のたびに走る検索には、テンプレートパラメータのほうが安価な選択だっただろう。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>FindComponent</code> nhận predicate dưới dạng <code>const std::function&lt;bool(const TRecord&amp;)&gt;</code> theo giá trị (<code>EntityComponentsVector.h:366</code>). Sáu nơi gọi trong <code>Entity.cpp</code> đều truyền một lambda bắt một id, một GUID hay một số proxy (<code>Entity.cpp:1287</code>, <code>:1453</code>, <code>:1650</code>, <code>:1899</code>, <code>:1917</code>, <code>:1954</code>), nên mỗi lần tra cứu dựng một <code>std::function</code> từ lambda đó và gọi nó qua một lời gọi gián tiếp cho từng bản ghi. Việc dựng có cấp phát hay không tùy kích thước bộ đệm nhỏ của thư viện; phần bắt nhỏ như vậy thường vừa. Ngược lại, <code>ForEach</code> và <code>NonRecursiveForEach</code> có các bản nạp chồng là template theo kiểu lambda (<code>:271-272</code>, <code>:346-347</code>), nên lời gọi có thể được inline; chỉ các bản <code>const</code> của chúng mới nhận <code>const std::function&amp;</code> (<code>:263</code>, <code>:338</code>). Với một phép tra cứu chạy ở mọi lần <code>GetComponent</code>, một tham số template lẽ ra là lựa chọn rẻ hơn.</p>
+      </div>

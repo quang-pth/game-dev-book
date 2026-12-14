@@ -1,0 +1,864 @@
+
+      <h2 id="the-map"><span class="sec-num">3.5</span><span data-lang="en" class="lang-active">The map of CRYENGINE’s entity system</span><span data-lang="ja">CRYENGINE のエンティティシステムの地図</span><span data-lang="vi">Bản đồ hệ thống entity của CRYENGINE</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Part B starts with the cast. There is one <code>CEntitySystem</code> per process (<code>CryEntitySystem/EntitySystem.h:101</code>, reached through the global <code>g_pIEntitySystem</code>, <code>:469</code>). It owns the table that turns ids into entities, two lists of components that want a call every frame, a queue of timers ordered by due time, and the list of entities waiting to be deleted. Each <code>CEntity</code> (<code>Entity.h:61</code>) owns a vector of <em>component records</em>, one listener set per event that some component wants, and two built-in parts that are not components at all. The components are objects derived from <code>IEntityComponent</code> (<code>CryCommon/CryEntitySystem/IEntityComponent.h:239</code>); the entity owns them through <code>std::shared_ptr</code>, while the update lists and the timer queue point at them with raw pointers. Figure 3.2 shows who points at whom.</p>
+      </div><div data-lang="ja">
+        <p>Part B は、登場人物から始まる。<code>CEntitySystem</code> はプロセスごとに 1 つある(<code>CryEntitySystem/EntitySystem.h:101</code>。グローバルの <code>g_pIEntitySystem</code> を通して到達する、<code>:469</code>)。これは、id をエンティティに変えるテーブル、毎フレームの呼び出しを欲しがるコンポーネントの 2 本のリスト、期限順に並べられたタイマーのキュー、そして削除を待つエンティティのリストを所有する。各 <code>CEntity</code>(<code>Entity.h:61</code>)は、<em>コンポーネントのレコード</em>の vector、あるコンポーネントが欲しがるイベントごとに 1 つのリスナー集合、そしてコンポーネントではない 2 つの組み込み部品を所有する。コンポーネントは <code>IEntityComponent</code>(<code>CryCommon/CryEntitySystem/IEntityComponent.h:239</code>)から派生したオブジェクトである。エンティティはそれらを <code>std::shared_ptr</code> で所有し、更新リストとタイマーキューは、生のポインタでそれらを指す。図 3.2 が、誰が誰を指すかを示す。</p>
+</div>
+      <div data-lang="vi">
+        <p>Phần B bắt đầu bằng dàn nhân vật. Mỗi tiến trình có một <code>CEntitySystem</code> (<code>CryEntitySystem/EntitySystem.h:101</code>, truy cập qua biến toàn cục <code>g_pIEntitySystem</code>, <code>:469</code>). Nó sở hữu bảng chuyển ID thành entity, hai danh sách các component muốn được gọi mỗi khung hình, một hàng đợi timer sắp theo thời điểm đến hạn, và danh sách entity đang chờ bị xóa. Mỗi <code>CEntity</code> (<code>Entity.h:61</code>) sở hữu một vector các <em>bản ghi component</em>, một tập listener cho mỗi sự kiện mà có component muốn nghe, và hai phần dựng sẵn hoàn toàn không phải component. Các component là đối tượng kế thừa <code>IEntityComponent</code> (<code>CryCommon/CryEntitySystem/IEntityComponent.h:239</code>); entity sở hữu chúng qua <code>std::shared_ptr</code>, còn các danh sách cập nhật và hàng đợi timer trỏ tới chúng bằng con trỏ thô. Hình 3.2 cho thấy ai trỏ tới ai.</p>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 420" role="img" aria-label="Map of CEntitySystem, CEntity and components">
+          <defs>
+            <marker id="ah-3-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+            <marker id="aha-3-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-data"/></marker>
+            <marker id="ahd-3-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-dev"/></marker>
+          </defs>
+          <rect class="lane" x="10" y="10" width="330" height="400" rx="8"/>
+          <rect class="lane" x="360" y="10" width="310" height="230" rx="8"/>
+          <text class="t-mono t-b" x="175" y="34" text-anchor="middle">CEntitySystem</text>
+          <text class="t-mono t-b" x="515" y="34" text-anchor="middle">CEntity</text>
+          <rect class="c-data" x="30" y="50" width="290" height="48" rx="6"/>
+          <rect class="c-data" x="30" y="114" width="290" height="48" rx="6"/>
+          <rect class="c-data" x="30" y="178" width="290" height="48" rx="6"/>
+          <rect class="c-data" x="30" y="242" width="290" height="48" rx="6"/>
+          <rect class="c-data" x="30" y="306" width="290" height="48" rx="6"/>
+          <text class="t-mono t-s" x="175" y="70" text-anchor="middle">m_entityArray</text>
+          <text class="t-mono t-s" x="175" y="134" text-anchor="middle">m_updatedEntityComponents</text>
+          <text class="t-mono t-s" x="175" y="198" text-anchor="middle">m_prePhysicsUpdatedEntityComponents</text>
+          <text class="t-mono t-s" x="175" y="262" text-anchor="middle">m_timersMap</text>
+          <text class="t-mono t-s" x="175" y="326" text-anchor="middle">m_deletedEntities</text>
+          <rect class="c-data" x="375" y="50" width="280" height="48" rx="6"/>
+          <rect class="c-data" x="375" y="110" width="280" height="48" rx="6"/>
+          <rect class="c-main" x="375" y="170" width="135" height="52" rx="6"/>
+          <rect class="c-main" x="520" y="170" width="135" height="52" rx="6"/>
+          <text class="t-mono t-s" x="515" y="70" text-anchor="middle">m_components</text>
+          <text class="t-mono t-s" x="515" y="130" text-anchor="middle">m_simpleEventListeners</text>
+          <text class="t-mono t-s" x="442" y="190" text-anchor="middle">m_render</text>
+          <text class="t-mono t-s" x="587" y="190" text-anchor="middle">m_physics</text>
+          <rect class="c-wrk" x="360" y="272" width="92" height="40" rx="6"/>
+          <rect class="c-wrk" x="462" y="272" width="92" height="40" rx="6"/>
+          <rect class="c-wrk" x="564" y="272" width="92" height="40" rx="6"/>
+          <rect class="c-dev" x="360" y="350" width="150" height="54" rx="6"/>
+          <rect class="c-dev" x="520" y="350" width="136" height="54" rx="6"/>
+          <text class="t-mono t-s" x="590" y="392" text-anchor="middle">PHYS_POSTSTEP</text>
+          <path class="ln" d="M320,74 H357" marker-end="url(#ah-3-2)"/>
+          <path class="ln" d="M515,242 V269" marker-end="url(#ah-3-2)"/>
+          <path class="ln-data dash" d="M320,138 H346 V292 H357" marker-end="url(#aha-3-2)"/>
+          <path class="ln-data dash" d="M320,202 H346"/>
+          <path class="ln-data dash" d="M320,266 H346"/>
+          <path class="ln" d="M430,348 L412,315" marker-end="url(#ah-3-2)"/>
+          <path class="ln-dev" d="M664,348 V134 H658" marker-end="url(#ahd-3-2)"/>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="175" y="88" text-anchor="middle">CEntity*[65534] + 16-bit salts</text>
+            <text class="t-s" x="175" y="152" text-anchor="middle">update list, sorted by priority</text>
+            <text class="t-s" x="175" y="216" text-anchor="middle">pre-physics list, same shape</text>
+            <text class="t-s" x="175" y="280" text-anchor="middle">timer queue, keyed by due time</text>
+            <text class="t-s" x="175" y="344" text-anchor="middle">removed, deleted at end of Update</text>
+            <text class="t-muted t-s" x="175" y="384" text-anchor="middle">one per process</text>
+            <text class="t-s" x="515" y="88" text-anchor="middle">records, sorted by event priority</text>
+            <text class="t-s" x="515" y="148" text-anchor="middle">one listener set per wanted event</text>
+            <text class="t-s" x="442" y="210" text-anchor="middle">built in</text>
+            <text class="t-s" x="587" y="210" text-anchor="middle">built in</text>
+            <text class="t-s" x="524" y="260">shared_ptr</text>
+            <text class="t-s" x="406" y="297" text-anchor="middle">Thruster</text>
+            <text class="t-s" x="508" y="297" text-anchor="middle">Lua script</text>
+            <text class="t-s" x="610" y="297" text-anchor="middle">game object</text>
+            <text class="t-muted t-s" x="508" y="332" text-anchor="middle">components</text>
+            <text class="t-s" x="435" y="372" text-anchor="middle">type registry</text>
+            <text class="t-s" x="435" y="390" text-anchor="middle">+ pool per type</text>
+            <text class="t-s" x="588" y="372" text-anchor="middle">physics thread</text>
+          </g><g data-lang="ja">
+            <text class="t-s" x="175" y="88" text-anchor="middle">CEntity*[65534] + 16 ビットのソルト</text>
+            <text class="t-s" x="175" y="152" text-anchor="middle">更新リスト、優先度順</text>
+            <text class="t-s" x="175" y="216" text-anchor="middle">物理前リスト、同じ形</text>
+            <text class="t-s" x="175" y="280" text-anchor="middle">タイマーキュー、期限をキーに</text>
+            <text class="t-s" x="175" y="344" text-anchor="middle">削除済み、Update の終わりに削除</text>
+            <text class="t-muted t-s" x="175" y="384" text-anchor="middle">プロセスごとに 1 つ</text>
+            <text class="t-s" x="515" y="88" text-anchor="middle">レコード、イベント優先度順</text>
+            <text class="t-s" x="515" y="148" text-anchor="middle">欲しいイベントごとに 1 つのリスナー集合</text>
+            <text class="t-s" x="442" y="210" text-anchor="middle">組み込み</text>
+            <text class="t-s" x="587" y="210" text-anchor="middle">組み込み</text>
+            <text class="t-s" x="524" y="260">shared_ptr</text>
+            <text class="t-s" x="406" y="297" text-anchor="middle">Thruster</text>
+            <text class="t-s" x="508" y="297" text-anchor="middle">Lua スクリプト</text>
+            <text class="t-s" x="610" y="297" text-anchor="middle">ゲームオブジェクト</text>
+            <text class="t-muted t-s" x="508" y="332" text-anchor="middle">コンポーネント</text>
+            <text class="t-s" x="435" y="372" text-anchor="middle">型レジストリ</text>
+            <text class="t-s" x="435" y="390" text-anchor="middle">+ 型ごとのプール</text>
+            <text class="t-s" x="588" y="372" text-anchor="middle">物理スレッド</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="175" y="88" text-anchor="middle">CEntity*[65534] + salt 16 bit</text>
+            <text class="t-s" x="175" y="152" text-anchor="middle">danh sách cập nhật, theo ưu tiên</text>
+            <text class="t-s" x="175" y="216" text-anchor="middle">danh sách trước vật lý, cùng dạng</text>
+            <text class="t-s" x="175" y="280" text-anchor="middle">hàng đợi timer, theo hạn</text>
+            <text class="t-s" x="175" y="344" text-anchor="middle">đã gỡ, xóa ở cuối Update</text>
+            <text class="t-muted t-s" x="175" y="384" text-anchor="middle">mỗi tiến trình một cái</text>
+            <text class="t-s" x="515" y="88" text-anchor="middle">bản ghi, theo ưu tiên sự kiện</text>
+            <text class="t-s" x="515" y="148" text-anchor="middle">mỗi sự kiện được nghe một tập</text>
+            <text class="t-s" x="442" y="210" text-anchor="middle">dựng sẵn</text>
+            <text class="t-s" x="587" y="210" text-anchor="middle">dựng sẵn</text>
+            <text class="t-s" x="524" y="260">shared_ptr</text>
+            <text class="t-s" x="406" y="297" text-anchor="middle">Thruster</text>
+            <text class="t-s" x="508" y="297" text-anchor="middle">script Lua</text>
+            <text class="t-s" x="610" y="297" text-anchor="middle">game object</text>
+            <text class="t-muted t-s" x="508" y="332" text-anchor="middle">các component</text>
+            <text class="t-s" x="435" y="372" text-anchor="middle">sổ đăng ký kiểu</text>
+            <text class="t-s" x="435" y="390" text-anchor="middle">+ bể theo kiểu</text>
+            <text class="t-s" x="588" y="372" text-anchor="middle">luồng vật lý</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.2: Who points at whom. Solid arrows own or index; dashed purple arrows are raw pointers from the update lists and the timer queue into components; orange is another system or thread. The entity system’s containers are purple, built-in parts blue, components green.</span><span data-lang="ja">図 3.2: 誰が誰を指すか。実線の矢印は所有またはインデックスである。紫の破線の矢印は、更新リストとタイマーキューからコンポーネントへの生のポインタである。オレンジは別のシステムまたはスレッドである。エンティティシステムのコンテナは紫、組み込み部品は青、コンポーネントは緑である。</span><span data-lang="vi">Hình 3.2: Ai trỏ tới ai. Mũi tên liền là sở hữu hoặc đánh chỉ số; mũi tên tím đứt là con trỏ thô từ các danh sách cập nhật và hàng đợi timer vào component; màu cam là một hệ thống hoặc luồng khác. Các bộ chứa của hệ thống entity màu tím, phần dựng sẵn màu xanh dương, component màu xanh lá.</span></figcaption>
+      </figure>
+
+      <h3 id="on-by-default"><span class="sec-num">3.5.1</span><span data-lang="en" class="lang-active">What is really in an entity</span><span data-lang="ja">エンティティの中に実際にあるもの</span><span data-lang="vi">Thật ra trong một entity có gì</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>Before tracing anything, a reality check, because the word “component” in this engine covers several generations of design that live in one container.</p>
+        <ul>
+          <li><strong>Rendering and physics are not components.</strong> <code>CEntity</code> has the members <code>CEntityRender m_render</code> and <code>CEntityPhysics m_physics</code> (<code>Entity.h:734-735</code>), reached by plain accessors (<code>:359-364</code>). Every entity carries both, whether it draws or collides or not. The geometry an entity shows lives in <em>slots</em> inside <code>m_render</code>, and components ask for a slot when they need one (<code>IEntityComponent::GetOrMakeEntitySlotId</code>, <code>IEntityComponent.h:515</code>).</li>
+          <li><strong>Legacy proxies are components with a number.</strong> The enum <code>EEntityProxy</code> lists audio, area, camera, flow graph, trigger, rope and others, twelve kinds numbered 0 to 11, then <code>ENTITY_PROXY_SCRIPT</code> = 12, <code>ENTITY_PROXY_USER</code> = 13 and <code>ENTITY_PROXY_LAST</code> = 14 (<code>CryCommon/CryEntitySystem/IEntityBasicTypes.h:495-515</code>). <code>CEntity::CreateProxy</code> creates the built-in ones from a switch (<code>Entity.cpp:1657-1699</code>).</li>
+          <li><strong>Lua scripts are a component.</strong> If an entity’s class has a script, <code>CEntity::PreInit</code> creates an <code>IEntityScriptComponent</code> before anything else (<code>Entity.cpp:72-81</code>).</li>
+          <li><strong>The game-object framework is a component.</strong> CryAction’s <code>IGameObject</code> derives from <code>IEntityComponent</code> (<code>CryAction/IGameObject.h:108</code>) and reports <code>ENTITY_PROXY_USER</code> (<code>CryAction/GameObjects/GameObject.h:123</code>). Actors and vehicles hang off it as extensions; I leave that framework for another chapter.</li>
+          <li><strong>Modern components</strong> are reflected C++ classes registered with Schematyc, like the fifty in the plugin <code>Code/CryPlugins/CryDefaultEntities</code> (lights, cameras, physics, audio). This is the kind a game programmer writes today, and the one this chapter traces.</li>
+        </ul>
+        <p>All of them share one storage, one event path and the same two update lists (§3.11.3). The differences show up as numbers: the proxy kind becomes the default event priority (§3.11.4), and the game object is destroyed before everything else (§3.10.3).</p>
+      </div><div data-lang="ja">
+        <p>何かをたどる前に、現実を確認しておく。このエンジンで「コンポーネント」という語は、1 つのコンテナの中に共存する、設計の複数の世代を覆っているからである。</p>
+        <ul>
+          <li><strong>レンダリングと物理はコンポーネントではない。</strong><code>CEntity</code> は <code>CEntityRender m_render</code> と <code>CEntityPhysics m_physics</code> というメンバを持ち(<code>Entity.h:734-735</code>)、単純なアクセサで到達する(<code>:359-364</code>)。すべてのエンティティが、描画するか衝突するかにかかわらず、両方を持つ。エンティティが見せるジオメトリは <code>m_render</code> の中の<em>スロット</em>にあり、コンポーネントは必要なときにスロットを求める(<code>IEntityComponent::GetOrMakeEntitySlotId</code>、<code>IEntityComponent.h:515</code>)。</li>
+          <li><strong>旧来のプロキシは、番号を持つコンポーネントである。</strong>列挙型 <code>EEntityProxy</code> は、オーディオ、エリア、カメラ、フローグラフ、トリガー、ロープなどを並べ、0 から 11 の番号が付いた 12 種類、続いて <code>ENTITY_PROXY_SCRIPT</code> = 12、<code>ENTITY_PROXY_USER</code> = 13、<code>ENTITY_PROXY_LAST</code> = 14 である(<code>CryCommon/CryEntitySystem/IEntityBasicTypes.h:495-515</code>)。<code>CEntity::CreateProxy</code> は、組み込みのものを switch から作る(<code>Entity.cpp:1657-1699</code>)。</li>
+          <li><strong>Lua スクリプトはコンポーネントである。</strong>エンティティのクラスがスクリプトを持つなら、<code>CEntity::PreInit</code> は他の何よりも先に <code>IEntityScriptComponent</code> を作る(<code>Entity.cpp:72-81</code>)。</li>
+          <li><strong>ゲームオブジェクトのフレームワークはコンポーネントである。</strong>CryAction の <code>IGameObject</code> は <code>IEntityComponent</code> から派生し(<code>CryAction/IGameObject.h:108</code>)、<code>ENTITY_PROXY_USER</code> を報告する(<code>CryAction/GameObjects/GameObject.h:123</code>)。アクターとビークルは、拡張としてそれにぶら下がる。そのフレームワークは別の章に譲る。</li>
+          <li><strong>現代的なコンポーネント</strong>は、Schematyc に登録された、リフレクションされた C++ のクラスである。プラグイン <code>Code/CryPlugins/CryDefaultEntities</code> の 50 個(ライト、カメラ、物理、オーディオ)のようなものである。これが、いまゲームプログラマが書く種類のものであり、本章がたどるものである。</li>
+        </ul>
+        <p>これらはすべて、1 つの格納、1 つのイベント経路、同じ 2 本の更新リスト(§3.11.3)を共有する。違いは数として現れる。プロキシの種類が既定のイベント優先度になり(§3.11.4)、ゲームオブジェクトは他のすべてより先に破棄される(§3.10.3)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Trước khi lần theo bất cứ thứ gì, hãy kiểm tra thực tế, vì từ “component” trong engine này bao trùm nhiều thế hệ thiết kế cùng sống trong một bộ chứa.</p>
+        <ul>
+          <li><strong>Render và vật lý không phải component.</strong> <code>CEntity</code> có các thành viên <code>CEntityRender m_render</code> và <code>CEntityPhysics m_physics</code> (<code>Entity.h:734-735</code>), truy cập bằng các hàm lấy thông thường (<code>:359-364</code>). Entity nào cũng mang cả hai, dù nó có vẽ hay va chạm hay không. Hình học mà một entity hiển thị nằm trong các <em>slot</em> bên trong <code>m_render</code>, và component xin một slot khi cần (<code>IEntityComponent::GetOrMakeEntitySlotId</code>, <code>IEntityComponent.h:515</code>).</li>
+          <li><strong>Proxy kiểu cũ là component có đánh số.</strong> Enum <code>EEntityProxy</code> liệt kê audio, area, camera, flow graph, trigger, rope và vài thứ khác, mười hai loại đánh số từ 0 tới 11, rồi <code>ENTITY_PROXY_SCRIPT</code> = 12, <code>ENTITY_PROXY_USER</code> = 13 và <code>ENTITY_PROXY_LAST</code> = 14 (<code>CryCommon/CryEntitySystem/IEntityBasicTypes.h:495-515</code>). <code>CEntity::CreateProxy</code> tạo các loại dựng sẵn bằng một câu lệnh switch (<code>Entity.cpp:1657-1699</code>).</li>
+          <li><strong>Script Lua là một component.</strong> Nếu lớp của entity có script, <code>CEntity::PreInit</code> tạo một <code>IEntityScriptComponent</code> trước mọi thứ khác (<code>Entity.cpp:72-81</code>).</li>
+          <li><strong>Framework game object là một component.</strong> <code>IGameObject</code> của CryAction kế thừa <code>IEntityComponent</code> (<code>CryAction/IGameObject.h:108</code>) và báo loại <code>ENTITY_PROXY_USER</code> (<code>CryAction/GameObjects/GameObject.h:123</code>). Actor và xe cộ treo vào nó dưới dạng phần mở rộng; tôi để framework đó cho một chương khác.</li>
+          <li><strong>Component hiện đại</strong> là các lớp C++ có reflection, đăng ký với Schematyc, như năm mươi component trong plugin <code>Code/CryPlugins/CryDefaultEntities</code> (đèn, camera, vật lý, âm thanh). Đây là loại mà lập trình viên game viết ngày nay, và là loại chương này lần theo.</li>
+        </ul>
+        <p>Tất cả dùng chung một chỗ lưu, một đường sự kiện và cùng hai danh sách cập nhật (§3.11.3). Khác biệt hiện ra dưới dạng con số: loại proxy trở thành độ ưu tiên sự kiện mặc định (§3.11.4), còn game object bị hủy trước mọi thứ khác (§3.10.3).</p>
+      </div>
+
+      <h3 id="a-frame"><span class="sec-num">3.5.2</span><span data-lang="en" class="lang-active">Where the entity system sits in a frame</span><span data-lang="ja">フレームのどこにエンティティシステムがあるか</span><span data-lang="vi">Hệ thống entity nằm ở đâu trong một khung hình</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p><code>CSystem::Update</code> drives the entity system twice per frame. With the physics thread running, which is the default (<a href="01-multithreading.html#physics-thread">§1.8</a>), the order on the main thread is (<code>CrySystem/System.cpp</code>):</p>
+        <ol>
+          <li><code>PumpLoggedEvents</code> delivers the physics events that the last step queued up (<code>:2131-2134</code>);</li>
+          <li><code>CSystem::PrePhysicsUpdate</code> calls the game framework, the plugins’ <code>UpdateBeforePhysics</code>, both Schematyc versions and then <code>CEntitySystem::PrePhysicsUpdate</code> (<code>:2141</code>, body <code>:1474-1504</code>);</li>
+          <li><code>RequestStep</code> hands the frame time to the physics thread and returns at once (<code>:2149</code>);</li>
+          <li>AI updates (<code>:2168</code>), then the movie system;</li>
+          <li><code>CEntitySystem::Update</code> (<code>:2193</code>) runs timers, attachments, the component update list, proximity triggers and areas, and finally deletes the entities removed during the frame (<code>EntitySystem.cpp:1020-1050</code>).</li>
+        </ol>
+        <p>So the whole entity update overlaps the physics step running on another thread. Keep that in mind; it matters in §3.13.2.</p>
+      </div><div data-lang="ja">
+        <p><code>CSystem::Update</code> は、エンティティシステムを 1 フレームに 2 回駆動する。物理スレッドが走っている場合、これは既定だが(<a href="01-multithreading.html#physics-thread">§1.8</a>)、メインスレッドでの順序は次のとおり(<code>CrySystem/System.cpp</code>):</p>
+        <ol>
+          <li><code>PumpLoggedEvents</code> が、直前のステップがキューに積んだ物理イベントを配送する(<code>:2131-2134</code>)。</li>
+          <li><code>CSystem::PrePhysicsUpdate</code> が、ゲームフレームワーク、プラグインの <code>UpdateBeforePhysics</code>、2 つの版の Schematyc、そして <code>CEntitySystem::PrePhysicsUpdate</code> を呼ぶ(<code>:2141</code>、本体は <code>:1474-1504</code>)。</li>
+          <li><code>RequestStep</code> が、フレーム時間を物理スレッドへ渡し、即座に戻る(<code>:2149</code>)。</li>
+          <li>AI の更新(<code>:2168</code>)、続いてムービーシステム。</li>
+          <li><code>CEntitySystem::Update</code>(<code>:2193</code>)が、タイマー、アタッチメント、コンポーネントの更新リスト、近接トリガーとエリアを実行し、最後に、フレーム中に削除されたエンティティを削除する(<code>EntitySystem.cpp:1020-1050</code>)。</li>
+        </ol>
+        <p>したがって、エンティティの更新全体は、別のスレッドで走る物理のステップと重なる。これを覚えておいてほしい。§3.13.2 で重要になる。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>CSystem::Update</code> điều khiển hệ thống entity hai lần mỗi khung hình. Khi luồng vật lý đang chạy, vốn là mặc định (<a href="01-multithreading.html#physics-thread">§1.8</a>), thứ tự trên luồng chính là (<code>CrySystem/System.cpp</code>):</p>
+        <ol>
+          <li><code>PumpLoggedEvents</code> giao các sự kiện vật lý mà bước trước đã xếp hàng (<code>:2131-2134</code>);</li>
+          <li><code>CSystem::PrePhysicsUpdate</code> gọi game framework, <code>UpdateBeforePhysics</code> của các plugin, cả hai phiên bản Schematyc rồi <code>CEntitySystem::PrePhysicsUpdate</code> (<code>:2141</code>, thân hàm <code>:1474-1504</code>);</li>
+          <li><code>RequestStep</code> trao thời gian khung hình cho luồng vật lý và trả về ngay (<code>:2149</code>);</li>
+          <li>AI cập nhật (<code>:2168</code>), rồi tới hệ thống movie;</li>
+          <li><code>CEntitySystem::Update</code> (<code>:2193</code>) chạy timer, attachment, danh sách cập nhật component, trigger tiệm cận và area, cuối cùng xóa các entity bị gỡ trong khung hình (<code>EntitySystem.cpp:1020-1050</code>).</li>
+        </ol>
+        <p>Vậy toàn bộ lượt cập nhật entity chồng lên bước vật lý đang chạy trên một luồng khác. Hãy nhớ điều đó; nó quan trọng ở §3.13.2.</p>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 250" role="img" aria-label="Timeline of one frame: main thread and physics thread">
+          <defs>
+            <marker id="ahd-3-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-dev"/></marker>
+            <marker id="ahr-3-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+          </defs>
+          <rect class="lane" x="10" y="30" width="660" height="92" rx="6"/>
+          <rect class="lane" x="10" y="160" width="660" height="60" rx="6"/>
+          <rect class="c-main" x="96" y="56" width="70" height="50" rx="5"/>
+          <rect class="c-main" x="172" y="56" width="74" height="50" rx="5"/>
+          <rect class="c-main" x="252" y="56" width="62" height="50" rx="5"/>
+          <rect class="c-main" x="320" y="56" width="56" height="50" rx="5"/>
+          <rect class="c-wrk" x="382" y="56" width="50" height="50" rx="5"/>
+          <rect class="c-wrk" x="436" y="56" width="98" height="50" rx="5"/>
+          <rect class="c-wrk" x="538" y="56" width="52" height="50" rx="5"/>
+          <rect class="c-wrk" x="594" y="56" width="66" height="50" rx="5"/>
+          <rect class="c-dev" x="284" y="172" width="330" height="36" rx="5"/>
+          <path class="ln-dev" d="M283,106 V169" marker-end="url(#ahd-3-3)"/>
+          <path class="ln-warn dash" d="M480,170 V109" marker-end="url(#ahr-3-3)"/>
+          <text class="t-mono t-s" x="283" y="85" text-anchor="middle">Request</text>
+          <text class="t-mono t-s" x="283" y="99" text-anchor="middle">Step</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="20" y="72">main</text>
+            <text class="t-b t-s" x="20" y="88">thread</text>
+            <text class="t-b t-s" x="20" y="186">physics</text>
+            <text class="t-b t-s" x="20" y="202">thread</text>
+            <text class="t-s" x="131" y="78" text-anchor="middle">logged</text>
+            <text class="t-s" x="131" y="94" text-anchor="middle">events</text>
+            <text class="t-s" x="209" y="78" text-anchor="middle">pre-</text>
+            <text class="t-s" x="209" y="94" text-anchor="middle">physics</text>
+            <text class="t-s" x="348" y="78" text-anchor="middle">AI,</text>
+            <text class="t-s" x="348" y="94" text-anchor="middle">movie</text>
+            <text class="t-s" x="407" y="86" text-anchor="middle">timers</text>
+            <text class="t-s" x="485" y="78" text-anchor="middle">component</text>
+            <text class="t-s" x="485" y="94" text-anchor="middle">updates</text>
+            <text class="t-s" x="564" y="86" text-anchor="middle">areas</text>
+            <text class="t-s" x="627" y="78" text-anchor="middle">delete</text>
+            <text class="t-s" x="627" y="94" text-anchor="middle">pending</text>
+            <text class="t-s" x="521" y="22" text-anchor="middle">CEntitySystem::Update</text>
+            <text class="t-s" x="449" y="194" text-anchor="middle">physics step</text>
+            <text class="t-s" x="490" y="145">immediate events</text>
+            <text class="t-muted t-s" x="20" y="242">Order on the main thread, left to right, with the physics thread enabled.</text>
+          </g><g data-lang="ja">
+            <text class="t-b t-s" x="20" y="72">main</text>
+            <text class="t-b t-s" x="20" y="88">thread</text>
+            <text class="t-b t-s" x="20" y="186">physics</text>
+            <text class="t-b t-s" x="20" y="202">thread</text>
+            <text class="t-s" x="131" y="78" text-anchor="middle">logged</text>
+            <text class="t-s" x="131" y="94" text-anchor="middle">events</text>
+            <text class="t-s" x="209" y="78" text-anchor="middle">物理前</text>
+            <text class="t-s" x="209" y="94" text-anchor="middle">更新</text>
+            <text class="t-s" x="348" y="78" text-anchor="middle">AI、</text>
+            <text class="t-s" x="348" y="94" text-anchor="middle">ムービー</text>
+            <text class="t-s" x="407" y="86" text-anchor="middle">タイマー</text>
+            <text class="t-s" x="485" y="78" text-anchor="middle">コンポーネント</text>
+            <text class="t-s" x="485" y="94" text-anchor="middle">更新</text>
+            <text class="t-s" x="564" y="86" text-anchor="middle">エリア</text>
+            <text class="t-s" x="627" y="78" text-anchor="middle">保留の</text>
+            <text class="t-s" x="627" y="94" text-anchor="middle">削除</text>
+            <text class="t-s" x="521" y="22" text-anchor="middle">CEntitySystem::Update</text>
+            <text class="t-s" x="449" y="194" text-anchor="middle">物理ステップ</text>
+            <text class="t-s" x="490" y="145">即時イベント</text>
+            <text class="t-muted t-s" x="20" y="242">物理スレッドが有効な場合の、メインスレッドでの順序(左から右へ)。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="72">luồng</text>
+            <text class="t-b t-s" x="20" y="88">chính</text>
+            <text class="t-b t-s" x="20" y="186">luồng</text>
+            <text class="t-b t-s" x="20" y="202">vật lý</text>
+            <text class="t-s" x="131" y="78" text-anchor="middle">sự kiện</text>
+            <text class="t-s" x="131" y="94" text-anchor="middle">đã ghi</text>
+            <text class="t-s" x="209" y="78" text-anchor="middle">trước</text>
+            <text class="t-s" x="209" y="94" text-anchor="middle">vật lý</text>
+            <text class="t-s" x="348" y="78" text-anchor="middle">AI,</text>
+            <text class="t-s" x="348" y="94" text-anchor="middle">movie</text>
+            <text class="t-s" x="407" y="86" text-anchor="middle">timer</text>
+            <text class="t-s" x="485" y="78" text-anchor="middle">cập nhật</text>
+            <text class="t-s" x="485" y="94" text-anchor="middle">component</text>
+            <text class="t-s" x="564" y="86" text-anchor="middle">area</text>
+            <text class="t-s" x="627" y="78" text-anchor="middle">xóa</text>
+            <text class="t-s" x="627" y="94" text-anchor="middle">entity</text>
+            <text class="t-s" x="521" y="22" text-anchor="middle">CEntitySystem::Update</text>
+            <text class="t-s" x="449" y="194" text-anchor="middle">bước vật lý</text>
+            <text class="t-s" x="490" y="145">sự kiện tức thời</text>
+            <text class="t-muted t-s" x="20" y="242">Thứ tự trên luồng chính, từ trái sang phải, khi bật luồng vật lý.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.3: One frame. Green is CEntitySystem::Update; it runs while the physics step is still going, and the step can deliver “immediate” events straight into entities (red dashed arrow).</span><span data-lang="ja">図 3.3: 1 フレーム。緑が CEntitySystem::Update であり、物理のステップがまだ進んでいる間に走る。ステップは「即時」イベントを、エンティティへ直接配送しうる(赤い破線の矢印)。</span><span data-lang="vi">Hình 3.3: Một khung hình. Màu xanh lá là CEntitySystem::Update; nó chạy trong lúc bước vật lý vẫn đang diễn ra, và bước đó có thể giao các sự kiện “tức thời” thẳng vào entity (mũi tên đỏ đứt).</span></figcaption>
+      </figure>
+
+      <h2 id="identity"><span class="sec-num">3.6</span><span data-lang="en" class="lang-active">Identity: a salted id into a fixed table</span><span data-lang="ja">同一性: 固定テーブルへのソルト付き id</span><span data-lang="vi">Danh tính: ID có salt trỏ vào một bảng cố định</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>This section answers Q1. CRYENGINE’s answer is the one from §3.2.1, built with unusual care for size and branches: a 32-bit <code>EntityId</code> whose low 16 bits index a fixed array and whose high 16 bits are the salt.</p>
+      </div><div data-lang="ja">
+        <p>この節は Q1 に答える。CRYENGINE の答えは、§3.2.1 のものであり、サイズと分岐に異例の配慮をして作られている。32 ビットの <code>EntityId</code> で、下位 16 ビットが固定配列を引き、上位 16 ビットがソルトである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Mục này trả lời Q1. Câu trả lời của CRYENGINE là câu ở §3.2.1, được dựng với sự chăm chút khác thường cho kích thước và cho việc rẽ nhánh: một <code>EntityId</code> 32 bit, 16 bit thấp là chỉ số vào một mảng cố định, 16 bit cao là salt.</p>
+      </div>
+
+      <h3 id="id-layout"><span class="sec-num">3.6.1</span><span data-lang="en" class="lang-active">The bits of an id</span><span data-lang="ja">id のビット</span><span data-lang="vi">Các bit của một ID</span></h3>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below
+// (CryCommon/CryEntitySystem/IEntityBasicTypes.h:14-45)
+using EntityId   = uint32;
+using EntitySalt = uint16;     // "times an index has been re-used"
+constexpr size_t EntityIndexBitCount = 16;
+// "0 and the last two identifiers", internal only
+constexpr size_t InternalEntityIndexCount = 3;
+constexpr size_t MaximumEntityDigits = 1ULL &lt;&lt; EntityIndexBitCount;
+constexpr size_t MaximumEntityCount =
+    MaximumEntityDigits - InternalEntityIndexCount;
+constexpr size_t EntityArraySize = MaximumEntityCount + 1;
+constexpr size_t EntitySaltBitCount =
+    std::numeric_limits&lt;EntityId&gt;::digits - EntityIndexBitCount;
+// uint16 here, because salt and index have the same width
+using EntityIndex = ...;
+constexpr EntityId INVALID_ENTITYID = 0;</code></pre>
+<pre><code>struct SEntityIdentifier
+{
+    constexpr SEntityIdentifier(EntitySalt salt, EntityId index)
+        : id(static_cast&lt;EntityId&gt;(salt) &lt;&lt; EntitySaltBitCount
+             | static_cast&lt;uint32&gt;(index)) {}
+    // ...
+    constexpr EntityId GetIndex() const
+        { return id &amp; (MaximumEntityDigits - 1U); }
+    constexpr EntityIndex GetSalt() const
+        { return id &gt;&gt; EntitySaltBitCount; }
+    // ...
+    EntityId id = INVALID_ENTITYID;
+};</code></pre>
+        </div><div data-lang="ja">
+<pre class="decl"><code>// Declarations used below
+// (CryCommon/CryEntitySystem/IEntityBasicTypes.h:14-45)
+using EntityId   = uint32;
+using EntitySalt = uint16;     // "times an index has been re-used"
+constexpr size_t EntityIndexBitCount = 16;
+// "0 and the last two identifiers", internal only
+constexpr size_t InternalEntityIndexCount = 3;
+constexpr size_t MaximumEntityDigits = 1ULL &lt;&lt; EntityIndexBitCount;
+constexpr size_t MaximumEntityCount =
+    MaximumEntityDigits - InternalEntityIndexCount;
+constexpr size_t EntityArraySize = MaximumEntityCount + 1;
+constexpr size_t EntitySaltBitCount =
+    std::numeric_limits&lt;EntityId&gt;::digits - EntityIndexBitCount;
+// uint16 here, because salt and index have the same width
+using EntityIndex = ...;
+constexpr EntityId INVALID_ENTITYID = 0;</code></pre>
+<pre><code>struct SEntityIdentifier
+{
+    constexpr SEntityIdentifier(EntitySalt salt, EntityId index)
+        : id(static_cast&lt;EntityId&gt;(salt) &lt;&lt; EntitySaltBitCount
+             | static_cast&lt;uint32&gt;(index)) {}
+    // ...
+    constexpr EntityId GetIndex() const
+        { return id &amp; (MaximumEntityDigits - 1U); }
+    constexpr EntityIndex GetSalt() const
+        { return id &gt;&gt; EntitySaltBitCount; }
+    // ...
+    EntityId id = INVALID_ENTITYID;
+};</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới
+// (CryCommon/CryEntitySystem/IEntityBasicTypes.h:14-45)
+using EntityId   = uint32;
+using EntitySalt = uint16;     // "số lần một chỉ số được dùng lại"
+constexpr size_t EntityIndexBitCount = 16;
+// "0 và hai ID cuối cùng", chỉ dùng nội bộ
+constexpr size_t InternalEntityIndexCount = 3;
+constexpr size_t MaximumEntityDigits = 1ULL &lt;&lt; EntityIndexBitCount;
+constexpr size_t MaximumEntityCount =
+    MaximumEntityDigits - InternalEntityIndexCount;
+constexpr size_t EntityArraySize = MaximumEntityCount + 1;
+constexpr size_t EntitySaltBitCount =
+    std::numeric_limits&lt;EntityId&gt;::digits - EntityIndexBitCount;
+// ở đây là uint16, vì salt và chỉ số rộng bằng nhau
+using EntityIndex = ...;
+constexpr EntityId INVALID_ENTITYID = 0;</code></pre>
+<pre><code>struct SEntityIdentifier
+{
+    constexpr SEntityIdentifier(EntitySalt salt, EntityId index)
+        : id(static_cast&lt;EntityId&gt;(salt) &lt;&lt; EntitySaltBitCount
+             | static_cast&lt;uint32&gt;(index)) {}
+    // ...
+    constexpr EntityId GetIndex() const
+        { return id &amp; (MaximumEntityDigits - 1U); }
+    constexpr EntityIndex GetSalt() const
+        { return id &gt;&gt; EntitySaltBitCount; }
+    // ...
+    EntityId id = INVALID_ENTITYID;
+};</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.2: An entity id is a salt and an index packed into 32 bits (IEntityBasicTypes.h:48-67)</span><span data-lang="ja">リスト 3.2: エンティティの id は、32 ビットに詰められたソルトとインデックスである(IEntityBasicTypes.h:48-67)</span><span data-lang="vi">Listing 3.2: Một ID entity là salt và chỉ số được gói vào 32 bit (IEntityBasicTypes.h:48-67)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: the constants</p>
+          <ul>
+            <li><code>MaximumEntityDigits = 1 &lt;&lt; 16 = 65,536</code> possible index values, 0 to 65,535.</li>
+            <li>Three of them are reserved: <code>MaximumEntityCount = 65,536 − 3 = 65,533</code> entities at most.</li>
+            <li><code>EntityArraySize = 65,533 + 1 = 65,534</code>: the table has slots 0 to 65,533, and slot 0 is never used because id 0 is <code>INVALID_ENTITYID</code>.</li>
+            <li>So the two other reserved values are 65,534 and 65,535. They are not wasted: the id table uses them as markers inside its free list (§3.6.2), which is why no entity may ever have those indices.</li>
+            <li><code>EntitySaltBitCount = 32 − 16 = 16</code>, so a salt counts 0 to 65,535.</li>
+            <li>Id <code>0x00030005</code>: <code>GetIndex = 0x00030005 &amp; 0xFFFF = 5</code>, <code>GetSalt = 0x00030005 &gt;&gt; 16 = 3</code>. The entity sits in slot 5, and slot 5 has been reused three times since the table was reset.</li>
+          </ul>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 定数</p>
+          <ul>
+            <li><code>MaximumEntityDigits = 1 &lt;&lt; 16 = 65,536</code> 個の、0 から 65,535 までのインデックス値がありうる。</li>
+            <li>そのうち 3 つは予約されている。<code>MaximumEntityCount = 65,536 − 3 = 65,533</code> で、エンティティは最大 65,533 個である。</li>
+            <li><code>EntityArraySize = 65,533 + 1 = 65,534</code>: テーブルにはスロット 0 から 65,533 があり、id 0 が <code>INVALID_ENTITYID</code> なので、スロット 0 は決して使われない。</li>
+            <li>したがって、予約された他の 2 つの値は 65,534 と 65,535 である。これらは無駄ではない。id テーブルは、それらを空きリストの内側の目印として使う(§3.6.2)。だから、どのエンティティもそのインデックスを持ってはならない。</li>
+            <li><code>EntitySaltBitCount = 32 − 16 = 16</code> なので、ソルトは 0 から 65,535 までを数える。</li>
+            <li>id <code>0x00030005</code>: <code>GetIndex = 0x00030005 &amp; 0xFFFF = 5</code>、<code>GetSalt = 0x00030005 &gt;&gt; 16 = 3</code>。エンティティはスロット 5 にあり、スロット 5 は、テーブルがリセットされてから 3 回再利用されている。</li>
+          </ul>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: các hằng số</p>
+          <ul>
+            <li><code>MaximumEntityDigits = 1 &lt;&lt; 16 = 65.536</code> giá trị chỉ số có thể, từ 0 tới 65.535.</li>
+            <li>Ba giá trị bị giữ lại: <code>MaximumEntityCount = 65.536 − 3 = 65.533</code> entity là tối đa.</li>
+            <li><code>EntityArraySize = 65.533 + 1 = 65.534</code>: bảng có các ô từ 0 tới 65.533, và ô 0 không bao giờ được dùng vì ID 0 là <code>INVALID_ENTITYID</code>.</li>
+            <li>Vậy hai giá trị bị giữ còn lại là 65.534 và 65.535. Chúng không bị phí: bảng ID dùng chúng làm dấu mốc bên trong danh sách ô trống của nó (§3.6.2), nên không entity nào được phép mang các chỉ số đó.</li>
+            <li><code>EntitySaltBitCount = 32 − 16 = 16</code>, nên salt đếm từ 0 tới 65.535.</li>
+            <li>ID <code>0x00030005</code>: <code>GetIndex = 0x00030005 &amp; 0xFFFF = 5</code>, <code>GetSalt = 0x00030005 &gt;&gt; 16 = 3</code>. Entity nằm ở ô 5, và ô 5 đã được dùng lại ba lần kể từ lần đặt lại bảng.</li>
+          </ul>
+        </div>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 210" role="img" aria-label="Bit layout of an entity id and the reserved index values">
+          <rect class="c-data" x="40" y="40" width="300" height="44" rx="4"/>
+          <rect class="c-data" x="340" y="40" width="300" height="44" rx="4"/>
+          <text class="t-mono t-s" x="44" y="32">31</text>
+          <text class="t-mono t-s" x="320" y="32">16</text>
+          <text class="t-mono t-s" x="344" y="32">15</text>
+          <text class="t-mono t-s" x="628" y="32">0</text>
+          <text class="t-mono" x="190" y="76" text-anchor="middle">0x0003</text>
+          <text class="t-mono" x="490" y="76" text-anchor="middle">0x0005</text>
+          <rect class="c-warn" x="40" y="134" width="70" height="40" rx="4"/>
+          <rect class="c-wrk" x="116" y="134" width="364" height="40" rx="4"/>
+          <rect class="c-off" x="486" y="134" width="74" height="40" rx="4"/>
+          <rect class="c-off" x="566" y="134" width="74" height="40" rx="4"/>
+          <text class="t-mono t-s" x="75" y="158" text-anchor="middle">0</text>
+          <text class="t-mono t-s" x="298" y="158" text-anchor="middle">1 … 65533</text>
+          <text class="t-mono t-s" x="523" y="158" text-anchor="middle">65534</text>
+          <text class="t-mono t-s" x="603" y="158" text-anchor="middle">65535</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="190" y="58" text-anchor="middle">salt</text>
+            <text class="t-s" x="490" y="58" text-anchor="middle">index</text>
+            <text class="t-b t-s" x="40" y="122">index values</text>
+            <text class="t-s" x="75" y="192" text-anchor="middle">invalid</text>
+            <text class="t-s" x="298" y="192" text-anchor="middle">entities (65,533 slots)</text>
+            <text class="t-s" x="523" y="192" text-anchor="middle">end of list</text>
+            <text class="t-s" x="603" y="192" text-anchor="middle">“in use”</text>
+          </g><g data-lang="ja">
+            <text class="t-s" x="190" y="58" text-anchor="middle">ソルト</text>
+            <text class="t-s" x="490" y="58" text-anchor="middle">インデックス</text>
+            <text class="t-b t-s" x="40" y="122">インデックス値</text>
+            <text class="t-s" x="75" y="192" text-anchor="middle">無効</text>
+            <text class="t-s" x="298" y="192" text-anchor="middle">エンティティ(65,533 スロット)</text>
+            <text class="t-s" x="523" y="192" text-anchor="middle">リストの終端</text>
+            <text class="t-s" x="603" y="192" text-anchor="middle">「使用中」</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="190" y="58" text-anchor="middle">salt</text>
+            <text class="t-s" x="490" y="58" text-anchor="middle">chỉ số</text>
+            <text class="t-b t-s" x="40" y="122">các giá trị chỉ số</text>
+            <text class="t-s" x="75" y="192" text-anchor="middle">không hợp lệ</text>
+            <text class="t-s" x="298" y="192" text-anchor="middle">entity (65.533 ô)</text>
+            <text class="t-s" x="523" y="192" text-anchor="middle">cuối danh sách</text>
+            <text class="t-s" x="603" y="192" text-anchor="middle">“đang dùng”</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.4: Id 0x00030005 and the 65,536 index values. Index 0 is “no entity”; 65,534 and 65,535 are markers of the free list and never name an entity (dashed).</span><span data-lang="ja">図 3.4: id 0x00030005 と 65,536 個のインデックス値。インデックス 0 は「エンティティなし」であり、65,534 と 65,535 は空きリストの目印で、エンティティの名前にはならない(破線)。</span><span data-lang="vi">Hình 3.4: ID 0x00030005 và 65.536 giá trị chỉ số. Chỉ số 0 là “không có entity”; 65.534 và 65.535 là dấu mốc của danh sách ô trống và không bao giờ gọi tên một entity (viền đứt).</span></figcaption>
+      </figure>
+
+      <h3 id="id-table"><span class="sec-num">3.6.2</span><span data-lang="en" class="lang-active">Handing out and taking back an id</span><span data-lang="ja">id を配り、取り戻す</span><span data-lang="vi">Phát ra và thu lại một ID</span></h3>
+      <div data-lang="en" class="lang-active">
+        <p>The table is <code>CEntitySystem::SEntityArray</code> (<code>EntitySystem.h:104-142</code>): a <code>std::array&lt;CEntity*, 65534&gt;</code> that derives from <code>SSaltBufferArray</code>, which holds one 4-byte element per slot. Each element is two 16-bit bit-fields: the slot’s current salt, and a “next” index that threads the free slots into a singly linked list. A used slot has <code>next = 65535</code>; the last free slot has <code>next = 65534</code>. Nothing is allocated at run time; both arrays are fixed members.</p>
+      </div><div data-lang="ja">
+        <p>テーブルは <code>CEntitySystem::SEntityArray</code>(<code>EntitySystem.h:104-142</code>)であり、<code>std::array&lt;CEntity*, 65534&gt;</code> が、スロットごとに 4 バイトの要素を 1 つ持つ <code>SSaltBufferArray</code> から派生する。各要素は 2 つの 16 ビットのビットフィールドである。スロットの現在のソルトと、空きスロットを単方向リストに連ねる「next」インデックスである。使用中のスロットは <code>next = 65535</code> を持ち、最後の空きスロットは <code>next = 65534</code> を持つ。実行時には何も確保されない。どちらの配列も固定のメンバである。</p>
+</div>
+      <div data-lang="vi">
+        <p>Bảng là <code>CEntitySystem::SEntityArray</code> (<code>EntitySystem.h:104-142</code>): một <code>std::array&lt;CEntity*, 65534&gt;</code> kế thừa <code>SSaltBufferArray</code>, lớp giữ mỗi ô một phần tử 4 byte. Mỗi phần tử là hai bit-field 16 bit: salt hiện tại của ô, và một chỉ số “kế tiếp” xâu các ô trống thành một danh sách liên kết đơn. Ô đang dùng có <code>next = 65535</code>; ô trống cuối cùng có <code>next = 65534</code>. Không có gì được cấp phát lúc chạy; cả hai mảng đều là thành viên cố định.</p>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">SEntityIdentifier SSaltBufferArray::Insert()</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/SaltBufferArray.h</code><br><b>Thread:</b> the spawning thread; there is no lock on this path (<code>EntitySystem.cpp:508-608</code>)<br><b>Called by:</b> <code>CEntitySystem::GenerateEntityId</code> (<code>EntitySystem.h:292</code>), from <code>SpawnPreallocatedEntity</code> when the spawn parameters carry no id (<code>EntitySystem.cpp:535-546</code>).</p>
+          <dl>
+            <dt>returns</dt><dd>A new id made of the slot’s current salt and the slot index, or id 0 when all 65,533 slots are taken.</dd>
+          </dl>
+        </div>
+        <div class="fn-card">
+          <p class="fn-sig">void SSaltBufferArray::Remove(const SEntityIdentifier&amp; handle)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/SaltBufferArray.h</code><br><b>Thread:</b> main, during deletion; also the spawning thread when <code>InitEntity</code> fails inside a spawn (<code>EntitySystem.cpp:593</code>, <code>:632</code>)<br><b>Called by:</b> <code>CEntitySystem::DeleteEntity</code>, after the entity has been shut down and its table slot cleared (<code>EntitySystem.cpp:689-690</code>).</p>
+          <dl>
+            <dt>handle</dt><dd>The id of the entity being deleted. Its salt must equal the slot’s current salt; that is only asserted.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <div class="fn-card">
+          <p class="fn-sig">SEntityIdentifier SSaltBufferArray::Insert()</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/SaltBufferArray.h</code><br><b>スレッド:</b> 生成するスレッド。この経路にロックはない(<code>EntitySystem.cpp:508-608</code>)<br><b>呼び出し元:</b> <code>CEntitySystem::GenerateEntityId</code>(<code>EntitySystem.h:292</code>)。生成パラメータが id を持たないときの <code>SpawnPreallocatedEntity</code> から(<code>EntitySystem.cpp:535-546</code>)。</p>
+          <dl>
+            <dt>returns</dt><dd>スロットの現在のソルトとスロットのインデックスから成る新しい id。65,533 個のスロットすべてが使われているなら、id 0。</dd>
+          </dl>
+        </div>
+        <div class="fn-card">
+          <p class="fn-sig">void SSaltBufferArray::Remove(const SEntityIdentifier&amp; handle)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/SaltBufferArray.h</code><br><b>スレッド:</b> 削除中のメイン。生成の中で <code>InitEntity</code> が失敗したときの生成スレッドも(<code>EntitySystem.cpp:593</code>、<code>:632</code>)<br><b>呼び出し元:</b> <code>CEntitySystem::DeleteEntity</code>。エンティティがシャットダウンされ、そのテーブルのスロットがクリアされた後(<code>EntitySystem.cpp:689-690</code>)。</p>
+          <dl>
+            <dt>handle</dt><dd>削除されるエンティティの id。そのソルトはスロットの現在のソルトと等しくなければならない。それは assert されるだけである。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">SEntityIdentifier SSaltBufferArray::Insert()</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/SaltBufferArray.h</code><br><b>Luồng:</b> luồng đang tạo entity; đường đi này không có khóa nào (<code>EntitySystem.cpp:508-608</code>)<br><b>Được gọi bởi:</b> <code>CEntitySystem::GenerateEntityId</code> (<code>EntitySystem.h:292</code>), từ <code>SpawnPreallocatedEntity</code> khi tham số tạo entity không mang ID nào (<code>EntitySystem.cpp:535-546</code>).</p>
+          <dl>
+            <dt>trả về</dt><dd>Một ID mới gồm salt hiện tại của ô và chỉ số ô, hoặc ID 0 khi cả 65.533 ô đều đã bị chiếm.</dd>
+          </dl>
+        </div>
+        <div class="fn-card">
+          <p class="fn-sig">void SSaltBufferArray::Remove(const SEntityIdentifier&amp; handle)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/SaltBufferArray.h</code><br><b>Luồng:</b> luồng chính, lúc xóa; ngoài ra là luồng tạo entity khi <code>InitEntity</code> thất bại giữa một lần tạo (<code>EntitySystem.cpp:593</code>, <code>:632</code>)<br><b>Được gọi bởi:</b> <code>CEntitySystem::DeleteEntity</code>, sau khi entity đã được tắt và ô của nó trong bảng đã được xóa (<code>EntitySystem.cpp:689-690</code>).</p>
+          <dl>
+            <dt>handle</dt><dd>ID của entity đang bị xóa. Salt của nó phải bằng salt hiện tại của ô; điều đó chỉ được assert.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (CryEntitySystem/SaltBufferArray.h)
+struct SSaltBufferElement {
+    // used slot: next == EntityArraySize + 1 == 65535
+    static constexpr EntityIndex UsedMarker = EntityArraySize + 1;
+    void MarkUsed() { m_nextIndex = UsedMarker; }
+    // counts up on every remove, "should never wrap around"
+    EntityIndex m_salt      : EntitySaltBitCount;   // 16 bits
+    // free list link; EntityArraySize (65534) ends the list
+    EntityIndex m_nextIndex : EntityIndexBitCount;  // 16 bits
+};
+std::array&lt;SSaltBufferElement, EntityArraySize&gt; m_buffer;
+EntityIndex m_freeListStartIndex : EntityIndexBitCount; // head
+// highest index ever handed out; "constantly grows"
+EntityIndex m_maxUsedEntityIndex : EntityIndexBitCount;</code></pre>
+<pre><code>SEntityIdentifier Insert()
+{
+    if (IsFull())   // m_freeListStartIndex == EntityArraySize
+        return SEntityIdentifier();
+    // update bounds
+    if (m_freeListStartIndex &gt; m_maxUsedEntityIndex)
+        m_maxUsedEntityIndex = m_freeListStartIndex;
+
+    const SEntityIdentifier entityId(
+        m_buffer[m_freeListStartIndex].m_salt,
+        m_freeListStartIndex);
+    SSaltBufferElement&amp; saltBufferElement =
+        m_buffer[m_freeListStartIndex];
+    m_freeListStartIndex = saltBufferElement.m_nextIndex;
+    saltBufferElement.MarkUsed();
+    // ...
+    return entityId;
+}
+
+void Remove(const SEntityIdentifier&amp; handle)
+{
+    // ...
+    const EntityIndex index = handle.GetIndex();
+    // ...
+    m_buffer[index].m_salt++;
+    CRY_ASSERT(m_buffer[index].m_salt &gt; oldSalt,
+        "Entity salt overflowed, ...");
+    m_buffer[index].m_nextIndex = m_freeListStartIndex;
+    m_freeListStartIndex = index;
+}</code></pre>
+        </div><div data-lang="ja">
+<pre class="decl"><code>// Declarations used below (CryEntitySystem/SaltBufferArray.h)
+struct SSaltBufferElement {
+    // used slot: next == EntityArraySize + 1 == 65535
+    static constexpr EntityIndex UsedMarker = EntityArraySize + 1;
+    void MarkUsed() { m_nextIndex = UsedMarker; }
+    // counts up on every remove, "should never wrap around"
+    EntityIndex m_salt      : EntitySaltBitCount;   // 16 bits
+    // free list link; EntityArraySize (65534) ends the list
+    EntityIndex m_nextIndex : EntityIndexBitCount;  // 16 bits
+};
+std::array&lt;SSaltBufferElement, EntityArraySize&gt; m_buffer;
+EntityIndex m_freeListStartIndex : EntityIndexBitCount; // head
+// highest index ever handed out; "constantly grows"
+EntityIndex m_maxUsedEntityIndex : EntityIndexBitCount;</code></pre>
+<pre><code>SEntityIdentifier Insert()
+{
+    if (IsFull())   // m_freeListStartIndex == EntityArraySize
+        return SEntityIdentifier();
+    // update bounds
+    if (m_freeListStartIndex &gt; m_maxUsedEntityIndex)
+        m_maxUsedEntityIndex = m_freeListStartIndex;
+
+    const SEntityIdentifier entityId(
+        m_buffer[m_freeListStartIndex].m_salt,
+        m_freeListStartIndex);
+    SSaltBufferElement&amp; saltBufferElement =
+        m_buffer[m_freeListStartIndex];
+    m_freeListStartIndex = saltBufferElement.m_nextIndex;
+    saltBufferElement.MarkUsed();
+    // ...
+    return entityId;
+}
+
+void Remove(const SEntityIdentifier&amp; handle)
+{
+    // ...
+    const EntityIndex index = handle.GetIndex();
+    // ...
+    m_buffer[index].m_salt++;
+    CRY_ASSERT(m_buffer[index].m_salt &gt; oldSalt,
+        "Entity salt overflowed, ...");
+    m_buffer[index].m_nextIndex = m_freeListStartIndex;
+    m_freeListStartIndex = index;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (CryEntitySystem/SaltBufferArray.h)
+struct SSaltBufferElement {
+    // ô đang dùng: next == EntityArraySize + 1 == 65535
+    static constexpr EntityIndex UsedMarker = EntityArraySize + 1;
+    void MarkUsed() { m_nextIndex = UsedMarker; }
+    // tăng sau mỗi lần gỡ, "không bao giờ được quay vòng"
+    EntityIndex m_salt      : EntitySaltBitCount;   // 16 bit
+    // mắt xích danh sách trống; EntityArraySize (65534) là đuôi
+    EntityIndex m_nextIndex : EntityIndexBitCount;  // 16 bit
+};
+std::array&lt;SSaltBufferElement, EntityArraySize&gt; m_buffer;
+EntityIndex m_freeListStartIndex : EntityIndexBitCount; // đầu
+// chỉ số cao nhất từng được phát; "chỉ tăng"
+EntityIndex m_maxUsedEntityIndex : EntityIndexBitCount;</code></pre>
+<pre><code>SEntityIdentifier Insert()
+{
+    if (IsFull())   // m_freeListStartIndex == EntityArraySize
+        return SEntityIdentifier();
+    // cập nhật biên
+    if (m_freeListStartIndex &gt; m_maxUsedEntityIndex)
+        m_maxUsedEntityIndex = m_freeListStartIndex;
+
+    const SEntityIdentifier entityId(
+        m_buffer[m_freeListStartIndex].m_salt,
+        m_freeListStartIndex);
+    SSaltBufferElement&amp; saltBufferElement =
+        m_buffer[m_freeListStartIndex];
+    m_freeListStartIndex = saltBufferElement.m_nextIndex;
+    saltBufferElement.MarkUsed();
+    // ...
+    return entityId;
+}
+
+void Remove(const SEntityIdentifier&amp; handle)
+{
+    // ...
+    const EntityIndex index = handle.GetIndex();
+    // ...
+    m_buffer[index].m_salt++;
+    CRY_ASSERT(m_buffer[index].m_salt &gt; oldSalt,
+        "Entity salt overflowed, ...");
+    m_buffer[index].m_nextIndex = m_freeListStartIndex;
+    m_freeListStartIndex = index;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.3: Both operations are O(1); the free list is a stack (SaltBufferArray.h:71-117, members :178-201)</span><span data-lang="ja">リスト 3.3: どちらの操作も O(1) であり、空きリストはスタックである(SaltBufferArray.h:71-117、メンバは :178-201)</span><span data-lang="vi">Listing 3.3: Cả hai thao tác đều O(1); danh sách trống là một ngăn xếp (SaltBufferArray.h:71-117, thành viên :178-201)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: four spawns, one removal, one spawn</p>
+          <p>After <code>Reset</code> (<code>SaltBufferArray.h:15-31</code>) every slot <code>i</code> has salt 0 and <code>next = i + 1</code>, the head is 1, <code>m_maxUsedEntityIndex</code> is 0, and slot 0 is marked used with salt 65,535 so it can never be handed out. The last slot, 65,533, has <code>next = 65,534</code>: the end marker. <code>CEntitySystem::Reset</code> then reserves ids 1 and 2, the legacy game rules and the local player (<code>EntitySystem.cpp:386-394</code>; <code>LOCAL_PLAYER_ENTITY_ID = 2</code>, <code>CryCommon/CryGame/IGameFramework.h:188</code>), through <code>InsertKnownHandle</code>. Both sit at the head of the list, so the head moves to 3 and <code>m_maxUsedEntityIndex</code> to 2.</p>
+          <ul>
+            <li><strong>Spawn A, B, C, D.</strong> Each <code>Insert</code> takes the head: A gets slot 3, id <code>(0 &lt;&lt; 16) | 3 = 3</code>; B gets 4, C gets 5, D gets 6. The head is now 7 and <code>m_maxUsedEntityIndex</code> is 6.</li>
+            <li><strong>Delete B</strong> (id 4). <code>Remove</code> bumps slot 4’s salt to 1, sets its <code>next</code> to the old head 7, and makes 4 the head.</li>
+            <li><strong>Spawn E.</strong> The head is 4, so E gets slot 4 with salt 1: id <code>(1 &lt;&lt; 16) | 4 = 0x00010004 = 65,540</code>. The head goes back to 7.</li>
+          </ul>
+          <p><code>Insert</code> always reuses the most recently freed slot. That keeps the used part of the table short: <code>m_maxUsedEntityIndex</code> grows only when the free list runs past it, or when <code>InsertKnownHandle</code> claims a higher slot (3.A.2), and iteration over all entities (<code>SEntityArray::end()</code>, <code>EntitySystem.h:125</code>) stops there. The price shows up below.</p>
+          <p>Memory: the salt array is 65,534 × 4 = 262,136 bytes and the pointer array 65,534 × 8 = 524,272 bytes on a 64-bit build, about 768 KiB together, paid once whether the level has ten entities or sixty thousand.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 4 回の生成、1 回の削除、1 回の生成</p>
+          <p><code>Reset</code>(<code>SaltBufferArray.h:15-31</code>)の後、すべてのスロット <code>i</code> はソルト 0 と <code>next = i + 1</code> を持ち、先頭は 1、<code>m_maxUsedEntityIndex</code> は 0 であり、スロット 0 は使用中の印とソルト 65,535 を持つので、決して配られない。最後のスロット 65,533 は <code>next = 65,534</code>、つまり終端の目印を持つ。続いて <code>CEntitySystem::Reset</code> が、id 1 と 2 を、旧来のゲームルールとローカルプレイヤーのために <code>InsertKnownHandle</code> で予約する(<code>EntitySystem.cpp:386-394</code>。<code>LOCAL_PLAYER_ENTITY_ID = 2</code>、<code>CryCommon/CryGame/IGameFramework.h:188</code>)。どちらもリストの先頭にあるので、先頭は 3 へ、<code>m_maxUsedEntityIndex</code> は 2 へ動く。</p>
+          <ul>
+            <li><strong>A、B、C、D を生成する。</strong>各 <code>Insert</code> は先頭を取る。A はスロット 3、id <code>(0 &lt;&lt; 16) | 3 = 3</code> を得る。B は 4、C は 5、D は 6 を得る。先頭はいま 7 で、<code>m_maxUsedEntityIndex</code> は 6 である。</li>
+            <li><strong>B(id 4)を削除する。</strong><code>Remove</code> はスロット 4 のソルトを 1 に上げ、その <code>next</code> を古い先頭 7 に設定し、4 を先頭にする。</li>
+            <li><strong>E を生成する。</strong>先頭は 4 なので、E はソルト 1 のスロット 4 を得る。id は <code>(1 &lt;&lt; 16) | 4 = 0x00010004 = 65,540</code>。先頭は 7 に戻る。</li>
+          </ul>
+          <p><code>Insert</code> は、常に最も最近解放されたスロットを再利用する。それがテーブルの使用部分を短く保つ。<code>m_maxUsedEntityIndex</code> が伸びるのは、空きリストがそれを越えて進むか、<code>InsertKnownHandle</code> がより高いスロットを確保する(3.A.2)ときだけであり、すべてのエンティティにわたる反復(<code>SEntityArray::end()</code>、<code>EntitySystem.h:125</code>)はそこで止まる。代償は、後で現れる。</p>
+          <p>メモリ: ソルトの配列は 65,534 × 4 = 262,136 バイト、ポインタの配列は、64 ビットビルドで 65,534 × 8 = 524,272 バイトで、合わせて約 768 KiB である。レベルのエンティティが 10 個でも 6 万個でも、一度だけ払う。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: bốn lần tạo, một lần xóa, một lần tạo</p>
+          <p>Sau <code>Reset</code> (<code>SaltBufferArray.h:15-31</code>) mọi ô <code>i</code> có salt 0 và <code>next = i + 1</code>, đầu danh sách là 1, <code>m_maxUsedEntityIndex</code> bằng 0, còn ô 0 được đánh dấu đang dùng với salt 65.535 để nó không bao giờ được phát. Ô cuối cùng, 65.533, có <code>next = 65.534</code>: dấu kết thúc. Sau đó <code>CEntitySystem::Reset</code> giữ chỗ ID 1 và 2, cho game rules kiểu cũ và người chơi cục bộ (<code>EntitySystem.cpp:386-394</code>; <code>LOCAL_PLAYER_ENTITY_ID = 2</code>, <code>CryCommon/CryGame/IGameFramework.h:188</code>), qua <code>InsertKnownHandle</code>. Cả hai nằm ở đầu danh sách, nên đầu danh sách dời tới 3 và <code>m_maxUsedEntityIndex</code> thành 2.</p>
+          <ul>
+            <li><strong>Tạo A, B, C, D.</strong> Mỗi lần <code>Insert</code> lấy ô đầu: A nhận ô 3, ID <code>(0 &lt;&lt; 16) | 3 = 3</code>; B nhận 4, C nhận 5, D nhận 6. Đầu danh sách giờ là 7 và <code>m_maxUsedEntityIndex</code> là 6.</li>
+            <li><strong>Xóa B</strong> (ID 4). <code>Remove</code> tăng salt của ô 4 lên 1, đặt <code>next</code> của nó bằng đầu cũ là 7, và biến 4 thành đầu danh sách.</li>
+            <li><strong>Tạo E.</strong> Đầu danh sách là 4, nên E nhận ô 4 với salt 1: ID <code>(1 &lt;&lt; 16) | 4 = 0x00010004 = 65.540</code>. Đầu danh sách quay về 7.</li>
+          </ul>
+          <p><code>Insert</code> luôn dùng lại ô vừa được giải phóng gần nhất. Nhờ vậy phần đang dùng của bảng ngắn: <code>m_maxUsedEntityIndex</code> chỉ tăng khi danh sách trống chạy vượt qua nó, hoặc khi <code>InsertKnownHandle</code> chiếm một ô cao hơn (3.A.2), và việc duyệt mọi entity (<code>SEntityArray::end()</code>, <code>EntitySystem.h:125</code>) dừng ở đó. Cái giá hiện ra ở bên dưới.</p>
+          <p>Bộ nhớ: mảng salt tốn 65.534 × 4 = 262.136 byte và mảng con trỏ 65.534 × 8 = 524.272 byte trên bản build 64 bit, tổng cộng khoảng 768 KiB, trả một lần dù level có mười entity hay sáu mươi nghìn.</p>
+        </div>
+      </div>
+
+      <h3 id="id-lookup"><span class="sec-num">3.6.3</span><span data-lang="en" class="lang-active">Looking up an id: a clamp instead of a bounds branch</span><span data-lang="ja">id の検索: 境界の分岐の代わりに、クランプ</span><span data-lang="vi">Tra một ID: phép kẹp thay cho nhánh kiểm tra biên</span></h3>
+      <div data-lang="en" class="lang-active">
+        <div class="fn-card">
+          <p class="fn-sig">CEntity* CEntitySystem::GetEntityFromID(EntityId id) const</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Thread:</b> whichever thread calls it; it only reads, and takes no lock<br><b>Called by:</b> <code>IEntitySystem::GetEntity</code> (<code>:856-859</code>), which every system holding an <code>EntityId</code> uses; also <code>RemoveEntity(EntityId)</code> (<code>:725</code>), <code>FindEntityByName</code> (<code>:901</code>).</p>
+          <dl>
+            <dt>id</dt><dd>Any 32-bit value, valid or not: stale ids, id 0 and garbage from the network all have to come back as <code>nullptr</code>.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <div class="fn-card">
+          <p class="fn-sig">CEntity* CEntitySystem::GetEntityFromID(EntityId id) const</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>スレッド:</b> 呼び出したスレッド。読むだけで、ロックは取らない<br><b>呼び出し元:</b> <code>IEntitySystem::GetEntity</code>(<code>:856-859</code>)。<code>EntityId</code> を保持するすべてのシステムが使う。また <code>RemoveEntity(EntityId)</code>(<code>:725</code>)、<code>FindEntityByName</code>(<code>:901</code>)。</p>
+          <dl>
+            <dt>id</dt><dd>有効かどうかを問わない任意の 32 ビットの値。古い id、id 0、ネットワークからのゴミ値は、すべて <code>nullptr</code> として返らねばならない。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="fn-card">
+          <p class="fn-sig">CEntity* CEntitySystem::GetEntityFromID(EntityId id) const</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/EntitySystem.cpp</code><br><b>Luồng:</b> luồng nào gọi cũng được; hàm chỉ đọc và không lấy khóa<br><b>Được gọi bởi:</b> <code>IEntitySystem::GetEntity</code> (<code>:856-859</code>), thứ mà mọi hệ thống giữ <code>EntityId</code> đều dùng; ngoài ra <code>RemoveEntity(EntityId)</code> (<code>:725</code>), <code>FindEntityByName</code> (<code>:901</code>).</p>
+          <dl>
+            <dt>id</dt><dd>Bất kỳ giá trị 32 bit nào, hợp lệ hay không: ID đã cũ, ID 0 và rác từ mạng đều phải quay về thành <code>nullptr</code>.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>CEntity* CEntitySystem::GetEntityFromID(EntityId id) const
+{
+    const EntityId maxUsedEntityIndex =
+        m_entityArray.GetMaxUsedEntityIndex();
+    EntityId index = static_cast&lt;EntityId&gt;(IdToIndex(id));
+
+    EntityId hd1cond = index &lt;= maxUsedEntityIndex;
+    using SignedIndexType = std::make_signed&lt;EntityId&gt;::type;
+    // 0 for hdl&gt;dwMaxUsed, 0xFFFFFFFF for hdl&lt;=dwMaxUsed
+    hd1cond = static_cast&lt;EntityId&gt;(
+        static_cast&lt;SignedIndexType&gt;(hd1cond)
+        | -static_cast&lt;SignedIndexType&gt;(hd1cond));
+    index = hd1cond &amp; index;
+
+    if (CEntity* const pEntity = m_entityArray[index])
+    {
+        // identical if the salt (use count) matches
+        if (IdToHandle(pEntity-&gt;GetId()).GetSalt()
+            == IdToHandle(id).GetSalt())
+        {
+            return pEntity;
+        }
+    }
+    return 0;
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>CEntity* CEntitySystem::GetEntityFromID(EntityId id) const
+{
+    const EntityId maxUsedEntityIndex =
+        m_entityArray.GetMaxUsedEntityIndex();
+    EntityId index = static_cast&lt;EntityId&gt;(IdToIndex(id));
+
+    EntityId hd1cond = index &lt;= maxUsedEntityIndex;
+    using SignedIndexType = std::make_signed&lt;EntityId&gt;::type;
+    // 0 for hdl&gt;dwMaxUsed, 0xFFFFFFFF for hdl&lt;=dwMaxUsed
+    hd1cond = static_cast&lt;EntityId&gt;(
+        static_cast&lt;SignedIndexType&gt;(hd1cond)
+        | -static_cast&lt;SignedIndexType&gt;(hd1cond));
+    index = hd1cond &amp; index;
+
+    if (CEntity* const pEntity = m_entityArray[index])
+    {
+        // identical if the salt (use count) matches
+        if (IdToHandle(pEntity-&gt;GetId()).GetSalt()
+            == IdToHandle(id).GetSalt())
+        {
+            return pEntity;
+        }
+    }
+    return 0;
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>CEntity* CEntitySystem::GetEntityFromID(EntityId id) const
+{
+    const EntityId maxUsedEntityIndex =
+        m_entityArray.GetMaxUsedEntityIndex();
+    EntityId index = static_cast&lt;EntityId&gt;(IdToIndex(id));
+
+    EntityId hd1cond = index &lt;= maxUsedEntityIndex;
+    using SignedIndexType = std::make_signed&lt;EntityId&gt;::type;
+    // 0 nếu chỉ số &gt; max đã dùng, 0xFFFFFFFF nếu &lt;=
+    hd1cond = static_cast&lt;EntityId&gt;(
+        static_cast&lt;SignedIndexType&gt;(hd1cond)
+        | -static_cast&lt;SignedIndexType&gt;(hd1cond));
+    index = hd1cond &amp; index;
+
+    if (CEntity* const pEntity = m_entityArray[index])
+    {
+        // coi là cùng một entity nếu salt (số lần dùng) khớp
+        if (IdToHandle(pEntity-&gt;GetId()).GetSalt()
+            == IdToHandle(id).GetSalt())
+        {
+            return pEntity;
+        }
+    }
+    return 0;
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.4: Clamp out-of-range indices to slot 0, which is always empty, then compare salts (EntitySystem.cpp:861-881)</span><span data-lang="ja">リスト 3.4: 範囲外のインデックスを、常に空であるスロット 0 へクランプし、それからソルトを比較する(EntitySystem.cpp:861-881)</span><span data-lang="vi">Listing 3.4: Kẹp chỉ số ngoài phạm vi về ô 0, ô luôn rỗng, rồi so salt (EntitySystem.cpp:861-881)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: three lookups with m_maxUsedEntityIndex = 120</p>
+          <ul>
+            <li><strong>Live id <code>0x00030005</code>.</strong> Index 5 ≤ 120, so <code>hd1cond = 1</code>, and <code>1 | −1 = −1 = 0xFFFFFFFF</code>. <code>index = 0xFFFFFFFF &amp; 5 = 5</code>. Slot 5 holds an entity whose id is <code>0x00030005</code>; salts 3 and 3 match: the entity is returned.</li>
+            <li><strong>Stale id <code>0x00030005</code> after slot 5 was reused.</strong> Same index, but the entity in slot 5 now has id <code>0x00040005</code>; salt 4 ≠ 3, the answer is 0.</li>
+            <li><strong>Garbage id <code>0x0000FFFF</code>.</strong> Index 65,535 &gt; 120, so <code>hd1cond = 0</code>, <code>0 | −0 = 0</code>, <code>index = 0</code>. Slot 0 holds <code>nullptr</code> (the paragraph below gives the one way to break that): the answer is 0. Without the clamp this would read past the end of a 65,534-entry array.</li>
+          </ul>
+          <p>The clamp uses <code>m_maxUsedEntityIndex</code>, not the array size. That is safe for ids the table hands out itself, since <code>Insert</code> never goes past 65,533. Ids chosen by the caller are another matter. <code>InsertKnownHandle</code> checks its bounds only with <code>CRY_ASSERT</code> (<code>SaltBufferArray.h:49-50</code>), and the spawn validation does not look at <code>params.id</code> (<code>EntitySystem.cpp:461-506</code>). In a Release build, a caller-supplied index of 65,534 or 65,535 writes past the arrays and lifts <code>m_maxUsedEntityIndex</code> past them too, and an id such as <code>0x00010000</code> (index 0, salt 1) is stored in slot 0, after which every out-of-range id with salt 1 resolves to it (<code>EntitySystem.cpp:549-587</code>). A slot that is free but not yet reused holds <code>nullptr</code>, so the null test rejects it before the salts are compared.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: m_maxUsedEntityIndex = 120 での 3 回の検索</p>
+          <ul>
+            <li><strong>生きている id <code>0x00030005</code>。</strong>インデックス 5 ≤ 120 なので <code>hd1cond = 1</code>、<code>1 | −1 = −1 = 0xFFFFFFFF</code>。<code>index = 0xFFFFFFFF &amp; 5 = 5</code>。スロット 5 は id <code>0x00030005</code> のエンティティを保持し、ソルトは 3 と 3 で一致する。エンティティが返される。</li>
+            <li><strong>スロット 5 が再利用された後の、古い id <code>0x00030005</code>。</strong>同じインデックスだが、スロット 5 のエンティティはいま id <code>0x00040005</code> を持つ。ソルト 4 ≠ 3 で、答えは 0。</li>
+            <li><strong>ゴミの id <code>0x0000FFFF</code>。</strong>インデックス 65,535 &gt; 120 なので <code>hd1cond = 0</code>、<code>0 | −0 = 0</code>、<code>index = 0</code>。スロット 0 は <code>nullptr</code> を保持する(それを壊す唯一の方法を、下の段落が述べる)。答えは 0。クランプがなければ、これは 65,534 要素の配列の末尾を越えて読むことになる。</li>
+          </ul>
+          <p>クランプが使うのは、配列サイズではなく <code>m_maxUsedEntityIndex</code> である。テーブル自身が配る id に対しては、<code>Insert</code> が 65,533 を越えないので、これは安全である。呼び出し側が選ぶ id は別の問題である。<code>InsertKnownHandle</code> は、その境界を <code>CRY_ASSERT</code> でしか検査せず(<code>SaltBufferArray.h:49-50</code>)、生成の検証は <code>params.id</code> を見ない(<code>EntitySystem.cpp:461-506</code>)。Release ビルドでは、呼び出し側が与えたインデックス 65,534 や 65,535 は配列の外へ書き込み、<code>m_maxUsedEntityIndex</code> もそれらを越えて持ち上げる。また <code>0x00010000</code>(インデックス 0、ソルト 1)のような id はスロット 0 に格納され、以後、ソルト 1 を持つ範囲外のすべての id がそれに解決される(<code>EntitySystem.cpp:549-587</code>)。空いているがまだ再利用されていないスロットは <code>nullptr</code> を保持するので、ソルトを比較する前に null の判定がそれを拒む。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: ba lần tra cứu với m_maxUsedEntityIndex = 120</p>
+          <ul>
+            <li><strong>ID còn sống <code>0x00030005</code>.</strong> Chỉ số 5 ≤ 120, nên <code>hd1cond = 1</code>, và <code>1 | −1 = −1 = 0xFFFFFFFF</code>. <code>index = 0xFFFFFFFF &amp; 5 = 5</code>. Ô 5 giữ một entity có ID <code>0x00030005</code>; salt 3 và 3 khớp: entity được trả về.</li>
+            <li><strong>ID cũ <code>0x00030005</code> sau khi ô 5 được dùng lại.</strong> Cùng chỉ số, nhưng entity ở ô 5 giờ có ID <code>0x00040005</code>; salt 4 ≠ 3, câu trả lời là 0.</li>
+            <li><strong>ID rác <code>0x0000FFFF</code>.</strong> Chỉ số 65.535 &gt; 120, nên <code>hd1cond = 0</code>, <code>0 | −0 = 0</code>, <code>index = 0</code>. Ô 0 giữ <code>nullptr</code> (đoạn bên dưới nêu cách duy nhất phá vỡ điều đó): câu trả lời là 0. Không có phép kẹp, lần đọc này sẽ vượt quá cuối một mảng 65.534 phần tử.</li>
+          </ul>
+          <p>Phép kẹp dùng <code>m_maxUsedEntityIndex</code>, không dùng kích thước mảng. Điều đó an toàn với các ID do chính bảng phát ra, vì <code>Insert</code> không bao giờ vượt quá 65.533. ID do bên gọi chọn thì khác. <code>InsertKnownHandle</code> chỉ kiểm tra biên bằng <code>CRY_ASSERT</code> (<code>SaltBufferArray.h:49-50</code>), và bước kiểm tra tham số tạo entity không nhìn tới <code>params.id</code> (<code>EntitySystem.cpp:461-506</code>). Trong bản build Release, một chỉ số do bên gọi đưa vào bằng 65.534 hay 65.535 sẽ ghi quá cuối các mảng và đẩy <code>m_maxUsedEntityIndex</code> vượt qua chúng, còn một ID như <code>0x00010000</code> (chỉ số 0, salt 1) được cất vào ô 0, và từ đó mọi ID ngoài phạm vi có salt 1 đều trỏ tới nó (<code>EntitySystem.cpp:549-587</code>). Một ô đã trống mà chưa được dùng lại giữ <code>nullptr</code>, nên phép thử null loại nó trước khi so salt.</p>
+        </div>
+      </div>
+      <div data-lang="en" class="lang-active">
+        <div class="callout">
+          <p class="callout-title">A small crack: the salt wraps, and the free list helps it</p>
+          <p>The salt is a 16-bit bit-field. <code>Remove</code> increments it and checks <code>m_salt &gt; oldSalt</code> only with <code>CRY_ASSERT</code> (<code>SaltBufferArray.h:111-113</code>), so in a build without assertions the 65,536th removal of one slot turns 65,535 into 0 without a word. From then on, an id captured at salt <em>s</em> matches again after exactly 65,536 frees of that slot.</p>
+          <p>The free list makes this reachable. It is a stack, so a game that spawns one short-lived entity per frame and removes it (deletion happens in the delete-pending step of <code>CEntitySystem::Update</code>, §3.12) gets the same slot every frame, as long as nothing else is freed in between. At 60 frames per second that slot goes round in 65,536 / 60 ≈ 1,092 seconds, a little over 18 minutes. A field such as “last entity that hit me”, kept that long, matches again in the frame in which the slot’s salt is back at the captured value: passed to <code>GetEntity</code> then, it returns the entity that occupies the slot, and <code>RemoveEntity</code> with that id removes it. The window is one frame per period, and nothing in the code closes it. Appendix <a href="03a-salted-ids.html#wrap">3.A.4</a> works through the arithmetic and two fixes, with what each costs.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="callout">
+          <p class="callout-title">小さな亀裂: ソルトが折り返し、空きリストがそれを助ける</p>
+          <p>ソルトは 16 ビットのビットフィールドである。<code>Remove</code> はそれをインクリメントし、<code>m_salt &gt; oldSalt</code> を <code>CRY_ASSERT</code> でしか検査しない(<code>SaltBufferArray.h:111-113</code>)ので、assert なしのビルドでは、1 つのスロットの 65,536 回目の削除が、何も言わずに 65,535 を 0 にする。それ以降、ソルト <em>s</em> で取得された id は、そのスロットのちょうど 65,536 回の解放の後に、再び一致する。</p>
+          <p>空きリストは、これを現実に起こりうるものにする。それはスタックなので、フレームごとに短命なエンティティを 1 つ生成して削除するゲーム(削除は <code>CEntitySystem::Update</code> の削除保留のステップで行われる、§3.12)は、間に他に何も解放されない限り、毎フレーム同じスロットを得る。毎秒 60 フレームなら、そのスロットは 65,536 / 60 ≈ 1,092 秒、18 分強で一周する。「最後に私に当たったエンティティ」のようなフィールドが、それだけ長く保持されると、スロットのソルトが取得時の値に戻ったフレームで、再び一致する。そのときそれを <code>GetEntity</code> に渡すと、そのスロットを占めるエンティティが返り、その id での <code>RemoveEntity</code> はそれを削除する。窓は周期ごとに 1 フレームで、コードのどこにもそれを閉じるものはない。付録 <a href="03a-salted-ids.html#wrap">3.A.4</a> が、その算術と 2 つの修正を、それぞれのコストとともに示す。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: salt quay vòng, và danh sách trống tiếp tay cho nó</p>
+          <p>Salt là một bit-field 16 bit. <code>Remove</code> tăng nó và chỉ kiểm tra <code>m_salt &gt; oldSalt</code> bằng <code>CRY_ASSERT</code> (<code>SaltBufferArray.h:111-113</code>), nên trong bản build không có assert, lần gỡ thứ 65.536 của một ô biến 65.535 thành 0 mà không nói một lời. Từ đó trở đi, một ID được chụp lại ở salt <em>s</em> lại khớp sau đúng 65.536 lần giải phóng ô đó.</p>
+          <p>Danh sách trống khiến việc này với tới được. Nó là một ngăn xếp, nên một game tạo một entity sống ngắn mỗi khung hình rồi gỡ nó (việc xóa diễn ra ở bước xóa chờ của <code>CEntitySystem::Update</code>, §3.12) sẽ nhận lại cùng một ô mỗi khung hình, miễn là không có gì khác được giải phóng xen vào. Ở 60 khung hình mỗi giây, ô đó quay hết một vòng trong 65.536 / 60 ≈ 1.092 giây, hơn 18 phút một chút. Một trường như “entity cuối cùng đã bắn trúng tôi”, được giữ lâu như vậy, sẽ khớp lại trong khung hình mà salt của ô quay về đúng giá trị đã chụp: đưa cho <code>GetEntity</code> lúc đó, nó trả về entity đang chiếm ô, và <code>RemoveEntity</code> với ID đó sẽ gỡ entity ấy. Khe hở chỉ dài một khung hình mỗi chu kỳ, và không có gì trong mã đóng nó lại. Phụ lục <a href="03a-salted-ids.html#wrap">3.A.4</a> tính chi tiết phép toán và hai cách sửa, kèm cái giá của mỗi cách.</p>
+        </div>
+      </div>

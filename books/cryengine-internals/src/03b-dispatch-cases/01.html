@@ -1,0 +1,442 @@
+
+      <div data-lang="en" class="lang-active">
+        <p>§3.10 and §3.11 described two containers that let callbacks change them while they are being walked: the component vector with its scope counter, and the per-entity listener sets with the entity’s recursion counter. This appendix takes them case by case: which path each change takes, the macro that turns a mask into calls, and the places where a reference into a vector is held across a call that can grow that vector. Code is in <code>CryEntitySystem/Entity.h</code>, <code>Entity.cpp</code>, <code>EntityComponentsVector.h</code> and <code>EntitySystem.cpp</code>.</p>
+      </div><div data-lang="ja">
+        <p>§3.10 と §3.11 は、走査されている間に、コールバックがそれを変更することを許す 2 つのコンテナを説明した。スコープカウンタを持つコンポーネント vector と、エンティティの再帰カウンタを持つエンティティごとのリスナー集合である。この付録ではそれらをケースごとに扱う。各変更がどの経路を取るか、マスクを呼び出しに変えるマクロ、そして vector を成長させうる呼び出しをまたいで、vector への参照が保持されている場所である。コードは <code>CryEntitySystem/Entity.h</code>、<code>Entity.cpp</code>、<code>EntityComponentsVector.h</code>、<code>EntitySystem.cpp</code> にある。</p>
+</div>
+      <div data-lang="vi">
+        <p>§3.10 và §3.11 mô tả hai bộ chứa cho phép callback thay đổi chúng trong lúc đang bị duyệt: vector component với bộ đếm phạm vi, và các tập listener theo entity với bộ đếm đệ quy của entity. Phụ lục này đi qua từng trường hợp: mỗi thay đổi đi đường nào, macro biến một mặt nạ thành các lời gọi, và những chỗ một tham chiếu vào vector được giữ qua một lời gọi có thể làm vector đó lớn lên. Mã nằm trong <code>CryEntitySystem/Entity.h</code>, <code>Entity.cpp</code>, <code>EntityComponentsVector.h</code> và <code>EntitySystem.cpp</code>.</p>
+      </div>
+
+      <h2 id="listener-sets"><span class="sec-num">3.B.1</span><span data-lang="en" class="lang-active">Listener sets under recursion</span><span data-lang="ja">再帰下のリスナー集合</span><span data-lang="vi">Tập listener khi đệ quy</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>A set has two small fields besides its array: <code>firstUnsortedListenerIndex</code>, a 15-bit signed index that is −1 while the whole array is sorted, and <code>hasValidElements</code>, one bit saying whether any non-null listener is left (<code>Entity.h:590-596</code>). The entity’s <code>m_sendEventRecursionCount</code> decides which variant of add and remove runs (<code>Entity.cpp:218-305</code>):</p>
+        <figure class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Change</th><th>No send in progress (count 0)</th><th>Inside a send (count &gt; 0)</th></tr></thead>
+          <tbody>
+            <tr><td>Add, set exists</td><td><code>SortedInsert</code>: sort any unsorted tail first, then <code>upper_bound</code> by priority and insert</td><td><code>UnsortedInsert</code>: append; if the set was sorted, <code>firstUnsorted = old size</code></td></tr>
+            <tr><td>Add, no set</td><td colspan="2">Create the set and insert it into <code>m_simpleEventListeners</code> in event order; set the mask bit. The same in both cases.</td></tr>
+            <tr><td>Remove</td><td><code>RemoveElement</code>: erase; if nothing valid is left, erase the set and clear the mask bit</td><td><code>InvalidateElement</code>: write <code>nullptr</code>; if nothing valid is left, clear the mask bit but keep the set</td></tr>
+            <tr><td>End of the outermost send</td><td colspan="2">Only for the set of the event being sent: if it is not sorted, sort the tail (dropping nulls in it); if nothing valid is left, erase the set (Listing 3.14). Sets of other events changed during the send wait for a later send of their own event.</td></tr>
+          </tbody>
+        </table>
+        </figure>
+      </div><div data-lang="ja">
+        <p>集合は、配列のほかに 2 つの小さなフィールドを持つ。配列全体がソート済みの間は −1 である 15 ビットの符号付きインデックス <code>firstUnsortedListenerIndex</code> と、null でないリスナーが残っているかを示す 1 ビットの <code>hasValidElements</code> である(<code>Entity.h:590-596</code>)。エンティティの <code>m_sendEventRecursionCount</code> が、追加と削除のどの変種が走るかを決める(<code>Entity.cpp:218-305</code>):</p>
+        <figure class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>変更</th><th>送信が進行中でない(カウント 0)</th><th>送信の内側(カウント &gt; 0)</th></tr></thead>
+          <tbody>
+            <tr><td>追加、集合あり</td><td><code>SortedInsert</code>: まず未ソートの末尾をソートし、次に優先度で <code>upper_bound</code> して挿入する</td><td><code>UnsortedInsert</code>: 末尾に追加する。集合がソート済みだったなら、<code>firstUnsorted = 古いサイズ</code></td></tr>
+            <tr><td>追加、集合なし</td><td colspan="2">集合を作り、イベント順に <code>m_simpleEventListeners</code> へ挿入し、マスクのビットを立てる。どちらの場合も同じ。</td></tr>
+            <tr><td>削除</td><td><code>RemoveElement</code>: 消去する。有効なものが残らなければ、集合を消去してマスクのビットをクリアする</td><td><code>InvalidateElement</code>: <code>nullptr</code> を書く。有効なものが残らなければ、マスクのビットをクリアするが集合は残す</td></tr>
+            <tr><td>最も外側の送信の終わり</td><td colspan="2">送られているイベントの集合についてだけ。ソート済みでなければ末尾をソートする(その中の null は落とす)。有効なものが残らなければ、集合を消去する(リスト 3.14)。送信中に変更された他のイベントの集合は、そのイベント自身の後の送信を待つ。</td></tr>
+          </tbody>
+        </table>
+        </figure>
+</div>
+      <div data-lang="vi">
+        <p>Ngoài mảng của mình, một tập có hai trường nhỏ: <code>firstUnsortedListenerIndex</code>, một chỉ số có dấu 15 bit bằng −1 khi cả mảng đã đúng thứ tự, và <code>hasValidElements</code>, một bit cho biết còn listener nào khác null hay không (<code>Entity.h:590-596</code>). <code>m_sendEventRecursionCount</code> của entity quyết định biến thể thêm và gỡ nào chạy (<code>Entity.cpp:218-305</code>):</p>
+        <figure class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Thay đổi</th><th>Không có lần gửi nào (bộ đếm 0)</th><th>Đang trong một lần gửi (bộ đếm &gt; 0)</th></tr></thead>
+          <tbody>
+            <tr><td>Thêm, tập đã có</td><td><code>SortedInsert</code>: sắp phần đuôi chưa sắp trước, rồi <code>upper_bound</code> theo ưu tiên và chèn</td><td><code>UnsortedInsert</code>: nối vào cuối; nếu tập đang đúng thứ tự, <code>firstUnsorted = kích thước cũ</code></td></tr>
+            <tr><td>Thêm, chưa có tập</td><td colspan="2">Tạo tập và chèn vào <code>m_simpleEventListeners</code> theo thứ tự sự kiện; bật bit mặt nạ. Như nhau ở cả hai trường hợp.</td></tr>
+            <tr><td>Gỡ</td><td><code>RemoveElement</code>: xóa; nếu không còn gì hợp lệ, xóa tập và tắt bit mặt nạ</td><td><code>InvalidateElement</code>: ghi <code>nullptr</code>; nếu không còn gì hợp lệ, tắt bit mặt nạ nhưng giữ tập</td></tr>
+            <tr><td>Cuối lần gửi ngoài cùng</td><td colspan="2">Chỉ với tập của sự kiện đang được gửi: nếu tập chưa đúng thứ tự, sắp phần đuôi (bỏ các null trong đó); nếu không còn gì hợp lệ, xóa tập (Listing 3.14). Tập của các sự kiện khác bị thay đổi trong lúc gửi phải đợi một lần gửi sau của chính sự kiện đó.</td></tr>
+          </tbody>
+        </table>
+        </figure>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre class="decl"><code>// Declarations used below (CryEntitySystem/Entity.h)
+DynArray&lt;SEventListener&gt; listeners;
+int16 firstUnsortedListenerIndex : 15; // -1 when sorted
+bool IsSorted() const { return isneg(firstUnsortedListenerIndex) != 0; }
+void CheckForInvalidatedElements();    // recompute hasValidElements</code></pre>
+<pre><code>// SEventListenerSet::InvalidateElement (Entity.h:678-691)
+void InvalidateElement(TStorage::iterator listenerIt)
+{
+    CRY_ASSERT(listenerIt-&gt;pListener != nullptr);
+    listenerIt-&gt;pListener = nullptr;
+
+    uint16 elementIndex = static_cast&lt;uint16&gt;(
+        std::distance(listeners.begin(), listenerIt));
+
+    if (elementIndex &lt; firstUnsortedListenerIndex)
+    {
+        firstUnsortedListenerIndex = elementIndex;
+    }
+
+    CheckForInvalidatedElements();
+}</code></pre>
+        </div><div data-lang="ja">
+<pre class="decl"><code>// Declarations used below (CryEntitySystem/Entity.h)
+DynArray&lt;SEventListener&gt; listeners;
+int16 firstUnsortedListenerIndex : 15; // -1 when sorted
+bool IsSorted() const { return isneg(firstUnsortedListenerIndex) != 0; }
+void CheckForInvalidatedElements();    // recompute hasValidElements</code></pre>
+<pre><code>// SEventListenerSet::InvalidateElement (Entity.h:678-691)
+void InvalidateElement(TStorage::iterator listenerIt)
+{
+    CRY_ASSERT(listenerIt-&gt;pListener != nullptr);
+    listenerIt-&gt;pListener = nullptr;
+
+    uint16 elementIndex = static_cast&lt;uint16&gt;(
+        std::distance(listeners.begin(), listenerIt));
+
+    if (elementIndex &lt; firstUnsortedListenerIndex)
+    {
+        firstUnsortedListenerIndex = elementIndex;
+    }
+
+    CheckForInvalidatedElements();
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre class="decl"><code>// Các khai báo được dùng bên dưới (CryEntitySystem/Entity.h)
+DynArray&lt;SEventListener&gt; listeners;
+int16 firstUnsortedListenerIndex : 15; // -1 khi đã sắp
+bool IsSorted() const { return isneg(firstUnsortedListenerIndex) != 0; }
+void CheckForInvalidatedElements();    // tính lại hasValidElements</code></pre>
+<pre><code>// SEventListenerSet::InvalidateElement (Entity.h:678-691)
+void InvalidateElement(TStorage::iterator listenerIt)
+{
+    CRY_ASSERT(listenerIt-&gt;pListener != nullptr);
+    listenerIt-&gt;pListener = nullptr;
+
+    uint16 elementIndex = static_cast&lt;uint16&gt;(
+        std::distance(listeners.begin(), listenerIt));
+
+    if (elementIndex &lt; firstUnsortedListenerIndex)
+    {
+        firstUnsortedListenerIndex = elementIndex;
+    }
+
+    CheckForInvalidatedElements();
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.B.1: Removal during a send writes a null and is meant to mark the set for a later sweep (Entity.h:678-691)</span><span data-lang="ja">リスト 3.B.1: 送信中の削除は null を書き、後の掃除のために集合に印を付けるはずである(Entity.h:678-691)</span><span data-lang="vi">Listing 3.B.1: Việc gỡ trong lúc gửi ghi một null và lẽ ra phải đánh dấu tập để quét dọn sau (Entity.h:678-691)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="callout">
+          <p class="callout-title">A small crack: the hole that is never swept</p>
+          <p>Look at the comparison <code>elementIndex &lt; firstUnsortedListenerIndex</code> when the set is sorted. Both sides are promoted to <code>int</code>: <code>elementIndex</code> is 0 or more, <code>firstUnsortedListenerIndex</code> is −1. The test is always false, so a set that was sorted stays “sorted” after the invalidation. At the end of the send, <code>SendEventInternal</code> cleans only sets that are not sorted, so the null stays where it is. <code>SortUnsortedElements</code> only touches the tail from <code>firstUnsortedListenerIndex</code> onwards, and <code>RemoveElement</code> erases only the element it was given, so nothing else removes it either. I checked the comparison with a copy of the struct compiled with MSVC: after invalidating element 0 of a sorted two-element set, <code>firstUnsortedListenerIndex</code> is still −1 and the size still 2.</p>
+          <p>The effect is slow growth, not a crash: a component that unsubscribes from an event inside a handler (a one-shot listener, or a mask update triggered by the event) and later subscribes again leaves one dead entry per cycle. Each later send walks the dead entries and skips them. If the dead listener was the last one, the set stays in <code>m_simpleEventListeners</code> with its mask bit cleared. The array is freed only when a removal at depth 0 finds nothing valid left, or with the entity. Testing <code>if (IsSorted() || elementIndex &lt; firstUnsortedListenerIndex)</code> would mark the set for the sweep the comment in <code>SendEventInternal</code> promises; the sweep would then also have to drop nulls in the sorted head.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="callout">
+          <p class="callout-title">小さな亀裂: 決して掃除されない穴</p>
+          <p>集合がソート済みのときの、比較 <code>elementIndex &lt; firstUnsortedListenerIndex</code> を見てほしい。両辺は <code>int</code> に昇格される。<code>elementIndex</code> は 0 以上、<code>firstUnsortedListenerIndex</code> は −1 である。この判定は常に偽になるので、ソート済みだった集合は、無効化の後も「ソート済み」のままである。送信の終わりに、<code>SendEventInternal</code> は未ソートの集合だけを掃除するので、null はそこに残る。<code>SortUnsortedElements</code> が触れるのは <code>firstUnsortedListenerIndex</code> から先の末尾だけで、<code>RemoveElement</code> は渡された要素しか消去しないので、他のどれもそれを取り除かない。この比較は、MSVC でコンパイルした構造体のコピーで確認した。ソート済みの 2 要素の集合の要素 0 を無効化した後も、<code>firstUnsortedListenerIndex</code> は −1 のままで、サイズは 2 のままである。</p>
+          <p>影響は、クラッシュではなく緩やかな増加である。ハンドラの内側であるイベントの購読を解除し(1 回限りのリスナー、またはイベントによって起動されるマスクの更新)、その後で再び購読するコンポーネントは、1 サイクルごとに 1 つの死んだ項目を残す。以降の各送信は、死んだ項目を歩いて飛ばす。死んだリスナーが最後の 1 つなら、集合は、マスクのビットがクリアされたまま <code>m_simpleEventListeners</code> に残る。配列が解放されるのは、深さ 0 での削除が有効なものが残っていないのを見つけたとき、またはエンティティとともにだけである。<code>if (IsSorted() || elementIndex &lt; firstUnsortedListenerIndex)</code> を判定すれば、<code>SendEventInternal</code> のコメントが約束する掃除のために集合に印を付けるだろう。その掃除は、ソート済みの先頭部分にある null も落とさねばならなくなる。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="callout">
+          <p class="callout-title">Một vết nứt nhỏ: cái lỗ không bao giờ được quét</p>
+          <p>Hãy nhìn phép so sánh <code>elementIndex &lt; firstUnsortedListenerIndex</code> khi tập đang đúng thứ tự. Cả hai vế được nâng lên <code>int</code>: <code>elementIndex</code> từ 0 trở lên, <code>firstUnsortedListenerIndex</code> là −1. Phép thử luôn sai, nên một tập đang đúng thứ tự vẫn “đúng thứ tự” sau khi bị vô hiệu một phần tử. Ở cuối lần gửi, <code>SendEventInternal</code> chỉ dọn những tập chưa đúng thứ tự, nên cái null nằm nguyên tại chỗ. <code>SortUnsortedElements</code> chỉ đụng tới phần đuôi từ <code>firstUnsortedListenerIndex</code> trở đi, còn <code>RemoveElement</code> chỉ xóa đúng phần tử được giao, nên cũng không có gì khác gỡ nó. Tôi đã kiểm tra phép so sánh bằng một bản sao của struct biên dịch bằng MSVC: sau khi vô hiệu phần tử 0 của một tập hai phần tử đã sắp, <code>firstUnsortedListenerIndex</code> vẫn là −1 và kích thước vẫn là 2.</p>
+          <p>Hệ quả là phình dần, không phải crash: một component hủy đăng ký một sự kiện bên trong handler (một listener dùng một lần, hoặc một lần cập nhật mặt nạ do chính sự kiện kích hoạt) rồi về sau đăng ký lại sẽ để lại một mục chết mỗi vòng. Mỗi lần gửi về sau đều đi qua các mục chết và bỏ qua chúng. Nếu listener chết là listener cuối cùng, tập vẫn ở lại trong <code>m_simpleEventListeners</code> với bit mặt nạ đã tắt. Mảng chỉ được giải phóng khi một lần gỡ ở độ sâu 0 thấy không còn gì hợp lệ, hoặc cùng với entity. Thử <code>if (IsSorted() || elementIndex &lt; firstUnsortedListenerIndex)</code> sẽ đánh dấu tập cho lượt quét mà chú thích trong <code>SendEventInternal</code> hứa hẹn; khi đó lượt quét cũng phải bỏ các null ở phần đầu đã sắp.</p>
+        </div>
+      </div>
+
+      <h2 id="mask-macro"><span class="sec-num">3.B.2</span><span data-lang="en" class="lang-active">The mask macro, bit by bit</span><span data-lang="ja">マスクのマクロを、ビットごとに</span><span data-lang="vi">Macro mặt nạ, từng bit một</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p><code>UpdateComponentEventListeners</code> (Listing 3.15) visits the set bits of a 64-bit difference with a macro that jumps from one set bit to the next with count-trailing-zeros, instead of testing all 54 bits.</p>
+      </div><div data-lang="ja">
+        <p><code>UpdateComponentEventListeners</code>(リスト 3.15)は、64 ビットの差分の、立っているビットを、54 ビットすべてを判定する代わりに、末尾のゼロを数えて 1 つの立っているビットから次へ跳ぶマクロで訪れる。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>UpdateComponentEventListeners</code> (Listing 3.15) ghé các bit được bật của một phần khác nhau 64 bit bằng một macro nhảy từ bit bật này sang bit bật kế tiếp nhờ phép đếm số 0 ở cuối, thay vì thử cả 54 bit.</p>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>#define FOR_ENABLED_ENTITY_EVENTS_IN_MASK(mask) \
+  /* Index of the first set bit in mask */ \
+  const uint8 firstEventIndex = \
+      static_cast&lt;uint8&gt;(countTrailingZeros64(mask)); \
+  /* Index of the last set bit in mask */ \
+  const uint8 lastUsedEventIndex = static_cast&lt;uint8&gt;( \
+      std::numeric_limits&lt;EntityEventMask&gt;::digits \
+      - static_cast&lt;uint8&gt;(countLeadingZeros64(mask))); \
+  /* ... perf critical events don't matter */ \
+  const uint8 lastEventIndex = min(lastUsedEventIndex, \
+      CEntity::GetEntityEventIndex( \
+          Cry::Entity::EEvent::LastNonPerformanceCritical)); \
+  /* Iterate through the set events, skip past segments that are \
+     set to 0 */ \
+  for (uint8 i = firstEventIndex; i &lt;= lastEventIndex; \
+       i += static_cast&lt;uint8&gt;( \
+           countTrailingZeros64(mask &gt;&gt; (i + 1)) + 1))</code></pre>
+        </div><div data-lang="ja">
+<pre><code>#define FOR_ENABLED_ENTITY_EVENTS_IN_MASK(mask) \
+  /* Index of the first set bit in mask */ \
+  const uint8 firstEventIndex = \
+      static_cast&lt;uint8&gt;(countTrailingZeros64(mask)); \
+  /* Index of the last set bit in mask */ \
+  const uint8 lastUsedEventIndex = static_cast&lt;uint8&gt;( \
+      std::numeric_limits&lt;EntityEventMask&gt;::digits \
+      - static_cast&lt;uint8&gt;(countLeadingZeros64(mask))); \
+  /* ... perf critical events don't matter */ \
+  const uint8 lastEventIndex = min(lastUsedEventIndex, \
+      CEntity::GetEntityEventIndex( \
+          Cry::Entity::EEvent::LastNonPerformanceCritical)); \
+  /* Iterate through the set events, skip past segments that are \
+     set to 0 */ \
+  for (uint8 i = firstEventIndex; i &lt;= lastEventIndex; \
+       i += static_cast&lt;uint8&gt;( \
+           countTrailingZeros64(mask &gt;&gt; (i + 1)) + 1))</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>#define FOR_ENABLED_ENTITY_EVENTS_IN_MASK(mask) \
+  /* Chỉ số của bit bật đầu tiên trong mask */ \
+  const uint8 firstEventIndex = \
+      static_cast&lt;uint8&gt;(countTrailingZeros64(mask)); \
+  /* Chỉ số của bit bật cuối cùng trong mask */ \
+  const uint8 lastUsedEventIndex = static_cast&lt;uint8&gt;( \
+      std::numeric_limits&lt;EntityEventMask&gt;::digits \
+      - static_cast&lt;uint8&gt;(countLeadingZeros64(mask))); \
+  /* ... sự kiện quan trọng về hiệu năng thì không tính */ \
+  const uint8 lastEventIndex = min(lastUsedEventIndex, \
+      CEntity::GetEntityEventIndex( \
+          Cry::Entity::EEvent::LastNonPerformanceCritical)); \
+  /* Duyệt các sự kiện được bật, nhảy qua các đoạn \
+     toàn bit 0 */ \
+  for (uint8 i = firstEventIndex; i &lt;= lastEventIndex; \
+       i += static_cast&lt;uint8&gt;( \
+           countTrailingZeros64(mask &gt;&gt; (i + 1)) + 1))</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.B.2: The macro, comments shortened and lines wrapped (Entity.cpp:184-188)</span><span data-lang="ja">リスト 3.B.2: マクロ。コメントは短縮し、行は折り返してある(Entity.cpp:184-188)</span><span data-lang="vi">Listing 3.B.2: Macro, chú thích được rút gọn và các dòng được ngắt (Entity.cpp:184-188)</span></figcaption>
+      </figure>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 190" role="img" aria-label="The macro jumping across the set bits of the thruster mask">
+          <defs>
+            <marker id="ah-3-B-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+          </defs>
+          <rect class="c-data" x="40" y="90" width="600" height="30" rx="3"/>
+          <rect class="c-off" x="546" y="90" width="94" height="30" rx="3"/>
+          <rect class="c-wrk" x="265" y="90" width="9" height="30"/>
+          <rect class="c-wrk" x="434" y="90" width="9" height="30"/>
+          <rect class="c-wrk" x="528" y="90" width="9" height="30"/>
+          <text class="t-mono t-s" x="40" y="140">0</text>
+          <text class="t-mono t-s" x="269" y="140" text-anchor="middle">24</text>
+          <text class="t-mono t-s" x="438" y="140" text-anchor="middle">42</text>
+          <text class="t-mono t-s" x="530" y="140" text-anchor="middle">52</text>
+          <text class="t-mono t-s" x="548" y="140">54</text>
+          <text class="t-mono t-s" x="630" y="140" text-anchor="end">63</text>
+          <path class="ln" d="M269,86 C297,40 407,40 434,84" marker-end="url(#ah-3-B-1)"/>
+          <path class="ln" d="M438,86 C457,50 511,50 528,84" marker-end="url(#ah-3-B-1)"/>
+          <path class="ln dash" d="M532,86 C566,30 640,30 660,60"/>
+          <text class="t-mono t-s" x="355" y="40" text-anchor="middle">+18</text>
+          <text class="t-mono t-s" x="487" y="48" text-anchor="middle">+10</text>
+          <text class="t-mono t-s" x="610" y="26" text-anchor="middle">+65 → 117</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-s" x="593" y="110" text-anchor="middle">perf-critical</text>
+            <text class="t-muted t-s" x="40" y="176">first = ctz = 24; last = min(245, 53) = 53; three visits, then i = 117 &gt; 53 ends the loop</text>
+          </g><g data-lang="ja">
+            <text class="t-s" x="593" y="110" text-anchor="middle">性能重視</text>
+            <text class="t-muted t-s" x="40" y="176">first = ctz = 24。last = min(245, 53) = 53。3 回訪れ、続いて i = 117 &gt; 53 でループが終わる</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-s" x="593" y="110" text-anchor="middle">nhóm hiệu năng</text>
+            <text class="t-muted t-s" x="40" y="176">first = ctz = 24; last = min(245, 53) = 53; ba lần ghé, rồi i = 117 &gt; 53 kết thúc vòng lặp</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.B.1: The thruster’s mask 0x0010040001000000 (bits 24, 42, 52). Each step adds the distance to the next set bit.</span><span data-lang="ja">図 3.B.1: スラスターのマスク 0x0010040001000000(ビット 24、42、52)。各ステップは、次の立っているビットまでの距離を加える。</span><span data-lang="vi">Hình 3.B.1: Mặt nạ của thruster 0x0010040001000000 (bit 24, 42, 52). Mỗi bước cộng thêm khoảng cách tới bit bật kế tiếp.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: the thruster’s mask when it is added</p>
+          <p>When the thruster is added, <code>prevMask</code> is empty, so the difference is the whole mask, <code>0x0010040001000000</code>.</p>
+          <ul>
+            <li><code>countTrailingZeros64</code> gives 24: <code>first = 24</code>.</li>
+            <li><code>countLeadingZeros64</code> gives 63 − 52 = 11. The intent is “index of the last set bit”, but <code>EntityEventMask</code> is <code>CEnumFlags&lt;EEvent&gt;</code> (<code>IEntityBasicTypes.h:418</code>), a class template with no <code>numeric_limits</code> specialization (<code>CrySchematyc/Utils/EnumFlags.h:12</code>; I found none in <code>CryCommon</code>). For a class type the primary template’s <code>digits</code> is 0, so the expression is <code>0 − 11</code>, cast to <code>uint8</code>: 245. Even with <code>digits</code> = 64 it would give 53, one past the last set bit.</li>
+            <li><code>min(245, 53)</code> = 53. The cap at <code>LastNonPerformanceCritical</code> hides both problems.</li>
+            <li>Loop: <code>i = 24</code>; <code>mask &gt;&gt; 25</code> has its lowest set bit at 17, so <code>i += 18</code> → 42; <code>mask &gt;&gt; 43</code> has it at 9, <code>i += 10</code> → 52; <code>mask &gt;&gt; 53</code> is 0, <code>countTrailingZeros64(0)</code> is 64 in all three implementations (<code>CryCore/BitFiddling.h:56-81</code>), <code>i += 65</code> → 117, past 53. Three visits.</li>
+          </ul>
+          <p>A copy of the macro compiled with MSVC printed <code>digits(class)=0</code>, <code>lastUsed=245</code>, <code>last=53</code> and visits 24, 42, 52. Edge cases: an empty difference gives <code>first = 64</code> &gt; 53, no visit; a difference with only bits 54 to 56 gives <code>first ≥ 54</code>, no visit, and those bits are handled after the loop. <code>i + 1</code> never exceeds 54, so the shift is always defined.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: 追加されるときのスラスターのマスク</p>
+          <p>スラスターが追加されるとき、<code>prevMask</code> は空なので、差分はマスク全体、<code>0x0010040001000000</code> である。</p>
+          <ul>
+            <li><code>countTrailingZeros64</code> は 24 を与える: <code>first = 24</code>。</li>
+            <li><code>countLeadingZeros64</code> は 63 − 52 = 11 を与える。意図は「最後の立っているビットのインデックス」だが、<code>EntityEventMask</code> は <code>CEnumFlags&lt;EEvent&gt;</code>(<code>IEntityBasicTypes.h:418</code>)で、<code>numeric_limits</code> の特殊化を持たないクラステンプレートである(<code>CrySchematyc/Utils/EnumFlags.h:12</code>。<code>CryCommon</code> にはそれを見つけなかった)。クラス型では、主テンプレートの <code>digits</code> は 0 なので、式は <code>0 − 11</code> を <code>uint8</code> にキャストした 245 になる。<code>digits</code> が 64 だったとしても 53 になり、最後の立っているビットを 1 つ越える。</li>
+            <li><code>min(245, 53)</code> = 53。<code>LastNonPerformanceCritical</code> での頭打ちが、両方の問題を隠している。</li>
+            <li>ループ: <code>i = 24</code>。<code>mask &gt;&gt; 25</code> は最下位の立っているビットが 17 にあるので、<code>i += 18</code> → 42。<code>mask &gt;&gt; 43</code> は 9 にあるので <code>i += 10</code> → 52。<code>mask &gt;&gt; 53</code> は 0 で、<code>countTrailingZeros64(0)</code> は 3 つの実装すべてで 64 である(<code>CryCore/BitFiddling.h:56-81</code>)ので、<code>i += 65</code> → 117 となり、53 を越える。訪問は 3 回。</li>
+          </ul>
+          <p>MSVC でコンパイルしたマクロのコピーは、<code>digits(class)=0</code>、<code>lastUsed=245</code>、<code>last=53</code> を出力し、24、42、52 を訪れた。端の場合: 空の差分は <code>first = 64</code> &gt; 53 で、訪問なし。ビット 54〜56 だけの差分は <code>first ≥ 54</code> で、訪問なしであり、それらのビットはループの後で扱われる。<code>i + 1</code> は決して 54 を超えないので、シフトは常に定義されている。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: mặt nạ của thruster lúc nó được thêm vào</p>
+          <p>Khi thruster được thêm vào, <code>prevMask</code> rỗng, nên phần khác nhau là cả mặt nạ, <code>0x0010040001000000</code>.</p>
+          <ul>
+            <li><code>countTrailingZeros64</code> cho 24: <code>first = 24</code>.</li>
+            <li><code>countLeadingZeros64</code> cho 63 − 52 = 11. Ý định là “chỉ số của bit bật cuối cùng”, nhưng <code>EntityEventMask</code> là <code>CEnumFlags&lt;EEvent&gt;</code> (<code>IEntityBasicTypes.h:418</code>), một class template không có bản chuyên biệt <code>numeric_limits</code> (<code>CrySchematyc/Utils/EnumFlags.h:12</code>; tôi không tìm thấy bản nào trong <code>CryCommon</code>). Với kiểu lớp, <code>digits</code> của template gốc là 0, nên biểu thức là <code>0 − 11</code>, ép sang <code>uint8</code>: 245. Kể cả nếu <code>digits</code> = 64 thì nó cho 53, lố qua bit bật cuối một đơn vị.</li>
+            <li><code>min(245, 53)</code> = 53. Mức chặn ở <code>LastNonPerformanceCritical</code> che cả hai vấn đề.</li>
+            <li>Vòng lặp: <code>i = 24</code>; <code>mask &gt;&gt; 25</code> có bit bật thấp nhất ở 17, nên <code>i += 18</code> → 42; <code>mask &gt;&gt; 43</code> có nó ở 9, <code>i += 10</code> → 52; <code>mask &gt;&gt; 53</code> bằng 0, <code>countTrailingZeros64(0)</code> là 64 ở cả ba bản hiện thực (<code>CryCore/BitFiddling.h:56-81</code>), <code>i += 65</code> → 117, vượt 53. Ba lần ghé.</li>
+          </ul>
+          <p>Một bản sao của macro biên dịch bằng MSVC in ra <code>digits(class)=0</code>, <code>lastUsed=245</code>, <code>last=53</code> và các lần ghé 24, 42, 52. Trường hợp biên: phần khác nhau rỗng cho <code>first = 64</code> &gt; 53, không ghé lần nào; phần khác nhau chỉ có bit 54 tới 56 cho <code>first ≥ 54</code>, không ghé lần nào, và các bit đó được xử lý sau vòng lặp. <code>i + 1</code> không bao giờ vượt 54, nên phép dịch luôn xác định.</p>
+        </div>
+      </div>
+
+      <h2 id="scopes"><span class="sec-num">3.B.3</span><span data-lang="en" class="lang-active">Three ways to walk the component vector</span><span data-lang="ja">コンポーネント vector を歩く 3 つの方法</span><span data-lang="vi">Ba cách duyệt vector component</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p><code>CEntityComponentsVector</code> offers three walks with different promises. Picking the wrong one for a callback that may add or remove components is the kind of mistake the types do not catch.</p>
+        <figure class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Walk</th><th>Lock</th><th>Changes during the walk</th><th>Source</th></tr></thead>
+          <tbody>
+            <tr><td><code>ForEach</code></td><td>Always; released around each callback</td><td>Allowed: holes skipped, appended records visited, cleanup at the outermost end</td><td><code>EntityComponentsVector.h:271-333</code></td></tr>
+            <tr><td><code>NonRecursiveForEach</code></td><td>Only off the main thread</td><td>Not allowed: “assumes that m_vector will never be changed during iteration!”</td><td><code>:343-361</code></td></tr>
+            <tr><td><code>FindComponent</code>, <code>FindComponents</code></td><td>Only off the main thread</td><td>Not allowed; the predicate may not call anything that iterates again, “for example calling IEntity::GetComponent”</td><td><code>:363-401</code></td></tr>
+          </tbody>
+        </table>
+        </figure>
+        <p>The engine uses the non-recursive walk where the callback is a pure test, for example to ask whether another component of the entity still wants <code>Update</code> (<code>EntitySystem.cpp:3836-3845</code>). On the main thread the two cheaper walks take no lock at all; they rely on the rule written above <code>m_vector</code> that only the main thread changes it (<code>EntityComponentsVector.h:106-108</code>).</p>
+      </div><div data-lang="ja">
+        <p><code>CEntityComponentsVector</code> は、約束の異なる 3 つの走査を提供する。コンポーネントを追加または削除しうるコールバックに誤ったものを選ぶのは、型が捕まえてくれない種類の間違いである。</p>
+        <figure class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>走査</th><th>ロック</th><th>走査中の変更</th><th>ソース</th></tr></thead>
+          <tbody>
+            <tr><td><code>ForEach</code></td><td>常に。各コールバックの前後で解放される</td><td>許される。穴は飛ばされ、追加されたレコードは訪問され、掃除は最も外側の終わりで行われる</td><td><code>EntityComponentsVector.h:271-333</code></td></tr>
+            <tr><td><code>NonRecursiveForEach</code></td><td>メインスレッド以外でのみ</td><td>許されない。「m_vector は反復中に決して変更されないと仮定している!」</td><td><code>:343-361</code></td></tr>
+            <tr><td><code>FindComponent</code>、<code>FindComponents</code></td><td>メインスレッド以外でのみ</td><td>許されない。述語は、再び反復するものを呼んではならない。「たとえば IEntity::GetComponent を呼ぶこと」</td><td><code>:363-401</code></td></tr>
+          </tbody>
+        </table>
+        </figure>
+        <p>エンジンは、コールバックが純粋な判定である場所では、再帰しない走査を使う。たとえば、エンティティの他のコンポーネントが、まだ <code>Update</code> を欲しがっているかを尋ねる場合である(<code>EntitySystem.cpp:3836-3845</code>)。メインスレッドでは、より安価な 2 つの走査はロックをまったく取らない。それらは、<code>m_vector</code> の上に書かれた、メインスレッドだけがそれを変更するという規則に依存している(<code>EntityComponentsVector.h:106-108</code>)。</p>
+</div>
+      <div data-lang="vi">
+        <p><code>CEntityComponentsVector</code> cung cấp ba cách duyệt với những lời hứa khác nhau. Chọn sai cách cho một callback có thể thêm hay gỡ component là loại lỗi mà hệ thống kiểu không bắt được.</p>
+        <figure class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Cách duyệt</th><th>Khóa</th><th>Thay đổi trong lúc duyệt</th><th>Nguồn</th></tr></thead>
+          <tbody>
+            <tr><td><code>ForEach</code></td><td>Luôn khóa; nhả ra quanh mỗi callback</td><td>Được phép: bỏ qua lỗ, duyệt cả bản ghi nối thêm, dọn dẹp khi lượt ngoài cùng kết thúc</td><td><code>EntityComponentsVector.h:271-333</code></td></tr>
+            <tr><td><code>NonRecursiveForEach</code></td><td>Chỉ khi ngoài luồng chính</td><td>Không được phép: “giả định m_vector không bao giờ bị thay đổi trong lúc duyệt!”</td><td><code>:343-361</code></td></tr>
+            <tr><td><code>FindComponent</code>, <code>FindComponents</code></td><td>Chỉ khi ngoài luồng chính</td><td>Không được phép; predicate không được gọi thứ gì lại duyệt tiếp, “ví dụ gọi IEntity::GetComponent”</td><td><code>:363-401</code></td></tr>
+          </tbody>
+        </table>
+        </figure>
+        <p>Engine dùng cách duyệt không đệ quy ở chỗ callback chỉ là một phép thử thuần, ví dụ để hỏi xem còn component nào khác của entity muốn nhận <code>Update</code> không (<code>EntitySystem.cpp:3836-3845</code>). Trên luồng chính, hai cách duyệt rẻ hơn không lấy khóa nào; chúng dựa vào quy tắc ghi phía trên <code>m_vector</code> rằng chỉ luồng chính được thay đổi nó (<code>EntityComponentsVector.h:106-108</code>).</p>
+      </div>
+
+      <h2 id="activated"><span class="sec-num">3.B.4</span><span data-lang="en" class="lang-active">An event before Initialize</span><span data-lang="ja">Initialize の前のイベント</span><span data-lang="vi">Một sự kiện trước Initialize</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>§3.8 noted that a new component is subscribed before its <code>Initialize</code> runs. One event can actually arrive in that gap. Take a component whose mask holds <code>ENTITY_EVENT_ACTIVATED</code> (bit 44, <code>IEntityBasicTypes.h:295</code>, alias at <code>:404</code>; the source marks it deprecated, <code>:293-294</code>) and <code>Update</code>, added to an entity with no updated component yet:</p>
+        <ol>
+          <li><code>AddComponentInternal</code> stores the record and calls <code>OnComponentMaskChanged(storedRecord, {})</code> (<code>Entity.cpp:1818</code>, <code>:1831-1834</code>).</li>
+          <li><code>UpdateComponentEventListeners</code> runs the macro first: bit 44 adds the component to the entity’s set for <code>ACTIVATED</code>.</li>
+          <li>Then the <code>Update</code> branch calls <code>EnableComponentUpdates(…, true)</code>. The entity is not yet in the active list, so the system sends <code>ENTITY_EVENT_ACTIVATED</code> to it (<code>EntitySystem.cpp:3820-3827</code>).</li>
+          <li>The set for bit 44 now contains the new component: its <code>ProcessEvent(ACTIVATED)</code> runs.</li>
+          <li>Only after <code>AddComponentInternal</code> returns does <code>CreateComponentByInterfaceID</code> call <code>Initialize</code> (<code>Entity.cpp:1768</code>).</li>
+        </ol>
+        <p>A component that sets up its state in <code>Initialize</code> and uses it in <code>ProcessEvent</code> sees uninitialized state here. For level-loaded components the gap is wider: all components of the entity are added, with any such events, before any of them is initialized (Listing 3.9).</p>
+      </div><div data-lang="ja">
+        <p>§3.8 は、新しいコンポーネントが、その <code>Initialize</code> が走る前に購読されることを述べた。実際に 1 つのイベントが、この隙間に届きうる。マスクに <code>ENTITY_EVENT_ACTIVATED</code>(ビット 44、<code>IEntityBasicTypes.h:295</code>、別名は <code>:404</code>。ソースはこれを非推奨としている、<code>:293-294</code>)と <code>Update</code> を持つコンポーネントが、更新対象のコンポーネントをまだ持たないエンティティに追加される場合を考える:</p>
+        <ol>
+          <li><code>AddComponentInternal</code> がレコードを格納し、<code>OnComponentMaskChanged(storedRecord, {})</code> を呼ぶ(<code>Entity.cpp:1818</code>、<code>:1831-1834</code>)。</li>
+          <li><code>UpdateComponentEventListeners</code> が最初にマクロを実行する。ビット 44 は、コンポーネントを、エンティティの <code>ACTIVATED</code> の集合へ追加する。</li>
+          <li>次に <code>Update</code> の分岐が <code>EnableComponentUpdates(…, true)</code> を呼ぶ。エンティティはまだアクティブリストにないので、システムはそれに <code>ENTITY_EVENT_ACTIVATED</code> を送る(<code>EntitySystem.cpp:3820-3827</code>)。</li>
+          <li>ビット 44 の集合は、いまや新しいコンポーネントを含んでいる。その <code>ProcessEvent(ACTIVATED)</code> が走る。</li>
+          <li><code>AddComponentInternal</code> が戻ってはじめて、<code>CreateComponentByInterfaceID</code> は <code>Initialize</code> を呼ぶ(<code>Entity.cpp:1768</code>)。</li>
+        </ol>
+        <p>状態を <code>Initialize</code> で設定し、<code>ProcessEvent</code> で使うコンポーネントは、ここで初期化されていない状態を見る。レベルからロードされたコンポーネントでは、隙間はさらに広い。エンティティのすべてのコンポーネントが、そのようなイベントとともに、どれかが初期化される前に追加される(リスト 3.9)。</p>
+</div>
+      <div data-lang="vi">
+        <p>§3.8 đã ghi chú rằng component mới được đăng ký nghe sự kiện trước khi <code>Initialize</code> của nó chạy. Thật sự có một sự kiện có thể tới trong khoảng hở đó. Lấy một component có mặt nạ chứa <code>ENTITY_EVENT_ACTIVATED</code> (bit 44, <code>IEntityBasicTypes.h:295</code>, bí danh ở <code>:404</code>; mã nguồn đánh dấu nó là lỗi thời, <code>:293-294</code>) và <code>Update</code>, được thêm vào một entity chưa có component nào được cập nhật:</p>
+        <ol>
+          <li><code>AddComponentInternal</code> cất bản ghi và gọi <code>OnComponentMaskChanged(storedRecord, {})</code> (<code>Entity.cpp:1818</code>, <code>:1831-1834</code>).</li>
+          <li><code>UpdateComponentEventListeners</code> chạy macro trước: bit 44 thêm component vào tập <code>ACTIVATED</code> của entity.</li>
+          <li>Rồi nhánh <code>Update</code> gọi <code>EnableComponentUpdates(…, true)</code>. Entity chưa nằm trong danh sách hoạt động, nên hệ thống gửi <code>ENTITY_EVENT_ACTIVATED</code> cho nó (<code>EntitySystem.cpp:3820-3827</code>).</li>
+          <li>Tập của bit 44 giờ chứa component mới: <code>ProcessEvent(ACTIVATED)</code> của nó chạy.</li>
+          <li>Chỉ sau khi <code>AddComponentInternal</code> trả về, <code>CreateComponentByInterfaceID</code> mới gọi <code>Initialize</code> (<code>Entity.cpp:1768</code>).</li>
+        </ol>
+        <p>Một component dựng trạng thái trong <code>Initialize</code> và dùng nó trong <code>ProcessEvent</code> sẽ thấy trạng thái chưa khởi tạo ở đây. Với component được nạp cùng level, khoảng hở còn rộng hơn: mọi component của entity được thêm vào, kèm mọi sự kiện như vậy, trước khi cái nào được khởi tạo (Listing 3.9).</p>
+      </div>
+
+      <h2 id="growing-vectors"><span class="sec-num">3.B.5</span><span data-lang="en" class="lang-active">References into growing vectors</span><span data-lang="ja">成長する vector への参照</span><span data-lang="vi">Tham chiếu vào vector đang lớn lên</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Both containers are <code>std::vector</code>-like. An insertion can reallocate them, and an insertion in the middle shifts every later element. A reference into one is safe only until the next insertion. The scope mechanism protects the <em>walk</em> (it works by index), but not a reference that code holds across a call. I found three places where a reference or an iterator is held across a call that can insert into the same vector.</p>
+      </div><div data-lang="ja">
+        <p>どちらのコンテナも <code>std::vector</code> に似ている。挿入はそれらを再確保しうるし、途中への挿入は、後ろのすべての要素をずらす。それらへの参照が安全なのは、次の挿入までである。スコープの仕組みが守るのは<em>走査</em>(インデックスで動く)であって、コードが呼び出しをまたいで保持する参照ではない。同じ vector へ挿入しうる呼び出しをまたいで、参照やイテレータが保持されている場所を、3 つ見つけた。</p>
+</div>
+      <div data-lang="vi">
+        <p>Cả hai bộ chứa đều giống <code>std::vector</code>. Một lần chèn có thể cấp phát lại chúng, và một lần chèn vào giữa dời mọi phần tử phía sau. Tham chiếu vào chúng chỉ an toàn tới lần chèn kế tiếp. Cơ chế phạm vi duyệt bảo vệ <em>lượt duyệt</em> (nó làm việc theo chỉ số), nhưng không bảo vệ một tham chiếu mà mã giữ qua một lời gọi. Tôi tìm thấy ba chỗ giữ một tham chiếu hay một iterator qua một lời gọi có thể chèn vào chính vector đó.</p>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 220" role="img" aria-label="A reference into a vector before and after an insertion">
+          <defs>
+            <marker id="ahr-3-B-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ah-warn"/></marker>
+          </defs>
+          <rect class="c-wrk" x="150" y="40" width="100" height="40" rx="4"/>
+          <rect class="c-wrk" x="254" y="40" width="100" height="40" rx="4"/>
+          <rect class="c-data" x="358" y="40" width="100" height="40" rx="4"/>
+          <rect class="c-wrk" x="150" y="140" width="100" height="40" rx="4"/>
+          <rect class="c-dev" x="254" y="140" width="100" height="40" rx="4"/>
+          <rect class="c-wrk" x="358" y="140" width="100" height="40" rx="4"/>
+          <rect class="c-data" x="462" y="140" width="100" height="40" rx="4"/>
+          <text class="t-mono t-s" x="200" y="65" text-anchor="middle">A</text>
+          <text class="t-mono t-s" x="304" y="65" text-anchor="middle">C</text>
+          <text class="t-mono t-s" x="408" y="65" text-anchor="middle">new</text>
+          <text class="t-mono t-s" x="200" y="165" text-anchor="middle">A</text>
+          <text class="t-mono t-s" x="304" y="165" text-anchor="middle">B</text>
+          <text class="t-mono t-s" x="408" y="165" text-anchor="middle">C</text>
+          <text class="t-mono t-s" x="512" y="165" text-anchor="middle">new</text>
+          <path class="ln-warn" d="M560,96 L414,137" marker-end="url(#ahr-3-B-2)"/>
+          <text class="t-mono t-s" x="600" y="92" text-anchor="middle">storedRecord</text>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="20" y="65">stored</text>
+            <text class="t-b t-s" x="20" y="158">after B is</text>
+            <text class="t-b t-s" x="20" y="174">inserted</text>
+            <text class="t-s" x="408" y="100" text-anchor="middle">reference points here</text>
+            <text class="t-muted t-s" x="20" y="210">Without reallocation the same address now holds C; with reallocation it is freed memory.</text>
+          </g><g data-lang="ja">
+            <text class="t-b t-s" x="20" y="65">格納時</text>
+            <text class="t-b t-s" x="20" y="158">B を挿入</text>
+            <text class="t-b t-s" x="20" y="174">した後</text>
+            <text class="t-s" x="408" y="100" text-anchor="middle">参照はここを指す</text>
+            <text class="t-muted t-s" x="20" y="210">再確保がなければ、同じアドレスは C を保持する。再確保があれば、解放されたメモリである。</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="20" y="65">đã cất</text>
+            <text class="t-b t-s" x="20" y="158">sau khi chèn</text>
+            <text class="t-b t-s" x="20" y="174">B</text>
+            <text class="t-s" x="408" y="100" text-anchor="middle">tham chiếu trỏ vào đây</text>
+            <text class="t-muted t-s" x="20" y="210">Không cấp phát lại thì cùng địa chỉ đó giờ chứa C; có cấp phát lại thì đó là bộ nhớ đã giải phóng.</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.B.2: A sorted insertion before the stored record shifts it; the reference now names a different record or freed memory.</span><span data-lang="ja">図 3.B.2: 格納されたレコードより前へのソート挿入は、それをずらす。参照は、別のレコードか解放されたメモリを指すことになる。</span><span data-lang="vi">Hình 3.B.2: Một lần chèn có thứ tự vào trước bản ghi đã cất làm nó dời đi; tham chiếu giờ gọi tên một bản ghi khác hoặc bộ nhớ đã giải phóng.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <ul>
+          <li><strong><code>AddComponentInternal</code>’s <code>storedRecord</code>.</strong> <code>SortedEmplace</code> returns a reference into <code>m_components</code>, which is passed on to <code>OnComponentMaskChanged</code> and <code>UpdateComponentEventListeners</code> as <code>componentRecord</code> (<code>Entity.cpp:1818</code>, <code>:1833</code>). As §3.B.4 showed, the <code>Update</code> branch can send <code>ENTITY_EVENT_ACTIVATED</code>. If any listener of that event adds a component to the same entity, there is no walk in progress, so <code>SortedEmplace</code> inserts in priority order and may reallocate. Back in <code>UpdateComponentEventListeners</code>, the <code>PrePhysicsUpdate</code> and <code>TimerExpired</code> branches still read <code>componentRecord.registeredEventsMask</code> and <code>componentRecord.pComponent</code> (<code>Entity.cpp:1072-1096</code>): freed memory after a reallocation, or another component’s record after a shift. In the second case pre-physics updates could be enabled for the wrong component.</li>
+          <li><strong>The type-cost profiler.</strong> In the <code>TypeCostBreakdown</code> variant of <code>UpdateEntityComponents</code>, the lambda receives <code>rec</code>, a reference to <code>m_updatedEntityComponents</code>’s element, calls <code>rec.pComponent-&gt;ProcessEvent(event)</code>, and then reads <code>rec.pComponent</code> again to find the type (<code>EntitySystem.cpp:1293-1321</code>). The comment there, “The component may have been removed during its own update”, covers removal, which leaves a null in place. It does not cover insertion: an update that makes another component start updating appends to the same vector, which may reallocate, and <code>rec</code> then refers to freed storage. This only runs with <code>es_profileComponentUpdates</code> set to the type breakdown, so the risk is limited to profiling sessions.</li>
+          <li><strong><code>SendEventInternal</code>’s iterator.</strong> It finds the event’s set with <code>std::lower_bound</code>, keeps the iterator <code>it</code> into <code>m_simpleEventListeners</code> across <code>listenerSet.SendEvent</code>, and then uses it in <code>m_simpleEventListeners.erase(it)</code> (<code>Entity.cpp:145</code>, <code>:152</code>, <code>:160</code>). During the send, subscribing a component to an event that has no set yet emplaces a new set into the same <code>DynArray</code> (<code>:255-256</code>), which shifts or reallocates it. The set itself lives behind a <code>unique_ptr</code>, so <code>listenerSet</code> stays valid; the iterator does not. The erase runs only when the set ends the send unsorted and empty, for example when a listener was appended and then everything was invalidated within the same send. Then it removes the wrong set or works on a dangling iterator.</li>
+        </ul>
+        <p>The pattern to avoid: keep an index, or copy what you need out of the record, before making a call that might insert. <code>ForEach</code> itself does this right; it re-reads <code>m_vector[index]</code> on each pass rather than holding an iterator.</p>
+      </div><div data-lang="ja">
+        <ul>
+          <li><strong><code>AddComponentInternal</code> の <code>storedRecord</code>。</strong><code>SortedEmplace</code> は、<code>m_components</code> への参照を返し、それは <code>componentRecord</code> として <code>OnComponentMaskChanged</code> と <code>UpdateComponentEventListeners</code> へ渡される(<code>Entity.cpp:1818</code>、<code>:1833</code>)。§3.B.4 が示したとおり、<code>Update</code> の分岐は <code>ENTITY_EVENT_ACTIVATED</code> を送りうる。そのイベントのリスナーのどれかが、同じエンティティにコンポーネントを追加すると、進行中の走査はないので、<code>SortedEmplace</code> は優先度順に挿入し、再確保しうる。<code>UpdateComponentEventListeners</code> に戻ると、<code>PrePhysicsUpdate</code> と <code>TimerExpired</code> の分岐は、まだ <code>componentRecord.registeredEventsMask</code> と <code>componentRecord.pComponent</code> を読む(<code>Entity.cpp:1072-1096</code>)。再確保後の解放済みのメモリ、あるいはずれた後の別のコンポーネントのレコードである。後者の場合、物理前の更新が、誤ったコンポーネントに対して有効になりうる。</li>
+          <li><strong>型別コストのプロファイラ。</strong><code>UpdateEntityComponents</code> の <code>TypeCostBreakdown</code> 版では、ラムダが <code>m_updatedEntityComponents</code> の要素への参照 <code>rec</code> を受け取り、<code>rec.pComponent-&gt;ProcessEvent(event)</code> を呼び、その後、型を見つけるために <code>rec.pComponent</code> をもう一度読む(<code>EntitySystem.cpp:1293-1321</code>)。そこのコメント「コンポーネントは、自身の更新中に削除されたかもしれない」は、削除を扱い、削除は null をその場に残す。挿入は扱わない。別のコンポーネントに更新を開始させる更新は、同じ vector の末尾に追加し、それは再確保されうるので、<code>rec</code> はそのとき解放済みの領域を指す。これは <code>es_profileComponentUpdates</code> が型別の内訳に設定されたときにだけ走るので、危険はプロファイリングのセッションに限られる。</li>
+          <li><strong><code>SendEventInternal</code> のイテレータ。</strong>これは <code>std::lower_bound</code> でイベントの集合を見つけ、<code>m_simpleEventListeners</code> へのイテレータ <code>it</code> を <code>listenerSet.SendEvent</code> をまたいで保持し、その後 <code>m_simpleEventListeners.erase(it)</code> で使う(<code>Entity.cpp:145</code>、<code>:152</code>、<code>:160</code>)。送信中に、まだ集合のないイベントにコンポーネントを購読させると、同じ <code>DynArray</code> に新しい集合が emplace され(<code>:255-256</code>)、それがずれたり再確保されたりする。集合自体は <code>unique_ptr</code> の裏にあるので、<code>listenerSet</code> は有効なままだが、イテレータはそうではない。消去が走るのは、集合が未ソートかつ空で送信を終えるときだけである。たとえば、リスナーが追加され、その後、同じ送信の中ですべてが無効化された場合である。そのとき、誤った集合を消去するか、宙に浮いたイテレータを使うことになる。</li>
+        </ul>
+        <p>避けるべきパターン: 挿入しうる呼び出しの前に、インデックスを保持するか、必要なものをレコードからコピーしておくこと。<code>ForEach</code> 自体はこれを正しく行っている。イテレータを保持する代わりに、毎回 <code>m_vector[index]</code> を読み直す。</p>
+</div>
+      <div data-lang="vi">
+        <ul>
+          <li><strong><code>storedRecord</code> của <code>AddComponentInternal</code>.</strong> <code>SortedEmplace</code> trả về một tham chiếu vào <code>m_components</code>, tham chiếu này được chuyển tiếp cho <code>OnComponentMaskChanged</code> và <code>UpdateComponentEventListeners</code> dưới tên <code>componentRecord</code> (<code>Entity.cpp:1818</code>, <code>:1833</code>). Như §3.B.4 cho thấy, nhánh <code>Update</code> có thể gửi <code>ENTITY_EVENT_ACTIVATED</code>. Nếu có listener nào của sự kiện đó thêm một component vào chính entity này, lúc đó không có lượt duyệt nào, nên <code>SortedEmplace</code> chèn theo thứ tự ưu tiên và có thể cấp phát lại. Quay lại <code>UpdateComponentEventListeners</code>, các nhánh <code>PrePhysicsUpdate</code> và <code>TimerExpired</code> vẫn đọc <code>componentRecord.registeredEventsMask</code> và <code>componentRecord.pComponent</code> (<code>Entity.cpp:1072-1096</code>): bộ nhớ đã giải phóng nếu có cấp phát lại, hoặc bản ghi của component khác nếu chỉ bị dời. Ở trường hợp thứ hai, cập nhật trước vật lý có thể bị bật cho nhầm component.</li>
+          <li><strong>Profiler chi phí theo kiểu.</strong> Trong biến thể <code>TypeCostBreakdown</code> của <code>UpdateEntityComponents</code>, lambda nhận <code>rec</code>, một tham chiếu tới phần tử của <code>m_updatedEntityComponents</code>, gọi <code>rec.pComponent-&gt;ProcessEvent(event)</code>, rồi đọc lại <code>rec.pComponent</code> để tìm kiểu (<code>EntitySystem.cpp:1293-1321</code>). Chú thích ở đó, “Component có thể đã bị gỡ trong chính lượt cập nhật của nó”, bao quát việc gỡ, vốn để lại một null tại chỗ. Nó không bao quát việc chèn: một lượt cập nhật khiến component khác bắt đầu được cập nhật sẽ nối vào chính vector đó, vector có thể cấp phát lại, và khi đó <code>rec</code> trỏ vào vùng nhớ đã giải phóng. Đoạn này chỉ chạy khi <code>es_profileComponentUpdates</code> được đặt sang chế độ phân tích theo kiểu, nên rủi ro chỉ giới hạn trong các phiên profiling.</li>
+          <li><strong>Iterator của <code>SendEventInternal</code>.</strong> Hàm tìm tập của sự kiện bằng <code>std::lower_bound</code>, giữ iterator <code>it</code> vào <code>m_simpleEventListeners</code> qua <code>listenerSet.SendEvent</code>, rồi dùng nó trong <code>m_simpleEventListeners.erase(it)</code> (<code>Entity.cpp:145</code>, <code>:152</code>, <code>:160</code>). Trong lúc gửi, việc đăng ký một component cho một sự kiện chưa có tập sẽ chèn một tập mới vào chính <code>DynArray</code> đó (<code>:255-256</code>), làm nó dời đi hoặc cấp phát lại. Bản thân tập nằm sau một <code>unique_ptr</code>, nên <code>listenerSet</code> vẫn hợp lệ; iterator thì không. Lệnh erase chỉ chạy khi tập kết thúc lần gửi trong trạng thái chưa sắp và rỗng, ví dụ khi một listener được nối thêm rồi mọi thứ bị vô hiệu trong cùng lần gửi. Khi đó nó xóa nhầm tập hoặc làm việc trên một iterator treo.</li>
+        </ul>
+        <p>Mẫu cần tránh: hãy giữ một chỉ số, hoặc chép ra những gì cần từ bản ghi, trước khi thực hiện một lời gọi có thể chèn. Bản thân <code>ForEach</code> làm đúng điều này; nó đọc lại <code>m_vector[index]</code> ở mỗi lượt thay vì giữ một iterator.</p>
+      </div>

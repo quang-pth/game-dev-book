@@ -1,0 +1,425 @@
+
+      <div data-lang="en" class="lang-active">
+        <p>§3.6 showed the id table from the outside: a 32-bit id, a fixed array, a lookup with a branch-free bounds clamp. This appendix opens the table. It follows the free list through a few states, looks at the slow path for ids that the caller chooses, shows how level entities get a second, smaller id for the network, and works out when the salt wraps. Most of the code is in <code>CryEntitySystem/SaltBufferArray.h</code> and <code>CryEntitySystem/EntitySystem.cpp</code>.</p>
+      </div><div data-lang="ja">
+        <p>§3.6 は、id テーブルを外から見せた。32 ビットの id、固定長の配列、分岐のない境界クランプを伴う検索である。この付録ではテーブルを開く。空きリストをいくつかの状態にわたってたどり、呼び出し側が選ぶ id のための遅い経路を見て、レベルのエンティティがネットワーク用に、より小さな 2 つ目の id を得る仕組みを示し、ソルトがいつ折り返すかを割り出す。コードの大半は <code>CryEntitySystem/SaltBufferArray.h</code> と <code>CryEntitySystem/EntitySystem.cpp</code> にある。</p>
+</div>
+      <div data-lang="vi">
+        <p>§3.6 cho thấy bảng ID từ bên ngoài: một ID 32 bit, một mảng cố định, một lần tra có phép kẹp biên không rẽ nhánh. Phụ lục này mở bảng ra. Nó theo danh sách trống qua vài trạng thái, xem đường chậm cho ID do bên gọi chọn, cho thấy entity của level nhận thêm một ID thứ hai nhỏ hơn cho mạng như thế nào, và tính xem khi nào salt quay vòng. Phần lớn mã nằm trong <code>CryEntitySystem/SaltBufferArray.h</code> và <code>CryEntitySystem/EntitySystem.cpp</code>.</p>
+      </div>
+
+      <h2 id="free-list"><span class="sec-num">3.A.1</span><span data-lang="en" class="lang-active">The free list, state by state</span><span data-lang="ja">空きリストを、状態ごとに</span><span data-lang="vi">Danh sách trống qua từng trạng thái</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Each of the 65,534 elements is 4 bytes: a 16-bit salt and a 16-bit <code>next</code>. <code>next</code> means three different things depending on its value: an index between 1 and 65,533 is the next free slot; 65,534 (<code>EntityArraySize</code>) ends the list; 65,535 (<code>UsedMarker</code>) means the slot is taken (<code>SaltBufferArray.h:178-191</code>). So the same 16 bits hold both the free list and the “in use” flag, and no separate bitmap is needed. Figure 3.A.1 shows the first eight slots in the three states of the worked example in §3.6.2.</p>
+      </div><div data-lang="ja">
+        <p>65,534 個の要素はそれぞれ 4 バイトで、16 ビットのソルトと 16 ビットの <code>next</code> である。<code>next</code> は、値によって 3 つの異なることを意味する。1 から 65,533 の間のインデックスは、次の空きスロット、65,534(<code>EntityArraySize</code>)はリストの終端、65,535(<code>UsedMarker</code>)はスロットが使用中であることを意味する(<code>SaltBufferArray.h:178-191</code>)。したがって、同じ 16 ビットが空きリストと「使用中」フラグの両方を保持し、別のビットマップは要らない。図 3.A.1 は、§3.6.2 の実例の 3 つの状態における、最初の 8 つのスロットを示す。</p>
+</div>
+      <div data-lang="vi">
+        <p>Mỗi phần tử trong 65.534 phần tử dài 4 byte: một salt 16 bit và một <code>next</code> 16 bit. <code>next</code> mang ba nghĩa khác nhau tùy giá trị: chỉ số từ 1 tới 65.533 là ô trống kế tiếp; 65.534 (<code>EntityArraySize</code>) kết thúc danh sách; 65.535 (<code>UsedMarker</code>) nghĩa là ô đã bị chiếm (<code>SaltBufferArray.h:178-191</code>). Vậy cùng 16 bit đó chứa cả danh sách trống lẫn cờ “đang dùng”, và không cần một bitmap riêng. Hình 3.A.1 cho thấy tám ô đầu trong ba trạng thái của ví dụ cụ thể ở §3.6.2.</p>
+      </div>
+
+      <figure class="diagram">
+        <svg class="dg" viewBox="0 0 680 300" role="img" aria-label="Salt buffer slots 0 to 7 in three states">
+          <text class="t-mono t-s" x="150" y="28" text-anchor="middle">0</text>
+          <text class="t-mono t-s" x="210" y="28" text-anchor="middle">1</text>
+          <text class="t-mono t-s" x="270" y="28" text-anchor="middle">2</text>
+          <text class="t-mono t-s" x="330" y="28" text-anchor="middle">3</text>
+          <text class="t-mono t-s" x="390" y="28" text-anchor="middle">4</text>
+          <text class="t-mono t-s" x="450" y="28" text-anchor="middle">5</text>
+          <text class="t-mono t-s" x="510" y="28" text-anchor="middle">6</text>
+          <text class="t-mono t-s" x="570" y="28" text-anchor="middle">7</text>
+          <rect class="c-off" x="122" y="40" width="56" height="50" rx="3"/>
+          <rect class="c-main" x="182" y="40" width="56" height="50" rx="3"/>
+          <rect class="c-main" x="242" y="40" width="56" height="50" rx="3"/>
+          <rect class="c-data" x="302" y="40" width="56" height="50" rx="3"/>
+          <rect class="c-data" x="362" y="40" width="56" height="50" rx="3"/>
+          <rect class="c-data" x="422" y="40" width="56" height="50" rx="3"/>
+          <rect class="c-data" x="482" y="40" width="56" height="50" rx="3"/>
+          <rect class="c-data" x="542" y="40" width="56" height="50" rx="3"/>
+          <rect class="c-off" x="122" y="125" width="56" height="50" rx="3"/>
+          <rect class="c-main" x="182" y="125" width="56" height="50" rx="3"/>
+          <rect class="c-main" x="242" y="125" width="56" height="50" rx="3"/>
+          <rect class="c-wrk" x="302" y="125" width="56" height="50" rx="3"/>
+          <rect class="c-wrk" x="362" y="125" width="56" height="50" rx="3"/>
+          <rect class="c-wrk" x="422" y="125" width="56" height="50" rx="3"/>
+          <rect class="c-wrk" x="482" y="125" width="56" height="50" rx="3"/>
+          <rect class="c-data" x="542" y="125" width="56" height="50" rx="3"/>
+          <rect class="c-off" x="122" y="210" width="56" height="50" rx="3"/>
+          <rect class="c-main" x="182" y="210" width="56" height="50" rx="3"/>
+          <rect class="c-main" x="242" y="210" width="56" height="50" rx="3"/>
+          <rect class="c-wrk" x="302" y="210" width="56" height="50" rx="3"/>
+          <rect class="c-warn" x="362" y="210" width="56" height="50" rx="3"/>
+          <rect class="c-wrk" x="422" y="210" width="56" height="50" rx="3"/>
+          <rect class="c-wrk" x="482" y="210" width="56" height="50" rx="3"/>
+          <rect class="c-data" x="542" y="210" width="56" height="50" rx="3"/>
+          <g class="t-mono t-s">
+            <text x="150" y="60" text-anchor="middle">s65535</text><text x="150" y="80" text-anchor="middle">used</text>
+            <text x="210" y="60" text-anchor="middle">s0</text><text x="210" y="80" text-anchor="middle">used</text>
+            <text x="270" y="60" text-anchor="middle">s0</text><text x="270" y="80" text-anchor="middle">used</text>
+            <text x="330" y="60" text-anchor="middle">s0</text><text x="330" y="80" text-anchor="middle">→4</text>
+            <text x="390" y="60" text-anchor="middle">s0</text><text x="390" y="80" text-anchor="middle">→5</text>
+            <text x="450" y="60" text-anchor="middle">s0</text><text x="450" y="80" text-anchor="middle">→6</text>
+            <text x="510" y="60" text-anchor="middle">s0</text><text x="510" y="80" text-anchor="middle">→7</text>
+            <text x="570" y="60" text-anchor="middle">s0</text><text x="570" y="80" text-anchor="middle">→8</text>
+            <text x="150" y="145" text-anchor="middle">s65535</text><text x="150" y="165" text-anchor="middle">used</text>
+            <text x="210" y="145" text-anchor="middle">s0</text><text x="210" y="165" text-anchor="middle">used</text>
+            <text x="270" y="145" text-anchor="middle">s0</text><text x="270" y="165" text-anchor="middle">used</text>
+            <text x="330" y="145" text-anchor="middle">s0 A</text><text x="330" y="165" text-anchor="middle">used</text>
+            <text x="390" y="145" text-anchor="middle">s0 B</text><text x="390" y="165" text-anchor="middle">used</text>
+            <text x="450" y="145" text-anchor="middle">s0 C</text><text x="450" y="165" text-anchor="middle">used</text>
+            <text x="510" y="145" text-anchor="middle">s0 D</text><text x="510" y="165" text-anchor="middle">used</text>
+            <text x="570" y="145" text-anchor="middle">s0</text><text x="570" y="165" text-anchor="middle">→8</text>
+            <text x="150" y="230" text-anchor="middle">s65535</text><text x="150" y="250" text-anchor="middle">used</text>
+            <text x="210" y="230" text-anchor="middle">s0</text><text x="210" y="250" text-anchor="middle">used</text>
+            <text x="270" y="230" text-anchor="middle">s0</text><text x="270" y="250" text-anchor="middle">used</text>
+            <text x="330" y="230" text-anchor="middle">s0 A</text><text x="330" y="250" text-anchor="middle">used</text>
+            <text x="390" y="230" text-anchor="middle">s1</text><text x="390" y="250" text-anchor="middle">→7</text>
+            <text x="450" y="230" text-anchor="middle">s0 C</text><text x="450" y="250" text-anchor="middle">used</text>
+            <text x="510" y="230" text-anchor="middle">s0 D</text><text x="510" y="250" text-anchor="middle">used</text>
+            <text x="570" y="230" text-anchor="middle">s0</text><text x="570" y="250" text-anchor="middle">→8</text>
+            <text x="610" y="70">head 3</text>
+            <text x="610" y="155">head 7</text>
+            <text x="610" y="240">head 4</text>
+          </g>
+          <g data-lang="en" class="lang-active">
+            <text class="t-b t-s" x="10" y="62">after Reset</text>
+            <text class="t-b t-s" x="10" y="78">+ ids 1, 2</text>
+            <text class="t-b t-s" x="10" y="147">after A–D</text>
+            <text class="t-b t-s" x="10" y="163">spawned</text>
+            <text class="t-b t-s" x="10" y="232">after B</text>
+            <text class="t-b t-s" x="10" y="248">removed</text>
+            <text class="t-muted t-s" x="10" y="290">s = salt; “used” = next 65535; →n = next free slot; blue = reserved ids 1 (game rules) and 2 (local player)</text>
+          </g><g data-lang="ja">
+            <text class="t-b t-s" x="10" y="62">Reset 後</text>
+            <text class="t-b t-s" x="10" y="78">+ id 1、2</text>
+            <text class="t-b t-s" x="10" y="147">A〜D を</text>
+            <text class="t-b t-s" x="10" y="163">生成後</text>
+            <text class="t-b t-s" x="10" y="232">B を削除</text>
+            <text class="t-b t-s" x="10" y="248">した後</text>
+            <text class="t-muted t-s" x="10" y="290">s = ソルト。「used」= next 65535。→n = 次の空きスロット。青 = 予約された id 1(ゲームルール)と 2(ローカルプレイヤー)</text>
+</g>
+          <g data-lang="vi">
+            <text class="t-b t-s" x="10" y="62">sau Reset</text>
+            <text class="t-b t-s" x="10" y="78">+ ID 1, 2</text>
+            <text class="t-b t-s" x="10" y="147">sau khi tạo</text>
+            <text class="t-b t-s" x="10" y="163">A–D</text>
+            <text class="t-b t-s" x="10" y="232">sau khi gỡ</text>
+            <text class="t-b t-s" x="10" y="248">B</text>
+            <text class="t-muted t-s" x="10" y="290">s = salt; “used” = next 65535; →n = ô trống kế tiếp; xanh dương = ID giữ chỗ 1 (game rules) và 2 (người chơi)</text>
+          </g>
+        </svg>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Figure 3.A.1: Slots 0 to 7. Removing B bumps slot 4’s salt to 1 and pushes slot 4 on top of the free list, ahead of 7.</span><span data-lang="ja">図 3.A.1: スロット 0〜7。B を削除すると、スロット 4 のソルトが 1 に上がり、スロット 4 が空きリストの先頭、7 の前に積まれる。</span><span data-lang="vi">Hình 3.A.1: Các ô 0 tới 7. Gỡ B tăng salt của ô 4 lên 1 và đẩy ô 4 lên đỉnh danh sách trống, trước ô 7.</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <p>I checked these states with a small replica of the class (the same bit-fields and the same four functions, with the assertions left out as in a build without them), compiled with MSVC: after reserving 1 and 2 and spawning four entities, the ids are 3, 4, 5 and 6; after removing 4 and spawning again the new id is <code>0x00010004</code> = 65,540, the head is 7 and <code>m_maxUsedEntityIndex</code> is 6.</p>
+      </div><div data-lang="ja">
+        <p>これらの状態は、クラスの小さな複製で確認した(同じビットフィールド、同じ 4 つの関数で、assert を持たないビルドと同じく assert は省いてある)。MSVC でコンパイルした。1 と 2 を予約し、エンティティを 4 つ生成した後、id は 3、4、5、6 である。4 を削除してもう一度生成すると、新しい id は <code>0x00010004</code> = 65,540 で、先頭は 7、<code>m_maxUsedEntityIndex</code> は 6 である。</p>
+</div>
+      <div data-lang="vi">
+        <p>Tôi đã kiểm tra các trạng thái này bằng một bản sao nhỏ của lớp (cùng các bit-field và cùng bốn hàm, bỏ các assert như trong bản build không có chúng), biên dịch bằng MSVC: sau khi giữ chỗ 1 và 2 rồi tạo bốn entity, các ID là 3, 4, 5 và 6; sau khi gỡ 4 rồi tạo lại, ID mới là <code>0x00010004</code> = 65.540, đầu danh sách là 7 và <code>m_maxUsedEntityIndex</code> là 6.</p>
+      </div>
+
+      <h2 id="known-ids"><span class="sec-num">3.A.2</span><span data-lang="en" class="lang-active">Ids chosen by the caller</span><span data-lang="ja">呼び出し側が選ぶ id</span><span data-lang="vi">ID do bên gọi chọn</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Sometimes the id is not the table’s to choose: the spawn parameters carry one (<code>SEntitySpawnParams::id</code>), or the system reserves a fixed id such as 1 and 2 on reset. Then the slot has to be taken out of the middle of the free list. If the slot is already marked used but holds no entity (it was reserved), the spawn just claims it. If it holds an entity, the spawn logs “already spawned on this client...override”, but on the plain path nothing is overridden: no new entity is created, the salt is not rewritten, and <code>SpawnEntity</code> returns the existing entity, whatever its class, with <code>spawnResult = Success</code> (<code>EntitySystem.cpp:549-564</code>, <code>:571</code>, <code>:606-607</code>). Only a spawn with a pre-created entity replaces the table pointer, and nothing on that path deletes the old entity (<code>:573-587</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">void SSaltBufferArray::InsertKnownHandle(const SEntityIdentifier&amp; handle)</p>
+          <p class="fn-ctx"><b>File:</b> <code>CryEntitySystem/SaltBufferArray.h</code><br><b>Thread:</b> the spawning thread, no lock<br><b>Called by:</b> <code>SpawnPreallocatedEntity</code> when <code>params.id</code> is set (<code>EntitySystem.cpp:558</code>, <code>:562</code>); <code>CEntitySystem::ReserveEntityId</code> (<code>:1774-1784</code>).</p>
+          <dl>
+            <dt>handle</dt><dd>The full id. Its salt is written into the slot as is, so the caller decides the salt too.</dd>
+          </dl>
+        </div>
+      </div><div data-lang="ja">
+        <p>id をテーブルが選ぶわけではないことがある。生成パラメータが id を運ぶ(<code>SEntitySpawnParams::id</code>)か、システムが、リセット時の 1 と 2 のような固定の id を予約する。その場合、スロットを空きリストの途中から取り出さねばならない。スロットがすでに使用中と印されているが、エンティティを持たない(予約された)なら、生成は単にそれを確保する。エンティティを持っているなら、生成は「このクライアントにはすでに生成済み…上書き」とログに出すが、通常の経路では何も上書きされない。新しいエンティティは作られず、ソルトは書き換えられず、<code>SpawnEntity</code> は、そのクラスが何であれ既存のエンティティを、<code>spawnResult = Success</code> とともに返す(<code>EntitySystem.cpp:549-564</code>、<code>:571</code>、<code>:606-607</code>)。テーブルのポインタを置き換えるのは、事前に作られたエンティティによる生成だけで、その経路で古いエンティティを削除するものは何もない(<code>:573-587</code>)。</p>
+        <div class="fn-card">
+          <p class="fn-sig">void SSaltBufferArray::InsertKnownHandle(const SEntityIdentifier&amp; handle)</p>
+          <p class="fn-ctx"><b>ファイル:</b> <code>CryEntitySystem/SaltBufferArray.h</code><br><b>スレッド:</b> 生成するスレッド、ロックなし<br><b>呼び出し元:</b> <code>params.id</code> が設定されているときの <code>SpawnPreallocatedEntity</code>(<code>EntitySystem.cpp:558</code>、<code>:562</code>)。<code>CEntitySystem::ReserveEntityId</code>(<code>:1774-1784</code>)。</p>
+          <dl>
+            <dt>handle</dt><dd>完全な id。そのソルトはそのままスロットへ書かれるので、呼び出し側がソルトも決める。</dd>
+          </dl>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Có lúc ID không do bảng chọn: tham số tạo entity mang sẵn một ID (<code>SEntitySpawnParams::id</code>), hoặc hệ thống giữ chỗ một ID cố định như 1 và 2 lúc reset. Khi đó ô phải được lấy ra từ giữa danh sách trống. Nếu ô đã được đánh dấu đang dùng nhưng không chứa entity nào (nó đã được giữ chỗ), việc tạo chỉ việc nhận lấy nó; nếu ô đang chứa một entity, việc tạo ghi log “already spawned on this client...override”, nhưng trên đường thông thường không có gì bị ghi đè: không entity mới nào được tạo, salt không được ghi lại, và <code>SpawnEntity</code> trả về entity đang có, bất kể lớp của nó, với <code>spawnResult = Success</code> (<code>EntitySystem.cpp:549-564</code>, <code>:571</code>, <code>:606-607</code>). Chỉ lần tạo với một entity dựng sẵn mới thay con trỏ trong bảng, và không có gì trên đường đó xóa entity cũ (<code>:573-587</code>).</p>
+        <div class="fn-card">
+          <p class="fn-sig">void SSaltBufferArray::InsertKnownHandle(const SEntityIdentifier&amp; handle)</p>
+          <p class="fn-ctx"><b>Tệp:</b> <code>CryEntitySystem/SaltBufferArray.h</code><br><b>Luồng:</b> luồng tạo entity, không khóa<br><b>Được gọi bởi:</b> <code>SpawnPreallocatedEntity</code> khi <code>params.id</code> được đặt (<code>EntitySystem.cpp:558</code>, <code>:562</code>); <code>CEntitySystem::ReserveEntityId</code> (<code>:1774-1784</code>).</p>
+          <dl>
+            <dt>handle</dt><dd>ID đầy đủ. Salt của nó được ghi nguyên vào ô, nên bên gọi quyết định cả salt.</dd>
+          </dl>
+        </div>
+      </div>
+      <figure>
+        <div data-lang="en" class="lang-active">
+<pre><code>// O(n) n=FreeList Size
+// useful for serialization (Reset should be called before inserting
+// the first known element)
+// ...
+void InsertKnownHandle(const SEntityIdentifier&amp; handle)
+{
+    // ... asserts: id != 0, index &lt; EntityArraySize
+    if (!IsUsed(handle.GetIndex()))
+    {
+        RemoveFromFreeList(handle.GetIndex());
+    }
+
+    if (handle.GetIndex() &gt; m_maxUsedEntityIndex)
+    {
+        m_maxUsedEntityIndex = handle.GetIndex();
+    }
+
+    SSaltBufferElement&amp; rElement = m_buffer[handle.GetIndex()];
+
+    rElement.m_salt = handle.GetSalt();
+    rElement.MarkUsed();
+}
+
+// ...
+void RemoveFromFreeList(const EntityIndex index)
+{
+    if (m_freeListStartIndex == index)     // first index
+    {
+        m_freeListStartIndex = m_buffer[index].m_nextIndex;
+    }
+    else                                // not the first index
+    {
+        for (EntityIndex previousIndex = m_freeListStartIndex,
+             currentIndex = m_buffer[previousIndex].m_nextIndex;; )
+        {
+            const EntityIndex nextIndex =
+                m_buffer[currentIndex].m_nextIndex;
+
+            if (currentIndex == index)
+            {
+                m_buffer[previousIndex].m_nextIndex = nextIndex;
+                break;
+            }
+            // ... assert: not the last item
+            previousIndex = currentIndex;
+            currentIndex = nextIndex;
+        }
+    }
+
+    m_buffer[index].MarkUsed();
+}</code></pre>
+        </div><div data-lang="ja">
+<pre><code>// O(n) n=FreeList Size
+// useful for serialization (Reset should be called before inserting
+// the first known element)
+// ...
+void InsertKnownHandle(const SEntityIdentifier&amp; handle)
+{
+    // ... asserts: id != 0, index &lt; EntityArraySize
+    if (!IsUsed(handle.GetIndex()))
+    {
+        RemoveFromFreeList(handle.GetIndex());
+    }
+
+    if (handle.GetIndex() &gt; m_maxUsedEntityIndex)
+    {
+        m_maxUsedEntityIndex = handle.GetIndex();
+    }
+
+    SSaltBufferElement&amp; rElement = m_buffer[handle.GetIndex()];
+
+    rElement.m_salt = handle.GetSalt();
+    rElement.MarkUsed();
+}
+
+// ...
+void RemoveFromFreeList(const EntityIndex index)
+{
+    if (m_freeListStartIndex == index)     // first index
+    {
+        m_freeListStartIndex = m_buffer[index].m_nextIndex;
+    }
+    else                                // not the first index
+    {
+        for (EntityIndex previousIndex = m_freeListStartIndex,
+             currentIndex = m_buffer[previousIndex].m_nextIndex;; )
+        {
+            const EntityIndex nextIndex =
+                m_buffer[currentIndex].m_nextIndex;
+
+            if (currentIndex == index)
+            {
+                m_buffer[previousIndex].m_nextIndex = nextIndex;
+                break;
+            }
+            // ... assert: not the last item
+            previousIndex = currentIndex;
+            currentIndex = nextIndex;
+        }
+    }
+
+    m_buffer[index].MarkUsed();
+}</code></pre>
+</div>
+        <div data-lang="vi">
+<pre><code>// O(n) n=FreeList Size
+// hữu ích cho việc tuần tự hóa (phải gọi Reset trước khi chèn
+// phần tử đã biết đầu tiên)
+// ...
+void InsertKnownHandle(const SEntityIdentifier&amp; handle)
+{
+    // ... assert: id != 0, index &lt; EntityArraySize
+    if (!IsUsed(handle.GetIndex()))
+    {
+        RemoveFromFreeList(handle.GetIndex());
+    }
+
+    if (handle.GetIndex() &gt; m_maxUsedEntityIndex)
+    {
+        m_maxUsedEntityIndex = handle.GetIndex();
+    }
+
+    SSaltBufferElement&amp; rElement = m_buffer[handle.GetIndex()];
+
+    rElement.m_salt = handle.GetSalt();
+    rElement.MarkUsed();
+}
+
+// ...
+void RemoveFromFreeList(const EntityIndex index)
+{
+    if (m_freeListStartIndex == index)     // chỉ số đầu
+    {
+        m_freeListStartIndex = m_buffer[index].m_nextIndex;
+    }
+    else                                // không phải chỉ số đầu
+    {
+        for (EntityIndex previousIndex = m_freeListStartIndex,
+             currentIndex = m_buffer[previousIndex].m_nextIndex;; )
+        {
+            const EntityIndex nextIndex =
+                m_buffer[currentIndex].m_nextIndex;
+
+            if (currentIndex == index)
+            {
+                m_buffer[previousIndex].m_nextIndex = nextIndex;
+                break;
+            }
+            // ... assert: không phải phần tử cuối
+            previousIndex = currentIndex;
+            currentIndex = nextIndex;
+        }
+    }
+
+    m_buffer[index].MarkUsed();
+}</code></pre>
+        </div>
+        <figcaption class="figure-caption"><span data-lang="en" class="lang-active">Listing 3.A.1: Claiming a specific slot means walking a singly linked list to find its predecessor (SaltBufferArray.h:43-66, :145-174)</span><span data-lang="ja">リスト 3.A.1: 特定のスロットを確保するには、前任者を見つけるために単方向リストを歩く(SaltBufferArray.h:43-66、:145-174)</span><span data-lang="vi">Listing 3.A.1: Nhận một ô cụ thể nghĩa là đi dọc danh sách liên kết đơn để tìm phần tử đứng trước nó (SaltBufferArray.h:43-66, :145-174)</span></figcaption>
+      </figure>
+      <div data-lang="en" class="lang-active">
+        <div class="worked">
+          <p class="worked-title">Worked example: claiming slot 40,000 on a fresh table</p>
+          <p>After reset the free list runs 3 → 4 → … → 65,533 in order. Claiming index 40,000 starts at <code>previousIndex</code> = 3, <code>currentIndex</code> = 4 and steps once per slot until <code>currentIndex</code> = 40,000: 39,997 passes of the loop (current index 4 to 40,000), each reading one 4-byte element, about 156 KiB of the salt array read in order. Claiming 1,000 such ids in increasing order on a fresh table costs about the same each time, because the list before them is still full: roughly 40 million steps for the batch. On a fragmented list the order of the walk follows the links, not memory, so every step can be a cache miss.</p>
+          <p>Edge case: if the index is not in the free list and not marked used (which the asserts rule out), the loop has no exit other than the assert.</p>
+        </div>
+      </div><div data-lang="ja">
+        <div class="worked">
+          <p class="worked-title">実例: まっさらなテーブルでスロット 40,000 を確保する</p>
+          <p>リセット後、空きリストは 3 → 4 → … → 65,533 と順に並ぶ。インデックス 40,000 の確保は、<code>previousIndex</code> = 3、<code>currentIndex</code> = 4 から始まり、<code>currentIndex</code> = 40,000 になるまで、スロットごとに 1 歩進む。ループは 39,997 回(現在のインデックス 4 から 40,000)で、各回が 4 バイトの要素を 1 つ読み、ソルトの配列のおよそ 156 KiB が順に読まれる。まっさらなテーブルで、そのような id を増加順に 1,000 個確保すると、毎回ほぼ同じコストがかかる。その前のリストがまだ満杯だからである。バッチ全体でおよそ 4,000 万ステップになる。断片化したリストでは、歩く順序はメモリではなくリンクに従うので、すべてのステップがキャッシュミスになりうる。</p>
+          <p>端の場合: インデックスが空きリストになく、使用中の印もなければ(assert がそれを排除する)、ループには assert 以外に出口がない。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: nhận ô 40.000 trên một bảng mới</p>
+          <p>Sau reset, danh sách trống chạy 3 → 4 → … → 65.533 theo thứ tự. Nhận chỉ số 40.000 bắt đầu với <code>previousIndex</code> = 3, <code>currentIndex</code> = 4 và bước một lần cho mỗi ô cho tới khi <code>currentIndex</code> = 40.000: 39.997 lượt lặp (chỉ số hiện tại từ 4 tới 40.000), mỗi lượt đọc một phần tử 4 byte, khoảng 156 KiB của mảng salt đọc theo thứ tự. Nhận 1.000 ID như vậy theo thứ tự tăng dần trên một bảng mới tốn xấp xỉ như nhau mỗi lần, vì danh sách phía trước chúng vẫn đầy: khoảng 40 triệu bước cho cả lô. Trên một danh sách đã bị phân mảnh, thứ tự duyệt đi theo các mắt xích chứ không theo bộ nhớ, nên mỗi bước đều có thể là một lần trượt cache.</p>
+          <p>Trường hợp biên: nếu chỉ số không nằm trong danh sách trống mà cũng không được đánh dấu đang dùng (điều mà các assert loại trừ), vòng lặp không có lối ra nào ngoài assert.</p>
+        </div>
+      </div>
+
+      <h2 id="static-ids"><span class="sec-num">3.A.3</span><span data-lang="en" class="lang-active">A second id for level entities</span><span data-lang="ja">レベルのエンティティのための 2 つ目の id</span><span data-lang="vi">ID thứ hai cho entity của level</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>Server and client both load the same level file, but nothing guarantees that both hand out the same <code>EntityId</code> to the same placed entity. So level entities get a second identifier: their position in the level file. The loader stores <code>i</code>, the index of the node among all children of the file’s <code>Entities</code> node (<code>EntityLoadManager.cpp:149-155</code>), as <code>networkIdentifier</code> (<code>EntityLoadManager.cpp:167</code>), and the entity system keeps a vector <code>m_staticEntityIds</code> that maps it to the local <code>EntityId</code>: slot 0 is the legacy game rules, id 1 (<code>EntitySystem.cpp:390-392</code>), and level entity <code>n</code> goes in slot <code>n + 1</code> (<code>:3771-3778</code>). When the level file itself is loaded, an <code>Entity</code> node that is skipped (<code>CanParseEntity</code> false, or editor game mode) or fails to parse still takes its slot, with <code>INVALID_ENTITYID</code> (<code>EntityLoadManager.cpp:158-161</code>, <code>:184-187</code>), so the numbering stays aligned with the file.</p>
+        <p>The server converts an id to the small index with a linear <code>std::find</code> over the vector (<code>EntitySystem.cpp:3744-3753</code>); the client converts back with a bounds-checked array read, and a bad index is reported as a probable level mismatch (<code>:3757-3769</code>).</p>
+      </div><div data-lang="ja">
+        <p>サーバとクライアントはどちらも同じレベルファイルをロードするが、両者が、配置された同じエンティティに同じ <code>EntityId</code> を配る保証はない。そこでレベルのエンティティは、2 つ目の識別子を得る。レベルファイル中の位置である。ローダは、ファイルの <code>Entities</code> ノードのすべての子の中でのノードのインデックス <code>i</code>(<code>EntityLoadManager.cpp:149-155</code>)を <code>networkIdentifier</code>(<code>EntityLoadManager.cpp:167</code>)として格納し、エンティティシステムは、それをローカルの <code>EntityId</code> へ対応付ける vector <code>m_staticEntityIds</code> を保持する。スロット 0 は旧来のゲームルール、id 1(<code>EntitySystem.cpp:390-392</code>)で、レベルのエンティティ <code>n</code> はスロット <code>n + 1</code> に入る(<code>:3771-3778</code>)。レベルファイル自体がロードされるとき、飛ばされる(<code>CanParseEntity</code> が false、またはエディタのゲームモード)か、解析に失敗した <code>Entity</code> ノードも、<code>INVALID_ENTITYID</code> とともに、自分のスロットを取るので(<code>EntityLoadManager.cpp:158-161</code>、<code>:184-187</code>)、番号付けはファイルと揃ったままになる。</p>
+        <p>サーバは、id を小さなインデックスに変換するのに、vector に対する線形の <code>std::find</code> を使う(<code>EntitySystem.cpp:3744-3753</code>)。クライアントは、境界検査付きの配列読み出しで逆変換し、不正なインデックスは、レベルの不一致の可能性として報告される(<code>:3757-3769</code>)。</p>
+</div>
+      <div data-lang="vi">
+        <p>Server và client cùng nạp một tệp level, nhưng không có gì bảo đảm cả hai phát cùng một <code>EntityId</code> cho cùng một entity được đặt sẵn. Vì vậy entity của level nhận một định danh thứ hai: vị trí của nó trong tệp level. Bộ nạp lưu <code>i</code>, chỉ số của nút giữa mọi nút con của nút <code>Entities</code> trong tệp (<code>EntityLoadManager.cpp:149-155</code>), làm <code>networkIdentifier</code> (<code>EntityLoadManager.cpp:167</code>), và hệ thống entity giữ một vector <code>m_staticEntityIds</code> ánh xạ nó sang <code>EntityId</code> cục bộ: ô 0 là game rules kiểu cũ, ID 1 (<code>EntitySystem.cpp:390-392</code>), còn entity level thứ <code>n</code> vào ô <code>n + 1</code> (<code>:3771-3778</code>). Khi nạp chính tệp level, nút <code>Entity</code> nào bị bỏ qua (<code>CanParseEntity</code> trả false, hoặc đang ở chế độ game của editor) hay phân tích lỗi vẫn chiếm ô của mình, với <code>INVALID_ENTITYID</code> (<code>EntityLoadManager.cpp:158-161</code>, <code>:184-187</code>), nên cách đánh số vẫn khớp với tệp.</p>
+        <p>Server đổi một ID sang chỉ số nhỏ bằng một lần <code>std::find</code> tuyến tính qua vector (<code>EntitySystem.cpp:3744-3753</code>); client đổi ngược lại bằng một lần đọc mảng có kiểm tra biên, và chỉ số sai được báo là dấu hiệu lệch level (<code>:3757-3769</code>).</p>
+      </div>
+
+      <h2 id="wrap"><span class="sec-num">3.A.4</span><span data-lang="en" class="lang-active">When the salt wraps</span><span data-lang="ja">ソルトが折り返すとき</span><span data-lang="vi">Khi nào salt quay vòng</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The salt of one slot grows by one per removal of that slot, in a 16-bit field. After 65,536 removals it is back where it started, and an id captured at the start matches again. The free list being a stack decides how fast one slot is removed: if nothing else is freed in between, a spawn always gets the slot that was freed last.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: one short-lived entity per frame</p>
+          <p>Each frame the game spawns one entity and removes it; deletion happens in the delete-pending step of <code>CEntitySystem::Update</code> (§3.12), so each frame frees the slot once and the next frame’s spawn takes it again. With the replica from §3.A.1, the first id, <code>0x00000003</code>, came back on the 65,536th spawn after it.</p>
+          <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Frame rate</th><th>Seconds to wrap</th><th>Minutes</th></tr></thead>
+            <tbody>
+              <tr><td>30</td><td>65,536 / 30 ≈ 2,184.5</td><td>≈ 36.4</td></tr>
+              <tr><td>60</td><td>65,536 / 60 ≈ 1,092.3</td><td>≈ 18.2</td></tr>
+              <tr><td>120</td><td>65,536 / 120 ≈ 546.1</td><td>≈ 9.1</td></tr>
+            </tbody>
+          </table>
+          </figure>
+          <p>Spawning ten per frame and removing them all gives the same period per slot: each of the ten slots is freed once per frame. The rate that matters is removals per slot, not removals in total. Anything else freed in between, or a slot kept alive for a while, stretches the period for a given slot.</p>
+        </div>
+        <p>Every build except Release catches the moment (<code>USE_CRY_ASSERT</code> is defined whenever <code>_RELEASE</code> is not, <code>CryCore/Assert/CryAssert.h:14-18</code>): <code>CRY_ASSERT(m_salt &gt; oldSalt, "Entity salt overflowed…")</code> fires on the wrapping removal (<code>SaltBufferArray.h:113</code>). A Release build does not, and from then on the danger is the one from §3.6.3: a stale id held for a whole period matches the slot’s occupant again. Two fixes of a few lines each, neither free. One: when <code>Remove</code> would wrap a slot’s salt, keep the slot marked used and leave it off the free list. One slot is lost per 65,536 reuses, and it must stay marked used, or a later <code>InsertKnownHandle</code> on that index would search the free list for a slot that is not there (Listing 3.A.1). Two: push freed slots at the tail of the list instead of the head, which costs one more index. That spreads reuse over every free slot, but new spawns then walk through fresh slots and push <code>m_maxUsedEntityIndex</code> towards 65,533, which gives up the short table walks of §3.A.5.</p>
+      </div><div data-lang="ja">
+        <p>1 つのスロットのソルトは、そのスロットが削除されるたびに 1 ずつ、16 ビットのフィールドの中で増える。65,536 回の削除の後には、元の場所へ戻り、最初に取得された id が再び一致する。空きリストがスタックであることが、1 つのスロットがどれだけ速く削除されるかを決める。間に他に何も解放されなければ、生成は常に、最後に解放されたスロットを得る。</p>
+        <div class="worked">
+          <p class="worked-title">実例: フレームごとに短命なエンティティ 1 つ</p>
+          <p>ゲームは、フレームごとにエンティティを 1 つ生成して削除する。削除は <code>CEntitySystem::Update</code> の削除保留のステップで行われる(§3.12)ので、各フレームがスロットを 1 回解放し、次のフレームの生成がそれをまた取る。§3.A.1 の複製では、最初の id <code>0x00000003</code> は、その後の 65,536 回目の生成で戻ってきた。</p>
+          <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>フレームレート</th><th>折り返しまでの秒数</th><th>分</th></tr></thead>
+            <tbody>
+              <tr><td>30</td><td>65,536 / 30 ≈ 2,184.5</td><td>≈ 36.4</td></tr>
+              <tr><td>60</td><td>65,536 / 60 ≈ 1,092.3</td><td>≈ 18.2</td></tr>
+              <tr><td>120</td><td>65,536 / 120 ≈ 546.1</td><td>≈ 9.1</td></tr>
+            </tbody>
+          </table>
+          </figure>
+          <p>フレームごとに 10 個を生成してすべて削除しても、スロットごとの周期は同じである。10 個のスロットのそれぞれが、フレームごとに 1 回解放されるからである。重要なのは、全体の削除数ではなく、スロットあたりの削除率である。間に他に何かが解放されたり、スロットがしばらく生かされたりすれば、そのスロットの周期は延びる。</p>
+        </div>
+        <p>Release 以外のすべてのビルドは、その瞬間を捕まえる(<code>USE_CRY_ASSERT</code> は <code>_RELEASE</code> が定義されていないときは常に定義される、<code>CryCore/Assert/CryAssert.h:14-18</code>)。<code>CRY_ASSERT(m_salt &gt; oldSalt, "Entity salt overflowed…")</code> が、折り返す削除で発火する(<code>SaltBufferArray.h:113</code>)。Release ビルドはそうではなく、それ以降の危険は §3.6.3 のものである。周期全体にわたって保持された古い id が、スロットの占有者に再び一致する。それぞれ数行の 2 つの修正があるが、どちらもただではない。1 つ目: <code>Remove</code> がスロットのソルトを折り返させることになるとき、そのスロットを使用中と印したままにして、空きリストには載せない。65,536 回の再利用ごとに 1 スロットが失われ、それは使用中と印されたままでなければならない。さもないと、後でそのインデックスへの <code>InsertKnownHandle</code> が、存在しないスロットを空きリストの中から探すことになる(リスト 3.A.1)。2 つ目: 解放されたスロットを、先頭ではなくリストの末尾に積む。インデックスがもう 1 つ要る。これは再利用をすべての空きスロットに分散させるが、新しい生成は新鮮なスロットを歩くので <code>m_maxUsedEntityIndex</code> が 65,533 へ向かって押し上げられ、§3.A.5 の短いテーブル走査を手放すことになる。</p>
+</div>
+      <div data-lang="vi">
+        <p>Salt của một ô tăng một sau mỗi lần ô đó bị gỡ, trong một trường 16 bit. Sau 65.536 lần gỡ nó quay về chỗ cũ, và một ID chụp lại từ đầu lại khớp. Việc danh sách trống là một ngăn xếp quyết định một ô bị gỡ nhanh tới mức nào: nếu không có gì khác được giải phóng xen vào, lần tạo nào cũng nhận ô vừa được giải phóng sau cùng.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: mỗi khung hình một entity sống ngắn</p>
+          <p>Mỗi khung hình game tạo một entity rồi gỡ nó; việc xóa diễn ra ở bước xóa chờ của <code>CEntitySystem::Update</code> (§3.12), nên mỗi khung hình giải phóng ô một lần và lần tạo ở khung hình sau lại lấy nó. Với bản sao ở §3.A.1, ID đầu tiên, <code>0x00000003</code>, quay lại ở lần tạo thứ 65.536 sau nó.</p>
+          <figure class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Tốc độ khung hình</th><th>Số giây tới khi quay vòng</th><th>Phút</th></tr></thead>
+            <tbody>
+              <tr><td>30</td><td>65.536 / 30 ≈ 2.184,5</td><td>≈ 36,4</td></tr>
+              <tr><td>60</td><td>65.536 / 60 ≈ 1.092,3</td><td>≈ 18,2</td></tr>
+              <tr><td>120</td><td>65.536 / 120 ≈ 546,1</td><td>≈ 9,1</td></tr>
+            </tbody>
+          </table>
+          </figure>
+          <p>Tạo mười cái mỗi khung hình rồi gỡ cả mười cho cùng một chu kỳ cho mỗi ô: mỗi ô trong mười ô được giải phóng một lần mỗi khung hình. Tốc độ quan trọng là số lần gỡ trên mỗi ô, không phải tổng số lần gỡ. Bất cứ thứ gì khác được giải phóng xen vào, hoặc một ô được giữ sống một lúc, đều kéo dài chu kỳ của ô đó.</p>
+        </div>
+        <p>Mọi bản build trừ Release đều bắt được khoảnh khắc đó (<code>USE_CRY_ASSERT</code> được định nghĩa mỗi khi <code>_RELEASE</code> không được định nghĩa, <code>CryCore/Assert/CryAssert.h:14-18</code>): <code>CRY_ASSERT(m_salt &gt; oldSalt, "Entity salt overflowed…")</code> nổ ở lần gỡ làm quay vòng (<code>SaltBufferArray.h:113</code>). Bản Release thì không, và từ đó trở đi mối nguy là mối nguy ở §3.6.3: một ID cũ được giữ suốt một chu kỳ lại khớp với kẻ đang chiếm ô. Hai cách sửa, mỗi cách vài dòng, cách nào cũng có giá. Một: khi <code>Remove</code> sắp làm salt của một ô quay vòng, giữ ô đó ở trạng thái đang dùng và không đưa nó lại danh sách trống. Mỗi 65.536 lần dùng lại mất một ô, và ô phải vẫn được đánh dấu đang dùng, nếu không một lần <code>InsertKnownHandle</code> về sau trên chỉ số đó sẽ đi tìm trong danh sách trống một ô không có ở đó (Listing 3.A.1). Hai: đẩy ô vừa giải phóng vào đuôi danh sách thay vì đầu, tốn thêm một chỉ số. Cách này trải việc dùng lại qua mọi ô trống, nhưng khi đó các lần tạo mới đi qua những ô chưa dùng và đẩy <code>m_maxUsedEntityIndex</code> lên gần 65.533, đánh mất những lượt duyệt bảng ngắn ở §3.A.5.</p>
+      </div>
+
+      <h2 id="memory"><span class="sec-num">3.A.5</span><span data-lang="en" class="lang-active">Memory, and the high-water mark</span><span data-lang="ja">メモリと、最高水位</span><span data-lang="vi">Bộ nhớ, và mức nước cao nhất</span></h2>
+      <div data-lang="en" class="lang-active">
+        <p>The table costs 262,136 bytes of salts and 524,272 bytes of pointers on a 64-bit build, about 768 KiB, from the first frame. There is a second cost that grows: <code>m_maxUsedEntityIndex</code> “constantly grows, only resetting when Reset is called” (<code>SaltBufferArray.h:198-201</code>), and iteration over all entities stops there (<code>EntitySystem.h:125</code>). Every loop over the table, such as <code>SendEventToAll</code> (<code>EntitySystem.cpp:1455-1464</code>), walks up to the highest slot ever used since the last reset, not up to the current count.</p>
+        <div class="worked">
+          <p class="worked-title">Worked example: a peak that stays</p>
+          <p>A level runs with 2,000 entities, then an explosion spawns 20,000 debris entities that live for a few seconds. With the stack-shaped free list, the 20,000 new ones take the slots above 2,000 and the high-water mark goes to about 22,000. After the debris is gone, the level is back to 2,000 entities, but a walk over the table still visits about 22,000 pointers, 176,000 bytes, and skips the empty ones, until the next level load resets the table.</p>
+        </div>
+      </div><div data-lang="ja">
+        <p>テーブルは、64 ビットビルドで、ソルトに 262,136 バイト、ポインタに 524,272 バイト、約 768 KiB を、最初のフレームからかける。もう 1 つ、増えるコストがある。<code>m_maxUsedEntityIndex</code> は「絶え間なく増え、Reset が呼ばれたときにだけリセットされる」(<code>SaltBufferArray.h:198-201</code>)もので、すべてのエンティティにわたる反復はそこで止まる(<code>EntitySystem.h:125</code>)。<code>SendEventToAll</code>(<code>EntitySystem.cpp:1455-1464</code>)のようなテーブルを走るすべてのループは、現在の数ではなく、最後のリセット以降に使われた最高のスロットまで歩く。</p>
+        <div class="worked">
+          <p class="worked-title">実例: 居座るピーク</p>
+          <p>レベルが 2,000 個のエンティティで動いており、そこで爆発が、数秒間生きる 20,000 個の破片エンティティを生成する。スタック型の空きリストでは、20,000 個の新しいものは 2,000 より上のスロットを取り、最高水位は約 22,000 へ行く。破片が消えた後、レベルは 2,000 個のエンティティに戻るが、テーブルを歩けば、次のレベルのロードがテーブルをリセットするまで、約 22,000 個のポインタ、176,000 バイトを訪れ、空のものを飛ばす。</p>
+        </div>
+</div>
+      <div data-lang="vi">
+        <p>Bảng tốn 262.136 byte salt và 524.272 byte con trỏ trên bản build 64 bit, khoảng 768 KiB, ngay từ khung hình đầu. Còn một chi phí thứ hai tăng dần: <code>m_maxUsedEntityIndex</code> “chỉ tăng, chỉ đặt lại khi gọi Reset” (<code>SaltBufferArray.h:198-201</code>), và việc duyệt mọi entity dừng ở đó (<code>EntitySystem.h:125</code>). Mọi vòng lặp qua bảng, như <code>SendEventToAll</code> (<code>EntitySystem.cpp:1455-1464</code>), đi tới ô cao nhất từng được dùng kể từ lần reset trước, chứ không tới số lượng hiện tại.</p>
+        <div class="worked">
+          <p class="worked-title">Ví dụ cụ thể: một đỉnh không chịu xuống</p>
+          <p>Một level chạy với 2.000 entity, rồi một vụ nổ tạo 20.000 entity mảnh vỡ sống vài giây. Với danh sách trống hình ngăn xếp, 20.000 entity mới lấy các ô phía trên 2.000 và mức nước cao nhất lên khoảng 22.000. Khi mảnh vỡ đã biến mất, level quay lại 2.000 entity, nhưng một lượt duyệt bảng vẫn ghé khoảng 22.000 con trỏ, 176.000 byte, và bỏ qua những ô trống, cho tới khi lần nạp level kế tiếp đặt lại bảng.</p>
+        </div>
+      </div>
